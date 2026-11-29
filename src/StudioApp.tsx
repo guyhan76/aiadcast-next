@@ -1,4 +1,7 @@
 import {VideoAdPage} from './VideoAdPage';
+import {ShortformPage} from './ShortformPage';
+import type {ShortformDraft} from './shortform';
+import {carouselCount} from './story-carousel';
 import {videoDraft} from './VideoDurationEditor';
 import {OpenVideoDraft} from './VideoDraftAction';
 import './creation-home.css';
@@ -35,7 +38,7 @@ import {WorkspaceHeader} from './WorkspaceHeader';
 import {TestConnection} from './TestConnection';
 import {useUiLanguage} from './ui-language';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {BookOpen,Clapperboard,FolderOpen,House,Image as MediaImage,ShieldCheck,Ticket} from 'lucide-react';
+import {BookOpen,Clapperboard,FolderOpen,House,Image as MediaImage,Layers,ShieldCheck,Ticket} from 'lucide-react';
 import Editor from './App';
 import {SimpleAdResult} from './SimpleAdResult';
 import {CreateCampaign} from './CreateCampaign';
@@ -45,9 +48,9 @@ import {deleteProjects,projects,saveProject,saveProjectSet} from './storage';
 import './studio.css';
 import './premium.css';
 import './campaign-cover.css';
-type Page='video'|'portfolio'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
+type Page='shortform'|'carousel'|'video'|'portfolio'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
 const navigation=[['home','홈',House],['projects','내 프로젝트',FolderOpen],['plans','이용권 안내',Ticket],['guide','사용 안내',BookOpen]] as const;
-function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=location.hash.slice(1).split('?')[0];return ['video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
+function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=location.hash.slice(1).split('?')[0];return ['shortform','carousel','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
 export default function StudioApp(){
  useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));window.addEventListener('aiadcast-session-change',publish);return()=>window.removeEventListener('aiadcast-session-change',publish);},[]);
  return <KakaoBoundary><GoogleGate><AuthenticatedStudioApp/></GoogleGate></KakaoBoundary>;
@@ -80,16 +83,22 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  const {language,text,t}=useUiLanguage();
  const priorPage=useRef<Page>(currentPage()),creditsBack=useRef<Page>('home'),videoCheckout=useRef(false);
  const [page,setPage]=useState<Page>(currentPage),[seed,setSeed]=useState<Project>(()=>restored?.editor??({...newProject(),locale:language})),[current,setCurrent]=useState<Project>(seed),[editorKey,setEditorKey]=useState(0);
- const creating=page==='create';
+ const creating=page==='create'||page==='carousel';
  const [video,setVideo]=useState(()=>videoDraft());
  const [videoKey,setVideoKey]=useState(0);
+ const [shortformImport,setShortformImport]=useState<File>();
+ const [shortformScope,setShortformScope]=useState(storageNamespace);
+ function beginAiFromShortform(draft:ShortformDraft){
+  setVideo(videoDraft(draft.sources.map(source=>({kind:source.kind,media:source.file,name:source.name})),{kind:'product',title:draft.title,description:draft.highlights,emphasis:'',contact:draft.cta.map(c=>c.label+' '+c.url).join('\n')}));
+  setVideoKey(key=>key+1);go('video');
+ }
  function beginVideo(){
   setVideo(videoDraft());
   setVideoKey(key=>key+1);
   go('video');
  }
  useEffect(()=>{
-  const clear=()=>setVideo(videoDraft());
+  const clear=()=>{setVideo(videoDraft());setShortformImport(undefined);setShortformScope(storageNamespace());};
   window.addEventListener('aiadcast-session-change',clear);
   return()=>window.removeEventListener('aiadcast-session-change',clear);
  },[]);
@@ -140,7 +149,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   window.addEventListener('aiadcast-native-back',back);
   return()=>window.removeEventListener('aiadcast-native-back',back);
  },[page,current,seed,language,screenHistory.canBack]);
- async function begin(target:'home'|'create'='create'){screenHistory.checkpoint();try{if(current.presentation==='campaign'||current.generated||JSON.stringify(current)!==JSON.stringify(seed))await saveProject({...current,updatedAt:new Date().toISOString()});setGenerationIntent(undefined);submittedWizard.current=undefined;setWizardSeed(undefined);setWizard(undefined);setWizardKey(k=>k+1);setSwitchError('');go(target);}catch{setSwitchError(text('현재 광고를 보관하지 못해 전환하지 않았습니다. 다시 시도해주세요.'));}}
+ async function begin(target:'home'|'create'|'carousel'='create'){screenHistory.checkpoint();try{if(current.presentation==='campaign'||current.generated||JSON.stringify(current)!==JSON.stringify(seed))await saveProject({...current,updatedAt:new Date().toISOString()});setGenerationIntent(undefined);submittedWizard.current=undefined;setWizardSeed(undefined);setWizard(undefined);setWizardKey(k=>k+1);setSwitchError('');go(target);}catch{setSwitchError(text('현재 광고를 보관하지 못해 전환하지 않았습니다. 다시 시도해주세요.'));}}
  function homeNavigation(event:React.MouseEvent<HTMLAnchorElement>){
   if(page==='home'){
    event.preventDefault();
@@ -154,7 +163,18 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   if(wizard && wizard.project.id===submittedWizard.current){
    event.preventDefault();
    void begin();
+  }else if(wizard?.project.storyCarousel){
+   event.preventDefault();
+   const next={...wizard,project:{...wizard.project,storyCarousel:false,storyPlan:undefined,resultSet:undefined,requestedImageCount:1}};
+   setWizardSeed(next);setWizard(next);setWizardKey(key=>key+1);go('create');
   }
+ }
+ function openCarouselForm(event:React.MouseEvent<HTMLAnchorElement>){
+  event.preventDefault();
+  if(wizard&&wizard.project.id!==submittedWizard.current){
+   const next={...wizard,project:{...wizard.project,storyCarousel:true,requestedImageCount:wizard.project.storyCarousel?wizard.project.requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined}};
+   setWizardSeed(next);setWizard(next);setWizardKey(key=>key+1);go('carousel');
+  }else void begin('carousel');
  }
  async function open(p:Project,preferIncoming=false){
   screenHistory.checkpoint();
@@ -208,18 +228,27 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
       </div>
       <div className="creation-choice-cover"><img src={homeImageCover} alt=""/></div>
      </a>
-     <a href="#video" onClick={event=>{if(video.file){event.preventDefault();beginVideo();}}} aria-labelledby="home-video-title" aria-describedby="home-video-detail">
+     <a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
+      <div className="creation-choice-copy">
+       <Layers className="creation-choice-icon" size={22} aria-hidden="true"/>
+       <strong id="home-carousel-title">{t('인스타 캐러셀 만들기','Create an Instagram carousel')}</strong>
+       <span id="home-carousel-detail">{t('넘겨보는 피드 광고 · 2~10장','Swipeable feed ads · 2–10 cards')}</span>
+      </div>
+      <div className="creation-choice-cover creation-carousel-cover"><img src={homeImageCover} alt=""/><span aria-hidden="true">01 / 04</span></div>
+     </a>
+     <a href="#shortform" aria-labelledby="home-video-title" aria-describedby="home-video-detail">
       <div className="creation-choice-copy">
        <Clapperboard className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-video-title">{t('광고 영상 만들기','Create an ad video')}</strong>
-       <span id="home-video-detail">{t('릴스·쇼츠에 맞는 영상','Videos for Reels and Shorts')}</span>
+       <strong id="home-video-title">{t('숏폼 영상 만들기','Create a short-form video')}</strong>
+       <span id="home-video-detail">{t('사진 + 영상 · 릴스·쇼츠·틱톡','Photos + clips · Reels, Shorts, TikTok')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
      </a>
     </nav>
    </main>}
-   {page==='video'&&<div className="app-page vd-page"><VideoAdPage key={videoKey} draft={video} change={setVideo} onNew={beginVideo}/></div>}
-   <div hidden={!creating} className="app-page"><CreateCampaign onNew={()=>void begin()} active={creating} key={wizardKey} onReady={ready} draft={wizardSeed} onDraft={setWizard}/></div>
+   {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={shortformScope} onAi={beginAiFromShortform} imported={shortformImport} onImported={()=>setShortformImport(undefined)}/></div>}
+   {page==='video'&&<div className="app-page vd-page"><div className="shortform-ai-return"><a href="#shortform">{t('숏폼 구성으로 돌아가기','Back to short-form studio')}</a>{video.file&&<button type="button" onClick={()=>{setShortformImport(video.file);go('shortform');}}>{t('이 영상으로 숏폼 꾸미기','Use this video in a short-form ad')}</button>}</div><VideoAdPage key={videoKey} draft={video} change={setVideo} onNew={beginVideo}/></div>}
+   <div hidden={!creating} className="app-page"><CreateCampaign onNew={()=>void begin(page==='carousel'?'carousel':'create')} initialCarousel={page==='carousel'} active={creating} key={wizardKey} onReady={ready} draft={wizardSeed} onDraft={setWizard}/></div>
    <div hidden={page!=='projects'} className="app-page projects-page">{page==='projects'&&<ProjectLibrary key={betaSession()?.token??workspaceScope} onRemove={removeSaved} items={libraryItems} error={libraryError} onNew={media=>media==='video'?beginVideo():void begin()} onOpen={p=>void open(p)} onOpenServer={p=>open(p,true)} showDownloads={!!betaSession()&&!offlineDemo()}/>}</div>
    <div hidden={page!=='guide'} className="app-page guide-page"><UsageGuide onNew={()=>void begin()}/></div>
    {(page==='signup'||page==='login')&&<div className="app-page"><EmailAccountPage key={page} mode={page} preserve={preserve} returnPage={returnPage}/></div>}

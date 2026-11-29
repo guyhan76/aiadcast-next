@@ -2,6 +2,7 @@
 import { observeSubmission, submissionStage, submissionError } from '../submission-observation.mjs';
 import { observeReadiness, readinessMeasure } from '../readiness-observation.mjs';
 import { readProductImport } from '../product-import.mjs';
+import { ShortformFailure, shortformCapability, sendShortformRender } from '../shortform-render.mjs';
 import { serverBuild } from '../build-info.mjs';
 import { singleBoxService } from '../vision-evaluation/single-box-service.mjs';
 import { dimensionAnalysisService } from '../vision-evaluation/service.mjs';
@@ -255,6 +256,14 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
                     send(res, 200, await store.membership.route(user, req.method, url.pathname, body, service), cors);
                     return;
                 }
+            }
+            if (req.method === 'GET' && url.pathname === '/api/shortform/capability') {
+                send(res, 200, await shortformCapability(), cors);
+                return;
+            }
+            if (req.method === 'POST' && url.pathname === '/api/shortform/render') {
+                await sendShortformRender(req, res, { readBody: read, origin: cors });
+                return;
             }
             if (req.method === 'POST' && url.pathname === '/api/product-import') {
                 if (activeProductImports.has(user.id) || activeProductImports.size >= 2)
@@ -531,8 +540,10 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
             throw new ApiFailure('NOT_FOUND', 404);
         }
         catch (e) {
-            submissionError(e instanceof ApiFailure ? e.code : 'INTERNAL_ERROR');
-            send(res, e instanceof ApiFailure ? e.status : 500, { error: { code: e instanceof ApiFailure ? e.code : 'INTERNAL_ERROR' } }, cors);
+            const known = e instanceof ApiFailure || e instanceof ShortformFailure;
+            submissionError(known ? e.code : 'INTERNAL_ERROR');
+            if (!res.destroyed && !res.headersSent)
+                send(res, known ? e.status : 500, { error: { code: known ? e.code : 'INTERNAL_ERROR' } }, cors);
         }
         finally {
             releaseLease?.();

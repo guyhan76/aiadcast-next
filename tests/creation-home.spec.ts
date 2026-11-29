@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 for(const language of ['ko','en'] as const){
- test(`home opens both creation tools for members and exposes three destinations (${language})`,async({page})=>{
+ test(`home opens all three creation formats and preserves its navigation (${language})`,async({page})=>{
   const writes:string[]=[];
   page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))writes.push(r.url());});
   await protectedScreen(page,mockSession('home-locale-'+language));
@@ -12,14 +12,16 @@ for(const language of ['ko','en'] as const){
   const nav=page.locator('.mobile-app-nav');
   await expect(heading).toBeVisible();
   const choices=page.locator('.creation-choices');
-  const labels=language==='ko'?['광고 이미지 만들기','광고 영상 만들기']:['Create an ad image','Create an ad video'];
-  await expect(choices.getByRole('link')).toHaveCount(2);
+  const labels=language==='ko'?['광고 이미지 만들기','인스타 캐러셀 만들기','숏폼 영상 만들기']:['Create an ad image','Create an Instagram carousel','Create a short-form video'];
+  await expect(choices.getByRole('link')).toHaveCount(3);
   for (const link of await choices.getByRole('link').all()) {
+   await expect(link).toHaveAttribute('href',/#(?:create|carousel|shortform)$/);
+   await expect(link).toHaveCSS('background-color','rgb(245, 246, 247)');
    await expect(link).toHaveAccessibleDescription(/.+/);
    await expect(link.locator('img')).toHaveJSProperty('complete', true);
    expect(await link.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   }
-  await expect(nav.getByRole('link')).toHaveText(language==='ko'?['홈','내 프로젝트','사용 안내']:['Home','My projects','How it works']);
+  await expect(nav.getByRole('link')).toHaveText(language==='ko'?['홈','내 프로젝트','이용권 안내','사용 안내']:['Home','My projects','Plans','How it works']);
   await expect(nav.locator('[aria-current=page]')).toHaveAttribute('href','#home');
   for(const label of labels){
    await choices.getByRole('link',{name:label,exact:true}).click();

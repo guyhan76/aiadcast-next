@@ -2,6 +2,7 @@ import {recommendationPolicyFromEnv} from './recommendations/policy-config.mjs';
 import {observeSubmission,submissionStage,submissionError} from './submission-observation.mjs';
 import {observeReadiness,readinessMeasure} from './readiness-observation.mjs';
 import {readProductImport} from './product-import.mjs';
+import {ShortformFailure,shortformCapability,sendShortformRender} from './shortform-render.mjs';
 import {serverBuild} from './build-info.mjs';
 import {singleBoxService} from './vision-evaluation/single-box-service.mjs';
 import {dimensionAnalysisService} from './vision-evaluation/service.mjs';
@@ -112,6 +113,12 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
      const body=req.method==='POST'?await read(req,url.pathname.startsWith('/api/membership/records/')?8192:2048):undefined;
      send(res,200,await store.membership.route(user,req.method,url.pathname,body,service),cors);return;
     }
+   }
+   if(req.method==='GET'&&url.pathname==='/api/shortform/capability'){
+    send(res,200,await shortformCapability(),cors);return;
+   }
+   if(req.method==='POST'&&url.pathname==='/api/shortform/render'){
+    await sendShortformRender(req,res,{readBody:read,origin:cors});return;
    }
    if(req.method==='POST'&&url.pathname==='/api/product-import'){
     if(activeProductImports.has(user.id)||activeProductImports.size>=2)throw new ApiFailure('PRODUCT_IMPORT_BUSY',429);
@@ -228,7 +235,7 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
    if(req.method==='POST'&&['/api/generations','/api/assistant'].includes(url.pathname)){submissionStage('body_read');const body=await read(req,14_100_000);if(url.pathname==='/api/generations'&&body?.request?.output?.exactText!==undefined)throw new ApiFailure('PAID_TRIAL_NOT_APPROVED',403);submissionStage('service_initialization');const s=service(user);submissionStage('generation_admission');const result=await (url.pathname==='/api/generations'?s.create(body):s.assist(body));submissionStage('response');send(res,url.pathname==='/api/generations'?202:200,result,cors);return;}
    if(req.method==='POST'&&job?.[2]){const body=await read(req,8192),s=service(user);send(res,200,job[2]==='report'?s.reportDefect(job[1],body):job[2]==='accept'?s.accept(job[1],body.artifactId,body.dimensionReview):s.reject(job[1]),cors);return;}
    throw new ApiFailure('NOT_FOUND',404);
-  }catch(e){submissionError(e instanceof ApiFailure?e.code:'INTERNAL_ERROR');send(res,e instanceof ApiFailure?e.status:500,{error:{code:e instanceof ApiFailure?e.code:'INTERNAL_ERROR'}},cors);}finally{releaseLease?.();}
+  }catch(e){const known=e instanceof ApiFailure||e instanceof ShortformFailure;submissionError(known?e.code:'INTERNAL_ERROR');if(!res.destroyed&&!res.headersSent)send(res,known?e.status:500,{error:{code:known?e.code:'INTERNAL_ERROR'}},cors);}finally{releaseLease?.();}
  };
  const server=createServer((req,res)=>observeSubmission(req,res,()=>observeReadiness(req,res,()=>handle(req,res))));
  server.requestTimeout=30_000;server.headersTimeout=10_000;server.maxConnections=100;
