@@ -156,3 +156,56 @@ test('feed static editor never exposes carousel creation, including after switch
   await expect(form.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('보존할 보습 크림 소개 문구');
   expect(requests).toEqual([]);
 });
+
+async function lostFeedAdmissionFixture(page:import('@playwright/test').Page,mode:'lost'|'busy'){
+  await protectedScreen(page,mockSession('image-submission-'+mode,'admin'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  const state={posts:0,reads:0,id:'',jobs:[] as any[]};
+  const wallet={available:0,reserved:0,credits:{available:100,reserved:0},unlimited:true};
+  await page.route('**/api/status',route=>route.fulfill({json:{generation:{enabled:true,batchVersion:1,model:'mock',reason:null},wallet,budget:{limitMicros:10000000,spentMicros:0,heldMicros:0},assistant:{available:false}}}));
+  await page.route('**/api/ad-batches/*',route=>{
+    state.reads++;
+    if(mode==='busy'||state.reads===1)return route.fulfill({status:404,json:{error:{code:'BATCH_NOT_FOUND'}}});
+    return route.fulfill({json:{id:state.id,jobs:state.jobs,wallet}});
+  });
+  await page.route('**/api/generations',route=>{
+    if(route.request().method()!=='POST')return route.fulfill({json:{jobs:[]}});
+    state.posts++;
+    const request=route.request().postDataJSON(),id=request.batch?.id;
+    state.id=id;
+    state.jobs=Array.from({length:request.batch.count},(_,index)=>({
+      id:'browser-admission-'+index,projectId:id+'-'+(index+1),
+      mode:'creative',state:'running',sourceHash:null,createdAt:'2026-11-29T00:00:00.000Z',
+      model:'fixture',artifactId:null,errorCode:null,
+    }));
+    if(mode==='busy')return route.fulfill({status:409,json:{error:{code:'GENERATION_ALREADY_RUNNING'}}});
+    return route.abort('failed');
+  });
+  await page.goto('/#create');
+  const form=page.locator('.consumer-create');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('우리 카페');
+  await form.getByLabel('상세설명',{exact:true}).fill('직접 만든 커피와 편안한 좌석이 있는 카페를 소개합니다.');
+  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button',{name:'확인',exact:true}).click();
+  return {state,form};
+}
+test('lost image batch acknowledgement is recovered from a later GET without duplicate paid submissions',async({page})=>{
+  const {state,form}=await lostFeedAdmissionFixture(page,'lost');
+  await expect(page.getByRole('heading',{name:'생성된 광고 이미지',exact:true})).toBeVisible({timeout:20000});
+  expect(state.posts).toBe(1);
+  expect(state.reads).toBeGreaterThanOrEqual(2);
+  expect(state.id).toMatch(/^ads-[a-f0-9]{64}$/);
+  await expect(form.getByRole('alert')).toHaveCount(0);
+});
+test('a genuine concurrent generation 409 stays clear, with a single read-only reconciliation attempt',async({page})=>{
+  const {state,form}=await lostFeedAdmissionFixture(page,'busy');
+  await expect(form.getByRole('alert')).toContainText('다른 광고를 생성 중입니다.');
+  expect(state.posts).toBe(1);
+  expect(state.reads).toBe(1);
+  await expect(page).toHaveURL(/#create$/);
+});
