@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeAxisMeasurements,markedSpans,validAxisAssignments,matchesIndependentAxes,preservesAxisSpan} from '../src/dimension-axis-binding.mjs';
+import {normalizeAxisMeasurements,validAxisAssignments,matchesIndependentAxes,preservesAxisSpan} from '../src/dimension-axis-binding.mjs';
 import {projectedArrow} from '../src/dimension-landmarks.mjs';
 // User's corrected axis assignment on original 1480x1536 MiniPC photo (manually selected landmarks).
 // The source photo is not committed; these normalized coordinates are not AI outputs.
@@ -45,5 +45,6 @@ test('flat and cylindrical dimensions retain distinct semantics; invalid units o
  assert.deepEqual(normalizeAxisMeasurements([{axis:'diameter',value:'20.5',unit:'mm'},{axis:'height',value:'100',unit:'mm'}],'cylindrical').map(a=>a.axis),['width','height']);
  assert.deepEqual(normalizeAxisMeasurements(dimensions.slice(0,2),'flat').map(a=>a.axis),['width','depth']);
  assert.throws(()=>normalizeAxisMeasurements([dimensions[0],dimensions[0],dimensions[2]],'rectangular'),/INVALID_AXIS/);
+ assert.throws(()=>normalizeAxisMeasurements(dimensions,'constructor'),/INVALID_AXIS/);
  assert.throws(()=>normalizeAxisMeasurements([{...dimensions[0],unit:'cm'},...dimensions.slice(1)],'rectangular'),/INVALID_AXIS/);
 });
