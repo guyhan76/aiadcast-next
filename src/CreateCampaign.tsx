@@ -70,6 +70,11 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const examples=campaignFieldExamples[language][service?'service':'product'];
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const carousel=!!project.storyCarousel&&!project.dimensionControl&&!offlineDemo();
+ const carouselExamples=project.productProfile.category==='hospital'
+  ? [t('예: OO성형외과의 리프팅 진료를 소개해주세요.','For example: Introduce the lifting consultations at OO Clinic.'),t('예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.','For example: Highlight the supplied staff introduction and actual before-and-after photos.'),t('예: 마지막에 홈페이지 상담 예약을 안내해주세요.','For example: Finish by inviting viewers to book a consultation on the website.')]
+  : service
+   ? [t('예: 우리 서비스의 특징과 이용 방법을 소개해주세요.','For example: Introduce our service and how customers can use it.'),t('예: 첨부한 현장 사진과 서비스의 장점을 강조해주세요.','For example: Highlight the supplied location photos and service benefits.'),t('예: 마지막에 홈페이지에서 상담을 신청하도록 안내해주세요.','For example: Finish by inviting viewers to enquire on the website.')]
+   : [t('예: 이 향수를 겨울 선물로 소개해주세요.','For example: Introduce this perfume as a winter gift.'),t('예: 첨부한 상품의 디자인과 선물 포장을 강조해주세요.','For example: Highlight the supplied product design and gift packaging.'),t('예: 마지막에 홈페이지에서 상품을 보도록 안내해주세요.','For example: Finish by inviting viewers to explore the product on the website.')];
  const selectedCount=carousel?(isCarouselCount(project.requestedImageCount)?project.requestedImageCount:carouselCount):(project.requestedImageCount??1);
  const previewPrice=(()=>{try{return creditStatus?batchPrice(creditStatus.wallet,selectedCount):undefined;}catch{return undefined;}})();
  const copyMode=carousel?'ai':settings.copyMode??'ai';
@@ -96,7 +101,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   if(!active||submitting.current||photoImporting.current||busy)return;
   if(!chosen){setError(t('광고 분야를 선택해주세요.','Choose your industry.'));document.getElementById(id+'-industry')?.focus();return;}
   if(!regulatoryOk){setError(t('1번 광고 분야의 법규 안내를 확인해주세요.','Review the industry notice in step 1.'));return;}
-  if((!carousel&&!project.productName.trim())||!project.productProfile.material.trim()){setError(carousel?t('원하는 광고를 한 줄로 입력해주세요.','Describe your ad in one line.'):t('상품·서비스 이름과 상세설명을 입력해주세요.','Enter the name and description.'));document.getElementById(id+(!carousel&&!project.productName.trim()?'-name':'-description'))?.focus();return;}
+  if((!carousel&&!project.productName.trim())||!project.productProfile.material.trim()){setError(carousel?t('소개할 내용을 입력해주세요.','Enter what you would like to introduce.'):t('상품·서비스 이름과 상세설명을 입력해주세요.','Enter the name and description.'));document.getElementById(id+(!carousel&&!project.productName.trim()?'-name':'-description'))?.focus();return;}
   if(copyMode==='manual'&&!copy.title.trim()){setError(t('직접 사용할 광고 제목을 입력해주세요.','Enter your advertising headline.'));document.getElementById(id+'-headline')?.focus();return;}
   const input:Project=carousel?{...project,productName:project.productName.trim()||project.productProfile.material.trim().slice(0,60),format:carouselFormat,requestedImageCount:selectedCount,storyPlan:undefined}:{...project,storyCarousel:undefined,storyPlan:undefined};
   const prepared=prepareCampaign(photoGenerationDraft(withCreative(input,{copyMode}))),issues=newGenerationIssues(prepared);
@@ -167,20 +172,29 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
     {service?<p className="help">{t('서비스 광고는 규격 없이 만듭니다.','Service ads do not need product dimensions.')}</p>:<><div className="simple-choice" role="group" aria-label={t('규격 입력 여부','Use dimensions')}>{[false,true].map(on=><button type="button" key={String(on)} aria-pressed={!!axes.length===on} onClick={()=>setDimensionUse(on)}>{on?t('규격 넣기','Add dimensions'):t('규격 없이','No dimensions')}</button>)}</div>{!!axes.length&&<div className="dimension-form"><label className="field">{t('상품 형태','Product shape')}<select aria-label={t('규격 형식','Dimension type')} value={project.productProfile.specType} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,specType:e.target.value as SpecType},generation:{...p.generation,planarSourceHash:undefined,dimensionBasis:'outer-body'}}))}><option value="rectangular">{t('가로 · 세로 · 높이','Width · Depth · Height')}</option><option value="flat">{t('가로 · 세로','Width · Depth')}</option><option value="cylindrical">{t('지름 · 높이','Diameter · Height')}</option></select></label><DimensionInputs project={project} change={change}/>{aiDimensionChoice&&<DimensionDisplayChoice project={project} change={change} disabled={example}/>}{!example&&project.generation.mode==='creative'&&(new URLSearchParams(location.search).get('dimensionProof')==='1'||project.dimensionControl)&&<DimensionControlChoice project={project} change={change}/>}{!project.dimensionControl&&<label className="check-field"><input type="checkbox" checked={dimensionsVisible} disabled={example} onChange={e=>setDimensionVisibility(e.target.checked)}/>{t('광고에 규격 표시','Show dimensions on ad')}</label>}<p className="help">{t('입력 규격은 숫자·치수선 표시에 사용하며 사진 속 상품의 형태를 변경하는 기준으로 사용하지 않습니다. 수치와 치수선 위치는 결과에서 직접 확인해주세요.','Dimensions are for numeric labels and arrows, not for reshaping the photographed product. Review values and arrow placement in the result.')}</p></div>}</>}
    </section>}
    <section className="creation-section" data-order="5">
-    <h2><span>5</span>{t('상품·서비스 상세설명','Product or service details')}</h2>
+    <h2><span>5</span>{carousel?t('광고 내용','Advertising content'):t('상품·서비스 상세설명','Product or service details')}</h2>
     <label className="field">{service?t('서비스명','Service name'):t('상품명','Product name')}
      <input id={id+'-name'} maxLength={100} value={project.productName} placeholder={carousel?t('선택','Optional'):examples.name}
        onChange={e=>change(p=>({...p,productName:e.target.value}))}/>
     </label>
-    <label className="field">{carousel?t('원하는 광고 한 줄','Your ad in one line'):t('상세설명','Description')}
-     <textarea id={id+'-description'} className="campaign-description" rows={carousel?2:project.productProfile.material ? 4 : examples.description.split('\n').length}
-       maxLength={2000} value={project.productProfile.material} placeholder={carousel?(service?t('서비스의 특징을 소개하고, 마지막에 상담을 안내해주세요.','Introduce the service and finish with an invitation to enquire.'):t('이 향수를 겨울 선물로 소개하고, 마지막에 상품 보기를 안내해주세요.','Present this perfume as a winter gift and invite viewers to explore it.')):examples.description}
-       onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
-    </label>
-    <label className="field">{t('추가 요청','Additional requests')}
-     <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={examples.request}
-       onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
-    </label>
+    {carousel?<div className="carousel-questions">
+     <label className="field" htmlFor={id+'-description'}><span className="carousel-question-label"><b aria-hidden="true">1</b>{t('무엇을 소개할까요?','What would you like to introduce?')}</span>
+      <textarea id={id+'-description'} aria-label={t('무엇을 소개할까요?','What would you like to introduce?')} className="campaign-description" rows={2} maxLength={2000} value={project.productProfile.material} placeholder={carouselExamples[0]} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
+     </label>
+     <label className="field" htmlFor={id+'-emphasis'}><span className="carousel-question-label"><b aria-hidden="true">2</b>{t('무엇을 강조할까요?','What would you like to highlight?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
+      <textarea id={id+'-emphasis'} aria-label={t('무엇을 강조할까요?','What would you like to highlight?')} className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={carouselExamples[1]} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
+     </label>
+     <label className="field" htmlFor={id+'-carousel-action'}><span className="carousel-question-label"><b aria-hidden="true">3</b>{t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
+      <textarea id={id+'-carousel-action'} aria-label={t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')} className="campaign-request" rows={2} maxLength={400} value={project.carouselAction??''} placeholder={carouselExamples[2]} onChange={e=>change(p=>({...p,carouselAction:e.target.value}))}/>
+     </label>
+    </div>:<>
+     <label className="field">{t('상세설명','Description')}
+      <textarea id={id+'-description'} className="campaign-description" rows={project.productProfile.material?4:examples.description.split('\n').length} maxLength={2000} value={project.productProfile.material} placeholder={examples.description} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
+     </label>
+     <label className="field">{t('추가 요청','Additional requests')}
+      <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={examples.request} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
+     </label>
+    </>}
     {carousel&&<details className="optional-block carousel-options"><summary>{t('구성 방식 조정','Adjust the structure')}<small>{t('선택','Optional')}</small></summary><label className="field">{t('캐러셀 구성','Carousel structure')}<select value={project.carouselStyle??'auto'} onChange={e=>change(p=>({...p,carouselStyle:e.target.value as CarouselStyle,storyPlan:undefined}))}>
      <option value="auto">{t('AI가 정하기','Let AI decide')}</option>
      <option value="story">{t('질문과 이야기','Questions and story')}</option>

@@ -5,6 +5,7 @@ import {photoRole} from './photo-roles';
 import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {creativeSettings} from './creative';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number){
@@ -13,12 +14,11 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(!isCarouselPlanCount(count))throw Error('INVALID_IMAGE_COUNT');
   if(!isCarouselStyle(style))throw Error('INVALID_CAROUSEL_STYLE');
   const settings=creativeSettings(project),copy=project.copy[project.locale];
-  if(![project.productName,project.productProfile.industryDetail,project.productProfile.material,settings.note,
+  if(project.carouselAction!==undefined&&(typeof project.carouselAction!=='string'||project.carouselAction.length>carouselActionLimit))throw Error('INVALID_ASSISTANT_REQUEST');
+  if(![project.productName,project.productProfile.industryDetail,project.productProfile.material,settings.note,project.carouselAction,
     ...(settings.copyMode==='manual'?[copy.title,copy.description]:[])].some(value=>value?.trim()))throw Error('INVALID_ASSISTANT_REQUEST');
-  const brief=JSON.stringify({product:project.productName,industry:project.productProfile.industryDetail??'',
-    description:project.productProfile.material,requests:settings.note,
-    ...(settings.copyMode==='manual'&&(copy.title.trim()||copy.description.trim())?{approvedCopy:{title:copy.title,description:copy.description}}:{})});
-  if(brief.length>3200)throw Error('INVALID_ASSISTANT_REQUEST');
+  const brief=JSON.stringify(carouselPlanningBrief(project));
+  if(brief.length>carouselBriefLimit)throw Error('INVALID_ASSISTANT_REQUEST');
   const assets=referenceAssets(project);
   if(assets.length>10||new Set(assets.map(asset=>asset.sha256)).size!==assets.length)throw Error('INVALID_ASSISTANT_REQUEST');
   const references:{id:string;purpose:'subject'|'style';image:string}[]=[];

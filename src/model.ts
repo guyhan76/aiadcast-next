@@ -39,7 +39,7 @@ export type Copy = {title:string;description:string;company:string;contact:strin
 export type FooterField = 'company'|'contact'|'email'|'website';
 export type Project = {
  adBatch?:AdBatch;
- storyCarousel?:boolean;storyPlan?:StoryPlan;carouselStyle?:CarouselStyle;
+ storyCarousel?:boolean;storyPlan?:StoryPlan;carouselStyle?:CarouselStyle;carouselAction?:string;
  requestedImageCount?:number;resultSet?:ResultSet;
  exactTextVersion?:1|2;textEdit?:TextEdit;version:1;id:string;name:string;updatedAt:string;locale:Locale;format:ImageFormat;
  product:Asset|null;references?:Asset[];referenceRoles?:Record<string,PhotoRole>;footer?:Record<FooterField,boolean>;presentation?:'campaign';productName:string;productProfile:ProductProfile;generation:GenerationSettings;scale:number;
@@ -97,6 +97,7 @@ export async function importProject(raw:unknown):Promise<Project> {
  for(const axis of axes){p.dimensions[axis]=string(r.dimensions[axis],20);const points=r.dimensions.anchors?.[axis];if(!Array.isArray(points)||points.length!==2||points.some(pt=>!pt||!Number.isFinite(pt.x)||!Number.isFinite(pt.y)||pt.x<0||pt.x>1||pt.y<0||pt.y>1))throw new Error('치수선 위치가 올바르지 않습니다.');p.dimensions.anchors[axis]=points.map(pt=>({x:pt.x,y:pt.y})) as [Point,Point];}
  if(r.storyCarousel===true)p.storyCarousel=true;
  if(r.carouselStyle!==undefined){if(!isCarouselStyle(r.carouselStyle))throw Error('INVALID_STORY_PLAN');p.carouselStyle=r.carouselStyle;}
+ if(r.carouselAction!==undefined){if(typeof r.carouselAction!=='string'||r.carouselAction.length>400)throw Error('캐러셀의 마지막 안내를 확인해주세요.');p.carouselAction=r.carouselAction;}
  if(r.storyPlan!==undefined){if(!p.storyCarousel||!validStoryPlan(r.storyPlan))throw Error('INVALID_STORY_PLAN');p.storyPlan=r.storyPlan;}
  if(r.requestedImageCount!==undefined){if(!isImageCount(r.requestedImageCount))throw Error('INVALID_IMAGE_COUNT');p.requestedImageCount=r.requestedImageCount;}
  parseResultSet(r.resultSet,r.id);

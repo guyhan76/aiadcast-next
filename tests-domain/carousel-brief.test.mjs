@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {newProject,importProject} from '../src/model.ts';
+import {starterProject,prepareCampaign} from '../src/consumer-campaign.ts';
+import {withCreative,creativeContract} from '../src/creative.ts';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit} from '../src/carousel-brief.ts';
+import {buildGenerationRequest} from '../src/generation.ts';
+import {generationMatchKey} from '../src/generation-match.ts';
+import {normalizeGenerationRequest} from '../server/generation-service.mjs';
+import {normalizeCarouselPlanning,carouselPlanningPayload,carouselRequests,withCarouselCopy} from '../server/story-carousel.mjs';
+import {assistCopy} from '../server/text-assistant.mjs';
+import {promptFor} from '../server/openai-image-adapter.mjs';
+import {carouselSkillSelection} from '../server/automatic-image-skills.mjs';
+
+const makeProject=()=>{
+  let p=starterProject('hospital');
+  p={...p,storyCarousel:true,requestedImageCount:8,format:'4:5',productName:'리팅성형외과',
+    carouselAction:'마지막에 홈페이지 상담 예약으로 안내해주세요. 할인 약속은 넣지 마세요.',
+    productProfile:{...p.productProfile,industryDetail:'병원·의원',material:'첨부 자료의 리프팅 진료를 신뢰감 있게 소개해주세요.'},
+    footer:{company:true,contact:true,email:false,website:true},
+    copy:{...p.copy,ko:{title:'',description:'',company:'리팅성형외과 서울점',contact:'02-1234-5678',email:'private@example.test',website:'https://clinic.example.test/book'}}};
+  return withCreative(p,{note:'의료진과 실제 전후 자료를 강조. 광고 모델은 새롭게. 효과 보장 제외.'});
+};
+const planned=count=>({version:3,style:'expert',continuity:'One clinic, purple brand accents, varied composition and clear original source labels.',
+  compositionPolicy:'varied',referenceRoles:[],cards:Array.from({length:count},(_,i)=>({
+    scene:`Distinct clinic information visual ${i+1}.`,caption:i===count-1?'홈페이지에서 상담 예약하기':`진료 소개 ${i+1}`,
+    body:'',purpose:i===0?'hook':i===count-1?'cta':'explain',layout:i%2?'editorial':'immersive',motion:'',
+    primarySkill:['adcreative','editorial-spread','minimal-poster','abstract-geometry'][i%4],accentSkills:[],
+    composition:i===0?'hero':i===count-1?'closing':i%2?'editorial':'diagram',modelPolicy:'none',referenceIds:[],protectedRegions:[]
+  }))});
+
+test('three questions combine the actual selected field, industry and enabled business information',()=>{
+  const p=makeProject(),before=structuredClone(p),brief=carouselPlanningBrief(p);
+  assert.deepEqual(brief.advertiser,{kind:'service',field:{id:'health',label:'의료·바이오'},industry:{category:'hospital',label:'병원·의원',detail:'병원·의원'}});
+  assert.deepEqual(brief.questions,{introduction:p.productProfile.material,emphasis:p.campaign.creative.note,action:p.carouselAction});
+  assert.equal(brief.product,'리팅성형외과');
+  assert.deepEqual(brief.business,{company:{display:true,value:'리팅성형외과 서울점'},contact:{display:true,value:'02-1234-5678'},email:{display:false},website:{display:true,value:'https://clinic.example.test/book'}});
+  assert.equal(JSON.stringify(brief).includes('private@example.test'),false);
+  assert.deepEqual(p,before);
+  p.locale='en';
+  const english=carouselPlanningBrief(p);
+  assert.equal(english.advertiser.field.label,'Healthcare & biotech');
+  assert.equal(english.advertiser.industry.label,'Hospitals & clinics');
+  assert.deepEqual(english.business.company,{display:true,value:''});
+});
+
+test('project imports preserve the separate action and legacy description/request without adding default facts',async()=>{
+  const p=makeProject(),restored=await importProject(JSON.parse(JSON.stringify(p)));
+  assert.equal(restored.carouselAction,p.carouselAction);
+  assert.equal(restored.productProfile.material,p.productProfile.material);
+  assert.equal(restored.campaign.creative.note,p.campaign.creative.note);
+  assert.deepEqual(carouselPlanningBrief(restored),carouselPlanningBrief(p));
+  const old={...p};delete old.carouselAction;
+  const legacy=await importProject(old);
+  assert.equal(legacy.carouselAction,undefined);
+  assert.equal(carouselPlanningBrief(legacy).questions.action,'');
+  assert.equal(carouselPlanningBrief(legacy).questions.emphasis,old.campaign.creative.note);
+  for(const action of [null,42,[],{},'x'.repeat(carouselActionLimit+1)]){
+    await assert.rejects(importProject({...p,carouselAction:action}),/캐러셀/);
+  }
+  assert.equal((await importProject({...p,carouselAction:'x'.repeat(carouselActionLimit)})).carouselAction.length,carouselActionLimit);
+  assert.equal((await importProject(newProject())).carouselAction,undefined);
+});
+
+test('v3 accepts a complete maximum-length business brief while legacy byte limits remain unchanged',()=>{
+  const p=makeProject();
+  p.productName='P'.repeat(100);p.productProfile.material='"'.repeat(2000);p.campaign.creative.note='"'.repeat(600);p.carouselAction='"'.repeat(400);
+  p.copy.ko={title:'',description:'',company:'"'.repeat(80),contact:'"'.repeat(100),email:'"'.repeat(100),website:'"'.repeat(200)};
+  p.footer={company:true,contact:true,email:true,website:true};
+  const brief=JSON.stringify(carouselPlanningBrief(p));
+  assert.ok(brief.length>3200);assert.ok(brief.length<carouselBriefLimit);
+  const request={kind:'carousel-plan',requestId:'questions-full-length',targetLocale:'ko',brief,count:10,style:'auto',planVersion:3,references:[]};
+  assert.equal(normalizeCarouselPlanning(request).brief,brief);
+  assert.equal(normalizeCarouselPlanning({...request,brief:'x'.repeat(carouselBriefLimit)}).brief.length,carouselBriefLimit);
+  assert.throws(()=>normalizeCarouselPlanning({...request,brief:'x'.repeat(carouselBriefLimit+1)}),/INVALID_ASSISTANT_REQUEST/);
+  assert.throws(()=>normalizeCarouselPlanning({...request,planVersion:undefined,references:undefined,brief:'x'.repeat(3201)}),/INVALID_ASSISTANT_REQUEST/);
+  const legacy={kind:'carousel-plan',requestId:'legacy-byte-exact',targetLocale:'en',brief:'One actual product.'};
+  assert.equal(JSON.stringify(normalizeCarouselPlanning(legacy)),JSON.stringify(legacy));
+});
+
+test('planner instructions connect all inputs to skills and enforce display flags and final-only action',()=>{
+  const p=makeProject(),request={kind:'carousel-plan',requestId:'questions-prompt-rules',targetLocale:'ko',brief:JSON.stringify(carouselPlanningBrief(p)),count:8,style:'auto',planVersion:3,references:[]};
+  const payload=carouselPlanningPayload(normalizeCarouselPlanning(request)),rules=payload.messages[0].content;
+  const input=JSON.parse(payload.messages[1].content[0].text),brief=JSON.parse(input.brief);
+  assert.equal(input.count,8);assert.deepEqual(brief,carouselPlanningBrief(p));
+  for(const phrase of ['advertiser.kind','advertiser.field','advertiser.industry','all three questions together','per-card skills',
+    'questions.introduction','questions.emphasis','questions.action','FINAL card only','display false or empty',
+    'do not recover that value from a reference screenshot','Honor an explicit action elsewhere',
+    'presence alone does not authorize a CTA'])assert.ok(rules.includes(phrase),phrase);
+  assert.equal(payload.response_format.json_schema.schema.properties.cards.minItems,8);
+  assert.equal(payload.response_format.json_schema.schema.properties.cards.items.properties.primarySkill.enum.length,180);
+  assert.equal(JSON.stringify(payload).includes('private@example.test'),false);
+});
+
+test('explicit action reaches final image instructions, skill resolution and retry key with unchanged earlier CTA policy',async()=>{
+  const p=makeProject(),brief=JSON.stringify(carouselPlanningBrief(p)),proposal=planned(8);
+  let providerCalls=0;
+  const result=await assistCopy({request:{kind:'carousel-plan',requestId:'questions-to-image-123',targetLocale:'ko',brief,count:8,style:'auto',planVersion:3,references:[]},apiKey:'mock-key',
+    fetchImpl:async(_url,init)=>{
+      providerCalls++;const payload=JSON.parse(init.body),input=JSON.parse(payload.messages[1].content[0].text);
+      assert.equal(JSON.parse(input.brief).questions.action,p.carouselAction);
+      return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:80,completion_tokens:120}});
+    }});
+  assert.equal(providerCalls,1);
+  const request=buildGenerationRequest(prepareCampaign(p)),normalized=normalizeGenerationRequest(request);
+  assert.deepEqual(normalized.creativeDirection.carouselIntent,{version:1,action:p.carouselAction,scope:'final-card-only'});
+  assert.equal(generationMatchKey(request),generationMatchKey(normalized));
+  const changed=buildGenerationRequest(prepareCampaign({...p,carouselAction:'마지막에 전화 상담을 안내해주세요.'}));
+  assert.notEqual(generationMatchKey(request),generationMatchKey(changed));
+  const slots=carouselRequests(normalized,result.plan);
+  for(const [index,slot] of slots.entries()){
+    const effective=withCarouselCopy(slot),last=index===7,selection=carouselSkillSelection(effective),prompt=promptFor(slot);
+    assert.equal(effective.creativeDirection.ctaPolicy,last?'customer-requested':'omit');
+    assert.equal(effective.creativeDirection.direction.callToAction,last?proposal.cards[index].caption:'');
+    assert.equal(effective.creativeDirection.additionalInstructions.includes('CAROUSEL FINAL CARD ONLY'),last);
+    if(last)assert.ok(effective.creativeDirection.additionalInstructions.endsWith(p.carouselAction));
+    assert.deepEqual(withCarouselCopy(effective),effective);
+    assert.equal(selection.primary,proposal.cards[index].primarySkill);
+    assert.ok(prompt.includes(p.carouselAction));
+    assert.ok(prompt.includes('02-1234-5678'));assert.ok(prompt.includes('https://clinic.example.test/book'));
+    assert.equal(prompt.includes('private@example.test'),false);
+  }
+  const closed=structuredClone(result.plan);closed.cards[7].purpose='closing';
+  assert.equal(withCarouselCopy(carouselRequests(normalized,closed)[7]).creativeDirection.ctaPolicy,'omit');
+});
+
+test('ordinary advertisements and legacy absent-action requests retain their previous creative contract',()=>{
+  const p=makeProject();delete p.carouselAction;
+  const legacy=creativeContract(p);
+  assert.equal(legacy.carouselIntent,undefined);
+  assert.equal(legacy.additionalInstructions,p.campaign.creative.note);
+  assert.deepEqual(creativeContract({...p,carouselAction:'   '}),legacy);
+  const regular={...p,storyCarousel:false};
+  assert.deepEqual(creativeContract({...regular,carouselAction:'Unused carousel draft action'}),creativeContract(regular));
+});
