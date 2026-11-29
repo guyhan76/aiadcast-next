@@ -15,7 +15,7 @@ import {completeAdKey} from './complete-ad';
 import {generatedCompatibilityKey,projectWithGenerated} from './generated';
 import {generationSourceHash} from './generation-input';
 import {render} from './render';
-import {withCoordinatePlacement,coordinatePreview} from './coordinate-dimension-plan';
+import {withCoordinatePlacement,coordinatePreview,coordinateReview} from './coordinate-dimension-plan';
 import {ManualDimensionPanel} from './ManualDimensionPanel';
 import {manualRequested,manualIncomplete} from './manual-dimensions';
 import {manualBaseExport} from './dimension-annotation';
@@ -64,7 +64,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
      const asset=await verifiedArtifact(job),display=await parseAiDimensionDisplay(job.dimensionDisplay);
      if(aiDimensionRequested(p)?display?.inputKey!==projectAiDimensionKey(p):!!display)throw Error('INVALID_ARTIFACT');
      const base=projectWithGenerated({...p,id:job.projectId,...(cached?.artifact===job.artifactId?{dimensionAnnotation:cached.item.dimensionAnnotation}:{})},{...(job.inputMode?{inputMode:job.inputMode}:{}),downloadExpiresAt:job.downloadExpiresAt,jobId:job.id,mode:job.mode,sourceHash:job.sourceHash,asset,role:job.artifact.role,model:job.model,createdAt:job.createdAt,specificationKey:generatedCompatibilityKey(p),composition:job.composition,compositionKey:job.compositionKey,...(display?{dimensionDisplay:display}:{}),...(job.dimensionReview?{dimensionReview:job.dimensionReview}:{})});
-     const composed=withCoordinatePlacement(base,job.dimensionLandmarks),view=coordinatePreview(composed);
+     const composed=withCoordinatePlacement(base,job.dimensionLandmarks,job.coordinateReview),view=coordinatePreview(composed);
      const canvas=document.createElement('canvas'),issues=await render(canvas,view,undefined,manualBaseExport(view));
      if(issues.length)throw Error('RENDER_FAILED');
      const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'));
@@ -114,11 +114,11 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
    for(const j of chosen){
     const image=images[j.id];
     let receipt=confirmed.current.get(j.id)??j;
-    if(receipt.state==='ready'&&(mode==='save'||j.dimensionDisplay||j.creditUnit==='legacy-ticket'&&j.creditCost)){
-     const review=reviews[j.id]??j.dimensionReview;
+    if(receipt.state==='ready'&&(mode==='save'||j.dimensionDisplay||image.item.dimensionAnnotation?.coordinate||j.creditUnit==='legacy-ticket'&&j.creditCost)){
+     const review=coordinateReview(image.item)??reviews[j.id]??j.dimensionReview;
      const response=await apiRequest<{job:GenerationJob}>('/api/generations/'+j.id+'/accept',{artifactId:j.artifactId,...(review?{dimensionReview:review}:{})},signal);
      receipt=response.job;
-     if(receipt?.id!==j.id||receipt.projectId!==j.projectId||receipt.artifactId!==image.artifact||receipt.state!=='accepted'||j.dimensionDisplay&&!validAiDimensionReview(receipt.dimensionReview,j.dimensionDisplay,image.artifact))throw Error('INVALID_RECEIPT');
+     if(receipt?.id!==j.id||receipt.projectId!==j.projectId||receipt.artifactId!==image.artifact||receipt.state!=='accepted'||image.item.dimensionAnnotation?.coordinate&&receipt.coordinateReview?.artifactHash!==image.artifact||j.dimensionDisplay&&!validAiDimensionReview(receipt.dimensionReview,j.dimensionDisplay,image.artifact))throw Error('INVALID_RECEIPT');
      confirmed.current.set(j.id,receipt);
     }
     if(mode==='save'){
