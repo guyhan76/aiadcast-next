@@ -92,7 +92,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'));
   if(lifetime.current.signal.aborted||owner.current!==storageNamespace()||cache.current[id]!==old)return;
   const file=new File([png],old.file.name,{type:'image/png'});URL.revokeObjectURL(old.url);
-  cache.current[id]={...old,item,file,url:URL.createObjectURL(file)};setImages({...cache.current});
+  cache.current[id]={...old,item,file,url:URL.createObjectURL(file)};setImages({...cache.current});zoomDialog.current?.close();
   }finally{lock.current=false;if(!lifetime.current.signal.aborted)setBusy(false);}
  }
  const [placement,setPlacement]=useState<Project>();
@@ -100,10 +100,58 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   return !manualIncomplete(images[j.id].item)&&(!images[j.id].item.dimensionAnnotation?.coordinate||j.state==='accepted'||confirmed.current.has(j.id))&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
    &&(j.creditUnit!=='legacy-ticket'||!j.creditCost||j.state==='accepted'||confirmed.current.has(j.id));
  }
+ const coordinatePending=chosen.filter(j=>images[j.id].item.dimensionAnnotation?.coordinate&&j.state==='ready'&&!confirmed.current.has(j.id));
+ const canConfirmCoordinates=coordinatePending.length>0&&coordinatePending.every(j=>!manualIncomplete(coordinatePreview(images[j.id].item)));
  const canEditPreview=displayed&&canReuse(displayed);
+ async function confirmCoordinateAds(){
+  if(lock.current||!canConfirmCoordinates)return;
+  const signal=lifetime.current.signal,targets=coordinatePending.map(j=>({job:j,image:images[j.id]}));
+  lock.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   for(const {job,image} of targets){
+    signal.throwIfAborted();
+    if(owner.current!==storageNamespace()||cache.current[job.id]!==image)throw Error('STALE_REVIEW');
+    // This explicit click is the human approval of the displayed, valid geometry.
+    const item=coordinatePreview(image.item),review=coordinateReview(item);
+    if(!review||manualIncomplete(item))throw Error('DIMENSION_PLACEMENT_REVIEW_REQUIRED');
+    const canvas=document.createElement('canvas'),issues=await render(canvas,item);
+    if(issues.length)throw Error('RENDER_FAILED');
+    const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'));
+    signal.throwIfAborted();
+    if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
+    const {job:receipt}=await apiRequest<{job:GenerationJob}>('/api/generations/'+job.id+'/accept',{artifactId:image.artifact,dimensionReview:review},signal);
+    if(receipt?.id!==job.id||receipt.projectId!==job.projectId||receipt.state!=='accepted'||receipt.artifactId!==image.artifact||receipt.coordinateReview?.artifactHash!==image.artifact)throw Error('INVALID_RECEIPT');
+    signal.throwIfAborted();
+    if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
+    confirmed.current.set(job.id,receipt);
+    URL.revokeObjectURL(image.url);
+    const acceptedItem={...item,generated:{...item.generated!,acceptedAt:new Date().toISOString()}};
+    cache.current[job.id]={...image,accepted:true,item:acceptedItem,file:new File([png],image.file.name,{type:'image/png'}),url:URL.createObjectURL(png)};
+    setImages({...cache.current});setJobs(js=>js.map(j=>j.id===job.id?receipt:j));
+   }
+   setNotice(t('시안 확정 완료 · 저장하거나 공유하세요.','Design accepted. Save or share the ad.'));
+  }catch{if(!signal.aborted)setError(t('시안을 확정하지 못했습니다. 기존 결과를 다시 확인해주세요.','Could not accept the design. Check the existing result again.'));}
+  finally{lock.current=false;if(!signal.aborted)setBusy(false);}
+ }
+ async function rejectCoordinateAds(){
+  if(lock.current||!coordinatePending.length)return;
+  const signal=lifetime.current.signal,targets=[...coordinatePending];
+  lock.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   for(const job of targets){
+    signal.throwIfAborted();if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
+    const {job:receipt}=await apiRequest<{job:GenerationJob}>('/api/generations/'+job.id+'/reject',{},signal);
+    if(receipt?.id!==job.id||receipt.state!=='rejected')throw Error('INVALID_RECEIPT');
+    signal.throwIfAborted();const old=cache.current[job.id];if(old)URL.revokeObjectURL(old.url);delete cache.current[job.id];
+    setImages({...cache.current});setJobs(js=>js.map(j=>j.id===job.id?receipt:j));setSelected(ids=>ids.filter(id=>id!==job.id));
+   }
+   if(!signal.aborted&&owner.current===storageNamespace())onEdit();
+  }catch{if(!signal.aborted)setError(t('시안을 반려하지 못했습니다. 다시 확인해주세요.','Could not reject the design. Check again.'));}
+  finally{lock.current=false;if(!signal.aborted)setBusy(false);}
+ }
  const blockedPlacement=displayed?.dimensionLandmarks?.status==='review-required'&&!displayed.dimensionLandmarks.manualAllowed&&!displayed.dimensionLandmarks.landmarks;
  async function deliver(mode:'save'|'share'){
-  if(lock.current||!chosen.length)return;
+  if(lock.current||!chosen.length||coordinatePending.length)return;
   const missing=chosen.find(j=>manualIncomplete(images[j.id].item));if(missing){setPlacement(images[missing.id].item);setZoom(missing.id);return;}
   const unchecked=chosen.find(j=>j.dimensionDisplay&&!validAiDimensionReview(reviews[j.id]??j.dimensionReview,j.dimensionDisplay,j.artifactId!));
   if(unchecked){setReviewItem(unchecked.id);return;}
@@ -150,13 +198,17 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
   {!!chosen.length&&chosen.every(canReuse)&&<VideoDraftAction disabled={busy} project={project} getSources={()=>chosen.map(j=>({name:images[j.id].item.name,media:images[j.id].file,kind:'image'}))}/>}
   {!!chosen.length&&chosen.every(canReuse)&&<MixedCarouselAction disabled={busy} project={project} getFiles={()=>chosen.map(j=>images[j.id].file)}/>}
-  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 확인','Review dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
+  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{coordinatePending.length?<div className="coordinate-decisions">
+    <button type="button" className="coordinate-accept" disabled={busy||!canConfirmCoordinates} onClick={()=>void confirmCoordinateAds()}>{t('시안 확정','Accept design')}</button>
+    <button type="button" disabled={busy} onClick={()=>void rejectCoordinateAds()}>{t('시안 반려','Reject design')}</button>
+    {!canConfirmCoordinates&&pendingDimensions&&<button type="button" className="coordinate-adjust" disabled={busy} onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 위치 수정','Adjust dimensions')}</button>}
+   </div>:pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 확인','Review dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
   {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>{setZoom(undefined);setReviewItem(undefined);}} aria-label={reviewItem?t('규격 확인','Check dimensions'):t('광고 미리보기','Ad preview')}>
    <button className="gallery-close" autoFocus onClick={()=>zoomDialog.current?.close()}>{t('닫기','Close')}</button>
    <img src={images[displayed.id].url} alt={t('광고 미리보기','Ad preview')}/>
    {blockedPlacement&&<p role="alert">{t('규격을 검증하지 못했습니다. 이 원본은 미리보기만 가능합니다.','Dimension verification failed. This base image is preview-only.')}</p>}
-   {manualRequested(images[displayed.id].item)&&!blockedPlacement&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
+   {manualRequested(images[displayed.id].item)&&!blockedPlacement&&!(images[displayed.id].item.dimensionAnnotation?.coordinate&&(displayed.state==='accepted'||confirmed.current.has(displayed.id)))&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
    {reviewItem&&displayed.dimensionDisplay?<button onClick={()=>{
     setReviews(r=>({...r,[displayed.id]:{inputHash:displayed.dimensionDisplay!.inputHash,artifactHash:displayed.artifactId!,values:true,axes:true,complete:true}}));zoomDialog.current?.close();
    }}>{t('규격의 수치·단위·축·누락 확인 완료','Confirm values, units, axes and completeness')}</button>:<div className="gallery-options">{canEditPreview&&!manualRequested(images[displayed.id].item)&&<PrecisionEditAction getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>}

@@ -1,6 +1,6 @@
 import type {Project} from './model.ts';
 import {loadImage} from './model.ts';
-import {approvedReference,registerApprovedReference,type GrayRaster} from './reference-span-registration.mjs';
+import {approvedReference,registerApprovedReference,refineRegisteredSpans,type GrayRaster} from './reference-span-registration.mjs';
 import {proposeDimensionPlacement} from './coordinate-dimension-plan.ts';
 import {manualPlan} from './manual-dimensions.ts';
 
@@ -23,9 +23,11 @@ export async function recoverReferenceDimensions(project:Project,signal:AbortSig
  try{
   const [reference,ad]=await Promise.all([loadImage(source.data),loadImage(asset.data)]);
   if(signal.aborted)return project;
-  const match=registerApprovedReference({source:raster(reference,640),coarseSource:raster(reference,400),target:raster(ad,640),coarseTarget:raster(ad,400)});
+  const target=raster(ad,640),match=registerApprovedReference({source:raster(reference,640),coarseSource:raster(reference,400),target,coarseTarget:raster(ad,400)});
   if(!match||signal.aborted)return project;
-  const proposed=proposeDimensionPlacement(project,{located:true,clean:true,outline:match.outline,edges:match.edges,protectedText:[],inset:null});
+  const refined=refineRegisteredSpans(target,match);
+  const propose=(m:typeof match)=>proposeDimensionPlacement(project,{located:true,clean:true,outline:m.outline,edges:m.edges,protectedText:[],inset:null});
+  let proposed;try{proposed=propose(refined);}catch{proposed=propose(match);}
   const placement={...proposed,operatorReview:true as const,confirmed:false};
   manualPlan(project,placement);
   return {...project,dimensionAnnotation:{...annotation,manual:placement}};

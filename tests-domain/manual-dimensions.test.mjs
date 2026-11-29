@@ -1,3 +1,4 @@
+import {paintManualDimensions} from '../src/manual-dimension-render.ts';
 import {annotationIncomplete,manualBaseExport} from '../src/dimension-annotation.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,4 +24,20 @@ test('explicit base export bypasses only unfinished manual placement without mut
  const strict=exportErrors(p),base=exportErrors(p,true);assert.ok(strict.includes(missing));assert.deepEqual(base,strict.filter(e=>e!==missing));assert.ok(base.length>0,'invalid artifact/source guards remain');assert.equal(JSON.stringify(p),before);
  p.dimensionAnnotation.manual.confirmed=true;assert.equal(manualBaseExport(p),false);assert.deepEqual(exportErrors(p,true),exportErrors(p));
  p.dimensionAnnotation.method='verified';assert.equal(manualBaseExport(p),false);assert.deepEqual(exportErrors(p,true),exportErrors(p));
+});
+
+test('final export paints high-contrast arrow and numeric label strokes without opaque label boxes',async()=>{
+ const p=fixture(),strokes=[],fills=[],labels=[],paths=[],ctx={
+  save(){},restore(){},translate(){},beginPath(){paths.push([]);},moveTo(...pt){paths.at(-1).push(pt);},lineTo(...pt){paths.at(-1).push(pt);},closePath(){},
+  stroke(){strokes.push([this.strokeStyle,this.lineWidth]);},fill(){fills.push(this.fillStyle);},
+  strokeText(text){labels.push(['outline',text,this.strokeStyle]);},fillText(text){labels.push(['fill',text,this.fillStyle]);},
+  fillRect(){throw Error('opaque label box');}
+ };
+ await paintManualDimensions({getContext:()=>ctx},p);
+ assert.ok(strokes.some(([color,width])=>color==='#fff'&&width>=3.5));
+ assert.ok(strokes.some(([color])=>color==='rgba(0,0,0,.88)'));
+ assert.equal(fills.filter(c=>c==='#fff').length,6);
+ assert.deepEqual(labels.filter(l=>l[0]==='fill').map(l=>l[1]),['364 mm','266 mm','30.23 mm']);
+ assert.ok(labels.filter(l=>l[0]==='fill').every(l=>l[2]==='#fff'));
+ const plan=manualPlan(p,p.dimensionAnnotation.manual);for(const e of plan.planned)assert.ok(paths.some(path=>path.length===2&&JSON.stringify(path)===JSON.stringify([e.a,e.b])));
 });
