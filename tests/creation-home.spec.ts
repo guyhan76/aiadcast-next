@@ -126,3 +126,33 @@ test('a new feed image is recommended at 4:5 but an existing customer ratio rema
   await page.getByRole('button',{name:'새 광고',exact:true}).click();
   await expect(ratio).toHaveValue('4:5');
 });
+
+test('feed static editor never exposes carousel creation, including after switching routes',async({page})=>{
+  const requests:string[]=[];
+  await protectedScreen(page,mockSession('feed-carousel-route-separation'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))requests.push(r.url());});
+  await page.goto('/#create');
+  const form=page.locator('.consumer-create');
+  await expect(form.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+  await expect(form.getByRole('group',{name:'이미지 형식',exact:true})).toHaveCount(0);
+  await expect(form.getByRole('button',{name:'인스타 피드 캐러셀',exact:true})).toHaveCount(0);
+  await expect(form.locator('.carousel-questions')).toHaveCount(0);
+  await expect(form.getByRole('button',{name:'광고 생성',exact:true})).toBeVisible();
+  await page.goto('/#carousel');
+  await expect(form.getByRole('heading',{name:'캐러셀 이미지 만들기',exact:true})).toBeVisible();
+  await expect(form.getByRole('combobox',{name:'캐러셀 장수',exact:true})).toBeVisible();
+  await form.getByLabel('무엇을 소개할까요?',{exact:true}).fill('보존할 보습 크림 소개 문구');
+  await page.goto('/#create');
+  await expect(form.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+  await expect(form.getByRole('group',{name:'이미지 형식',exact:true})).toHaveCount(0);
+  await expect(form.getByRole('combobox',{name:'캐러셀 장수',exact:true})).toHaveCount(0);
+  await expect(form.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('보존할 보습 크림 소개 문구');
+  await expect(form.getByRole('button',{name:'광고 생성',exact:true})).toBeVisible();
+  await page.reload();
+  await expect(form.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+  await expect(form.getByRole('button',{name:'인스타 피드 캐러셀',exact:true})).toHaveCount(0);
+  await expect(form.locator('.carousel-questions')).toHaveCount(0);
+  await expect(form.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('보존할 보습 크림 소개 문구');
+  expect(requests).toEqual([]);
+});
