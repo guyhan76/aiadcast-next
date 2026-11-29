@@ -32,6 +32,7 @@ export async function analyzeCoordinateResult({request,result,source,references=
  const analysisCost=analysis?.cost?.microUsd;
  if(!Number.isSafeInteger(analysisCost)||analysisCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
  let total=imageCost+analysisCost;
+ if(analysisCost>=COORDINATE_ANALYSIS_HOLD_MICROS)throw new Failure('DIMENSION_AXIS_AUDIT_BUDGET',{uncertain:false,knownCostMicros:total});
  const project=coordinateProject(request,result);
  try{
   if(analysis.kind!==body.kind||analysis.requestId!==body.requestId||analysis.sourceHash!==result.sha256||!validLandmarkProposal(analysis.landmarks,body))throw Error('INVALID_DIMENSION_EVIDENCE');
