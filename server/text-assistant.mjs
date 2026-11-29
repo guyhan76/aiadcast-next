@@ -3,6 +3,7 @@ import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carouse
 import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
 import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,photoShotDirections} from './video-prompt-assistant.mjs';
+import {normalizeLandmarkRequest,landmarkPayload,validLandmarkProposal} from './dimension-landmark-assistant.mjs';
 import { ProviderFailure } from './openai-image-adapter.mjs';
 
 // Server-owned, pinned configuration; callers cannot choose a model or a price.
@@ -12,7 +13,7 @@ export const TEXT_PRICE_VERSION = 'openai-text-2026-10-10';
 export const TEXT_MAX_HOLD_MICROS = 30_000;
 // Detailed review of all ten references and the richer plan have a larger bound.
 // Existing copy/video/legacy carousel requests keep their current reservation.
-export const assistantMaxHoldMicros=request=>request?.kind==='carousel-plan'&&request.planVersion===3?70_000:TEXT_MAX_HOLD_MICROS;
+export const assistantMaxHoldMicros=request=>(request?.kind==='carousel-plan'&&request.planVersion===3)||request?.kind==='dimension-landmarks'?70_000:TEXT_MAX_HOLD_MICROS;
 const MAX_OUTPUT_TOKENS = 1_200;
 const MAX_INPUT_BYTES = 8_000;
 const locales = new Set(['ko', 'en']);
@@ -27,6 +28,7 @@ export function normalizeAssistantRequest(body) {
          typeof f?.image!=='string'||f.image.length>300000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(f.image))) throw Error('INVALID_ASSISTANT_REQUEST');
     return {kind:body.kind,requestId,targetLocale,brief,frames:frames.map(({time,image})=>({time,image}))};
   }
+  if(body.kind==='dimension-landmarks')return normalizeLandmarkRequest(body);
   if(body.kind==='carousel-plan')return normalizeCarouselPlanning(body);
   if(body.kind==='video-prompt')return normalizeVideoPromptRequest(body);
   const string = (value, maximum, optional = false) => {
@@ -108,6 +110,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     payload.response_format.json_schema={name:'video_review',strict:true,schema:{type:'object',additionalProperties:false,required:['issues'],properties:{issues:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,required:['time','note'],properties:{time:{type:'number',enum:request.frames.map(f=>f.time)},note:{type:'string',maxLength:220}}}}}}};
   }
   if(request.kind==='carousel-plan')Object.assign(payload,carouselPlanningPayload(request));
+  if(request.kind==='dimension-landmarks')Object.assign(payload,landmarkPayload(request));
   let response;
   try {
     response = await fetchImpl(TEXT_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Client-Request-Id': attemptId ?? request.requestId }, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs) });
@@ -127,6 +130,10 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   const usage = result.usage ? { input_tokens: result.usage.prompt_tokens, output_tokens: result.usage.completion_tokens, output_tokens_details: result.usage.completion_tokens_details } : null;
   let proposal;
   try { proposal = JSON.parse(choice.message.content); } catch { throw new ProviderFailure('PROVIDER_INVALID_RESPONSE'); }
+  if(request.kind==='dimension-landmarks'){
+    if(!validLandmarkProposal(proposal,request))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    return {kind:request.kind,requestId:request.requestId,sourceHash:request.sourceHash,landmarks:proposal,usage,cost:textUsageCost(usage),model};
+  }
   if(request.kind==='video-review'){
     if(!Array.isArray(proposal?.issues)||proposal.issues.length>4||proposal.issues.some(issue=>!request.frames.some(f=>f.time===issue?.time)||typeof issue.note!=='string'||!issue.note.trim()||issue.note.length>220))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
     return {kind:request.kind,requestId:request.requestId,issues:proposal.issues,usage,cost:textUsageCost(usage),model};
