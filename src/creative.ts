@@ -45,7 +45,9 @@ export function creativeCopy(p:Project):{title:string;description:string}{
 export function creativeContract(p:Project){
  const settings=creativeSettings(p),category=p.productProfile.category,group=industryGroupFor(category),direction=industryDirections(category).find(d=>d.id===settings.directionId)!;
  const requested=requestedCallToAction(settings.note);
+ const carouselAction=p.storyCarousel&&typeof p.carouselAction==='string'?p.carouselAction.trim():'';
  return {version:1,copyMode:settings.copyMode??'manual',industry:{id:category,label:industryLabel(category),groupId:group.id,groupLabel:group.label},direction:{id:direction.id,label:direction.label,description:direction.description,callToAction:requested==='requested'?direction.cta:requested},artDirection:artDirectionFor(category,p.format,settings.note),ctaPolicy:requested?'customer-requested':'omit',visual:{id:'auto',label:'상품에 맞춘 AI 연출',approvedSceneOverridesStyle:true,backgroundColor:p.background.color,ink:p.ink,composition:'Produce a finished one-page campaign including a prominent reference-based hero, readable marketing copy, supplied benefits and offer, optional dimension labels and visible contacts. Choose useful detail views only when supported by facts and references. Preserve exact material and product construction. No giant empty copy area or saved mood preset. Generated typography is part of the finished bitmap and must be reviewed.'},additionalInstructions:settings.note,
+  ...(carouselAction?{carouselIntent:{version:1,action:p.carouselAction!,scope:'final-card-only'}}:{}),
   referenceGeometry:referenceDimensionGuidance(p),factPolicy:'Use only supplied or confirmed business facts. Do not invent prices, performance, returns, medical outcomes, certifications, testimonials or eligibility. Ask for missing facts when needed.',
   status:'direction-prepared',providerStatus:'not-connected'};
 }

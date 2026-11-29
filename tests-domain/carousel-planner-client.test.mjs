@@ -16,6 +16,7 @@ source=source
   .replace("import {loadImage,referenceAssets,type Project} from './model';","const loadImage=async(data)=>({data});const referenceAssets=project=>[project.product,...project.references??[]].filter(Boolean);")
   .replace("import {referenceJpeg} from './reference-jpeg';","const referenceJpeg=image=>image.data;")
   .replace("import {creativeSettings} from './creative';","const creativeSettings=project=>project.campaign.creative;")
+  .replace("from './carousel-brief'",`from ${JSON.stringify(new URL('../src/carousel-brief.ts',import.meta.url).href)}`)
   .replace("from './story-carousel'",`from ${JSON.stringify(new URL('../src/story-carousel.ts',import.meta.url).href)}`);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {planCarousel}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
@@ -25,10 +26,10 @@ const approved=(count=4,style='story',references=[])=>({version:3,style,continui
     purpose:i===0?'hook':i===count-1?'cta':'scene',layout:'immersive',motion:'',primarySkill:['adcreative','editorial-spread','macro','minimal-poster'][i%4],
     accentSkills:[],composition:['hero','editorial','detail','closing'][i%4],modelPolicy:'none',referenceIds:references.map(ref=>ref.id),protectedRegions:[]}))});
 const project=()=>({id:'customer-project',locale:'ko',requestedImageCount:4,productName:'실제 세럼',
-  productProfile:{industryDetail:'화장품',material:'제공된 제품을 소개. 사람 없이.'},
+  productProfile:{category:'beauty',industryDetail:'화장품·스킨케어',material:'제공된 제품을 소개. 사람 없이.'},
   product:{sha256:'a'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAB'},
   references:[{sha256:'b'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAA'}],referenceRoles:{['a'.repeat(64)]:'style',['b'.repeat(64)]:'subject'},
-  campaign:{creative:{note:'마지막에 제품 보기. 효과 보장 문구 제외.',copyMode:'ai'}},
+  campaign:{creative:{directionId:'brand',look:'auto',note:'마지막에 제품 보기. 효과 보장 문구 제외.',copyMode:'ai'}},
   copy:{ko:{title:'Generated starting text',description:'Generated description'}}});
 beforeEach(()=>{
   const storage=new Map();globalThis.sessionStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
@@ -44,7 +45,9 @@ test('client sends v3 with every original reference ID and purpose, including de
   assert.equal(body.count,4);assert.equal(body.planVersion,3);assert.equal(body.photo,undefined);
   assert.deepEqual(body.references,[{id:'a'.repeat(64),purpose:'style',image:'data:image/jpeg;base64,/9j/AAAB'},
     {id:'b'.repeat(64),purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]);
-  assert.deepEqual(JSON.parse(body.brief),{product:'실제 세럼',industry:'화장품',description:'제공된 제품을 소개. 사람 없이.',requests:'마지막에 제품 보기. 효과 보장 문구 제외.'});
+  const brief=JSON.parse(body.brief);
+  assert.equal(brief.product,'실제 세럼');assert.equal(brief.advertiser.industry.detail,'화장품·스킨케어');
+  assert.deepEqual(brief.questions,{introduction:'제공된 제품을 소개. 사람 없이.',emphasis:'마지막에 제품 보기. 효과 보장 문구 제외.',action:''});
   assert.equal(signal.aborted,false);
 });
 
@@ -63,6 +66,54 @@ test('request IDs include all photographs and distinguish later-photo changes, s
   globalThis.carouselPlanningClient.owner='owner-b';await planCarousel(p);
   const ids=globalThis.carouselPlanningClient.calls.map(call=>call.body.requestId);
   assert.equal(ids[0],ids[1]);assert.equal(new Set(ids).size,5);
+});
+
+test('all three answers, selected industry, visible business facts and display flags invalidate planning',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
+  p.footer={company:true,contact:true,email:true,website:true};
+  p.carouselAction='마지막에 홈페이지에서 더 알아보도록 안내해주세요.';
+  p.copy.ko={...p.copy.ko,company:'공식 브랜드',contact:'02-1111-2222',email:'contact@example.test',website:'https://brand.example.test'};
+  await planCarousel(p);const baseline=state.calls.at(-1).body,brief=JSON.parse(baseline.brief);
+  assert.equal(brief.advertiser.kind,'product');
+  assert.deepEqual(brief.questions,{introduction:p.productProfile.material,emphasis:p.campaign.creative.note,action:p.carouselAction});
+  for(const field of ['company','contact','email','website'])assert.deepEqual(brief.business[field],{display:true,value:p.copy.ko[field]});
+  const mutations=[
+    next=>{next.productName='새 제품 이름';},
+    next=>{next.productProfile.material+=' 실제 패키지를 중심으로.';},
+    next=>{next.campaign.creative.note+=' 색감은 차분하게.';},
+    next=>{next.carouselAction='마지막에 전화 상담을 안내해주세요.';},
+    next=>{next.productProfile.category='hospital';next.productProfile.industryDetail='병원·의원';},
+    next=>{next.productProfile.industryDetail='별도 세부 업종';},
+    ...['company','contact','email','website'].map(field=>next=>{next.copy.ko[field]+='-updated';}),
+    ...['company','contact','email','website'].map(field=>next=>{next.footer[field]=false;})
+  ];
+  const ids=new Set([baseline.requestId]);
+  for(const mutate of mutations){
+    const next=structuredClone(p);mutate(next);await planCarousel(next);
+    const body=state.calls.at(-1).body;
+    assert.equal(ids.has(body.requestId),false,mutate.toString());ids.add(body.requestId);
+    const revised=JSON.parse(body.brief);
+    for(const field of ['company','contact','email','website'])if(!next.footer[field]){
+      assert.deepEqual(revised.business[field],{display:false});
+      assert.equal(body.brief.includes(next.copy.ko[field]),false);
+    }
+  }
+  const hidden=structuredClone(p);hidden.footer.email=false;
+  await planCarousel(hidden);const hiddenId=state.calls.at(-1).body.requestId;
+  hidden.copy.ko.email='changed-but-still-private@example.test';
+  await planCarousel(hidden);assert.equal(state.calls.at(-1).body.requestId,hiddenId);
+  assert.equal(state.calls.at(-1).body.brief.includes(hidden.copy.ko.email),false);
+  await planCarousel(p);assert.equal(state.calls.at(-1).body.requestId,baseline.requestId);
+});
+
+test('malformed or oversized final action fails before any planning request or cached request ID',async()=>{
+  for(const carouselAction of [null,123,[],{},'x'.repeat(401)]){
+    await assert.rejects(planCarousel({...project(),carouselAction}),/INVALID_ASSISTANT_REQUEST/);
+  }
+  assert.equal(globalThis.carouselPlanningClient.calls.length,0);
+  assert.equal(globalThis.carouselPlanningClient.storage.size,0);
+  await planCarousel({...project(),carouselAction:'x'.repeat(400)});
+  assert.equal(JSON.parse(globalThis.carouselPlanningClient.calls[0].body.brief).questions.action.length,400);
 });
 
 test('wrong style, legacy output or mismatched request IDs are rejected before callers can apply a plan',async()=>{

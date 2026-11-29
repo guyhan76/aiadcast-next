@@ -6,12 +6,12 @@ import {generationMatchKey} from '../src/generation-match';
 import {carouselRecipeIds,type StoryPlan,type CarouselStyle} from '../src/story-carousel';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
-function storyPlan(count:number,style:CarouselStyle='story'):StoryPlan{
-  return {version:3,style:style==='auto'?'story':style,compositionPolicy:'varied',referenceRoles:[],continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
+function storyPlan(count:number,style:CarouselStyle='story',references:{id:string;purpose:'subject'|'style'}[]=[]):StoryPlan{
+  return {version:3,style:style==='auto'?'story':style,compositionPolicy:'varied',referenceRoles:references.map(ref=>({referenceId:ref.id,role:ref.purpose,summary:'첨부한 원본 사진'})),continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
     caption:i===count-1?'한 판 더 주세요':`피자 이야기 ${i+1}`,
     scene:`같은 피자 매장에서 이어지는 장면 ${i+1}`,
     body:'매장에서 함께 나누는 피자.',purpose:i===0?'hook':i===count-1?'cta':'scene',layout:style==='editorial'?'editorial':'immersive',motion:'',
-    primarySkill:carouselRecipeIds[i],accentSkills:[],composition:i===0?'hero':i===count-1?'closing':i%2?'editorial':'detail',modelPolicy:'new',referenceIds:[],protectedRegions:[]
+    primarySkill:carouselRecipeIds[i],accentSkills:[],composition:i===0?'hero':i===count-1?'closing':i%2?'editorial':'detail',modelPolicy:'new',referenceIds:references.map(ref=>ref.id),protectedRegions:[]
   }))};
 }
 
@@ -26,7 +26,7 @@ async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
   await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:credits,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
   await page.route('**/api/assistant',r=>{
     const body=r.request().postDataJSON();plans.push(body);
-    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count,body.style)}});
+    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count,body.style,body.references)}});
   });
   await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:jobs.map(job=>({...job,artifact:null}))}}));
   await page.route('**/api/generations/carousel-card-*',r=>r.fulfill({json:{job:jobs.find(job=>r.request().url().endsWith(job.id))}}));
@@ -58,9 +58,82 @@ async function openCarousel(page:Page){
   await form.getByLabel('분야',{exact:true}).selectOption('dining');
   await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
   await form.getByLabel('서비스명',{exact:true}).fill('피자 이야기');
-  await form.getByLabel('원하는 광고 한 줄',{exact:true}).fill('친구 둘이 마지막 피자 한 조각을 두고 한 판 더 주문해요.');
+  await form.getByLabel('무엇을 소개할까요?',{exact:true}).fill('친구 둘이 마지막 피자 한 조각을 두고 한 판 더 주문해요.');
   return form;
 }
+
+test('three questions restore with business details and send every reference and the selected count to AI planning',async({page},testInfo)=>{
+  const {plans,submissions}=await carouselFixture(page);
+  await page.goto('/#carousel');
+  const form=page.locator('.consumer-create');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('health');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('hospital');
+  await form.getByRole('checkbox',{name:'위 내용을 확인했으며 광고 제작 시 반영하겠습니다.',exact:true}).check();
+  await form.getByRole('button',{name:'확인하고 진행',exact:true}).click();
+  const introduction=form.getByLabel('무엇을 소개할까요?',{exact:true});
+  const emphasis=form.getByLabel('무엇을 강조할까요?',{exact:true});
+  const action=form.getByLabel('보고 나서 무엇을 하게 할까요?',{exact:true});
+  await expect(form.getByLabel('원하는 광고 한 줄',{exact:true})).toHaveCount(0);
+  await expect(form.getByLabel('추가 요청',{exact:true})).toHaveCount(0);
+  await expect(introduction).toHaveAttribute('placeholder','예: OO성형외과의 리프팅 진료를 소개해주세요.');
+  await expect(emphasis).toHaveAttribute('placeholder','예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.');
+  await expect(action).toHaveAttribute('placeholder','예: 마지막에 홈페이지 상담 예약을 안내해주세요.');
+  await expect(introduction).toHaveAttribute('maxlength','2000');
+  await expect(emphasis).toHaveAttribute('maxlength','600');
+  await expect(action).toHaveAttribute('maxlength','400');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+  await expect(form.getByRole('alert')).toHaveText('소개할 내용을 입력해주세요.');
+  await expect(introduction).toBeFocused();expect(plans).toHaveLength(0);
+  await form.getByLabel('서비스명',{exact:true}).fill('리팅 진료 안내');
+  const questions={introduction:'리팅성형외과의 리프팅 진료를 신뢰감 있게 소개해주세요.',emphasis:'첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.',action:'마지막에는 홈페이지 상담 예약을 안내해주세요.'};
+  await introduction.fill(questions.introduction);await emphasis.fill(questions.emphasis);await action.fill(questions.action);
+  await form.locator('summary').filter({hasText:'회사 정보'}).click();
+  await form.getByLabel('회사명',{exact:true}).fill('리팅성형외과의원');
+  await form.getByLabel('연락처',{exact:true}).fill('02-1234-5678');
+  await form.getByLabel('이메일 주소',{exact:true}).fill('clinic@example.com');
+  await form.getByLabel('홈페이지',{exact:true}).fill('https://clinic.example.com/consult');
+  await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('8');
+  const images=await Promise.all(['#d9cdf5','#e9ecf2'].map(background=>sharp({create:{width:240,height:320,channels:4,background}}).png().toBuffer()));
+  await form.getByLabel('참조사진 추가').setInputFiles(images.map((buffer,i)=>({name:`source-${i+1}.png`,mimeType:'image/png',buffer})));
+  await expect(form.locator('.reference-photos img')).toHaveCount(2);
+  // Read back the actual persisted workspace before reloading the production screen.
+  await expect.poll(()=>page.evaluate(()=>new Promise<string>((resolve,reject)=>{
+    const request=indexedDB.open('aiadcast-workspace-drafts',1);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{const db=request.result,read=db.transaction('drafts').objectStore('drafts').getAll();read.onerror=()=>reject(read.error);read.onsuccess=()=>{resolve(read.result.find(value=>value.wizard?.project.carouselAction)?.wizard.project.carouselAction??'');db.close();};};
+  }))).toBe(questions.action);
+  await page.reload();
+  await expect(introduction).toHaveValue(questions.introduction);await expect(emphasis).toHaveValue(questions.emphasis);await expect(action).toHaveValue(questions.action);
+  await expect(form.getByRole('combobox',{name:'캐러셀 장수',exact:true})).toHaveValue('8');
+  await expect(form.locator('.reference-photos img')).toHaveCount(2);
+  const questionsArea=form.locator('.carousel-questions');
+  await questionsArea.screenshot({path:testInfo.outputPath('carousel-three-questions-ko.png')});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(8);
+  expect(plans).toHaveLength(1);expect(plans[0]).toMatchObject({planVersion:3,count:8,style:'auto'});
+  const brief=JSON.parse(plans[0].brief);
+  expect(brief.questions).toEqual(questions);
+  expect(brief.product).toBe('리팅 진료 안내');
+  expect(brief.advertiser).toMatchObject({kind:'service',field:{id:'health',label:'의료·바이오'},industry:{category:'hospital',detail:'병원·의원'}});
+  expect(brief.business).toEqual({company:{display:true,value:'리팅성형외과의원'},contact:{display:true,value:'02-1234-5678'},email:{display:true,value:'clinic@example.com'},website:{display:true,value:'https://clinic.example.com/consult'}});
+  expect(plans[0].references.map((ref:{id:string})=>ref.id)).toEqual(images.map(bytes=>createHash('sha256').update(bytes).digest('hex')));
+  expect(plans[0].references.every((ref:{image:string;purpose:string})=>ref.purpose==='subject'&&ref.image.startsWith('data:image/jpeg;base64,'))).toBe(true);
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole('button',{name:'취소',exact:true}).click();
+  // A changed business visibility choice and goal must create a fresh AI brief.
+  await form.locator('summary').filter({hasText:'회사 정보'}).click();
+  await form.getByRole('checkbox',{name:'이메일 주소 광고에 표시',exact:true}).uncheck();
+  await action.fill('마지막에는 전화 상담을 안내해주세요.');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(8);
+  expect(plans).toHaveLength(2);expect(plans[1].requestId).not.toBe(plans[0].requestId);
+  expect(JSON.parse(plans[1].brief).questions.action).toBe('마지막에는 전화 상담을 안내해주세요.');
+  expect(JSON.parse(plans[1].brief).business.email).toEqual({display:false});
+  expect(plans[1].brief).not.toContain('clinic@example.com');expect(submissions).toHaveLength(0);
+});
 
 for(const count of [2,3,4,5,7,9,10]){
   test(`approve, edit, generate and save a ${count}-card feed carousel at five credits per image`,async({page},testInfo)=>{
@@ -116,6 +189,15 @@ test('the accessible English carousel select keeps the standard-ad buttons and t
   await page.goto('/#create');
   await page.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
   const form=page.locator('.consumer-create'),counts=form.getByRole('combobox',{name:'Carousel card count',exact:true});
+  const introduction=form.getByRole('textbox',{name:'What would you like to introduce?',exact:true});
+  const emphasis=form.getByRole('textbox',{name:'What would you like to highlight?',exact:true});
+  const action=form.getByRole('textbox',{name:'What should viewers do next?',exact:true});
+  await introduction.fill('Introduce the supplied product.');
+  await emphasis.fill('Keep the original shape and label.');
+  await action.fill('Visit the supplied website.');
+  await expect(form.getByLabel('Your ad in one line',{exact:true})).toHaveCount(0);
+  await expect(form.getByLabel('Additional requests',{exact:true})).toHaveCount(0);
+  await form.locator('.carousel-questions').screenshot({path:testInfo.outputPath('carousel-three-questions-en.png')});
   await expect(counts).toHaveValue('4');
   await expect(counts.locator('option')).toHaveText(['2 cards','3 cards','4 cards','5 cards','6 cards','7 cards','8 cards','9 cards','10 cards']);
   await counts.selectOption('7');
@@ -124,12 +206,16 @@ test('the accessible English carousel select keeps the standard-ad buttons and t
   expect((await counts.boundingBox())?.height).toBeGreaterThanOrEqual(48);
   await form.locator('.carousel-count-section').screenshot({path:testInfo.outputPath('carousel-count-dropdown-en.png')});
   await form.getByRole('button',{name:'Standard ad',exact:true}).click();
+  await expect(introduction).toHaveCount(0);await expect(emphasis).toHaveCount(0);await expect(action).toHaveCount(0);
+  await expect(form.getByRole('textbox',{name:'Description',exact:true})).toHaveValue('Introduce the supplied product.');
+  await expect(form.getByRole('textbox',{name:'Additional requests',exact:true})).toHaveValue('Keep the original shape and label.');
   const standard=form.getByRole('group',{name:'Number of images',exact:true});
   await expect(counts).toHaveCount(0);
   await expect(standard.getByRole('button')).toHaveText(['1','2','4','6','8','10']);
   await expect(standard.getByRole('button',{name:'1',exact:true})).toHaveAttribute('aria-pressed','true');
   await standard.getByRole('button',{name:'6',exact:true}).click();
   await form.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await expect(action).toHaveValue('Visit the supplied website.');
   await expect(counts).toHaveValue('6');
   await form.getByRole('button',{name:'Standard ad',exact:true}).click();
   await standard.getByRole('button',{name:'1',exact:true}).click();
@@ -189,7 +275,7 @@ test('seasonal composition preserves edited supporting copy and final CTA in the
   const form=await openCarousel(page);
   await form.locator('summary').filter({hasText:'구성 방식 조정'}).click();
   await form.getByRole('combobox',{name:'캐러셀 구성',exact:true}).selectOption('seasonal');
-  await form.getByLabel('추가 요청',{exact:true}).fill('겨울 선물 분위기로, 같은 상품을 서로 다른 공간에서 보여주세요.');
+  await form.getByLabel('무엇을 강조할까요?',{exact:true}).fill('겨울 선물 분위기로, 같은 상품을 서로 다른 공간에서 보여주세요.');
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('textbox',{name:'짧은 설명',exact:true})).toHaveCount(4);
