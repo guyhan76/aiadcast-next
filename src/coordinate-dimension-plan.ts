@@ -43,11 +43,11 @@ export function withCoordinatePlacement(project:Project,evidence:unknown,review?
  if(!audited){
   const allowed=result.manualAllowed===true;
   const saved=review as ReturnType<typeof coordinateReview>|undefined;
-  const candidate=prior?.snapshot===freshManualPlacement(project).snapshot?prior:saved?.artifactHash===result.artifactHash?saved.placement:undefined;
+  const candidate=prior?.snapshot===freshManualPlacement(project).snapshot?prior:saved&&saved.artifactHash===result.artifactHash?saved.placement:undefined;
   if(allowed&&candidate?.operatorReview===true&&!candidate.landmarks)return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:candidate}};
   return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:{...freshManualPlacement(project),...(allowed?{operatorReview:true as const}:{})}}};
  }
- if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks&&JSON.stringify(prior.landmarks)===JSON.stringify(result.landmarks)){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
+ if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks&&JSON.stringify(prior.landmarks)===JSON.stringify(result.landmarks))return project;
  const saved=review as ReturnType<typeof coordinateReview>|undefined;
  if(saved?.kind==='coordinate'&&saved.artifactHash===result.artifactHash&&saved.placement?.confirmed&&saved.placement.clearBase&&JSON.stringify(saved.placement.landmarks)===JSON.stringify(result.landmarks)){
   manualPlan(project,saved.placement);return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:saved.placement}};
