@@ -225,10 +225,9 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
-   {submittingBusy&&submissionSlow&&<p className="help" role="status">{t('서버 접수를 확인 중입니다. 다시 누르지 마세요.','Checking server submission. Do not submit again.')}</p>}
    <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!active||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):carousel?t('캐러셀 구성 만들기','Plan carousel'):project.dimensionControl?t('기하 검증 이미지 만들기','Create geometry proof'):t('광고 생성','Generate ad')}</button></div>{!project.dimensionControl&&creditStatus?.wallet?.unlimited&&<p className="help submit-help">{t('관리자 테스트 · 차감 없음','Administrator test · no charge')}</p>}
   </form>
-  {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
+  {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
    {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current)}/>}
   </BatchConfirmation>}
  </div>;
