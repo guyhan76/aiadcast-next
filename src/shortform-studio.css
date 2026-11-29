@@ -66,3 +66,6 @@
 .shortform-result-actions button{min-width:0;min-height:48px;padding:10px 8px;word-break:keep-all;}
 .shortform-result-actions button:first-child{background:#171717;color:#fff;border-color:#171717;}
 @media(max-width:360px){.shortform-heading{flex-wrap:wrap;}.shortform-sources>li{grid-template-columns:68px minmax(0,1fr);gap:9px;padding:12px 9px;}.shortform-source-image{width:68px;height:96px;}.shortform-studio .shortform-source-actions button{padding-inline:6px;}.shortform-source-actions button svg{display:none;}.shortform-choice button{font-size:14px;}.shortform-layout button{font-size:14px;}}
+
+/* A 4:5 feed ad must not appear as a tall 9:16 download preview. */
+.shortform-studio[data-format="4:5"] .shortform-result>video{aspect-ratio:4/5;}

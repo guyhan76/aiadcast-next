@@ -29,6 +29,9 @@ test('keeps complete approved copy when there are fewer scenes than key messages
 test('feed cards share explicit 4:5 geometry and preserve source-only copy without changing legacy defaults',()=>{
   assert.deepEqual(shortformOutputSize(),{width:720,height:1280,fps:24});
   assert.deepEqual(shortformOutputSize('4:5'),{width:720,height:900,fps:24});
+  assert.deepEqual(shortformOutputSize('1:1'),{width:720,height:720,fps:24});
+  assert.deepEqual(shortformMediaRect('immersive','1:1'),{x:0,y:0,width:720,height:720});
+  assert.equal(shortformIssue({...draft(),format:'1:1'}),undefined);
   assert.deepEqual(shortformMediaRect('poster'),{x:40,y:236,width:640,height:600});
   assert.deepEqual(shortformMediaRect('sequence'),{x:0,y:160,width:720,height:760});
   assert.deepEqual(shortformMediaRect('editorial','4:5'),{x:336,y:0,width:384,height:900});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {IDBFactory,IDBDatabase} from 'fake-indexeddb';
 import ts from 'typescript-compiler';
-import {createMixedCarouselDraft,createMixedCard,addMixedSources,replaceMixedSource,mixedCarouselFromImages,mixedCardDraft,mixedCardIssue,mixedCarouselIssue,applyMixedCarouselPlan,validMixedCarouselDraft} from '../src/mixed-carousel.ts';
+import {createMixedCarouselDraft,createMixedCard,addMixedSources,replaceMixedSource,mixedCarouselFromImages,mixedCardDraft,mixedCardIssue,mixedCarouselIssue,mixedCarouselOutputFormat,applyMixedCarouselPlan,validMixedCarouselDraft} from '../src/mixed-carousel.ts';
 import {carouselRecipeIds} from '../src/story-carousel.ts';
 
 const source=(kind='image',overrides={})=>({id:crypto.randomUUID(),name:kind+'.'+(kind==='image'?'png':'mp4'),kind,file:new File(['original-'+kind],kind+'.'+(kind==='image'?'png':'mp4'),{type:kind==='image'?'image/png':'video/mp4'}),width:720,height:900,start:0,duration:kind==='image'?4:2,...(kind==='video'?{mediaDuration:4}:{}),...overrides});
@@ -61,6 +61,24 @@ test('only the final card receives an explicit CTA and video trims remain bounde
   assert.match(mixedCarouselIssue({...draft,ctaUrl:'javascript:alert(1)'}),/연결 주소/);
   assert.match(mixedCardIssue({...draft,cards:[draft.cards[0],{...draft.cards[1],source:source('video',{mediaDuration:60})}]},1),/1분 미만/);
   assert.match(mixedCardIssue({...draft,cards:[draft.cards[0],{...draft.cards[1],source:source('video',{start:3,duration:2})}]},1),/재생할 구간/);
+});
+
+test('recommended carousel format follows actual video presence and publishing purpose',()=>{
+  const images=addMixedSources(createMixedCarouselDraft(),[source(),source()]);
+  assert.equal(mixedCarouselOutputFormat(images),'4:5');
+  assert.equal(mixedCarouselOutputFormat({...images,postingMode:'ads'}),'4:5');
+  assert.equal(mixedCardDraft({...images,postingMode:'ads'},0).format,'4:5');
+  const video={...filled(),postingMode:'ads'};
+  assert.equal(mixedCarouselOutputFormat(video),'1:1');
+  assert.equal(mixedCardDraft(video,0).format,'1:1');
+  assert.equal(mixedCardDraft(video,1).format,'1:1');
+  assert.equal(mixedCarouselOutputFormat({...video,postingMode:'post'}),'4:5');
+  const noVideo=replaceMixedSource(video,video.cards[1].id,source());
+  assert.equal(mixedCarouselOutputFormat(noVideo),'4:5');
+  assert.equal(mixedCarouselOutputFormat({...video,postingMode:undefined}),'4:5');
+  assert.equal(validMixedCarouselDraft({...video,postingMode:'untrusted'}),false);
+  assert.match(mixedCarouselIssue({...video,postingMode:'untrusted'}),/게시 목적/);
+  assert.equal(validMixedCarouselDraft({...video,postingMode:undefined}),true);
 });
 
 globalThis.indexedDB=new IDBFactory();globalThis.window=new EventTarget();globalThis.mixedOwner='account-a';

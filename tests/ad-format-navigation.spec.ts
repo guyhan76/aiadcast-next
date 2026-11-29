@@ -35,16 +35,18 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await expect(page.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
-test('UGC and product/service shortcuts enter the AI video editor with a return path',async({page})=>{
-  await protectedScreen(page,mockSession('video-preset-shortcuts'));
+test('Reels and Shorts show only two layouts while retaining AI video generation',async({page})=>{
+  await protectedScreen(page,mockSession('two-simple-reels-layouts'));
   await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
   await page.goto('/#shortform');
   const modes=page.getByRole('group',{name:'숏폼 광고 유형',exact:true});
-  await expect(modes.getByRole('button')).toHaveCount(4);
-  await modes.getByRole('button',{name:'UGC 숏폼',exact:true}).click();
+  await expect(modes.getByRole('button')).toHaveCount(2);
+  await expect(modes.getByRole('button',{name:'원페이지 릴스',exact:true})).toHaveAttribute('aria-pressed','true');
+  await modes.getByRole('button',{name:'장면 전환형 숏폼',exact:true}).click();
+  await expect(modes.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');
+  await modes.getByRole('button',{name:'원페이지 릴스',exact:true}).click();
+  await expect(modes.getByRole('button',{name:'원페이지 릴스',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'AI로 새 움직임 만들기',exact:true}).click();
   await expect(page).toHaveURL(/#video$/);
   await expect(page.getByRole('link',{name:'릴스·숏츠로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
-  await page.goto('/#shortform');
-  await modes.getByRole('button',{name:'상품·서비스 소개',exact:true}).click();
-  await expect(page).toHaveURL(/#video$/);
 });

@@ -112,3 +112,17 @@ for(const language of ['ko','en'])test(`home keeps empty and failed reads distin
 test('signed-out home does not expose workspace or trigger creation',async({page})=>{
  const writes:string[]=[];await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','en'));await page.route('**/api/**',r=>{if(r.request().method()!=='GET')writes.push(r.request().url());return r.fulfill({json:{google:{enabled:true}}});});await page.goto('/#home');await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeEnabled();await expect(page.locator('.create-page')).toHaveCount(0);expect(writes).toEqual([]);
 });
+
+test('a new feed image is recommended at 4:5 but an existing customer ratio remains selected',async({page})=>{
+  await protectedScreen(page,mockSession('feed-default-ratio'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  await page.goto('/#create');
+  const ratio=page.getByRole('combobox',{name:'출력 비율',exact:true});
+  await expect(ratio).toHaveValue('4:5');
+  await ratio.selectOption('1:1');
+  await expect(ratio).toHaveValue('1:1');
+  await page.reload();
+  await expect(ratio).toHaveValue('1:1');
+  await page.getByRole('button',{name:'새 광고',exact:true}).click();
+  await expect(ratio).toHaveValue('4:5');
+});

@@ -200,7 +200,7 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
     const input=mixedCardDraft(draft,selectedIndex),style=draft.style==='auto'?draft.resolvedStyle:draft.style;
     onAi({...input,title:card.title||draft.brief.split('\n')[0].slice(0,80),highlights:[card.body,card.sceneNote&&`장면 연출: ${card.sceneNote}`,card.motionNote&&`움직임 요청: ${card.motionNote}`].filter(Boolean).join('\n')},card.id,style==='service'||style==='expert'?'service':'product');
   }
-  return <div className="mc-studio">
+  return <div className="mc-studio" data-format={outputFormat}>
     <header className="mc-heading"><div><h1>{t('사진·영상 캐러셀 만들기','Create a mixed-media carousel')}</h1><p>{t('원본 사진과 짧은 영상을 한 게시물 순서로 구성하세요.','Arrange original photos and short videos into one ordered post.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새 구성','Start new')}</button></header>
     {busy&&<div className="mc-progress" role="status"><p>{cancelling?t('취소 중…','Cancelling…'):progress}</p><button type="button" disabled={cancelling} onClick={cancel}>{t('취소','Cancel')}</button></div>}
     <fieldset className="mc-fields" disabled={busy}>
