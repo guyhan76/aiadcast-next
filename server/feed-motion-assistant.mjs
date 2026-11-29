@@ -9,7 +9,7 @@ export function normalizeFeedMotionRequest(body){
     if(!s||!['image','video'].includes(s.kind)||![s.width,s.height].every(v=>Number.isInteger(v)&&v>0&&v<=8192)||s.width*s.height>30000000||!Array.isArray(s.previews)||s.previews.length!==(s.kind==='image'?1:2)||!s.previews.every(jpeg)||(s.kind==='video'&&(!Number.isFinite(s.mediaDuration)||s.mediaDuration<1||s.mediaDuration>=60)))bad();
     return {kind:s.kind,width:s.width,height:s.height,...(s.kind==='video'?{mediaDuration:s.mediaDuration}:{}),previews:s.previews};
   });
-  return {kind:'feed-motion-plan',requestId,targetLocale,feedKind,title,points,request,hasLogo,buttonLabels,sources:safe};
+  return {kind:'feed-motion-plan',requestId,targetLocale,feedKind,title,points,request,hasLogo,sources:safe};
 }
 export function feedMotionPayload(request){
   const metadata={language:request.targetLocale,industry:request.feedKind,title:request.title,points:request.points,artDirection:request.request,hasLogo:request.hasLogo,sources:request.sources.map(({previews,...s},index)=>({...s,index}))};
