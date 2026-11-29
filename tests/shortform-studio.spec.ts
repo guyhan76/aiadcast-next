@@ -241,3 +241,62 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
   }finally{release();await page.unroute('**/api/shortform/render',delayed);}
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
 });
+
+test('feed motion AI plan uses originals, logo, five points without CTA controls in real 4:5 export',async({page})=>{
+  await protectedScreen(page,mockSession('feed-motion-ai-fixture'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  await page.route('**/api/shortform/capability',route=>route.fulfill({json:{available:true}}));
+  await page.route('**/api/shortform/render',async route=>{
+    const response=await route.fetch({url:bridgeOrigin+'/render',timeout:70_000});
+    try{await route.fulfill({response});}finally{await response.dispose();}
+  });
+  const requests:any[]=[];
+  await page.route('**/api/assistant',route=>{
+    const body=route.request().postDataJSON();requests.push(body);
+    return route.fulfill({json:{kind:'feed-motion-plan',requestId:body.requestId,plan:{layout:'poster',scenes:[
+      {sourceIndex:1,motion:'still',seconds:2,points:[0,2]},
+      {sourceIndex:0,motion:'zoom',seconds:2,points:[1,3,4]}
+    ]}}});
+  });
+  await page.goto('/#feed-motion');
+  await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'AI로 새 움직임 만들기',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('group',{name:'사진 움직임',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveAttribute('placeholder',/수분 크림/);
+  await page.getByRole('button',{name:'서비스',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'핵심 포인트 1',exact:true})).toHaveAttribute('placeholder',/상담 안내/);
+  await page.getByRole('button',{name:'상품',exact:true}).click();
+  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles([photo,clip]);
+  await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
+  const logo=await sharp({create:{width:120,height:40,channels:3,background:'#27832a'}}).png().toBuffer();
+  await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles({name:'brand.png',mimeType:'image/png',buffer:logo});
+  await expect(page.getByRole('img',{name:'첨부한 회사 로고',exact:true})).toBeVisible();
+  await page.getByRole('textbox',{name:'광고 제목',exact:true}).fill('데일리 보습 크림');
+  for(const [index,value] of ['보습 케어','산뜻한 사용감','50mL','구매 혜택','공식몰 안내'].entries())await page.getByRole('textbox',{name:'핵심 포인트 '+(index+1),exact:true}).fill(value);
+  await expect(page.locator('.shortform-fields > .shortform-section')).toHaveCount(3);
+  await expect(page.getByRole('button',{name:/연결 추가|버튼 추가|게시 플랫폼 연결|영상에 문구 표시/})).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:/연결 주소|버튼 문구/})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:/연결 정보|연결 버튼|버튼 만들기/})).toHaveCount(0);
+  await page.getByRole('button',{name:'AI 광고 구성',exact:true}).click();
+  await expect(page.getByText('AI 구성 완료 · 미리보기 확인',{exact:true})).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].points).toEqual(['보습 케어','산뜻한 사용감','50mL','구매 혜택','공식몰 안내']);
+  expect(requests[0].hasLogo).toBe(true);expect(requests[0]).not.toHaveProperty('buttonLabels');
+  expect(requests[0].sources.map((s:any)=>s.previews.length)).toEqual([1,2]);
+  expect(JSON.stringify(requests[0])).not.toContain('https://example.com');
+  await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'MP4 만들기',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'완성한 피드 모션 광고',exact:true})).toBeVisible({timeout:70_000});
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({format:'4:5',layout:'poster',motion:'still'});
+  expect(bodies[0].sources.map((s:any)=>({kind:s.kind,motion:s.motion,duration:s.duration}))).toEqual([{kind:'video',motion:'still',duration:2},{kind:'image',motion:'zoom',duration:2}]);
+  const overlay=await sharp(Buffer.from(bodies[0].overlays[0].split(',')[1],'base64')).raw().toBuffer({resolveWithObject:true});
+  expect(overlay.info.width).toBe(720);expect(overlay.info.height).toBe(900);
+  const pixel=(30*720+50)*overlay.info.channels;
+  expect(overlay.data[pixel+1]).toBeGreaterThan(100);
+  expect(overlay.info.channels).toBe(4);
+  expect(overlay.data[(770*720+650)*4+3]).toBe(0); // no painted CTA at former button position
+  await page.getByRole('textbox',{name:'광고 제목',exact:true}).fill('변경한 제목');
+  await expect(page.getByRole('button',{name:'AI 광고 구성',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'완성한 피드 모션 광고',exact:true})).toHaveCount(0);
+});

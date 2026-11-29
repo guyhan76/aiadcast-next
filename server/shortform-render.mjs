@@ -100,7 +100,8 @@ export function validateShortformRequest(body){
   if(!Array.isArray(body.sources)||body.sources.length<1||body.sources.length>8||!Array.isArray(body.overlays)||body.overlays.length!==body.sources.length)invalid();
   let totalBytes=0,totalDuration=0;
   const validatedSources=body.sources.map(source=>{
-    if(!keysWithin(source,['kind','dataUrl','start','duration'])||!['image','video'].includes(source.kind)||!Number.isFinite(source.start)||source.start<0||!Number.isFinite(source.duration)||source.duration<1||source.duration>30)invalid();
+    if(!keysWithin(source,['kind','dataUrl','start','duration','motion'])||!['image','video'].includes(source.kind)||!Number.isFinite(source.start)||source.start<0||!Number.isFinite(source.duration)||source.duration<1||source.duration>30)invalid();
+    if(source.motion!==undefined&&(!['still','zoom','pan'].includes(source.motion)||(source.kind==='video'&&source.motion!=='still')))invalid();
     if(source.kind==='image'&&source.start!==0)invalid();
     if(source.kind==='video'&&(source.start>=60||source.start+source.duration>60.05))invalid();
     totalDuration+=source.duration;
@@ -108,7 +109,7 @@ export function validateShortformRequest(body){
     totalBytes+=decoded.bytes.length;
     if(totalBytes>40*MiB)fail('SHORTFORM_TOO_LARGE',413);
     const encoding=source.kind==='image'?imageKind(decoded.bytes):videoDemuxer(decoded.bytes,decoded.mime);
-    return {kind:source.kind,start:source.start,duration:source.duration,...decoded,encoding};
+    return {kind:source.kind,start:source.start,duration:source.duration,...(source.motion?{motion:source.motion}:{}),...decoded,encoding};
   });
   if(totalDuration>60+1e-8)invalid();
   const frameCounts=shortformFrameCounts(validatedSources.map(source=>source.duration));
@@ -189,7 +190,7 @@ const encodingArgs=['-c:v','libx264','-preset','veryfast','-crf','21','-maxrate'
 
 function segmentGraph(source,plan){
   const region=mediaRegion(plan),size=shortformOutputSize(plan.format),frames=source.frames,duration=frames/FPS;
-  const photo=source.kind==='image',pan=photo&&plan.motion==='pan',zoom=photo&&plan.motion==='zoom';
+  const motion=source.motion??plan.motion,photo=source.kind==='image',pan=photo&&motion==='pan',zoom=photo&&motion==='zoom';
   const motionScale=zoom?`(0.92+0.08*min(n/${frames-1},1))`:pan?'0.9':'1';
   const aspect='if(gt(sar,0),sar,1)';
   const fit=`min(${region.w}/(iw*${aspect}),${region.h}/ih)*${motionScale}`;

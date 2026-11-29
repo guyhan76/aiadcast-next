@@ -10,7 +10,7 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
   await expect(page.getByText('피드 광고 · 4:5 · 한 화면 모션',{exact:true})).toBeVisible();
   await expect(page.getByRole('group',{name:'숏폼 광고 유형',exact:true})).toHaveCount(0);
-  await page.getByRole('textbox',{name:'제목',exact:true}).fill('피드 전용 보습 크림');
+  await page.getByRole('textbox',{name:'광고 제목',exact:true}).fill('피드 전용 보습 크림');
   const photo=await sharp({create:{width:320,height:240,channels:3,background:'#619ea1'}}).png().toBuffer();
   await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles({name:'cosmetic.png',mimeType:'image/png',buffer:photo});
   const canvas=page.getByRole('img',{name:'피드 모션 미리보기',exact:true});
@@ -25,10 +25,10 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await page.getByRole('button',{name:'장면 전환형 숏폼',exact:true}).click();
   await expect(page.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.goto('/#feed-motion');
-  await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
+  await expect(page.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('cosmetic.png');
   await page.reload();
-  await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
+  await expect(page.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
   await page.goto('/#shortform');
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('릴스 전용 구성');

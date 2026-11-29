@@ -69,3 +69,14 @@
 
 /* A 4:5 feed ad must not appear as a tall 9:16 download preview. */
 .shortform-studio[data-format="4:5"] .shortform-result>video{aspect-ratio:4/5;}
+
+/* Feed motion: independent input fields and brand asset, not a technical editor. */
+.feed-kind{grid-template-columns:repeat(2,minmax(0,1fr));}
+.feed-kind button{min-height:48px;}
+.feed-logo-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.feed-logo-row img{width:84px;height:52px;object-fit:contain;border:1px solid #dedede;border-radius:8px;background:#fff;}
+.feed-points{gap:12px;}
+.feed-points>.shortform-help{margin:0;font-weight:400;}
+.feed-point{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:center;}
+.feed-point>span{color:#666;text-align:center;font-size:14px;font-weight:600;}
+.feed-point textarea{min-height:58px;resize:vertical;}
