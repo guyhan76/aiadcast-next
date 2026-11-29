@@ -70,11 +70,11 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
   const feed=variant==='feed'&&!!draft.feedKind;
   const renderDraft=useMemo(()=>feed?feedRenderDraft(draft):draft,[draft,feed]);
   const savedPlan=feed?currentFeedMotionPlan(draft):undefined;
-  const duration=shortformDuration(renderDraft),issue=shortformIssue(feed?{...renderDraft,cta:draft.cta}:draft);
+  const duration=shortformDuration(renderDraft),issue=shortformIssue(renderDraft);
   const pointFields=draft.highlights.split(/\r?\n/);
   const cosmetic=draft.feedKind!=='service';
   const pointExamples=cosmetic?[t('예: 수분 보습 케어','e.g. Daily moisturizing care'),t('예: 산뜻한 사용감','e.g. Fresh texture'),t('예: 제품 용량 50mL','e.g. 50 mL size'),t('예: 구매 혜택 안내','e.g. Purchase benefits'),t('예: 공식몰에서 확인','e.g. Visit our official store')]:[t('예: 1:1 상담 안내','e.g. Individual consultation'),t('예: 진료 과정 안내','e.g. Treatment process'),t('예: 의료진 소개','e.g. Meet the medical team'),t('예: 진료 시간 및 위치','e.g. Hours and location'),t('예: 상담 예약 안내','e.g. How to book')];
-  const validLinks=draft.cta.flatMap((button,index)=>{const url=normalizeShortformUrl(button.url);return url&&button.label.trim()?[{...button,url,index}]:[];});
+  const validLinks=(feed?[]:draft.cta).flatMap((button,index)=>{const url=normalizeShortformUrl(button.url);return url&&button.label.trim()?[{...button,url,index}]:[];});
   function problemText(value:string){const message=/^[A-Z][A-Z0-9_]+$/.test(value)?shortformError(new Error(value)):value;return t(message,englishProblems[message]??'Check your files, timing, text and links, then retry.');}
 
   useEffect(()=>{
@@ -148,7 +148,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
   }
   async function planFeed(){
     if(task.current)return;
-    const snapshot=latest.current,problem=shortformIssue({...feedRenderDraft(snapshot),cta:snapshot.cta});
+    const snapshot=latest.current,problem=shortformIssue(feedRenderDraft(snapshot));
     if(problem){setError(problemText(problem));return;}
     const controller=start('planning');if(!controller)return;setPlanFailed(false);
     try{
@@ -163,7 +163,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
   }
   async function makeVideo(){
     if(task.current)return;
-    const snapshot=latest.current,prepared=feed?feedRenderDraft(snapshot):snapshot,problem=shortformIssue(feed?{...prepared,cta:snapshot.cta}:prepared);
+    const snapshot=latest.current,prepared=feed?feedRenderDraft(snapshot):snapshot,problem=shortformIssue(prepared);
     if(feed&&!currentFeedMotionPlan(snapshot))return;
     if(problem){setError(problemText(problem));return;}
     if(!capability?.available){setError(capability?.reason?problemText(capability.reason):t('MP4 제작 준비 상태를 확인해주세요.','Check MP4 availability before continuing.'));return;}
@@ -245,26 +245,21 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
         {!feed&&onAi&&<button type="button" className="shortform-ai" onClick={()=>{if(!task.current)onAi(latest.current);}}><Sparkles size={18} aria-hidden="true"/>{t('AI로 새 움직임 만들기','Create new motion with AI')}</button>}
         {!feed&&onAi&&<p className="shortform-help">{t('AI 영상 제작 화면에서 요청과 크레딧을 확인합니다.','Review your request and credits in AI video creation.')}</p>}
       </section>
-      <section className="shortform-section" aria-labelledby={id+'-cta'}>
-        <h2 id={id+'-cta'}><span>4</span>{feed?t('연결 정보','Link information'):t('연결 버튼','Link buttons')}<small>{t('선택','Optional')}</small></h2>
-        {feed&&<><div className="shortform-choice feed-kind" role="group" aria-label={t('연결 표시 방식','Link display mode')}>
-          <button type="button" aria-pressed={draft.feedCtaStyle!=='graphic'} onClick={()=>edit({feedCtaStyle:'platform'})}>{t('게시 플랫폼 연결','Platform links')}</button>
-          <button type="button" aria-pressed={draft.feedCtaStyle==='graphic'} onClick={()=>edit({feedCtaStyle:'graphic'})}>{t('영상에 문구 표시','Show in video')}</button>
-        </div><p className="shortform-help">{t('유료 광고의 클릭 버튼은 게시 플랫폼에서 설정합니다. 일반 게시물은 프로필 링크를 이용하세요.','Set clickable buttons in the ad platform. For ordinary posts, use profile links.')}</p></>}
+      {!feed&&<section className="shortform-section" aria-labelledby={id+'-cta'}>
+        <h2 id={id+'-cta'}><span>4</span>{t('연결 버튼','Link buttons')}<small>{t('선택','Optional')}</small></h2>
         <div className="shortform-cta-list">{draft.cta.map((button,index)=>{const validUrl=normalizeShortformUrl(button.url);return <div className="shortform-cta" key={index}>
           <div className="shortform-cta-heading"><strong>{t(`버튼 ${index+1}`,`Button ${index+1}`)}</strong><button type="button" aria-label={t(`버튼 ${index+1} 삭제`,`Remove button ${index+1}`)} onClick={()=>edit({cta:draft.cta.filter((_,i)=>i!==index)})}><X size={18} aria-hidden="true"/>{t('삭제','Remove')}</button></div>
-          <label className="shortform-field">{t('버튼 문구','Button text')}<input aria-label={t(`버튼 ${index+1} 문구`,`Button ${index+1} text`)} maxLength={24} value={button.label} placeholder={feed?(cosmetic?t('예: 구매하기','e.g. Shop now'):t('예: 상담 예약','e.g. Book a consultation')):t('예: 상품 보기','For example: View product')} onChange={e=>edit({cta:draft.cta.map((cta,i)=>i===index?{...cta,label:e.target.value}:cta)})}/></label>
+          <label className="shortform-field">{t('버튼 문구','Button text')}<input aria-label={t(`버튼 ${index+1} 문구`,`Button ${index+1} text`)} maxLength={24} value={button.label} placeholder={t('예: 상품 보기','For example: View product')} onChange={e=>edit({cta:draft.cta.map((cta,i)=>i===index?{...cta,label:e.target.value}:cta)})}/></label>
           <label className="shortform-field">{t('연결 주소','Destination URL')}<input aria-label={t(`버튼 ${index+1} 연결 주소`,`Button ${index+1} destination URL`)} type="url" inputMode="url" maxLength={2048} autoCapitalize="none" spellCheck={false} value={button.url} placeholder="https://example.com" aria-invalid={!!button.url&&!validUrl} onChange={e=>edit({cta:draft.cta.map((cta,i)=>i===index?{...cta,url:e.target.value}:cta)})} onBlur={()=>{if(validUrl&&validUrl!==button.url)edit({cta:draft.cta.map((cta,i)=>i===index?{...cta,url:validUrl}:cta)});}}/></label>
           {!!button.url&&!validUrl&&<p className="shortform-inline-error">{t('http:// 또는 https://로 시작하는 올바른 주소를 입력해주세요.','Enter a valid address beginning with http:// or https://.')}</p>}
         </div>;})}</div>
-        {draft.cta.length<2&&<button type="button" className="shortform-add-button" onClick={()=>edit({cta:[...draft.cta,{label:'',url:''}]})}><Plus size={18} aria-hidden="true"/>{feed?t(draft.cta.length?'두 번째 연결 추가':'연결 추가',draft.cta.length?'Add second link':'Add link'):t('버튼 추가','Add button')}</button>}
-        <p className="shortform-help">{feed?t('최대 2개. 영상에 표시된 버튼은 클릭되지 않습니다.','Up to two links. Buttons drawn in the video are not clickable.'):t('영상 속 버튼은 클릭되지 않습니다. 게시 서비스의 광고 버튼이나 홈페이지에 연결 주소를 설정하세요.','Buttons inside a video are not clickable. Set their URLs on the publishing service’s ad buttons or your website.')}</p>
-      </section>
+        {draft.cta.length<2&&<button type="button" className="shortform-add-button" onClick={()=>edit({cta:[...draft.cta,{label:'',url:''}]})}><Plus size={18} aria-hidden="true"/>{t('버튼 추가','Add button')}</button>}
+        <p className="shortform-help">{t('영상 속 버튼은 클릭되지 않습니다. 게시 서비스의 광고 버튼이나 홈페이지에 연결 주소를 설정하세요.','Buttons inside a video are not clickable. Set their URLs on the publishing service’s ad buttons or your website.')}</p>
+      </section>}
     </fieldset>
     <section className="shortform-review" aria-labelledby={id+'-preview'}><h2 id={id+'-preview'}>{t('미리보기','Preview')}</h2>
       {feed&&draft.sources.length>0&&<p className="shortform-help" role="status">{savedPlan?.origin==='ai'?t('AI 구성 완료 · 미리보기 확인','AI plan ready · Review preview'):savedPlan?.origin==='local'?t('기본 구성 · AI 미사용','Basic composition · No AI used'):t('기본 미리보기 · AI 구성 전','Basic preview · Before AI planning')}</p>}
       {draft.sources.length?<ShortformPreview draft={renderDraft} variant={variant}/>:<div className="shortform-preview-empty"><ImagePlus size={32} aria-hidden="true"/><p>{t('사진·영상을 첨부하면 여기서 확인할 수 있습니다.','Add photos or videos to see a preview here.')}</p></div>}
-      {feed&&validLinks.length>0&&<p className="shortform-help">{t('아래 링크는 앱에서만 클릭하여 확인할 수 있습니다.','The links below can be opened for testing in this app only.')}</p>}
       {validLinks.length>0&&<div className="shortform-link-preview" aria-label={t('연결 주소 미리보기','Destination preview')}>{validLinks.map(button=><a key={button.index} href={button.url} target="_blank" rel="noopener noreferrer">{button.label}</a>)}</div>}
     </section>
     {error&&<p className="shortform-error" role="alert">{error}</p>}
