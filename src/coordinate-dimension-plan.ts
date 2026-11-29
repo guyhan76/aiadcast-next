@@ -1,6 +1,7 @@
 import type {Project} from './model.ts';
 import {dimensionAxes} from './product.ts';
 import {freshManualPlacement,manualPlan,type ManualDimensionPlacement} from './manual-dimensions.ts';
+import {matchesIndependentAxes} from './dimension-axis-binding.mjs';
 import {validLandmarks,landmarkCrop,safeInset} from './dimension-landmarks.mjs';
 export function proposeDimensionPlacement(project:Project,landmarks:unknown):ManualDimensionPlacement{
  const axes=dimensionAxes(project.productProfile);
@@ -24,7 +25,7 @@ export function coordinatePreview(project:Project):Project {
  if(!project.dimensionAnnotation?.coordinate||!m||m.confirmed)return project;
  return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:{...m,confirmed:true}}};
 }
-export type CoordinateDimensionEvidence={version:1;artifactHash:string;landmarks:unknown};
+export type CoordinateDimensionEvidence={version:1;artifactHash:string;landmarks:unknown;axisAudit:unknown};
 export function coordinateReview(project:Project){
  if(!project.dimensionAnnotation?.coordinate)return undefined;
  const m=project.dimensionAnnotation.manual;if(!m?.confirmed||!m.clearBase||!project.generated?.asset)throw Error('DIMENSION_PLACEMENT_REVIEW_REQUIRED');
@@ -35,6 +36,7 @@ export function withCoordinatePlacement(project:Project,evidence:unknown,review?
  if(!project.dimensionAnnotation?.coordinate||project.dimensionAnnotation.mode==='none')return project;
  const result=evidence as CoordinateDimensionEvidence|undefined;
  if(result?.version!==1||result.artifactHash!==project.generated?.asset.sha256)throw Error('INVALID_DIMENSION_EVIDENCE');
+ if(!validLandmarks(result.landmarks,dimensionAxes(project.productProfile))||!matchesIndependentAxes(result.landmarks.edges,result.axisAudit,project.productProfile.specType))throw Error('DIMENSION_AXIS_AUDIT_FAILED');
  const prior=project.dimensionAnnotation.manual;
  if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks&&JSON.stringify(prior.landmarks)===JSON.stringify(result.landmarks)){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
  const saved=review as ReturnType<typeof coordinateReview>|undefined;
