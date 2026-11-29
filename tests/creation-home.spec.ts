@@ -36,7 +36,7 @@ for(const language of ['ko','en'] as const){
     await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
    }
    if(index===2){
-    await expect(page.getByRole('group',{name:language==='ko'?'숏폼 광고 유형':'Short-form ad type',exact:true}).getByRole('button')).toHaveCount(4);
+    await expect(page.getByRole('group',{name:language==='ko'?'숏폼 광고 유형':'Short-form ad type',exact:true}).getByRole('button')).toHaveCount(2);
    }
    if(index===1){
     const modes=page.getByRole('navigation',{name:language==='ko'?'캐러셀 제작 방식':'Carousel creation mode',exact:true});
