@@ -1,9 +1,9 @@
 .shortform-studio{width:100%;max-width:680px;margin:auto;color:#171717;}
-.shortform-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:22px;}
-.shortform-heading h1{font-size:26px;line-height:1.35;letter-spacing:-.5px;}
-.shortform-heading p{margin:10px 0 0;font-size:15px;line-height:1.65;color:#666;word-break:keep-all;}
+.shortform-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 12px;margin-bottom:22px;}
+.shortform-heading h1{min-width:0;margin:0;font-size:clamp(20px,5.5vw,26px);line-height:1.4;letter-spacing:-.5px;word-break:keep-all;overflow-wrap:anywhere;}
+.shortform-heading p{grid-column:1/-1;margin:0;font-size:15px;line-height:1.65;color:#666;word-break:keep-all;overflow-wrap:anywhere;}
 .shortform-studio button,.shortform-link-preview a{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:10px 14px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;color:#171717;font:inherit;line-height:1.4;}
-.shortform-heading>button{flex-shrink:0;padding:9px 12px;font-size:14px;}
+.shortform-studio .shortform-heading>button{min-height:44px;justify-self:end;padding:9px 12px;font-size:14px;white-space:nowrap;}
 .shortform-fields{min-width:0;margin:0;padding:0;border:0;}
 .shortform-choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
 .shortform-choice button{min-width:0;padding:10px 7px;font-size:15px;word-break:keep-all;}
@@ -65,7 +65,7 @@
 .shortform-result-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px;}
 .shortform-result-actions button{min-width:0;min-height:48px;padding:10px 8px;word-break:keep-all;}
 .shortform-result-actions button:first-child{background:#171717;color:#fff;border-color:#171717;}
-@media(max-width:360px){.shortform-heading{flex-wrap:wrap;}.shortform-sources>li{grid-template-columns:68px minmax(0,1fr);gap:9px;padding:12px 9px;}.shortform-source-image{width:68px;height:96px;}.shortform-studio .shortform-source-actions button{padding-inline:6px;}.shortform-source-actions button svg{display:none;}.shortform-choice button{font-size:14px;}.shortform-layout button{font-size:14px;}}
+@media(max-width:360px){.shortform-heading{column-gap:8px;}.shortform-sources>li{grid-template-columns:68px minmax(0,1fr);gap:9px;padding:12px 9px;}.shortform-source-image{width:68px;height:96px;}.shortform-studio .shortform-source-actions button{padding-inline:6px;}.shortform-source-actions button svg{display:none;}.shortform-choice button{font-size:14px;}.shortform-layout button{font-size:14px;}}
 
 /* A 4:5 feed ad must not appear as a tall 9:16 download preview. */
 .shortform-studio[data-format="4:5"] .shortform-result>video{aspect-ratio:4/5;}
