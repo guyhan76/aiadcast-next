@@ -5,6 +5,7 @@ import {OpenMixedCarousel,type CarouselImageImport} from './MixedCarouselAction'
 import type {ShortformDraft} from './shortform';
 import {carouselCount} from './story-carousel';
 import {videoDraft} from './VideoDurationEditor';
+import type {VideoStyle} from './video-style';
 import {OpenVideoDraft} from './VideoDraftAction';
 import './creation-home.css';
 import homeImageCover from './assets/home-lipstick-palette.jpg';
@@ -50,13 +51,13 @@ import {deleteProjects,projects,saveProject,saveProjectSet} from './storage';
 import './studio.css';
 import './premium.css';
 import './campaign-cover.css';
-type Page='shortform'|'carousel'|'carousel-media'|'video'|'portfolio'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
+type Page='feed-motion'|'shortform'|'carousel'|'carousel-media'|'video'|'portfolio'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
 const navigation=[['home','홈',House],['projects','내 프로젝트',FolderOpen],['plans','이용권 안내',Ticket],['guide','사용 안내',BookOpen]] as const;
 const carouselReturnKey='aiadcast.carousel-video-return';
 function readCarouselReturn():string|undefined {
  try {const value=JSON.parse(sessionStorage.getItem(carouselReturnKey)??'null');return value?.owner===storageNamespace()&&typeof value.cardId==='string'&&value.cardId.length>0&&value.cardId.length<=100?value.cardId:undefined;}catch{return undefined;}
 }
-function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=location.hash.slice(1).split('?')[0];return ['shortform','carousel','carousel-media','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
+function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=location.hash.slice(1).split('?')[0];return ['feed-motion','shortform','carousel','carousel-media','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
 export default function StudioApp(){
  useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));window.addEventListener('aiadcast-session-change',publish);return()=>window.removeEventListener('aiadcast-session-change',publish);},[]);
  return <KakaoBoundary><GoogleGate><AuthenticatedStudioApp/></GoogleGate></KakaoBoundary>;
@@ -97,12 +98,14 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  const [carouselImageImport,setCarouselImageImport]=useState<CarouselImageImport>();
  const [carouselVideoTarget,setCarouselVideoTarget]=useState<string|undefined>(readCarouselReturn);
  const [shortformScope,setShortformScope]=useState(storageNamespace);
+ const [videoReturnPage,setVideoReturnPage]=useState<'shortform'|'feed-motion'>('shortform');
  function rememberCarouselTarget(cardId?:string){
   try{if(cardId)sessionStorage.setItem(carouselReturnKey,JSON.stringify({owner:storageNamespace(),cardId}));else sessionStorage.removeItem(carouselReturnKey);}catch{/* The current in-memory return path remains available. */}
   setCarouselVideoTarget(cardId);
  }
- function beginAiFromShortform(draft:ShortformDraft){
+ function beginAiFromShortform(draft:ShortformDraft,returnTo:'shortform'|'feed-motion'='shortform'){
   rememberCarouselTarget();
+  setVideoReturnPage(returnTo);
   setVideo(videoDraft(draft.sources.map(source=>({kind:source.kind,media:source.file,name:source.name})),{kind:'product',title:draft.title,description:draft.highlights,emphasis:'',contact:draft.cta.map(c=>c.label+' '+c.url).join('\n')}));
   setVideoKey(key=>key+1);go('video');
  }
@@ -113,7 +116,16 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  }
  function beginVideo(){
   rememberCarouselTarget();
+  setVideoReturnPage('shortform');
   setVideo(videoDraft());
+  setVideoKey(key=>key+1);
+  go('video');
+ }
+ function beginStyledVideo(style:'presenter'|'product'){
+  rememberCarouselTarget();
+  setVideoReturnPage('shortform');
+  const brief={kind:'product' as const,style:style as VideoStyle,title:'',description:'',emphasis:'',contact:''};
+  setVideo(videoDraft([],brief));
   setVideoKey(key=>key+1);
   go('video');
  }
@@ -243,33 +255,35 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
      <a href="#create" onClick={openImageForm} aria-labelledby="home-image-title" aria-describedby="home-image-detail">
       <div className="creation-choice-copy">
        <MediaImage className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-image-title">{t('광고 이미지 만들기','Create an ad image')}</strong>
-       <span id="home-image-detail">{t('상품과 서비스를 한 장에','Showcase a product or service')}</span>
+       <strong id="home-image-title">{t('피드 광고 만들기','Create a feed ad')}</strong>
+       <span id="home-image-detail">{t('정지 이미지 · 원페이지 모션','Static image · One-page motion')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeImageCover} alt=""/></div>
      </a>
      <a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
       <div className="creation-choice-copy">
        <Layers className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-carousel-title">{t('캐러셀 만들기','Create a carousel')}</strong>
-       <span id="home-carousel-detail">{t('이미지·영상으로 넘겨보는 광고','Swipe through images and video')}</span>
+       <strong id="home-carousel-title">{t('캐러셀 광고 만들기','Create a carousel ad')}</strong>
+       <span id="home-carousel-detail">{t('정지 카드 · 이미지+모션 카드','Still cards · Motion cards')}</span>
       </div>
       <div className="creation-choice-cover"><img src="/ads/home-carousel-sneaker.webp" alt=""/></div>
      </a>
      <a href="#shortform" aria-labelledby="home-video-title" aria-describedby="home-video-detail">
       <div className="creation-choice-copy">
        <Clapperboard className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-video-title">{t('숏폼 영상 만들기','Create a short-form video')}</strong>
-       <span id="home-video-detail">{t('사진 + 영상 · 릴스·쇼츠·틱톡','Photos + clips · Reels, Shorts, TikTok')}</span>
+       <strong id="home-video-title">{t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</strong>
+       <span id="home-video-detail">{t('원페이지 · 장면 전환 · UGC','One-page · Scenes · UGC')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
      </a>
     </nav>
    </main>}
-   {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={shortformScope} onAi={beginAiFromShortform} imported={shortformImport} onImported={()=>setShortformImport(undefined)}/></div>}
-   {(page==='carousel'||page==='carousel-media')&&<nav className="carousel-media-tabs" aria-label={t('캐러셀 제작 방식','Carousel creation mode')}><a href="#carousel" aria-current={page==='carousel'?'page':undefined}>{t('이미지 만들기','Create images')}</a><a href="#carousel-media" aria-current={page==='carousel-media'?'page':undefined}>{t('이미지 + 영상','Images + video')}</a></nav>}
+   {(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
+    {page==='feed-motion'&&<div className="app-page sf-page"><ShortformPage key={'feed-'+shortformScope} variant="feed" onAi={draft=>beginAiFromShortform(draft,'feed-motion')} imported={videoReturnPage==='feed-motion'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
+    {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} onStyle={beginStyledVideo} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
+   {(page==='carousel'||page==='carousel-media')&&<nav className="carousel-media-tabs" aria-label={t('캐러셀 제작 방식','Carousel creation mode')}><a href="#carousel" aria-current={page==='carousel'?'page':undefined}>{t('정지 이미지 여러 장','Still image cards')}</a><a href="#carousel-media" aria-current={page==='carousel-media'?'page':undefined}>{t('이미지·모션 카드','Images and motion cards')}</a></nav>}
    {page==='carousel-media'&&<div className="app-page"><MixedCarouselPage key={shortformScope} onAi={beginAiFromCarousel} imported={carouselImport} onImported={()=>{setCarouselImport(undefined);rememberCarouselTarget();}} importedImages={carouselImageImport} onImagesImported={()=>setCarouselImageImport(undefined)}/></div>}
-   {page==='video'&&<div className="app-page vd-page"><div className="shortform-ai-return"><a href={carouselVideoTarget?'#carousel-media':'#shortform'}>{carouselVideoTarget?t('캐러셀로 돌아가기','Back to carousel'):t('숏폼 구성으로 돌아가기','Back to short-form studio')}</a>{video.file&&<button type="button" onClick={()=>{if(carouselVideoTarget){setCarouselImageImport(undefined);setCarouselImport({file:video.file!,cardId:carouselVideoTarget});go('carousel-media');}else{setShortformImport(video.file);go('shortform');}}}>{carouselVideoTarget?t('이 영상을 카드에 넣기','Use this video in the card'):t('이 영상으로 숏폼 꾸미기','Use this video in a short-form ad')}</button>}</div><VideoAdPage key={videoKey} draft={video} change={setVideo} onNew={beginVideo}/></div>}
+   {page==='video'&&<div className="app-page vd-page"><div className="shortform-ai-return"><a href={carouselVideoTarget?'#carousel-media':'#'+videoReturnPage}>{carouselVideoTarget?t('캐러셀로 돌아가기','Back to carousel'):videoReturnPage==='feed-motion'?t('피드 광고로 돌아가기','Back to feed ad'):t('릴스·숏츠로 돌아가기','Back to Reels & Shorts')}</a>{video.file&&<button type="button" onClick={()=>{if(carouselVideoTarget){setCarouselImageImport(undefined);setCarouselImport({file:video.file!,cardId:carouselVideoTarget});go('carousel-media');}else{setShortformImport(video.file);go(videoReturnPage);}}}>{carouselVideoTarget?t('이 영상을 카드에 넣기','Use this video in the card'):videoReturnPage==='feed-motion'?t('이 영상으로 피드 모션 만들기','Use in a feed motion ad'):t('이 영상으로 숏폼 꾸미기','Use this video in a short-form ad')}</button>}</div><VideoAdPage key={videoKey} draft={video} change={setVideo} onNew={beginVideo}/></div>}
    <div hidden={!creating} className="app-page"><CreateCampaign onNew={()=>void begin(page==='carousel'?'carousel':'create')} initialCarousel={page==='carousel'} active={creating} key={wizardKey} onReady={ready} draft={wizardSeed} onDraft={setWizard}/></div>
    <div hidden={page!=='projects'} className="app-page projects-page">{page==='projects'&&<ProjectLibrary key={betaSession()?.token??workspaceScope} onRemove={removeSaved} items={libraryItems} error={libraryError} onNew={media=>media==='video'?beginVideo():void begin()} onOpen={p=>void open(p)} onOpenServer={p=>open(p,true)} showDownloads={!!betaSession()&&!offlineDemo()}/>}</div>
    <div hidden={page!=='guide'} className="app-page guide-page"><UsageGuide onNew={()=>void begin()}/></div>
