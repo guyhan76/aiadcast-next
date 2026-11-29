@@ -134,11 +134,11 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   let proposal;
   try { proposal = JSON.parse(choice.message.content); } catch { throw new ProviderFailure('PROVIDER_INVALID_RESPONSE'); }
   if(request.kind==='dimension-axis-audit'){
-    if(!validAxisAudit(proposal,request))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    if(!validAxisAudit(proposal,request)){const cost=textUsageCost(usage);throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:!cost,knownCostMicros:cost?.microUsd});}
     return {kind:request.kind,requestId:request.requestId,sourceHash:request.sourceHash,audit:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='dimension-landmarks'){
-    if(!validLandmarkProposal(proposal,request))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    if(!validLandmarkProposal(proposal,request)){const cost=textUsageCost(usage);throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:!cost,knownCostMicros:cost?.microUsd});}
     return {kind:request.kind,requestId:request.requestId,sourceHash:request.sourceHash,landmarks:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='video-review'){
