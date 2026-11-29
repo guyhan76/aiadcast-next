@@ -7,7 +7,7 @@ import {completeAdPlacement} from './complete-ad.ts';
 export type ManualAxis='width'|'depth'|'height';
 export type ManualPoint=[number,number];
 export type ManualBox=[number,number,number,number];
-export type ManualDimensionPlacement={version:1;snapshot:string;axes:Partial<Record<ManualAxis,{start?:ManualPoint;end?:ManualPoint;offset:number}>>;crop?:ManualBox;inset?:ManualBox;clearBase:boolean;confirmed:boolean;landmarks?:DimensionLandmarks};
+export type ManualDimensionPlacement={version:1;snapshot:string;axes:Partial<Record<ManualAxis,{start?:ManualPoint;end?:ManualPoint;offset:number}>>;crop?:ManualBox;inset?:ManualBox;clearBase:boolean;confirmed:boolean;operatorReview?:true;fontScale?:number;landmarks?:DimensionLandmarks};
 export type ManualEdge={axis:ManualAxis;start:ManualPoint;end:ManualPoint;a:ManualPoint;b:ManualPoint;label:ManualBox;text:string};
 export const manualRequested=(p:Project)=>p.dimensionAnnotation?.method==='manual'&&p.dimensionAnnotation.mode!=='none';
 export function manualSnapshot(p:Project){return JSON.stringify({version:1,source:p.generated?.asset.sha256,composition:p.generated?.compositionKey,values:dimensionAxes(p.productProfile).map(axis=>[axis,p.dimensions[axis]]),specType:p.productProfile.specType,unit:dimensionUnit(p.dimensions.displayUnit),basis:p.generation.dimensionBasis??'outer-body',format:p.format,layout:p.dimensionAnnotation?.mode});}
@@ -20,9 +20,10 @@ export function parseManualPlacement(raw:unknown):ManualDimensionPlacement|undef
  if(!r||r.version!==1||typeof r.snapshot!=='string'||r.snapshot.length>16000||!r.axes||typeof r.axes!=='object'||Array.isArray(r.axes)||Object.keys(r.axes).some(a=>!axes.includes(a as ManualAxis))||typeof r.clearBase!=='boolean'||typeof r.confirmed!=='boolean')throw Error('INVALID_MANUAL_DIMENSIONS');
  const copied:ManualDimensionPlacement['axes']={};
  for(const axis of axes){const a=r.axes[axis];if(!a)continue;if(typeof a.offset!=='number'||!Number.isFinite(a.offset)||Math.abs(a.offset)>.25||a.start!==undefined&&!point(a.start)||a.end!==undefined&&!point(a.end))throw Error('INVALID_MANUAL_DIMENSIONS');copied[axis]={offset:a.offset,...(a.start?{start:[...a.start] as ManualPoint}:{}),...(a.end?{end:[...a.end] as ManualPoint}:{})};}
+ if(r.operatorReview!==undefined&&r.operatorReview!==true||r.fontScale!==undefined&&(!Number.isFinite(r.fontScale)||r.fontScale<.016||r.fontScale>.024))throw Error('INVALID_MANUAL_DIMENSIONS');
  if(r.crop!==undefined&&!box(r.crop)||r.inset!==undefined&&!box(r.inset))throw Error('INVALID_MANUAL_DIMENSIONS');
  if(r.landmarks!==undefined&&(!validLandmarks(r.landmarks,Object.keys(copied) as ManualAxis[])||!r.landmarks.located||!r.landmarks.clean))throw Error('INVALID_MANUAL_DIMENSIONS');
- return {version:1,snapshot:r.snapshot,axes:copied,clearBase:r.clearBase,confirmed:r.confirmed,...(r.landmarks?{landmarks:structuredClone(r.landmarks)}:{}),...(r.crop?{crop:[...r.crop] as ManualBox}:{}),...(r.inset?{inset:[...r.inset] as ManualBox}:{})};
+ return {version:1,snapshot:r.snapshot,axes:copied,clearBase:r.clearBase,confirmed:r.confirmed,...(r.operatorReview?{operatorReview:true as const}:{}),...(r.fontScale!==undefined?{fontScale:r.fontScale}:{}),...(r.landmarks?{landmarks:structuredClone(r.landmarks)}:{}),...(r.crop?{crop:[...r.crop] as ManualBox}:{}),...(r.inset?{inset:[...r.inset] as ManualBox}:{})};
 }
 export function freshManualPlacement(p:Project):ManualDimensionPlacement{return {version:1,snapshot:manualSnapshot(p),axes:{},clearBase:false,confirmed:false};}
 const near=(a:ManualPoint,b:ManualPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1])<.5;
@@ -35,8 +36,8 @@ export function manualPlan(p:Project,placement:ManualDimensionPlacement){
  if(!manualRequested(p)||!p.generated||p.generated.composition!=='complete-ad'||p.generated.dimensionDisplay||m.snapshot!==manualSnapshot(p))throw Error('MANUAL_SOURCE_CHANGED');
  let clean=false;try{clean=JSON.parse(p.generated.compositionKey??'{}').manualDimensionBase===true;}catch{/* No legacy base conversion. */}
  if(!clean)throw Error('MANUAL_CLEAN_BASE_REQUIRED');
- if(p.dimensionAnnotation?.coordinate&&!m.landmarks)throw Error('MANUAL_LANDMARKS_REQUIRED');
- const frame=completeAdPlacement(p),w=frame.w,h=frame.h,min=Math.min(w,h),fontSize=Math.max(14,min*.024);
+ if(p.dimensionAnnotation?.coordinate&&!m.landmarks&&!m.operatorReview)throw Error('MANUAL_LANDMARKS_REQUIRED');
+ const frame=completeAdPlacement(p),w=frame.w,h=frame.h,min=Math.min(w,h),fontSize=Math.max(14,min*(m.fontScale??.024));
  let map=(q:ManualPoint):ManualPoint=>[q[0]*w,q[1]*h];let inset:ManualBox|undefined;
  if(p.dimensionAnnotation?.mode==='inset'){
   if(!m.crop||!m.inset)throw Error('MANUAL_CROP_REQUIRED');
