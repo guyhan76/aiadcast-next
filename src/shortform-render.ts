@@ -59,7 +59,7 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
     onState?.('prepare');await shortformFonts(draft,controller.signal);controller.signal.throwIfAborted();
     const sources=[];
     for(const source of draft.sources){
-      sources.push({kind:source.kind,dataUrl:await dataUrl(source.file,controller.signal),start:source.start,duration:source.duration});
+      sources.push({kind:source.kind,dataUrl:await dataUrl(source.file,controller.signal),start:source.start,duration:source.duration,...(source.motion?{motion:source.motion}:{})});
     }
     const overlays=draft.sources.map((_,index)=>createShortformOverlay(draft,index).toDataURL('image/png'));
     controller.signal.throwIfAborted();onState?.('render');
