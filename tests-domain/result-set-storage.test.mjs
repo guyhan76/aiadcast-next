@@ -51,6 +51,17 @@ test('disjoint saves preserve edits and resolve each slot exactly once even acro
  const list=visibleLibraryProjects(await projects());
  assert.equal(list.length,2);assert.equal(list.find(p=>p.id===one.id).name,'직접 수정한 광고');assert.equal(list.find(p=>p.id===two.id).generated.jobId,'job-2');
 });
+for(const count of [3,5,7,9])test(`${count}-card stored batches preserve every saved slot and survive a stale parent write`,async()=>{
+ const request=parent(count),items=Array.from({length:count},(_,i)=>output(i+1));
+ await saveProject(request);await saveProjectSet(items);
+ await saveProject(request);
+ const rows=await projects(),saved=rows.find(p=>p.id===batchId);
+ assert.equal(saved.adBatch.count,count);
+ assert.deepEqual(saved.adBatch.savedSlots,Array.from({length:count},(_,i)=>i+1));
+ assert.deepEqual(new Set(visibleLibraryProjects(rows).map(p=>p.id)),new Set(items.map(p=>p.id)));
+ const summary={id:batchId,jobs:items.map((item,i)=>({id:'job-'+(i+1),projectId:item.id,state:'ready',artifactId:'asset-'+i}))};
+ assert.equal(readLibraryBatch(saved.adBatch,summary).state,'ready');
+});
 test('only server-confirmed running members display in progress and unsaved results remain accessible',()=>{
  const batch={id:batchId,count:2,savedSlots:[1]};
  const jobs=['ready','running'].map((state,i)=>({id:'job-'+i,projectId:batchId+'-'+(i+1),state,artifactId:i===0?'asset':null}));

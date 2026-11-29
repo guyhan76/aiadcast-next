@@ -1,5 +1,5 @@
-import {validBatch,type AdBatch} from './batch-price.ts';
-import {parseResultSet,type ResultSet,imageCounts} from './result-set.ts';
+import {validBatch,isImageCount,type AdBatch} from './batch-price.ts';
+import {parseResultSet,type ResultSet} from './result-set.ts';
 import {parseTextEdit,type TextEdit} from './text-layers.ts';
 import {aiDimensionReviewError} from './ai-dimension-display.ts';
 import {isTextExample,textExampleGeometryError} from './generation-input.ts';
@@ -98,7 +98,7 @@ export async function importProject(raw:unknown):Promise<Project> {
  if(r.storyCarousel===true)p.storyCarousel=true;
  if(r.carouselStyle!==undefined){if(!isCarouselStyle(r.carouselStyle))throw Error('INVALID_STORY_PLAN');p.carouselStyle=r.carouselStyle;}
  if(r.storyPlan!==undefined){if(!p.storyCarousel||!validStoryPlan(r.storyPlan))throw Error('INVALID_STORY_PLAN');p.storyPlan=r.storyPlan;}
- if(r.requestedImageCount!==undefined){if(!imageCounts.includes(r.requestedImageCount as typeof imageCounts[number]))throw Error('INVALID_IMAGE_COUNT');p.requestedImageCount=r.requestedImageCount;}
+ if(r.requestedImageCount!==undefined){if(!isImageCount(r.requestedImageCount))throw Error('INVALID_IMAGE_COUNT');p.requestedImageCount=r.requestedImageCount;}
  parseResultSet(r.resultSet,r.id);
  p.references=[];if(r.references!==undefined){if(!Array.isArray(r.references)||r.references.length>9)throw Error('참조사진은 최대 10장입니다.');for(const ref of r.references){const a=await asset(ref);if(!a)throw Error('참조사진을 확인해주세요.');p.references.push(a);}}
  validateReferences(p);

@@ -4,7 +4,7 @@ import {GenerationService} from '../server/generation-service.mjs';
 import {ProviderFailure,hashBytes} from '../server/openai-image-adapter.mjs';
 import {promptFor} from '../server/openai-image-adapter.mjs';
 import {generationMatchKey} from '../src/generation-match.ts';
-import {batchPrice,batchCounts} from '../src/batch-price.ts';
+import {batchPrice,batchCounts,validBatch} from '../src/batch-price.ts';
 const batchId='ads-'+'b'.repeat(64);
 const bytes=Buffer.from('fake image for transport-only adapter');
 const request={version:1,mode:'creative',operation:'image-ad-creative',subjectType:'service',productName:'Studio',productProfile:{category:'services'},brief:'Studio',source:null,copy:{title:'Studio'},creativeDirection:{visual:{id:'auto'}},specifications:[],output:{format:'1:1',locale:'ko',showDimensions:false,compositionKey:'customer snapshot'}};
@@ -19,8 +19,12 @@ function fixture(t,{tickets=0,credits=100,failAt=-1}={}){
  const body=count=>({requestId:batchId,projectId:batchId,request,batch:{id:batchId,count,quote:batchPrice(s.wallet(),count)}});
  return {s,body,release,sent,calls:()=>calls};
 }
-test('all six prices, mixed tickets and server-side exemption',()=>{
+test('all integer batch prices, mixed tickets and server-side exemption',()=>{
  for(const n of batchCounts)assert.equal(batchPrice({available:0,credits:{available:100}},n).creditsUsed,5*n);
+ for(const count of [0,11,-1,2.5,NaN,Infinity,'3',null]){
+  assert.throws(()=>batchPrice({available:0,credits:{available:100}},count),/INVALID_IMAGE_COUNT/);
+  assert.equal(validBatch({id:batchId,count}),false);
+ }
  assert.equal(batchPrice({available:2,credits:{available:30}},4).creditsUsed,10);
  assert.equal(batchPrice({available:0,credits:{available:0},unlimited:true},10).creditsUsed,0);
 });
@@ -50,14 +54,16 @@ test('legacy first and unlimited administrator reserve the agreed units',async t
  release();await s.waitForIdle();const other=fixture(t,{credits:0});other.s.adminTestUnlimited=true;const admin=await other.s.create(other.body(10));assert.ok(admin.jobs.every(j=>j.creditCost===0));assert.equal(admin.wallet.reserved,0);other.release();await other.s.waitForIdle();
 });
 
-function carouselBody(body,count){
+function carouselBody(body,count,version=1){
  const b=body(count);b.request={...b.request,output:{...b.request.output,format:'4:5'}};
  b.batch.storyPlan={continuity:'Same cafe and white plate.',cards:Array.from({length:count},(_,i)=>({caption:'Approved caption '+(i+1),scene:'Moment '+(i+1)}))};
+ if(version===2)b.batch.storyPlan={...b.batch.storyPlan,version:2,style:'story',cards:b.batch.storyPlan.cards.map((card,i)=>({...card,
+  body:'Approved supporting copy '+(i+1),purpose:i===0?'hook':i===count-1?'cta':'explain',layout:'immersive',motion:''}))};
  return b;
 }
 
-for(const count of [4,6,10])test(`a retried ${count}-card carousel keeps ordered approved jobs and charges only once`,async t=>{
- const {s,body,release,sent,calls}=fixture(t),b=carouselBody(body,count);
+for(const count of [3,4,5,6,7,9,10])for(const version of count%2?[1,2]:[1])test(`a retried v${version} ${count}-card carousel keeps ordered approved jobs and charges only once`,async t=>{
+ const {s,body,release,sent,calls}=fixture(t),b=carouselBody(body,count,version);
  const accepted=await s.create(b),ids=accepted.jobs.map(j=>j.id);
  assert.equal(accepted.jobs.length,count);
  assert.deepEqual(accepted.wallet.credits,{available:100-count*5,reserved:count*5});
@@ -65,6 +71,8 @@ for(const count of [4,6,10])test(`a retried ${count}-card carousel keeps ordered
  assert.equal(retry.reused,true);assert.deepEqual(retry.jobs.map(j=>j.id),ids);assert.deepEqual(retry.wallet,accepted.wallet);
  const changed=structuredClone(b);changed.batch.storyPlan.cards[0].caption='Another headline';
  await assert.rejects(s.create(changed),/IDEMPOTENCY_CONFLICT/);
+ const changedCount=carouselBody(body,count===10?9:count+1,version);
+ await assert.rejects(s.create(changedCount),/IDEMPOTENCY_CONFLICT/);
  release();await s.waitForIdle();
  assert.equal(calls(),count);
  assert.deepEqual(sent.map(r=>r.batchDirection.caption),b.batch.storyPlan.cards.map(c=>c.caption));
@@ -72,6 +80,10 @@ for(const count of [4,6,10])test(`a retried ${count}-card carousel keeps ordered
  for(const [i,r] of sent.entries()){
    assert.equal(r.output.format,'4:5');assert.equal(r.batchDirection.count,count);
    assert.equal(r.batchDirection.role,'story');assert.equal(r.batchDirection.locked,true);
+   if(version===2){
+    assert.equal(r.batchDirection.body,b.batch.storyPlan.cards[i].body);
+    assert.equal(r.batchDirection.purpose,i===0?'hook':i===count-1?'cta':'explain');
+   }
    const saved=JSON.parse(s.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(ids[i]).request_json);
    assert.deepEqual(saved.batchDirection,r.batchDirection);
  }
@@ -82,6 +94,8 @@ for(const count of [4,6,10])test(`a retried ${count}-card carousel keeps ordered
    assert.equal(j.creditCost,5);assert.equal(j.creditCaptured,true);
  }
  assert.deepEqual(finished.wallet.credits,{available:100-count*5,reserved:0});
+ for(const job of finished.jobs){s.accept(job.id,job.artifactId);s.accept(job.id,job.artifactId);}
+ assert.deepEqual(s.wallet(),finished.wallet);
  const completeRetry=await s.create(b);
  assert.equal(completeRetry.reused,true);assert.deepEqual(completeRetry.jobs.map(j=>j.id),ids);
  assert.deepEqual(completeRetry.wallet,finished.wallet);assert.equal(calls(),count);
@@ -120,7 +134,7 @@ for(const ending of ['cta','closing'])test(`v2 ${ending} survives admission, per
 
 test('carousel length mismatches, unsupported counts and wrong ratios reserve nothing',async t=>{
  const {s,body,calls}=fixture(t),before=s.wallet();
- const wrongCount=[0,1,3,5,12,2.5,'6',null].map(count=>{
+ const wrongCount=[0,1,11,12,2.5,NaN,Infinity,'6',null].map(count=>{
    const b=carouselBody(body,4);b.batch.count=count;return b;
  });
  const six=carouselBody(body,6);six.batch.storyPlan=carouselBody(body,4).batch.storyPlan;
@@ -133,17 +147,31 @@ test('carousel length mismatches, unsupported counts and wrong ratios reserve no
  assert.equal(calls(),0);assert.equal(s.db.prepare('SELECT count(*) n FROM ad_batches').get().n,0);
 });
 
-test('a failed card restores its five credits without replaying the six-card batch',async t=>{
- const {s,body,release,calls}=fixture(t,{failAt:3}),b=carouselBody(body,6);
- const admitted=await s.create(b);assert.deepEqual(admitted.wallet.credits,{available:70,reserved:30});
+test('every odd carousel rejects a mismatched quote before reserving or dispatching',async t=>{
+ const {s,body,calls}=fixture(t),before=s.wallet();
+ for(const count of [3,5,7,9]){
+  const wrongCount=carouselBody(body,count,2);wrongCount.batch.quote.count=count+1;
+  const wrongCharge=carouselBody(body,count,2);wrongCharge.batch.quote.creditsUsed=count*5-5;
+  const stalePlan=carouselBody(body,count,2);stalePlan.batch.storyPlan=carouselBody(body,count+1,2).batch.storyPlan;
+  await assert.rejects(s.create(wrongCount),/CREDIT_QUOTE_CHANGED/);
+  await assert.rejects(s.create(wrongCharge),/CREDIT_QUOTE_CHANGED/);
+  await assert.rejects(s.create(stalePlan),/INVALID_BATCH/);
+  assert.deepEqual(s.wallet(),before);
+ }
+ assert.equal(calls(),0);assert.equal(s.db.prepare('SELECT count(*) n FROM ad_batches').get().n,0);
+});
+
+for(const count of [3,5,6,7,9])test(`a failed card restores its five credits without replaying the ${count}-card batch`,async t=>{
+ const {s,body,release,calls}=fixture(t,{failAt:3}),b=carouselBody(body,count,2);
+ const admitted=await s.create(b);assert.deepEqual(admitted.wallet.credits,{available:100-count*5,reserved:count*5});
  release();await s.waitForIdle();
  const finished=s.batchSummary(batchId);
- assert.deepEqual(finished.jobs.map(j=>j.state),['ready','ready','failed','ready','ready','ready']);
+ assert.deepEqual(finished.jobs.map(j=>j.state),Array.from({length:count},(_,i)=>i===2?'failed':'ready'));
  assert.equal(finished.jobs[2].creditCaptured,false);
- assert.deepEqual(finished.wallet.credits,{available:75,reserved:0});
+ assert.deepEqual(finished.wallet.credits,{available:100-(count-1)*5,reserved:0});
  const retry=await s.create(b);
  assert.equal(retry.reused,true);assert.deepEqual(retry.wallet,finished.wallet);
- assert.deepEqual(retry.jobs.map(j=>j.id),admitted.jobs.map(j=>j.id));assert.equal(calls(),6);
+ assert.deepEqual(retry.jobs.map(j=>j.id),admitted.jobs.map(j=>j.id));assert.equal(calls(),count);
 });
 
 test('six-card carousel settles legacy tickets and credits separately and restores a failed ticket',async t=>{

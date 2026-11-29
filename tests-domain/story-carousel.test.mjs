@@ -81,11 +81,11 @@ test('all supported feed lengths preserve their exact order, approved copy and r
 
 test('unsupported counts and malformed or repeated scenes are rejected without changing standard batches',()=>{
   const raw={kind:'carousel-plan',requestId:'feed-invalid-count',targetLocale:'ko',brief:'실제 상품 사진으로 소개해주세요.'};
-  for(const count of [0,1,3,5,7,9,11,-2,2.5,'4',null,NaN,Infinity,[],{}]){
+  for(const count of [0,1,11,-2,2.5,'4',null,NaN,Infinity,[],{}]){
     assert.equal(isCarouselCount(count),false);
     assert.throws(()=>normalizeAssistantRequest({...raw,count}),/INVALID_ASSISTANT_REQUEST/);
   }
-  assert.equal(validStoryPlan(sizedPlan(3)),false);
+  assert.equal(validStoryPlan(sizedPlan(1)),false);
   assert.equal(validStoryPlan(sizedPlan(4),1),false);
   assert.equal(validStoryPlan({...sizedPlan(6),extra:'unexpected'}),false);
   const repeated=sizedPlan(8);repeated.cards[7].scene=' '+repeated.cards[0].scene+' ';
@@ -123,6 +123,8 @@ test('planner schema, pacing and response validation use the requested count for
       assert.ok(payload.max_completion_tokens>=1800&&payload.max_completion_tokens<=4200);
       if(count>4)assert.ok(payload.max_completion_tokens>1800);
       assert.match(payload.messages[0].content,new RegExp(`exactly ${count} consecutive 4:5`));
+      assert.doesNotMatch(payload.messages[0].content,/undefined/);
+      assert.match(payload.messages[0].content,/Adapt this pacing to the customer's story: .+close/i);
       assert.match(payload.messages[0].content,/Honor every customer restriction on people, copy and CTA/);
       assert.match(payload.messages[0].content,/Never invent prices/);
       const context=JSON.parse(payload.messages[1].content[0].text);

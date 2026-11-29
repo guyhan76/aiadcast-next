@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import {newProject,importProject} from '../src/model.ts';
 import {createResultSet,imageCounts,orderedResults,parseResultSet} from '../src/result-set.ts';
 import {creativeCampaignDraft} from '../src/consumer-campaign.ts';
+import {batchCounts,isImageCount} from '../src/batch-price.ts';
 
-for(const count of imageCounts)test(`${count} results retain inputs and isolate each project's identity`,async()=>{
+test('standard-ad button choices remain unchanged while stored sets allow all integer counts',()=>{
+ assert.deepEqual(imageCounts,[1,2,4,6,8,10]);
+ assert.deepEqual(batchCounts,[1,2,3,4,5,6,7,8,9,10]);
+ for(const count of batchCounts)assert.equal(isImageCount(count),true);
+ for(const count of [0,11,-1,NaN,Infinity,2.5,'3',null,undefined])assert.equal(isImageCount(count),false);
+});
+for(const count of batchCounts)test(`${count} results retain inputs and isolate each project's identity`,async()=>{
  const original=newProject(),before=structuredClone(original),items=await createResultSet(original,count);
  assert.equal(items.length,count);assert.equal(new Set(items.map(p=>p.id)).size,count);assert.deepEqual(original,before);
  for(const item of items){assert.deepEqual(item.copy,original.copy);assert.deepEqual(item.dimensions,original.dimensions);assert.equal(item.requestedImageCount,count);assert.ok(item.name.length<=80);}
@@ -23,8 +30,21 @@ test('selection remains tied to project identity when storage order changes',asy
  assert.equal(orderedResults(selected,[items[0],intruder]).length,2);
 });
 test('invalid memberships and unsupported counts fail before dispatch',async()=>{
- const p=newProject();for(const count of [0,3,5,7,9,11,NaN,2.5])await assert.rejects(createResultSet(p,count),/INVALID_IMAGE_COUNT/);
- for(const group of [{id:'x',projectIds:[p.id,p.id]},{id:'x',projectIds:['elsewhere']},{id:'x',projectIds:[p.id,'b','c']}])assert.throws(()=>parseResultSet(group,p.id),/INVALID_RESULT_SET/);
+ const p=newProject();for(const count of [0,11,NaN,Infinity,2.5,'3',null]){
+  await assert.rejects(createResultSet(p,count),/INVALID_IMAGE_COUNT/);
+  await assert.rejects(importProject({...p,requestedImageCount:count}),/INVALID_IMAGE_COUNT/);
+ }
+ for(const group of [{id:'x',projectIds:[p.id,p.id]},{id:'x',projectIds:['elsewhere']},{id:'x',projectIds:[]},{id:'x',projectIds:[p.id,...Array.from({length:10},(_,i)=>'other-'+i)]}])assert.throws(()=>parseResultSet(group,p.id),/INVALID_RESULT_SET/);
+});
+for(const count of [3,5,7,9])test(`${count}-card set membership and project backups remain valid`,async()=>{
+ const items=await createResultSet(newProject(),count),selected=items.at(-1);
+ assert.deepEqual(parseResultSet(selected.resultSet,selected.id),selected.resultSet);
+ assert.deepEqual(orderedResults(selected,[...items].reverse()).map(p=>p.id),items.map(p=>p.id));
+ const restored=await importProject(JSON.parse(JSON.stringify(selected)));
+ assert.equal(restored.requestedImageCount,count);assert.equal(restored.resultSet,undefined);
+ const batchId='ads-'+'a'.repeat(64);
+ const batch=await importProject({...selected,id:batchId,adBatch:{id:batchId,count},resultSet:undefined});
+ assert.deepEqual(batch.adBatch,{id:batchId,count});assert.equal(batch.requestedImageCount,count);
 });
 test('standalone project import detaches collection while retaining inputs and photos',async()=>{
  const [p]=await createResultSet(newProject(),2),copy=await importProject(p);

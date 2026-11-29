@@ -61,9 +61,13 @@ export function normalizeCarouselPlanning(body){
 
 const storyPacing={
   2:'Hook with the recognizable product or service and its essential need; close with one supported benefit and a relevant next step when allowed.',
+  3:'Hook with the recognizable product or service; show one supported detail or benefit; close with the relevant next step when allowed.',
   4:'Hook; develop the need or action; show one concrete supported benefit; close.',
+  5:'Hook; establish the need; introduce the product or service in context; show one supported detail or benefit; close.',
   6:'Hook; establish the need; introduce the product or service in context; show a use moment; reveal a supported detail or benefit; close.',
+  7:'Hook; establish the need; introduce the product or service; begin its use; show a supported detail; bring the benefit or choice together; close.',
   8:'Hook; establish the need; reveal the product or service; begin its use; advance the action; show a supported detail; bring the benefit or choice together; close.',
+  9:'Hook; establish the need; reveal the product or service; begin its use; advance the action; show a supported detail; connect the evidence to the need; resolve the story; close.',
   10:'Hook; establish the need; reveal the product or service; begin its use; advance the action; show a supported detail; explore another documented aspect; connect the evidence to the need; resolve the story; close.'
 };
 

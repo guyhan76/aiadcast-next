@@ -16,15 +16,16 @@ const legacy={continuity:'Same cafe and white cup.',cards:Array.from({length:4},
 const raw={kind:'carousel-plan',requestId:'reference-plan-123',targetLocale:'en',brief:'Introduce the actual green bottle. No people or efficacy claims.',count:4,style:'editorial'};
 const response=proposal=>Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:120,completion_tokens:100}});
 
-test('v2 planning accepts 2–10 cards without expanding paid image batch counts',()=>{
+test('v2 planning and paid carousel batches share every integer count from 2 to 10',()=>{
+  assert.deepEqual(carouselCounts,[2,3,4,5,6,7,8,9,10]);
   for(let count=2;count<=10;count++){
     const approved=plan(count);
     assert.equal(isCarouselPlanCount(count),true);
     assert.equal(validStoryPlan(approved,count,'auto'),true);
     assert.equal(validStoryPlan(approved,count,'editorial'),true);
     assert.equal(validStoryPlan(approved,count,'story'),false);
-    assert.equal(validCarouselBatch(approved,{output:{format:'4:5'}},count),carouselCounts.includes(count));
-    assert.equal(isCarouselCount(count),carouselCounts.includes(count));
+    assert.equal(validCarouselBatch(approved,{output:{format:'4:5'}},count),true);
+    assert.equal(isCarouselCount(count),true);
   }
   for(const count of [0,1,11,-2,2.5,'4',null,NaN,Infinity,[],{}])assert.equal(isCarouselPlanCount(count),false);
   assert.equal(validStoryPlan(legacy,4),true);
@@ -59,7 +60,10 @@ test('request normalization preserves legacy fingerprints and only opts into v2 
   assert.equal(JSON.stringify(normalizeCarouselPlanning(old)),JSON.stringify(old));
   const oldCount={...old,count:6};
   assert.equal(JSON.stringify(normalizeCarouselPlanning(oldCount)),JSON.stringify(oldCount));
-  assert.throws(()=>normalizeAssistantRequest({...old,count:3}),/INVALID_ASSISTANT_REQUEST/);
+  for(const count of [3,5,7,9]){
+    const odd={...old,count};
+    assert.equal(JSON.stringify(normalizeAssistantRequest(odd)),JSON.stringify(odd));
+  }
   for(const style of carouselStyles){
     const normalized=normalizeAssistantRequest({...old,count:3,style});
     assert.equal(normalized.style,style);assert.equal(normalized.count,3);

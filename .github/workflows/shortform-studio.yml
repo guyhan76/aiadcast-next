@@ -6,6 +6,8 @@ on:
       - "src/*[Cc]arousel*"
       - "src/CreateCampaign.tsx"
       - "src/BatchResults.tsx"
+      - "src/batch-price.ts"
+      - "src/result-set.ts"
       - "src/model.ts"
       - "src/ad-batch.css"
       - "src/StudioApp.tsx"
