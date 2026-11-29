@@ -195,7 +195,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
   const progress=cancelling?t('취소 중…','Cancelling…'):work==='planning'?t('AI가 광고 구성을 분석하고 있습니다.','AI is planning the advertisement.'):work==='reading'?t('사진·영상을 확인하고 있습니다.','Checking photos and videos.'):work==='saving'?t('저장 중…','Saving…'):stage==='prepare'?t('MP4 제작을 준비하고 있습니다.','Preparing your MP4.'):t('MP4를 만들고 있습니다.','Creating your MP4.');
 
   return <div className="shortform-studio" data-format={draft.format??'9:16'}>
-    <header className="shortform-heading"><div><h1>{variant==='feed'?t('원페이지 모션 광고 만들기','Create a one-page motion ad'):t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</h1><p>{variant==='feed'?t('한 화면의 문구는 고정하고 사진·영상 영역만 움직입니다.','Keep the copy in place while your photo or video moves.'):t('사진·영상을 조합하거나 AI로 숏폼 광고를 만드세요.','Combine media or create AI short-form ads.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새로 만들기','Start new')}</button></header>
+    <header className="shortform-heading"><div><h1>{variant==='feed'?t('원페이지 모션 광고 만들기','Create a one-page motion ad'):t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</h1><p>{variant==='feed'?t('한 화면에 제목과 로고를 배치하고 핵심 포인트와 사진·영상을 연출합니다.','Keep the headline and logo fixed while directing media and key points.'):t('사진·영상을 조합하거나 AI로 숏폼 광고를 만드세요.','Combine media or create AI short-form ads.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새로 만들기','Start new')}</button></header>
     <fieldset className="shortform-fields" disabled={busy}>
       {variant==='feed'?<p className="shortform-format-summary">{t('피드 광고 · 4:5 · 한 화면 모션','Feed ad · 4:5 · One-page motion')}</p>:<div className="shortform-choice shortform-layout shortform-ad-types" role="group" aria-label={t('숏폼 광고 유형','Short-form ad type')}>
         <button type="button" aria-pressed={draft.layout==='poster'} onClick={()=>edit({layout:'poster'})}>{t('원페이지 릴스','One-page Reel')}</button>
@@ -232,7 +232,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
           <strong>{t('핵심 포인트','Key points')}</strong>
           <p className="shortform-help">{t('상품·서비스의 장점, 특징, 혜택을 한 가지씩 입력하세요.','Enter product or service features, benefits and offers, one per field.')}</p>
           {Array.from({length:5},(_,index)=><label className="feed-point" key={index}><span>{index+1}</span><textarea rows={2} maxLength={60} aria-label={t('핵심 포인트 '+(index+1),'Key point '+(index+1))} value={pointFields[index]??''} placeholder={pointExamples[index]} onChange={e=>setPoint(index,e.target.value)}/></label>)}
-          {pointFields.length>5&&<button type="button" onClick={()=>edit({highlights:feedPoints(draft.highlights).slice(0,5).join('\n')})}>{t('기존 문구를 5개 항목으로 정리','Keep the first five existing points')}</button>}
+          {pointFields.length>5&&<label>{t('기존 입력 문구 · 직접 정리','Existing copy · edit to organize')}<textarea rows={4} value={draft.highlights} onChange={e=>edit({highlights:e.target.value})}/></label>}
         </div>:<label className="shortform-field">{t('강조할 내용','Key messages')}<textarea rows={3} maxLength={240} value={draft.highlights} placeholder={t('강조할 내용을 한 줄씩, 최대 3줄','One key message per line, up to 3 lines')} onChange={e=>{if(e.target.value.split(/\r?\n/).filter(line=>line.trim()).length>3){setError(t('강조할 내용은 최대 3줄까지 입력해주세요.','Enter up to 3 non-empty lines.'));return;}edit({highlights:e.target.value});}}/></label>}
         {feed&&<label className="shortform-field">{t('추가 요청 (선택)','Additional direction (optional)')}<textarea rows={2} maxLength={300} value={draft.feedRequest??''} placeholder={t('예: 고급스럽고 차분한 분위기','e.g. Premium and calm mood')} onChange={e=>edit({feedRequest:e.target.value})}/></label>}
       </section>
@@ -264,6 +264,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
     <section className="shortform-review" aria-labelledby={id+'-preview'}><h2 id={id+'-preview'}>{t('미리보기','Preview')}</h2>
       {feed&&draft.sources.length>0&&<p className="shortform-help" role="status">{savedPlan?.origin==='ai'?t('AI 구성 완료 · 미리보기 확인','AI plan ready · Review preview'):savedPlan?.origin==='local'?t('기본 구성 · AI 미사용','Basic composition · No AI used'):t('기본 미리보기 · AI 구성 전','Basic preview · Before AI planning')}</p>}
       {draft.sources.length?<ShortformPreview draft={renderDraft} variant={variant}/>:<div className="shortform-preview-empty"><ImagePlus size={32} aria-hidden="true"/><p>{t('사진·영상을 첨부하면 여기서 확인할 수 있습니다.','Add photos or videos to see a preview here.')}</p></div>}
+      {feed&&validLinks.length>0&&<p className="shortform-help">{t('아래 링크는 앱에서만 클릭하여 확인할 수 있습니다.','The links below can be opened for testing in this app only.')}</p>}
       {validLinks.length>0&&<div className="shortform-link-preview" aria-label={t('연결 주소 미리보기','Destination preview')}>{validLinks.map(button=><a key={button.index} href={button.url} target="_blank" rel="noopener noreferrer">{button.label}</a>)}</div>}
     </section>
     {error&&<p className="shortform-error" role="alert">{error}</p>}
