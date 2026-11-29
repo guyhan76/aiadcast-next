@@ -264,7 +264,12 @@ test('one-page feed motion accepts several images and videos from a single choos
   await expect(scenes.nth(0)).toContainText('red-product.png');
   await expect(scenes.nth(1)).toContainText('second-product.png');
   await expect(scenes.nth(2)).toContainText('moving-product.mp4');
-  await choose(Array(6).fill(photo));
+  const overflow=await Promise.all(Array.from({length:6},async(_,index)=>{
+    const path=join(directory,'overflow-'+index+'.png');
+    await sharp({create:{width:32,height:32,channels:3,background:'#219a72'}}).png().toFile(path);
+    return path;
+  }));
+  await choose(overflow);
   await expect(page.getByRole('alert')).toContainText('합계 8개');
   await expect(scenes).toHaveCount(3);
   await choose([second]);
