@@ -37,9 +37,9 @@ async function preview(asset:Asset,signal:AbortSignal){
 export async function analyzeDimensionPlacement(project:Project,signal:AbortSignal){
  const asset=project.generated?.asset;
  if(!asset||project.dimensionAnnotation?.method!=='manual'||project.dimensionAnnotation.mode==='none'||project.generated?.dimensionDisplay)throw Error('MANUAL_CLEAN_BASE_REQUIRED');
- let clean=false;try{clean=JSON.parse(project.generated.compositionKey??'{}').manualDimensionBase===true;}catch{/* not a clean base */}
+ let clean=false;try{clean=JSON.parse(project.generated?.compositionKey??'{}').manualDimensionBase===true;}catch{/* not a clean base */}
  if(!clean)throw Error('MANUAL_CLEAN_BASE_REQUIRED');
- const actual=[project.product,...project.references??[]].filter((a):a is Asset=>!!a&&photoRole(project,a.sha256)==='subject').slice(0,3);
+ const actual=[project.product,...(project.references??[])].filter((a):a is Asset=>!!a&&photoRole(project,a.sha256)==='subject').slice(0,3);
  const body={kind:'dimension-landmarks',targetLocale:project.locale,sourceHash:asset.sha256,specType:project.productProfile.specType,layout:project.dimensionAnnotation.mode,productName:project.productName.slice(0,120),image:await preview(asset,signal),references:[] as string[]};
  for(const ref of actual)body.references.push(await preview(ref,signal));
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(body)));
