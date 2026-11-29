@@ -30,6 +30,10 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Install the actual media renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: npm run check:cloud
       - run: node --experimental-strip-types --test tests-domain/story-carousel.test.mjs tests-domain/carousel-directed-plan.test.mjs tests-domain/carousel-evidence.test.mjs tests-domain/carousel-generation.test.mjs tests-domain/carousel-editor-component.test.mjs tests-domain/carousel-reference-plan.test.mjs tests-domain/carousel-planner-client.test.mjs tests-domain/carousel-submission.test.mjs tests-domain/text-assistant.test.mjs tests-domain/batch-art-direction.test.mjs tests-domain/ad-batch.test.mjs tests-domain/result-set.test.mjs tests-domain/result-set-storage.test.mjs
       - run: npm run build
