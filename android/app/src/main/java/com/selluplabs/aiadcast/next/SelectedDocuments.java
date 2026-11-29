@@ -16,7 +16,7 @@ final class SelectedDocuments {
                 String type = raw.trim().toLowerCase(java.util.Locale.ROOT);
                 if (type.equals("application/json") || type.equals(".json")) json = true;
                 if (type.startsWith("audio/") || type.matches("\\.(mp3|m4a|wav|aac|ogg|flac)")) audio = true;
-                if (type.startsWith("video/")) videos = true;
+                if (type.startsWith("video/") || type.matches("\\.(mp4|mov|webm)")) videos = true;
                 if (type.startsWith("image/") || type.matches("\\.(png|jpe?g|webp)")) images = true;
             }
         }
