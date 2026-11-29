@@ -1,7 +1,7 @@
 import type {Project} from './model.ts';
 import {dimensionAxes} from './product.ts';
 import {dimensionLabel,dimensionUnit,validMillimeters} from './dimension-units.ts';
-import {projectedArrow,validLandmarks,safeLandmarkPlan,type DimensionLandmarks} from './dimension-landmarks.mjs';
+import {projectedArrow,validLandmarks,safeLandmarkPlan,safeInset,type DimensionLandmarks} from './dimension-landmarks.mjs';
 import {completeAdPlacement} from './complete-ad.ts';
 export type ManualAxis='width'|'depth'|'height';
 export type ManualPoint=[number,number];
@@ -34,10 +34,12 @@ export function manualPlan(p:Project,placement:ManualDimensionPlacement){
  if(!manualRequested(p)||!p.generated||p.generated.composition!=='complete-ad'||p.generated.dimensionDisplay||m.snapshot!==manualSnapshot(p))throw Error('MANUAL_SOURCE_CHANGED');
  let clean=false;try{clean=JSON.parse(p.generated.compositionKey??'{}').manualDimensionBase===true;}catch{/* No legacy base conversion. */}
  if(!clean)throw Error('MANUAL_CLEAN_BASE_REQUIRED');
+ if(p.dimensionAnnotation?.coordinate&&!m.landmarks)throw Error('MANUAL_LANDMARKS_REQUIRED');
  const frame=completeAdPlacement(p),w=frame.w,h=frame.h,min=Math.min(w,h),fontSize=Math.max(14,min*.024);
  let map=(q:ManualPoint):ManualPoint=>[q[0]*w,q[1]*h];let inset:ManualBox|undefined;
  if(p.dimensionAnnotation?.mode==='inset'){
   if(!m.crop||!m.inset)throw Error('MANUAL_CROP_REQUIRED');
+  if(m.landmarks&&(!safeInset({...m.landmarks,inset:m.inset})||m.landmarks.outline.some(([x,y])=>x<m.crop![0]-1e-8||y<m.crop![1]-1e-8||x>m.crop![0]+m.crop![2]+1e-8||y>m.crop![1]+m.crop![3]+1e-8)))throw Error('MANUAL_CROP_REQUIRED');
   const [cx,cy,cw,ch]=m.crop,[ix,iy,iw,ih]=m.inset,scale=Math.min(iw*w/(cw*w),ih*h/(ch*h));
   inset=[ix*w+(iw*w-cw*w*scale)/2,iy*h+(ih*h-ch*h*scale)/2,cw*w*scale,ch*h*scale];
   const rect=inset;map=q=>{if(q[0]<cx||q[0]>cx+cw||q[1]<cy||q[1]>cy+ch)throw Error('MANUAL_POINT_OUTSIDE_CROP');return [rect[0]+(q[0]-cx)*w*scale,rect[1]+(q[1]-cy)*h*scale];};
@@ -57,7 +59,7 @@ export function manualPlan(p:Project,placement:ManualDimensionPlacement){
   planned.push(edge);
  }
  const result={planned,fontSize,width:w,height:h,frame,...(inset?{inset,crop:m.crop!}:{})};
- if(m.landmarks&&(!validLandmarks(m.landmarks,required)||!safeLandmarkPlan(m.landmarks,result)))throw Error('MANUAL_LABEL_COLLISION');
+ if(m.landmarks){const actual={...m.landmarks,edges:required.map(axis=>({axis,start:m.axes[axis]!.start!,end:m.axes[axis]!.end!}))};if(!validLandmarks(actual,required)||!safeLandmarkPlan(actual,result))throw Error('MANUAL_LABEL_COLLISION');}
  return result;
 }
 export function manualIncomplete(p:Project):string|null{
