@@ -167,7 +167,7 @@ for(const layout of ['sequence','poster'] as const)test(`photos and moving clips
   await expect(make).toBeEnabled();expect(bodies).toHaveLength(1);expect(paidRequests).toEqual([]);
 });
 
-test('app routes restore the shortform draft and its media, then preselect the Instagram carousel',async({page})=>{
+test('app routes restore the shortform draft and its media, then preselect the Instagram carousel',async({page},testInfo)=>{
   const {paidRequests}=await fixture(page,'/#shortform');
   await expectFourFields(page);await prepareMixed(page,'poster');
   await page.getByRole('button',{name:'버튼 추가',exact:true}).click();
@@ -191,8 +191,10 @@ test('app routes restore the shortform draft and its media, then preselect the I
   await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
   await page.goto('/#carousel');
   await expect(page.getByRole('heading',{name:'캐러셀 이미지 만들기',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'인스타 피드 캐러셀',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('group',{name:'이미지 형식',exact:true})).toHaveCount(0);
   await expect(page.getByRole('combobox',{name:'캐러셀 장수',exact:true})).toHaveValue('4');
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:testInfo.outputPath('carousel-dedicated-route.png')});
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
 });
 

@@ -147,7 +147,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('캐러셀 이미지 만들기','Create carousel images'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
   <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
    <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
-   {!offlineDemo()&&!project.dimensionControl&&<div className="simple-choice carousel-mode" role="group" aria-label={t('이미지 형식','Image format')}>
+   {!initialCarousel&&!offlineDemo()&&!project.dimensionControl&&<div className="simple-choice carousel-mode" role="group" aria-label={t('이미지 형식','Image format')}>
     <button type="button" aria-pressed={!carousel} onClick={()=>change(p=>({...p,storyCarousel:false,requestedImageCount:imageCounts.some(count=>count===p.requestedImageCount)?p.requestedImageCount:1,storyPlan:undefined,resultSet:undefined}))}>{t('일반 광고','Standard ad')}</button>
     <button type="button" aria-pressed={carousel} onClick={()=>change(p=>({...p,storyCarousel:true,requestedImageCount:isCarouselCount(p.requestedImageCount)?p.requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined}))}>{t('인스타 피드 캐러셀','Instagram feed carousel')}</button>
    </div>}

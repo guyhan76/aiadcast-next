@@ -112,7 +112,8 @@ for(const count of [2,3,4,5,7,9,10]){
 
 test('the accessible English carousel select keeps the standard-ad buttons and their supported selection',async({page},testInfo)=>{
   const {plans,submissions}=await carouselFixture(page,100,'en');
-  await page.goto('/#carousel');
+  await page.goto('/#create');
+  await page.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
   const form=page.locator('.consumer-create'),counts=form.getByRole('combobox',{name:'Carousel card count',exact:true});
   await expect(counts).toHaveValue('4');
   await expect(counts.locator('option')).toHaveText(['2 cards','3 cards','4 cards','5 cards','6 cards','7 cards','8 cards','9 cards','10 cards']);
