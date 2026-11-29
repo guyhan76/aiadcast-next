@@ -14,7 +14,7 @@ export type ShortformDraft = {
   version:1;title:string;highlights:string;layout:ShortformLayout;motion:ShortformMotion;
   sound:boolean;sources:ShortformSource[];cta:ShortformCta[];
   format?:ShortformFormat;showText?:boolean;
-  feedKind?:FeedMotionKind;logo?:FeedMotionLogo;feedPlan?:FeedMotionSaved;feedCtaStyle?:'platform'|'graphic';feedSceneHighlights?:string[];
+  feedKind?:FeedMotionKind;feedRequest?:string;logo?:FeedMotionLogo;feedPlan?:FeedMotionSaved;feedCtaStyle?:'platform'|'graphic';feedSceneHighlights?:string[];
 };
 export const shortformLimits = {sources:8,fileBytes:20*1024*1024,totalBytes:40*1024*1024,seconds:60} as const;
 export const shortformSize = {width:720,height:1280,fps:24} as const;
@@ -62,7 +62,7 @@ export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(!draft.sources.length)return '사진 또는 1분 미만 영상을 첨부해 주세요.';
   if(draft.sources.length>shortformLimits.sources)return '사진과 영상은 합쳐서 최대 8개까지 사용할 수 있어요.';
   if((draft.showText!==false&&!draft.title.trim())||draft.title.length>80)return '제목을 80자 이내로 입력해 주세요.';
-  if(draft.feedKind){const points=shortformHighlightLines(draft);if(points.length>5||points.some(p=>p.length>60)||points.join('\n').length>304)return '핵심 포인트는 5개, 항목당 60자 이내로 입력해 주세요.';}
+  if(draft.feedKind){if((draft.feedRequest?.length??0)>300)return '추가 요청은 300자 이내로 입력해 주세요.';const points=shortformHighlightLines(draft);if(points.length>5||points.some(p=>p.length>60)||points.join('\n').length>304)return '핵심 포인트는 5개, 항목당 60자 이내로 입력해 주세요.';}
   else if(draft.highlights.length>240||shortformHighlightLines(draft).length>3)return '강조할 내용은 240자 이내, 최대 세 줄로 입력해 주세요.';
   if(!shortformLayouts.includes(draft.layout)||!['still','zoom','pan'].includes(draft.motion)||
     (draft.format!==undefined&&!shortformFormats.includes(draft.format))||(draft.showText!==undefined&&typeof draft.showText!=='boolean'))return '영상 구성과 움직임을 선택해 주세요.';
