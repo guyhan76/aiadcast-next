@@ -238,9 +238,16 @@ public final class MainActivity extends ComponentActivity {
                     fallback.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp", "application/json"});
                 }
                 Intent intent = fallback;
-                if (photosOnly && Build.VERSION.SDK_INT >= 33) {
-                    intent = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
-                    if (filePickerMultiple) intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(10, MediaStore.getPickImagesMaxLimit()));
+                // Use the system media picker for mixed photo/video multi-selection too.
+                // A mixed picker has no MIME restriction; the web form still validates supported files.
+                // Keep the document picker fallback for older Android and unavailable media pickers.
+                if ((photosOnly || (media && filePickerMultiple)) && Build.VERSION.SDK_INT >= 33) {
+                    int maximum = Math.min(10, MediaStore.getPickImagesMaxLimit());
+                    if (!filePickerMultiple || maximum > 1) {
+                        intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                        if (photosOnly) intent.setType("image/*");
+                        if (filePickerMultiple) intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, maximum);
+                    }
                 }
                 try { startActivityForResult(intent, PICK_FILE); }
                 catch (ActivityNotFoundException error) {
