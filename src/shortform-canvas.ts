@@ -1,5 +1,28 @@
 import {normalizeShortformUrl,shortformMediaRect,shortformSceneHighlights,shortformOutputSize,shortformBackground,type ShortformDraft} from './shortform';
 
+const logos=new WeakMap<NonNullable<ShortformDraft['logo']>,HTMLImageElement>();
+async function prepareLogo(draft:ShortformDraft,signal?:AbortSignal){
+  const logo=draft.logo;if(!draft.feedKind||!logo||logos.has(logo))return;
+  if(logo.dataUrl.length>600000||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(logo.dataUrl))throw Error('INVALID_FEED_LOGO');
+  const image=new Image();
+  await new Promise<void>((resolve,reject)=>{
+    const cleanup=()=>{clearTimeout(timer);image.onload=null;image.onerror=null;signal?.removeEventListener('abort',abort);};
+    const abort=()=>{cleanup();image.src='';reject(new DOMException('Cancelled','AbortError'));};
+    const fail=()=>{cleanup();reject(Error('INVALID_FEED_LOGO'));};
+    const timer=setTimeout(fail,8000);
+    image.onload=()=>{cleanup();resolve();};image.onerror=fail;signal?.addEventListener('abort',abort,{once:true});image.src=logo.dataUrl;
+    if(signal?.aborted)abort();
+  });
+  if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth>320||image.naturalHeight>320)throw Error('INVALID_FEED_LOGO');
+  logos.set(logo,image);
+}
+function drawLogo(ctx:CanvasRenderingContext2D,draft:ShortformDraft,box:{x:number;y:number;width:number;height:number}){
+  if(!draft.feedKind||!draft.logo)return false;
+  const image=logos.get(draft.logo);if(!image)throw Error('INVALID_FEED_LOGO');
+  const scale=Math.min(box.width/image.naturalWidth,box.height/image.naturalHeight);
+  ctx.drawImage(image,box.x,box.y+(box.height-image.naturalHeight*scale)/2,image.naturalWidth*scale,image.naturalHeight*scale);
+  return true;
+}
 export async function shortformFonts(draft:ShortformDraft,signal?:AbortSignal) {
   signal?.throwIfAborted();
   // Load the actual Korean unicode subsets before measuring or baking copy.
@@ -12,6 +35,7 @@ export async function shortformFonts(draft:ShortformDraft,signal?:AbortSignal) {
     signal?.addEventListener('abort',abort,{once:true});
     ready.then(()=>{cleanup();if(signal?.aborted)abort();else resolve();},error=>{cleanup();reject(error);});
   });
+  await prepareLogo(draft,signal);
 }
 function wrap(ctx:CanvasRenderingContext2D,text:string,width:number,preferWords=false) {
   const lines:string[]=[];
@@ -52,8 +76,9 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
   if(draft.layout==='editorial'){
     ctx.fillStyle='#ffffff';ctx.fillRect(0,0,336,height);
     const count=Math.min(2,draft.cta.length),ctaTop=height-40-count*70-Math.max(0,count-1)*12;
-    drawText(ctx,draft.title,{x:32,y:76,width:272,height:196},38,24,700,'#181b1e','left','top');
-    drawText(ctx,highlights,{x:32,y:312,width:272,height:(count?ctaTop-32:height-40)-312},28,22,500,'#3e4348','left','top');
+    const logo=drawLogo(ctx,draft,{x:32,y:28,width:180,height:52});
+    drawText(ctx,draft.title,{x:32,y:logo?100:76,width:272,height:logo?172:196},38,24,700,'#181b1e','left','top');
+    drawText(ctx,highlights,{x:32,y:312,width:272,height:(count?ctaTop-32:height-40)-312},28,draft.feedKind?16:22,500,'#3e4348','left','top');
     draft.cta.slice(0,2).forEach((cta,index)=>{
       const y=ctaTop+index*82;
       ctx.fillStyle=index===count-1?'#171b21':'#eff1f3';
@@ -82,8 +107,11 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
   }
   const poster=draft.layout==='poster';
   const ratio=height/1280;
-  drawText(ctx,draft.title,{x:44,y:(poster?48:28)*ratio,width:632,height:(poster?160:112)*ratio},poster?44:38,20,700,'#181b1e');
-  drawText(ctx,highlights,{x:44,y:(poster?860:940)*ratio,width:632,height:(poster?164:112)*ratio},poster?30:32,16,500,'#3e4348');
+  const logo=drawLogo(ctx,draft,{x:44,y:14,width:180,height:42});
+  drawText(ctx,draft.title,{x:44,y:logo?62:(poster?48:28)*ratio,width:632,height:logo?Math.round(236*ratio)-72:(poster?160:112)*ratio},poster?44:38,20,700,'#181b1e');
+  const bodyY=(poster?860:940)*ratio;
+  const bodyHeight=draft.feedKind?(draft.cta.length?1080*ratio-bodyY-12:height-bodyY-24):(poster?164:112)*ratio;
+  drawText(ctx,highlights,{x:44,y:bodyY,width:632,height:bodyHeight},poster?30:32,16,500,'#3e4348');
   if(draft.cta.length){
     const gap=16,count=Math.min(2,draft.cta.length),width=(632-gap*(count-1))/count;
     draft.cta.slice(0,2).forEach((cta,index)=>{
@@ -105,11 +133,11 @@ export function drawShortformFrame(ctx:CanvasRenderingContext2D,draft:ShortformD
   const box=shortformMediaRect(draft.layout,draft.format,draft.showText!==false),video=visual instanceof HTMLVideoElement;
   const width=video?visual.videoWidth:visual?.naturalWidth,height=video?visual.videoHeight:visual?.naturalHeight;
   if(visual&&width&&height){
-    const fraction=Math.max(0,Math.min(1,progress));
-    const factor=video||draft.motion==='still'?1:draft.motion==='zoom'?.92+.08*fraction:.9;
+    const fraction=Math.max(0,Math.min(1,progress)),motion=draft.sources[index]?.motion??draft.motion;
+    const factor=video||motion==='still'?1:motion==='zoom'?.92+.08*fraction:.9;
     const scale=Math.min(box.width/width,box.height/height)*factor;
     const w=width*scale,h=height*scale;
-    const x=box.x+(box.width-w)*(draft.motion==='pan'&&!video?fraction:.5),y=box.y+(box.height-h)/2;
+    const x=box.x+(box.width-w)*(motion==='pan'&&!video?fraction:.5),y=box.y+(box.height-h)/2;
     ctx.drawImage(visual,x,y,w,h);
   }else{
     ctx.fillStyle='#f2f3f5';ctx.fillRect(box.x,box.y,box.width,box.height);
