@@ -8,7 +8,7 @@ import {renderShortform,shortformCapability,shortformError} from './shortform-re
 import {ShortformPreview} from './ShortformPreview';
 import './shortform-studio.css';
 
-type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void};
+type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void;variant?:'feed'|'reels';onStyle?:(style:'presenter'|'product')=>void};
 type Work='reading'|'rendering'|'saving';
 type Output={file:File;url:string;draft:ShortformDraft};
 const {sources:maxFiles,fileBytes:maxFileBytes,totalBytes:maxTotalBytes}=shortformLimits;
@@ -54,7 +54,7 @@ function SourceThumbnail({source}:{source:ShortformSource}){
   return <div className="shortform-source-image">{url&&(source.kind==='image'?<img src={url} alt=""/>:<video ref={video} src={url} muted playsInline preload="metadata" aria-hidden="true" onLoadedMetadata={e=>seek(e.currentTarget)}/>)}</div>;
 }
 
-export function ShortformStudio({draft,change,onNew,onAi}:Props){
+export function ShortformStudio({draft,change,onNew,onAi,variant='reels',onStyle}:Props){
   const {t}=useUiLanguage(),id=useId();
   const input=useRef<HTMLInputElement>(null),manualCopy=useRef<HTMLTextAreaElement>(null);
   const latest=useRef(draft);latest.current=draft;
@@ -154,12 +154,14 @@ export function ShortformStudio({draft,change,onNew,onAi}:Props){
   const progress=cancelling?t('취소 중…','Cancelling…'):work==='reading'?t('사진·영상을 확인하고 있습니다.','Checking photos and videos.'):work==='saving'?t('저장 중…','Saving…'):stage==='prepare'?t('MP4 제작을 준비하고 있습니다.','Preparing your MP4.'):t('MP4를 만들고 있습니다.','Creating your MP4.');
 
   return <div className="shortform-studio">
-    <header className="shortform-heading"><div><h1>{t('숏폼 영상 만들기','Create a short-form video')}</h1><p>{t('사진과 영상을 더하고, 문구와 움직임을 정하세요.','Add photos and videos, then choose text and motion.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새로 만들기','Start new')}</button></header>
+    <header className="shortform-heading"><div><h1>{variant==='feed'?t('원페이지 모션 광고 만들기','Create a one-page motion ad'):t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</h1><p>{variant==='feed'?t('한 화면의 문구는 고정하고 사진·영상 영역만 움직입니다.','Keep the copy in place while your photo or video moves.'):t('사진·영상을 조합하거나 AI로 숏폼 광고를 만드세요.','Combine media or create AI short-form ads.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새로 만들기','Start new')}</button></header>
     <fieldset className="shortform-fields" disabled={busy}>
-      <div className="shortform-choice shortform-layout" role="group" aria-label={t('영상 구성','Video layout')}>
-        <button type="button" aria-pressed={draft.layout==='sequence'} onClick={()=>edit({layout:'sequence'})}>{t('장면 이어붙이기','Sequence scenes')}</button>
-        <button type="button" aria-pressed={draft.layout==='poster'} onClick={()=>edit({layout:'poster'})}>{t('한 화면에서 움직이기','Animate one canvas')}</button>
-      </div>
+      {variant==='feed'?<p className="shortform-format-summary">{t('피드 광고 · 4:5 · 한 화면 모션','Feed ad · 4:5 · One-page motion')}</p>:<div className="shortform-choice shortform-layout shortform-ad-types" role="group" aria-label={t('숏폼 광고 유형','Short-form ad type')}>
+        <button type="button" aria-pressed={draft.layout==='poster'} onClick={()=>edit({layout:'poster'})}>{t('원페이지 릴스','One-page Reel')}</button>
+        <button type="button" aria-pressed={draft.layout==='sequence'} onClick={()=>edit({layout:'sequence'})}>{t('장면 전환형 숏폼','Scene-based short')}</button>
+        {onStyle&&<><button type="button" aria-pressed={false} onClick={()=>onStyle('presenter')}>{t('UGC 숏폼','UGC short')}</button>
+        <button type="button" aria-pressed={false} onClick={()=>onStyle('product')}>{t('상품·서비스 소개','Product / service')}</button></>}
+      </div>}
       <section className="shortform-section" aria-labelledby={id+'-media'}>
         <h2 id={id+'-media'}><span>1</span>{t('사진·영상 첨부','Photos and videos')}</h2>
         <input ref={input} className="shortform-file-input" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm" multiple aria-label={t('사진·영상 첨부','Add photos and videos')} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void addFiles(files);}}/>
@@ -200,7 +202,7 @@ export function ShortformStudio({draft,change,onNew,onAi}:Props){
       </section>
     </fieldset>
     <section className="shortform-review" aria-labelledby={id+'-preview'}><h2 id={id+'-preview'}>{t('미리보기','Preview')}</h2>
-      {draft.sources.length?<ShortformPreview draft={draft}/>:<div className="shortform-preview-empty"><ImagePlus size={32} aria-hidden="true"/><p>{t('사진·영상을 첨부하면 여기서 확인할 수 있습니다.','Add photos or videos to see a preview here.')}</p></div>}
+      {draft.sources.length?<ShortformPreview draft={draft} variant={variant}/>:<div className="shortform-preview-empty"><ImagePlus size={32} aria-hidden="true"/><p>{t('사진·영상을 첨부하면 여기서 확인할 수 있습니다.','Add photos or videos to see a preview here.')}</p></div>}
       {validLinks.length>0&&<div className="shortform-link-preview" aria-label={t('연결 주소 미리보기','Destination preview')}>{validLinks.map(button=><a key={button.index} href={button.url} target="_blank" rel="noopener noreferrer">{button.label}</a>)}</div>}
     </section>
     {error&&<p className="shortform-error" role="alert">{error}</p>}
@@ -209,7 +211,7 @@ export function ShortformStudio({draft,change,onNew,onAi}:Props){
     {notice&&<p className="shortform-notice" role="status">{notice}</p>}
     {!busy&&capability?.available===false&&<p className="shortform-inline-error" role="status">{capability.reason?problemText(capability.reason):t('현재 MP4 제작을 사용할 수 없습니다.','MP4 creation is currently unavailable.')} <button type="button" onClick={()=>setCapabilityAttempt(value=>value+1)}>{t('다시 확인','Check again')}</button></p>}
     <div className="shortform-actions">{busy?<button type="button" disabled={cancelling} onClick={cancel}>{t('취소','Cancel')}</button>:<button type="button" className="primary-action" disabled={!!issue||!capability?.available} onClick={()=>void makeVideo()}>{capability===undefined?t('제작 준비 확인 중…','Checking availability…'):t('MP4 만들기','Create MP4')}</button>}</div>
-    {result&&<section className="shortform-result" aria-labelledby={id+'-result'}><h2 id={id+'-result'}>{t('완성한 숏폼','Finished video')}</h2><video src={result.url} controls playsInline preload="metadata" aria-label={t('완성한 숏폼','Finished video')}/><div className="shortform-result-actions"><button type="button" disabled={busy} onClick={()=>void save()}><ArrowDownToLine size={18} aria-hidden="true"/>{t('영상 저장','Save video')}</button><button type="button" disabled={busy} onClick={()=>void copyPublishing()}><Copy size={18} aria-hidden="true"/>{t('게시 정보 복사','Copy publishing details')}</button></div></section>}
+    {result&&<section className="shortform-result" aria-labelledby={id+'-result'}><h2 id={id+'-result'}>{variant==='feed'?t('완성한 피드 모션 광고','Finished feed motion ad'):t('완성한 숏폼','Finished video')}</h2><video src={result.url} controls playsInline preload="metadata" aria-label={t('완성한 숏폼','Finished video')}/><div className="shortform-result-actions"><button type="button" disabled={busy} onClick={()=>void save()}><ArrowDownToLine size={18} aria-hidden="true"/>{t('영상 저장','Save video')}</button><button type="button" disabled={busy} onClick={()=>void copyPublishing()}><Copy size={18} aria-hidden="true"/>{t('게시 정보 복사','Copy publishing details')}</button></div></section>}
     {manual!==undefined&&<label className="shortform-field">{t('직접 복사할 게시 정보','Publishing details to copy')}<textarea ref={manualCopy} readOnly rows={7} value={manual}/></label>}
   </div>;
 }

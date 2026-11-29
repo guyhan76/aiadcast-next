@@ -88,3 +88,9 @@
   outline: 2px solid var(--brand-orange);
   outline-offset: 3px;
 }
+
+/* One-page feed and Reels/Shorts share a motion renderer, not draft storage. */
+.shortform-ad-types{grid-template-columns:repeat(2,minmax(0,1fr));}
+.shortform-ad-types button{min-height:58px;}
+.shortform-format-summary{margin:0 0 18px;padding:13px 16px;border-radius:12px;background:#f3f4f5;font-size:15px;font-weight:650;color:#20262c;}
+@media(max-width:360px){.shortform-ad-types button{font-size:13px;min-height:54px;}}
