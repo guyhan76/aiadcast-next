@@ -97,14 +97,14 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   change(p=>{
    if((dimensionAxes(p.productProfile).length>0)===on)return p;
    const ai=p.generation.mode==='creative',visible=on&&!isTextExample(p);
-   return {...p,productProfile:{...p.productProfile,specType:on?'rectangular':'none'},generation:{...p.generation,dimensionBased:false,planarSourceHash:undefined},dimensions:{...p.dimensions,visible,lines:ai&&visible},...(!on?{dimensionControl:undefined}:{}),...(ai?{dimensionAnnotation:{method:'manual' as const,mode:visible?'main' as const:'none' as const,snapshot:''}}:!on&&p.dimensionAnnotation?{dimensionAnnotation:{...p.dimensionAnnotation,mode:'none' as const}}:{})};
+   return {...p,productProfile:{...p.productProfile,specType:on?'rectangular':'none'},generation:{...p.generation,dimensionBased:false,planarSourceHash:undefined},dimensions:{...p.dimensions,visible,lines:ai&&visible},...(!on?{dimensionControl:undefined}:{}),...(ai?{dimensionAnnotation:{method:'manual' as const,mode:visible?'main' as const:'none' as const,...(visible?{coordinate:true as const}:{}),snapshot:''}}:!on&&p.dimensionAnnotation?{dimensionAnnotation:{method:p.dimensionAnnotation.method,mode:'none' as const,snapshot:''}}:{})};
   });
  }
  function setDimensionVisibility(visible:boolean){
   change(p=>{
    if(p.generation.mode!=='creative')return {...p,dimensions:{...p.dimensions,visible}};
    const mode=visible?(p.dimensionAnnotation?.mode==='inset'?'inset':'main'):'none';
-   return {...p,dimensionAnnotation:{method:'manual',mode,snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
+   return {...p,dimensionAnnotation:{method:'manual',mode,...(visible?{coordinate:true as const}:{}),snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
   });
  }
  async function submit(){
