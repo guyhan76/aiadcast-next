@@ -8,7 +8,7 @@ import {renderShortform,shortformCapability,shortformError} from './shortform-re
 import {ShortformPreview} from './ShortformPreview';
 import './shortform-studio.css';
 
-type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void;variant?:'feed'|'reels';onStyle?:(style:'presenter'|'product')=>void};
+type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void;variant?:'feed'|'reels'};
 type Work='reading'|'rendering'|'saving';
 type Output={file:File;url:string;draft:ShortformDraft};
 const {sources:maxFiles,fileBytes:maxFileBytes,totalBytes:maxTotalBytes}=shortformLimits;
@@ -54,7 +54,7 @@ function SourceThumbnail({source}:{source:ShortformSource}){
   return <div className="shortform-source-image">{url&&(source.kind==='image'?<img src={url} alt=""/>:<video ref={video} src={url} muted playsInline preload="metadata" aria-hidden="true" onLoadedMetadata={e=>seek(e.currentTarget)}/>)}</div>;
 }
 
-export function ShortformStudio({draft,change,onNew,onAi,variant='reels',onStyle}:Props){
+export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props){
   const {t}=useUiLanguage(),id=useId();
   const input=useRef<HTMLInputElement>(null),manualCopy=useRef<HTMLTextAreaElement>(null);
   const latest=useRef(draft);latest.current=draft;
@@ -153,14 +153,12 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels',onStyle
   }
   const progress=cancelling?t('취소 중…','Cancelling…'):work==='reading'?t('사진·영상을 확인하고 있습니다.','Checking photos and videos.'):work==='saving'?t('저장 중…','Saving…'):stage==='prepare'?t('MP4 제작을 준비하고 있습니다.','Preparing your MP4.'):t('MP4를 만들고 있습니다.','Creating your MP4.');
 
-  return <div className="shortform-studio">
+  return <div className="shortform-studio" data-format={draft.format??'9:16'}>
     <header className="shortform-heading"><div><h1>{variant==='feed'?t('원페이지 모션 광고 만들기','Create a one-page motion ad'):t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</h1><p>{variant==='feed'?t('한 화면의 문구는 고정하고 사진·영상 영역만 움직입니다.','Keep the copy in place while your photo or video moves.'):t('사진·영상을 조합하거나 AI로 숏폼 광고를 만드세요.','Combine media or create AI short-form ads.')}</p></div><button type="button" disabled={busy} onClick={()=>{if(!task.current)onNew();}}>{t('새로 만들기','Start new')}</button></header>
     <fieldset className="shortform-fields" disabled={busy}>
       {variant==='feed'?<p className="shortform-format-summary">{t('피드 광고 · 4:5 · 한 화면 모션','Feed ad · 4:5 · One-page motion')}</p>:<div className="shortform-choice shortform-layout shortform-ad-types" role="group" aria-label={t('숏폼 광고 유형','Short-form ad type')}>
         <button type="button" aria-pressed={draft.layout==='poster'} onClick={()=>edit({layout:'poster'})}>{t('원페이지 릴스','One-page Reel')}</button>
         <button type="button" aria-pressed={draft.layout==='sequence'} onClick={()=>edit({layout:'sequence'})}>{t('장면 전환형 숏폼','Scene-based short')}</button>
-        {onStyle&&<><button type="button" aria-pressed={false} onClick={()=>onStyle('presenter')}>{t('UGC 숏폼','UGC short')}</button>
-        <button type="button" aria-pressed={false} onClick={()=>onStyle('product')}>{t('상품·서비스 소개','Product / service')}</button></>}
       </div>}
       <section className="shortform-section" aria-labelledby={id+'-media'}>
         <h2 id={id+'-media'}><span>1</span>{t('사진·영상 첨부','Photos and videos')}</h2>

@@ -72,3 +72,7 @@
 .mc-save-status p { margin:0; color:#626b75; font-size:.8rem; line-height:1.7; }
 .mc-save-status button { justify-self:start; }
 @media(max-width:360px) { .mc-section { padding:.9rem; } .mc-heading { gap:.6rem; } .mc-heading>button { padding:.65rem .7rem; } .mc-layouts { grid-template-columns:1fr; } }
+
+/* Match the card strip and finished-file preview to the automatic export ratio. */
+.mc-ratio-summary{padding:.75rem .95rem;border-radius:10px;background:#e9edf2;color:#26313a;font-size:.94rem;font-weight:650;line-height:1.5;word-break:keep-all;}
+.mc-studio[data-format="1:1"] .mc-card-thumb,.mc-studio[data-format="1:1"] .mc-rendered,.mc-studio[data-format="1:1"] .mc-preview-empty{aspect-ratio:1/1;}

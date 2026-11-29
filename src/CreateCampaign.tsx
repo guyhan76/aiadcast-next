@@ -43,8 +43,8 @@ const confirmedCarousel=(project:Project,count:number)=>project.requestedImageCo
 export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;initialCarousel?:boolean;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
-  const input=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
-    : {...starterProject(initialKind==='service'?'services':'other'),locale:language};
+  const input:Project=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
+    : {...starterProject(initialKind==='service'?'services':'other'),locale:language,format:'4:5'};
   return automaticDimensionDraft(photoGenerationDraft(initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input));
  });
  const submitting=useRef(false),photoImporting=useRef(false);
