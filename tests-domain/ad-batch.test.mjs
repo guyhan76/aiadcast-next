@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {validAdBatchReceipt,recoverAdBatchReceipt} from '../src/ad-batch-receipt.ts';
 import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {ProviderFailure,hashBytes} from '../server/openai-image-adapter.mjs';
@@ -203,4 +204,49 @@ test('server-authorized administrator carousel remains exempt through failure an
  assert.equal(s.wallet().available,0);assert.equal(s.wallet().reserved,0);
  assert.deepEqual(s.wallet().credits,{available:0,reserved:0});
  assert.equal((await s.create(b)).reused,true);assert.equal(calls(),10);
+});
+
+const recoveryId='ads-'+'a'.repeat(64);
+const receipt=(count=2,id=recoveryId)=>({id,jobs:Array.from({length:count},(_,i)=>({id:'mock-job-'+i,projectId:id+'-'+(i+1),state:'running'}))});
+test('only an exact, complete, single-tenant image-batch receipt confirms admission',()=>{
+ assert.equal(validAdBatchReceipt(receipt(),recoveryId,2),true);
+ assert.equal(validAdBatchReceipt({...receipt(),id:'ads-'+'b'.repeat(64)},recoveryId,2),false);
+ assert.equal(validAdBatchReceipt({...receipt(),jobs:[]},recoveryId,2),false);
+ assert.equal(validAdBatchReceipt({...receipt(),jobs:[receipt().jobs[0],receipt().jobs[0]]},recoveryId,2),false);
+ assert.equal(validAdBatchReceipt({...receipt(),jobs:[receipt().jobs[0],{id:'new',projectId:'other-owner'}]},recoveryId,2),false);
+ assert.equal(validAdBatchReceipt({id:recoveryId},recoveryId,2),false);
+ assert.equal(validAdBatchReceipt(receipt(),recoveryId,0),false);
+ assert.equal(validAdBatchReceipt(receipt(),recoveryId,11),false);
+});
+test('lost submission response is recovered by GET after not-recorded reads; never reissues a POST',async()=>{
+ let reads=0;const waits=[];
+ const ok=await recoverAdBatchReceipt(recoveryId,2,
+   async()=>{reads++;if(reads<3)throw Error('BATCH_NOT_FOUND');return receipt();},
+   e=>e instanceof Error&&e.message==='BATCH_NOT_FOUND',
+   {delays:[0,2,3,4],pause:async ms=>{waits.push(ms);}});
+ assert.equal(ok,true);assert.equal(reads,3);assert.deepEqual(waits,[2,3]);
+});
+test('receipt recovery rejects mismatched responses immediately and cannot cross session boundaries',async()=>{
+ let reads=0;
+ await assert.rejects(recoverAdBatchReceipt(recoveryId,2,
+   async()=>{reads++;return receipt(2,'ads-'+'b'.repeat(64));},()=>true,
+   {delays:[0,0],pause:async()=>{}}),/INVALID_BATCH_RECEIPT/);
+ assert.equal(reads,1);
+ let scope='first',checks=0;
+ await assert.rejects(recoverAdBatchReceipt(recoveryId,2,
+   async()=>{scope='second';return receipt();},()=>true,
+   {delays:[0,0],pause:async()=>{},assertCurrent:()=>{checks++;if(scope!=='first')throw Error('SESSION_CHANGED');}}),/SESSION_CHANGED/);
+ assert.equal(checks>=2,true);
+});
+test('unrecorded response remains uncertain after bounded GET-only recovery; fatal errors stop immediately',async()=>{
+ let reads=0;
+ const uncertain=await recoverAdBatchReceipt(recoveryId,1,async()=>{reads++;throw Error('BATCH_NOT_FOUND');},
+   e=>e instanceof Error&&e.message==='BATCH_NOT_FOUND',
+   {delays:[0,0,0],pause:async()=>{}});
+ assert.equal(uncertain,false);assert.equal(reads,3);
+ reads=0;
+ await assert.rejects(recoverAdBatchReceipt(recoveryId,1,async()=>{reads++;throw Error('AUTH_REQUIRED');},
+   e=>e instanceof Error&&e.message==='BATCH_NOT_FOUND',
+   {delays:[0,0,0],pause:async()=>{}}),/AUTH_REQUIRED/);
+ assert.equal(reads,1);
 });
