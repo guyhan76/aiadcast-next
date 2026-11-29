@@ -118,5 +118,5 @@ export function registerApprovedReference({source,coarseSource,target,coarseTarg
  const map=([x,y])=>[(best.tx+best.s*x*source.w)/target.w,(best.ty+best.s*y*source.h)/target.h];
  const outline=calibration.outline.map(map),edges=calibration.edges.map(e=>({axis:e.axis,start:map(e.start),end:map(e.end)}));
  if(outline.some(p=>p.some(v=>v<.005||v>.995)))return null;
- return refineRegisteredSpans(target,{outline,edges,score:best.score});
+ return {outline,edges,score:best.score};
 }
