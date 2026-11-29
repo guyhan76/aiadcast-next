@@ -17,5 +17,9 @@ docs
 artifacts
 native
 tests
-tests-domain
+tests-domain/*
+!tests-domain/dimension-landmarks.test.mjs
+!tests-domain/dimension-axis-binding.test.mjs
+!tests-domain/coordinate-dimension-generation.test.mjs
+!tests-domain/manual-dimensions.test.mjs
 
