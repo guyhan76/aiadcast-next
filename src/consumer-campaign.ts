@@ -21,7 +21,7 @@ export function automaticDimensionDraft(project:Project):Project{
 export function prepareCampaign(project:Project):Project{
  // Convert only the explicitly submitted new request, never the restored draft/result.
  const annotation=project.dimensionAnnotation;
- project=withoutDimensionReshape(project.generation.mode==='creative'?{...project,dimensionAnnotation:{method:'ai',mode:annotation?.mode??'none',snapshot:''},dimensions:{...project.dimensions,visible:!!annotation&&annotation.mode!=='none',lines:!!annotation&&annotation.mode!=='none'}}:project);
+ project=withoutDimensionReshape(project.generation.mode==='creative'?{...project,dimensionAnnotation:{method:'manual',mode:annotation?.mode??'none',snapshot:''},dimensions:{...project.dimensions,visible:!!annotation&&annotation.mode!=='none',lines:!!annotation&&annotation.mode!=='none'}}:project);
  return campaignContent(project);
 }
 function campaignContent(project:Project):Project{
