@@ -200,7 +200,7 @@ export function GenerationPanel({project,change,simple=false,onEditInputs,onCrea
  const issues=newGenerationIssues(project);const active=job?.state==='running'||job?.state==='ready'&&!revisedReady||job?.state==='uncertain';
  useEffect(()=>{
   if(previewRef.current?.source===project&&previewRef.current.jobId===job?.id&&compatible&&job?.artifact)return;
-  let cancelled=false;setEnlarged(false);setPreviewError('');if(!compatible||!job?.artifact||previewRef.current?.jobId!==job.id){setPreview(null);previewRef.current=null;}
+  let cancelled=false;const referenceController=new AbortController();setEnlarged(false);setPreviewError('');if(!compatible||!job?.artifact||previewRef.current?.jobId!==job.id){setPreview(null);previewRef.current=null;}
   if(!job?.artifact||!compatible)return;
   const currentJob=job;
   void (async()=>{
@@ -219,13 +219,13 @@ export function GenerationPanel({project,change,simple=false,onEditInputs,onCrea
     if(planarReport){const raw=currentJob.planarOriginal;if(!project.generation.planarSourceHash||Math.abs(planarReport.expectedRatio-Number(project.dimensions.width)/Number(project.dimensions.depth))>1e-9||planarReport.variantLabel!==(project.generation.dimensionVariant??'')||planarReport.outputRatio!==null&&Math.abs(asset.width/asset.height-planarReport.outputRatio)>1e-9||!raw||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw.dataUrl)||raw.dataUrl.length>14000000||raw.sha256!==planarReport.originalHash)throw Error('INVALID_ARTIFACT');const response=await fetch(raw.dataUrl);planarOriginal=await imageFile(new File([await response.blob()],'generated-before-adjustment.png',{type:'image/png'}));if(planarOriginal.sha256!==raw.sha256||planarOriginal.width!==raw.width||planarOriginal.height!==raw.height)throw Error('INVALID_ARTIFACT');}
 
     const base=projectWithGenerated(project,{...(dimensionDisplay?{dimensionDisplay}:{}),...(currentJob.dimensionReview?{dimensionReview:currentJob.dimensionReview}:{}),...(currentJob.inputMode?{inputMode:currentJob.inputMode}:{}),downloadExpiresAt:currentJob.downloadExpiresAt,jobId:currentJob.id,mode:currentJob.mode,sourceHash:currentJob.sourceHash,asset,...(dimensionPlan?{dimensionPlan}:{}),...(planarReport?{planarReport,planarOriginal}:{}),role:currentJob.artifact!.role,model:currentJob.model,createdAt:currentJob.createdAt,specificationKey:pending.current!.key,...(marketingPlan?{marketingPlan}:{}),...(currentJob.composition?{composition:currentJob.composition}:{}),...(currentJob.compositionKey?{compositionKey:currentJob.compositionKey}:{})});
-    const composed=await recoverReferenceDimensions(withCoordinatePlacement(base,currentJob.dimensionLandmarks,currentJob.coordinateReview),controller.signal),view=coordinatePreview(composed);
+    const composed=await recoverReferenceDimensions(withCoordinatePlacement(base,currentJob.dimensionLandmarks,currentJob.coordinateReview),referenceController.signal),view=coordinatePreview(composed);
      const canvas=document.createElement('canvas'),errors=await render(canvas,view,undefined,manualBaseExport(view));
     if(cancelled||latest.current!==project)return;
     const ready={source:project,composed,dataUrl:canvas.toDataURL('image/png'),errors,jobId:currentJob.id};previewRef.current=ready;setPreview(ready);
    }catch(e){if(!cancelled)setPreviewError(e instanceof Error&&['ARTIFACT_MISMATCH','INVALID_ARTIFACT','INVALID_AI_DIMENSION_DISPLAY'].includes(e.message)?t('결과 파일 검증에 실패했습니다. 사용 확정하지 않았습니다.','The result failed file validation. It has not been accepted.'):t('광고 미리보기를 만들지 못했습니다. 사용 확정하지 않았습니다. 연결 상태를 확인해주세요.','Could not compose the ad preview. It has not been accepted. Check the connection.'));}
   })();
-  return()=>{cancelled=true;};
+  return()=>{cancelled=true;referenceController.abort();};
  },[project,job?.id,job?.artifactId,!!job?.artifact,compatible]);
  const admission=useRef({enabled:false,recovered:false,blocked:true,jobId:undefined as string|undefined,quote:undefined as string|undefined});
  admission.current={enabled:status?.generation.enabled===true,recovered:recoveryChecked,blocked:!!recoveryError||recovering||!!active,jobId:job?.id,quote:JSON.stringify(status?.generation.creditQuote)};
