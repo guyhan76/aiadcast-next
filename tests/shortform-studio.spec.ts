@@ -241,3 +241,42 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
   }finally{release();await page.unroute('**/api/shortform/render',delayed);}
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
 });
+
+test('one-page feed motion accepts several images and videos from a single chooser and preserves them',async({page})=>{
+  await protectedScreen(page,mockSession('feed-motion-multi-attachment'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  await page.route('**/api/shortform/capability',route=>route.fulfill({json:{available:true}}));
+  await page.goto('/#feed-motion');
+  await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
+  const second=join(directory,'second-product.png');
+  await sharp({create:{width:240,height:320,channels:3,background:'#219a72'}}).png().toFile(second);
+  const upload=page.getByRole('button',{name:/^사진·영상 첨부/});
+  async function choose(files:string[]){
+    const pending=page.waitForEvent('filechooser');
+    await upload.click();
+    const chooser=await pending;
+    expect(chooser.isMultiple()).toBe(true);
+    await chooser.setFiles(files);
+  }
+  await choose([photo,second,clip]);
+  const scenes=page.locator('.shortform-sources > li');
+  await expect(scenes).toHaveCount(3);
+  await expect(scenes.nth(0)).toContainText('red-product.png');
+  await expect(scenes.nth(1)).toContainText('second-product.png');
+  await expect(scenes.nth(2)).toContainText('moving-product.mp4');
+  const overflow=await Promise.all(Array.from({length:6},async(_,index)=>{
+    const path=join(directory,'overflow-'+index+'.png');
+    await sharp({create:{width:32,height:32,channels:3,background:'#219a72'}}).png().toFile(path);
+    return path;
+  }));
+  await choose(overflow);
+  await expect(page.getByRole('alert')).toContainText('합계 8개');
+  await expect(scenes).toHaveCount(3);
+  await choose([second]);
+  await expect(scenes).toHaveCount(4);
+  await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(scenes).toHaveCount(4);
+  await expect(scenes.nth(2)).toContainText('moving-product.mp4');
+  expect(bodies).toHaveLength(0);
+});

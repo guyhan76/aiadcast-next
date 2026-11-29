@@ -1,0 +1,57 @@
+name: Android media picker checks
+on:
+  pull_request:
+    paths:
+      - 'android/app/src/main/java/**'
+      - 'android/app/src/test/java/**'
+      - 'android/app/src/androidTest/java/**'
+      - '.github/workflows/android-picker-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare web assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          node native/prepare-android.mjs
+      - name: Build unsigned-for-release Preview test APKs and run unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testPreviewUnitTest assemblePreview assemblePreviewAndroidTest
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify mixed picker and existing original download/share behavior
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r android/app/build/outputs/apk/preview/app-preview.apk
+            adb install -r android/app/build/outputs/apk/androidTest/preview/app-preview-androidTest.apk
+            adb shell am instrument -w com.selluplabs.aiadcast.next.preview.test/com.selluplabs.aiadcast.next.DownloadInstrumentation | tee "$RUNNER_TEMP/picker-checks.txt"
+            grep -F 'files=3 originals reopened from Pictures/aiadcast' "$RUNNER_TEMP/picker-checks.txt"
+            grep -F 'share=single JPEG and 12 mixed originals reopened from chooser' "$RUNNER_TEMP/picker-checks.txt"
+            grep -F 'picker=photos and JSON in one document picker' "$RUNNER_TEMP/picker-checks.txt"
+            grep -F 'mixed_picker=multiple photo and video URIs delivered to WebView' "$RUNNER_TEMP/picker-checks.txt"

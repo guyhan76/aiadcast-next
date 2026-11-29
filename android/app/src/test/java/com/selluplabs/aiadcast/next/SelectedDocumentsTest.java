@@ -16,6 +16,13 @@ public class SelectedDocumentsTest {
         assertEquals(SelectedDocuments.FileKind.MEDIA, SelectedDocuments.fileKind(new String[]{"image/*", "video/*"}));
         assertEquals(SelectedDocuments.FileKind.MEDIA, SelectedDocuments.fileKind(new String[]{"image/*,video/*"}));
     }
+    @Test public void shortformPickerRecognizesMixedMediaAndExtensionOnlyAcceptTypes() {
+        assertEquals(SelectedDocuments.FileKind.MEDIA, SelectedDocuments.fileKind(new String[]{"image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"}));
+        assertEquals(SelectedDocuments.FileKind.MEDIA, SelectedDocuments.fileKind(new String[]{".jpg", ".png", ".mp4", ".mov", ".webm"}));
+        assertEquals(SelectedDocuments.FileKind.MEDIA, SelectedDocuments.fileKind(new String[]{".mp4"}));
+        assertEquals(List.of("content://media/picker/photo1", "content://media/picker/video2", "content://media/picker/photo3"),
+            SelectedDocuments.collect("content://media/picker/photo1", List.of("content://media/picker/photo1", "content://media/picker/video2", "content://media/picker/photo3"), true));
+    }
     @Test public void voiceAndMusicUseTheAudioDocumentPicker() {
         assertEquals(SelectedDocuments.FileKind.AUDIO, SelectedDocuments.fileKind(new String[]{"audio/*,.m4a,.mp3,.wav"}));
         assertEquals(SelectedDocuments.FileKind.AUDIO, SelectedDocuments.fileKind(new String[]{".m4a"}));
