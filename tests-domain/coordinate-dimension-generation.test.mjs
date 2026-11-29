@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import {manualPlan,manualIncomplete} from '../src/manual-dimensions.ts';
 import {proposeDimensionPlacement,withCoordinatePlacement,coordinatePreview,coordinateReview} from '../src/coordinate-dimension-plan.ts';
 import {analyzeCoordinateResult,validateCoordinateReview} from '../server/coordinate-dimension-generation.mjs';
-import {approvedReference,registerApprovedReference} from '../src/reference-span-registration.mjs';
+import {approvedReference,registerApprovedReference,refineRegisteredSpans} from '../src/reference-span-registration.mjs';
 import {markedSpans} from '../src/dimension-axis-binding.mjs';
 import {ProviderFailure,hashBytes} from '../server/openai-image-adapter.mjs';
 const landmarks={located:true,clean:true,outline:[[.26,.30],[.51,.22],[.67,.27],[.67,.60],[.51,.65],[.26,.62]],edges:[{axis:'width',start:[.26,.62],end:[.51,.65]},{axis:'depth',start:[.51,.65],end:[.67,.60]},{axis:'height',start:[.67,.27],end:[.67,.60]}],protectedText:[[.05,.03,.9,.1],[.04,.84,.92,.1]],inset:null};
@@ -132,4 +132,21 @@ test('reference registration finds a transformed known reference, rejects unrela
  const match=registerApprovedReference({source,coarseSource,target,coarseTarget});assert.ok(match);assert.ok(match.score>.9);assert.deepEqual(match.edges.map(e=>e.axis),['width','depth','height']);
  assert.ok(Math.abs(match.edges[0].end[0]-.65)<.025);
  assert.equal(registerApprovedReference({source,coarseSource,target:{...target,p:new Uint8Array(target.w*target.h)},coarseTarget:{...coarseTarget,p:new Uint8Array(coarseTarget.w*coarseTarget.h)}}),null);
+});
+
+test('local reference refinement follows actual sloping lower edge, not the original flat reference',()=>{
+ const w=360,h=640,p=new Uint8Array(w*h);
+ // Pixel silhouette: actual left base slopes down by 7 px; front base is level.
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const bottom=x<235?449+7*(x-141)/94:456;
+  p[y*w+x]=x>=141&&x<=319&&y>=180&&y<=bottom?25:190;
+ }
+ const n=([x,y])=>[x/w,y/h],outline=[[141,230],[235,174],[318,180],[319,454],[235,454],[141,454]].map(n);
+ const match={outline,score:.9,edges:[{axis:'width',start:outline[5],end:outline[4]},{axis:'depth',start:outline[4],end:outline[3]},{axis:'height',start:outline[2],end:outline[3]}]};
+ const next=refineRegisteredSpans({w,h,p},match);
+ assert.deepEqual(next.edges.map(e=>e.axis),['width','depth','height']);
+ assert.ok((next.edges[0].end[1]-next.edges[0].start[1])*h>3);
+ assert.deepEqual(next.edges[0].end,next.edges[1].start);
+ assert.deepEqual(next.edges[1].end,next.edges[2].end);
+ assert.equal(refineRegisteredSpans({w,h,p:new Uint8Array(w*h).fill(100)},match),match);
 });
