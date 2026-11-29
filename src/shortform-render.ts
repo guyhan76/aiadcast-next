@@ -1,8 +1,9 @@
 import {apiRequest,apiUrl,ApiRequestFailure} from './generation-client';
 import {betaSession,setBetaSession} from './beta-session';
 import {offlineDemo} from './demo-mode';
-import {createShortformOverlay,shortformFonts} from './shortform-canvas';
-import {shortformIssue,type ShortformDraft} from './shortform';
+import {createShortformOverlay,drawShortformFrame,shortformFonts} from './shortform-canvas';
+import {shortformIssue,shortformOutputSize,type ShortformDraft} from './shortform';
+import {loadVideoScene} from './video-compose';
 
 export async function shortformCapability(signal:AbortSignal):Promise<{available:boolean;reason?:string}> {
   if(offlineDemo())return {available:false,reason:'SHORTFORM_DEMO'};
@@ -63,7 +64,7 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
     const overlays=draft.sources.map((_,index)=>createShortformOverlay(draft,index).toDataURL('image/png'));
     controller.signal.throwIfAborted();onState?.('render');
     const response=await fetch(url,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio',...(session?{Authorization:'Bearer '+session.token}:{})},
-      body:JSON.stringify({version:1,layout:draft.layout,motion:draft.motion,sound:draft.sound,sources,overlays}),signal:controller.signal});
+      body:JSON.stringify({version:1,layout:draft.layout,motion:draft.motion,sound:draft.sound,sources,overlays,...(draft.format?{format:draft.format}:{}),...(draft.showText!==undefined?{showText:draft.showText}:{})}),signal:controller.signal});
     if(apiUrl('/api/shortform/render')!==url||(betaSession()?.token??null)!==(session?.token??null))throw Error('SESSION_CHANGED');
     if(!response.ok){
       const body=await response.json().catch(()=>({})),code=body?.error?.code??'SHORTFORM_FAILED';
@@ -83,4 +84,22 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
   } finally {
     clearTimeout(timeout);signal.removeEventListener('abort',abort);window.removeEventListener('aiadcast-session-change',sessionChanged);
   }
+}
+
+// Still cards are composed locally from the same canvas used by the preview.
+// No AI/provider, generation wallet, or server upload is involved in PNG export.
+export async function renderCarouselImage(draft:ShortformDraft,signal:AbortSignal):Promise<File> {
+  signal.throwIfAborted();
+  if(draft.sources.length!==1||draft.sources[0].kind!=='image'||shortformIssue(draft))throw Error('SHORTFORM_INVALID');
+  await shortformFonts(draft,signal);signal.throwIfAborted();
+  const source=draft.sources[0],scene=await loadVideoScene({kind:'image',name:source.name,media:source.file},signal);
+  try {
+    signal.throwIfAborted();
+    const size=shortformOutputSize(draft.format),canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height;
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('SHORTFORM_CANVAS');
+    drawShortformFrame(ctx,{...draft,motion:'still'},0,scene.visual,0);
+    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('SHORTFORM_FAILED')),'image/png'));
+    signal.throwIfAborted();
+    return new File([blob],'aiadcast-'+crypto.randomUUID().slice(0,8)+'-01.png',{type:'image/png'});
+  }finally{scene.dispose();}
 }

@@ -36,7 +36,7 @@ function body(overrides={}){return {version:1,layout:'sequence',motion:'still',s
 function videoBody(dataUrl=clip,overrides={}){return body({sources:[{kind:'video',dataUrl,start:0,duration:1}],...overrides});}
 async function saved(bytes,name){const path=join(directory,name);await writeFile(path,bytes);return path;}
 async function metadata(path){const {stdout}=await exec('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]);return JSON.parse(stdout);}
-async function frame(path,index){const {stdout}=await exec('ffmpeg',['-v','error','-i',path,'-vf',`select=eq(n\\,${index})`,'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});assert.equal(stdout.length,720*1280*3);return stdout;}
+async function frame(path,index,height=1280){const {stdout}=await exec('ffmpeg',['-v','error','-i',path,'-vf',`select=eq(n\\,${index})`,'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1'],{encoding:'buffer',maxBuffer:4*1024*1024});assert.equal(stdout.length,720*height*3);return stdout;}
 const pixel=(frame,x,y)=>[...frame.subarray((y*720+x)*3,(y*720+x)*3+3)];
 const isRed=rgb=>rgb[0]>210&&rgb[1]<45&&rgb[2]<45;
 const isWhite=rgb=>rgb.every(value=>value>235);
@@ -51,6 +51,14 @@ test('request limits reject untrusted URLs, paths, filters, invalid timings, lay
   const source={...body().sources[0],duration:21};
   assert.throws(()=>validateShortformRequest(body({sources:[source,source,source],overlays:[overlay,overlay,overlay]})),/INVALID_SHORTFORM/);
   const valid=validateShortformRequest(body({sources:[{...source,duration:1.25}]}));assert.equal(valid.totalFrames,30);
+});
+
+test('feed formats and source-only mode are strict enumerated values rather than ffmpeg options',()=>{
+  for(const format of ['1:1','720x900','4:5;movie=http://internal',4,null,{},['4:5']])assert.throws(()=>validateShortformRequest(body({format})),/INVALID_SHORTFORM/);
+  for(const showText of ['false',0,null,{}])assert.throws(()=>validateShortformRequest(body({showText})),/INVALID_SHORTFORM/);
+  assert.equal(validateShortformRequest(body()).format,'9:16');
+  assert.equal(validateShortformRequest(body()).showText,true);
+  assert.equal(validateShortformRequest(body({format:'4:5',layout:'editorial',showText:false})).showText,false);
 });
 
 test('fractional scenes totaling 60 seconds receive exactly 1440 frames despite rounding and floating-point sums',()=>{
@@ -112,6 +120,40 @@ test('poster image zoom and pan remain wholly inside the fixed region without cr
     if(motion==='zoom'){assert.ok(lastBounds.width>firstBounds.width+40);assert.ok(Math.abs(lastBounds.width-640)<=2);}
     if(motion==='pan'){assert.ok(lastBounds.left>firstBounds.left+50);assert.ok(Math.abs(lastBounds.width-firstBounds.width)<=2);}
   }
+});
+
+test('4:5 editorial MP4 preserves fixed approved lettering while the right-hand video moves',ffmpegTest,async()=>{
+  const fixedCopy=asData('image/png',await sharp(Buffer.from('<svg width="720" height="900" xmlns="http://www.w3.org/2000/svg"><rect width="336" height="900" fill="white"/><text x="32" y="120" font-size="28" fill="black">Approved headline</text><text x="32" y="176" font-size="22" fill="black">Exact source product</text><rect x="32" y="220" width="240" height="12" fill="#0044ff"/></svg>')).png().toBuffer());
+  const path=await saved(await renderShortform(videoBody(clip,{format:'4:5',layout:'editorial',sources:[{kind:'video',dataUrl:clip,start:0,duration:2}],overlays:[fixedCopy]})),'feed-editorial.mp4');
+  const info=await metadata(path),video=info.streams.find(stream=>stream.codec_type==='video');
+  assert.equal(video.width,720);assert.equal(video.height,900);assert.equal(video.codec_name,'h264');assert.equal(video.r_frame_rate,'24/1');assert.equal(Number(video.nb_frames),48);
+  const first=await frame(path,0,900),last=await frame(path,36,900);
+  let lettering=0,difference=0,samples=0,motion=0;
+  for(let y=75;y<235;y++)for(let x=24;x<320;x++){
+    if(pixel(first,x,y).every(value=>value<80))lettering++;
+    for(let c=0;c<3;c++){difference+=Math.abs(first[(y*720+x)*3+c]-last[(y*720+x)*3+c]);samples++;}
+  }
+  assert.ok(lettering>400,'the approved copy must actually appear in the encoded frames');
+  assert.ok(difference/samples<1,'fixed copy must not travel with the video');
+  for(let y=365;y<535;y+=8)for(let x=350;x<710;x+=8)for(let c=0;c<3;c++)motion+=Math.abs(first[(y*720+x)*3+c]-last[(y*720+x)*3+c]);
+  assert.ok(motion>10000,'the right-hand clip must contain real motion');
+  assert.ok(isWhite(pixel(first,330,450)),'the video must remain inside its shared layout region');
+  assert.ok(isWhite(pixel(first,500,280)),'a wide source must be contained rather than cropped to fill the tall region');
+});
+
+test('4:5 immersive and source-only cards preserve the whole product and suppress baked duplicate copy',ffmpegTest,async()=>{
+  const empty=asData('image/png',await sharp({create:{width:720,height:900,channels:4,background:{r:0,g:0,b:0,alpha:0}}}).png().toBuffer());
+  const opaqueCopy=asData('image/png',await sharp({create:{width:720,height:900,channels:4,background:'#0044ff'}}).png().toBuffer());
+  const immersive=await saved(await renderShortform(body({format:'4:5',layout:'immersive',overlays:[empty]})),'feed-immersive.mp4');
+  const a=await frame(immersive,0,900);
+  assert.ok(pixel(a,20,20).every(value=>value<35));
+  assert.ok(isRed(pixel(a,5,450))&&isRed(pixel(a,714,450)),'both horizontal edges of the source remain visible');
+  assert.ok(pixel(a,360,250).every(value=>value<35));
+  const original=await saved(await renderShortform(body({format:'4:5',layout:'editorial',showText:false,overlays:[opaqueCopy]})),'feed-source-only.mp4');
+  const b=await frame(original,0,900);
+  assert.ok(isWhite(pixel(b,20,20)),'source-only export must ignore lettering overlays even when one was supplied');
+  assert.ok(isRed(pixel(b,5,450))&&isRed(pixel(b,714,450)),'source-only export uses the entire canvas, including the usual text column');
+  await assert.rejects(renderShortform(body({format:'4:5',layout:'editorial'})),/SHORTFORM_MEDIA_INVALID/,'a legacy 1280-high overlay cannot be silently stretched onto a 900-high card');
 });
 
 test('muted original video and videos without audio both produce valid silent AAC tracks',ffmpegTest,async()=>{

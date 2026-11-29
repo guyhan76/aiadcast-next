@@ -12,7 +12,8 @@ for(const language of ['ko','en'] as const){
   const nav=page.locator('.mobile-app-nav');
   await expect(heading).toBeVisible();
   const choices=page.locator('.creation-choices');
-  const labels=language==='ko'?['광고 이미지 만들기','캐러셀 이미지 만들기','숏폼 영상 만들기']:['Create an ad image','Create carousel images','Create a short-form video'];
+  const labels=language==='ko'?['광고 이미지 만들기','캐러셀 만들기','숏폼 영상 만들기']:['Create an ad image','Create a carousel','Create a short-form video'];
+  const headings=language==='ko'?['광고 이미지 만들기','캐러셀 이미지 만들기','숏폼 영상 만들기']:['Create an ad image','Create carousel images','Create a short-form video'];
   await expect(choices.getByRole('link')).toHaveCount(3);
   for (const link of await choices.getByRole('link').all()) {
    await expect(link).toHaveAttribute('href',/#(?:create|carousel|shortform)$/);
@@ -23,9 +24,15 @@ for(const language of ['ko','en'] as const){
   }
   await expect(nav.getByRole('link')).toHaveText(language==='ko'?['홈','내 프로젝트','이용권 안내','사용 안내']:['Home','My projects','Plans','How it works']);
   await expect(nav.locator('[aria-current=page]')).toHaveAttribute('href','#home');
-  for(const label of labels){
+  for(const [index,label] of labels.entries()){
    await choices.getByRole('link',{name:label,exact:true}).click();
-   await expect(page.getByRole('heading',{name:label,exact:true})).toBeVisible();
+   await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
+   if(index===1){
+    const modes=page.getByRole('navigation',{name:language==='ko'?'캐러셀 제작 방식':'Carousel creation mode',exact:true});
+    await modes.getByRole('link',{name:language==='ko'?'이미지 + 영상':'Images + video',exact:true}).click();
+    await expect(page.getByRole('heading',{name:language==='ko'?'사진·영상 캐러셀 만들기':'Create a mixed-media carousel',exact:true})).toBeVisible();
+    await expect(modes.locator('[aria-current=page]')).toHaveAttribute('href','#carousel-media');
+   }
    await expect(choices).toHaveCount(0);
    await nav.locator('a[href="#home"]').click();
    await expect(heading).toBeVisible();

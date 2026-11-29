@@ -1,5 +1,8 @@
 import {shortformFrameCounts,shortformFps} from './shortform-timing.ts';
-export type ShortformLayout = 'sequence' | 'poster';
+export const shortformLayouts = ['sequence','poster','editorial','immersive'] as const;
+export type ShortformLayout = typeof shortformLayouts[number];
+export const shortformFormats = ['9:16','4:5'] as const;
+export type ShortformFormat = typeof shortformFormats[number];
 export type ShortformMotion = 'still' | 'zoom' | 'pan';
 export type ShortformSource = {
   id:string; name:string; kind:'image'|'video'; file:File;
@@ -9,9 +12,17 @@ export type ShortformCta = {label:string;url:string};
 export type ShortformDraft = {
   version:1;title:string;highlights:string;layout:ShortformLayout;motion:ShortformMotion;
   sound:boolean;sources:ShortformSource[];cta:ShortformCta[];
+  format?:ShortformFormat;showText?:boolean;
 };
 export const shortformLimits = {sources:8,fileBytes:20*1024*1024,totalBytes:40*1024*1024,seconds:60} as const;
 export const shortformSize = {width:720,height:1280,fps:24} as const;
+export function shortformOutputSize(format:ShortformFormat='9:16') {
+  if(!shortformFormats.includes(format))throw Error('SHORTFORM_INVALID');
+  return {width:720,height:format==='4:5'?900:1280,fps:24};
+}
+export function shortformBackground(layout:ShortformLayout,showText=true) {
+  return showText&&layout==='immersive'?'#111318':'#ffffff';
+}
 export function createShortformDraft():ShortformDraft {
   return {version:1,title:'',highlights:'',layout:'poster',motion:'zoom',sound:true,sources:[],cta:[]};
 }
@@ -33,18 +44,24 @@ export function shortformHighlightLines(draft:ShortformDraft) {
 }
 export function shortformSceneHighlights(draft:ShortformDraft,index:number) {
   const lines=shortformHighlightLines(draft);
-  if(draft.layout==='poster'||lines.length>draft.sources.length)return lines.join('\n');
+  if(draft.layout!=='sequence'||lines.length>draft.sources.length)return lines.join('\n');
   return lines[Math.min(lines.length-1,Math.floor(index*lines.length/Math.max(1,draft.sources.length)))]??'';
 }
-export function shortformMediaRect(layout:ShortformLayout) {
-  return layout==='poster'?{x:40,y:236,width:640,height:600}:{x:0,y:160,width:720,height:760};
+export function shortformMediaRect(layout:ShortformLayout,format:ShortformFormat='9:16',showText=true) {
+  if(!shortformLayouts.includes(layout))throw Error('SHORTFORM_INVALID');
+  const {width,height}=shortformOutputSize(format);
+  if(!showText||layout==='immersive')return {x:0,y:0,width,height};
+  if(layout==='editorial')return {x:336,y:0,width:384,height};
+  const ratio=height/1280;
+  return layout==='poster'?{x:40,y:Math.round(236*ratio),width:640,height:Math.round(600*ratio)}:{x:0,y:Math.round(160*ratio),width:720,height:Math.round(760*ratio)};
 }
 export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(!draft.sources.length)return '사진 또는 1분 미만 영상을 첨부해 주세요.';
   if(draft.sources.length>shortformLimits.sources)return '사진과 영상은 합쳐서 최대 8개까지 사용할 수 있어요.';
-  if(!draft.title.trim()||draft.title.length>80)return '제목을 80자 이내로 입력해 주세요.';
+  if((draft.showText!==false&&!draft.title.trim())||draft.title.length>80)return '제목을 80자 이내로 입력해 주세요.';
   if(draft.highlights.length>240||shortformHighlightLines(draft).length>3)return '강조할 내용은 240자 이내, 최대 세 줄로 입력해 주세요.';
-  if(!['sequence','poster'].includes(draft.layout)||!['still','zoom','pan'].includes(draft.motion))return '영상 구성과 움직임을 선택해 주세요.';
+  if(!shortformLayouts.includes(draft.layout)||!['still','zoom','pan'].includes(draft.motion)||
+    (draft.format!==undefined&&!shortformFormats.includes(draft.format))||(draft.showText!==undefined&&typeof draft.showText!=='boolean'))return '영상 구성과 움직임을 선택해 주세요.';
   if(draft.sources.some(s=>!Number.isFinite(s.duration)||s.duration<1||s.duration>30||!Number.isFinite(s.start)||s.start<0))return '장면 길이는 1~30초, 시작 시간은 0초 이상으로 입력해 주세요.';
   if(draft.sources.some(s=>s.kind==='video'&&(!Number.isFinite(s.mediaDuration)||s.mediaDuration!>=60||s.mediaDuration!<1||s.start+s.duration>s.mediaDuration!+.05)))return '1초 이상, 1분 미만 영상에서 재생할 구간을 선택해 주세요.';
   if(draft.sources.some(s=>s.kind==='image'&&s.start!==0))return '사진의 시작 시간은 0초로 설정해 주세요.';

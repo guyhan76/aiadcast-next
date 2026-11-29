@@ -3,7 +3,11 @@ on:
   pull_request:
     paths:
       - "src/*[Ss]hortform*"
+      - "src/*[Cc]arousel*"
       - "src/CreateCampaign.tsx"
+      - "src/BatchResults.tsx"
+      - "src/model.ts"
+      - "src/ad-batch.css"
       - "src/StudioApp.tsx"
       - "src/creation-home.css"
       - "server/shortform-*"
@@ -13,8 +17,11 @@ on:
       - "tests/shortform-studio.spec.ts"
       - "tests/story-carousel.spec.ts"
       - "tests/creation-home.spec.ts"
+      - "tests/*carousel*.spec.ts"
       - "tests/fixtures/shortform-studio.*"
+      - "tests/fixtures/*carousel*"
       - "tests-domain/shortform*.test.mjs"
+      - "tests-domain/mixed-carousel*.test.mjs"
       - ".github/workflows/shortform-studio.yml"
 permissions:
   contents: read
@@ -35,14 +42,14 @@ jobs:
           sudo apt-get install -y ffmpeg
       - run: npm run check:cloud
       - name: Verify shortform validation and actual FFmpeg rendering
-        run: node --experimental-strip-types --test tests-domain/shortform*.test.mjs
+        run: node --experimental-strip-types --test tests-domain/shortform*.test.mjs tests-domain/mixed-carousel*.test.mjs
       - run: npm run build
       - run: node native/prepare-android.mjs
       - run: npx playwright install --with-deps chromium
       - name: Verify desktop and mobile shortform export and carousel
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npm test -- tests/shortform-studio.spec.ts tests/story-carousel.spec.ts tests/creation-home.spec.ts --workers=1
+          npm test -- tests/shortform-studio.spec.ts tests/creation-home.spec.ts tests/*carousel*.spec.ts --workers=1
       - name: Preserve media verification evidence
         if: always()
         uses: actions/upload-artifact@v4

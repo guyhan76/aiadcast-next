@@ -3,13 +3,14 @@ import sharp from 'sharp';
 import {test,expect,type Page} from '@playwright/test';
 import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 import {generationMatchKey} from '../src/generation-match';
-import type {StoryPlan} from '../src/story-carousel';
+import type {StoryPlan,CarouselStyle} from '../src/story-carousel';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
-function storyPlan(count:number):StoryPlan{
-  return {continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
+function storyPlan(count:number,style:CarouselStyle='story'):StoryPlan{
+  return {version:2,style:style==='auto'?'story':style,continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
     caption:i===count-1?'한 판 더 주세요':`피자 이야기 ${i+1}`,
-    scene:`같은 피자 매장에서 이어지는 장면 ${i+1}`
+    scene:`같은 피자 매장에서 이어지는 장면 ${i+1}`,
+    body:'매장에서 함께 나누는 피자.',purpose:i===0?'hook':i===count-1?'cta':'scene',layout:style==='editorial'?'editorial':'immersive',motion:''
   }))};
 }
 
@@ -24,7 +25,7 @@ async function carouselFixture(page:Page,credits=100){
   await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:credits,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
   await page.route('**/api/assistant',r=>{
     const body=r.request().postDataJSON();plans.push(body);
-    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count)}});
+    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count,body.style)}});
   });
   await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:jobs.map(job=>({...job,artifact:null}))}}));
   await page.route('**/api/generations/carousel-card-*',r=>r.fulfill({json:{job:jobs.find(job=>r.request().url().endsWith(job.id))}}));
@@ -76,7 +77,7 @@ for(const count of [2,4,6,10]){
     const scenes=dialog.getByRole('textbox',{name:'장면',exact:true});
     await expect(scenes).toHaveCount(count);
     await expect(dialog.locator('dd')).toHaveText(['100',String(count*5),String(100-count*5)]);
-    expect(plans).toHaveLength(1);expect(plans[0].count).toBe(count);expect(submissions).toHaveLength(0);
+    expect(plans).toHaveLength(1);expect(plans[0].count).toBe(count);expect(plans[0].style).toBe('auto');expect(submissions).toHaveLength(0);
     const confirm=dialog.getByRole('button',{name:`캐러셀 ${count}장 생성`,exact:true});
     const last=dialog.getByLabel('이미지에 넣을 문구').nth(count-1);
     await last.fill('');await expect(confirm).toBeDisabled();
@@ -146,4 +147,63 @@ test('insufficient credit stops a ten-card plan before calling the planner or im
   await expect(dialog).toContainText('10크레딧이 부족');
   await expect(dialog.getByRole('button',{name:'캐러셀 10장 생성',exact:true})).toBeDisabled();
   expect(plans).toHaveLength(0);expect(submissions).toHaveLength(0);
+});
+
+test('seasonal composition preserves edited supporting copy and final CTA in the actual batch',async({page})=>{
+  const {plans,submissions}=await carouselFixture(page);
+  const form=await openCarousel(page);
+  await form.locator('summary').filter({hasText:'구성 방식 조정'}).click();
+  await form.getByRole('combobox',{name:'캐러셀 구성',exact:true}).selectOption('seasonal');
+  await form.getByLabel('추가 요청',{exact:true}).fill('겨울 선물 분위기로, 같은 상품을 서로 다른 공간에서 보여주세요.');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('textbox',{name:'짧은 설명',exact:true})).toHaveCount(4);
+  expect(plans[0].style).toBe('seasonal');
+  await dialog.getByRole('textbox',{name:'짧은 설명',exact:true}).nth(1).fill('입력한 제품 정보만 설명합니다.');
+  await dialog.getByLabel('이미지에 넣을 문구').last().fill('상품을 자세히 살펴보세요');
+  await dialog.getByRole('button',{name:'캐러셀 4장 생성',exact:true}).click();
+  await expect.poll(()=>submissions.length).toBe(1);
+  expect(submissions[0].batch.storyPlan).toMatchObject({version:2,style:'seasonal'});
+  expect(submissions[0].batch.storyPlan.cards[1].body).toBe('입력한 제품 정보만 설명합니다.');
+  expect(submissions[0].batch.storyPlan.cards[3]).toMatchObject({purpose:'cta',caption:'상품을 자세히 살펴보세요'});
+});
+
+test('generated images open as source-only mixed cards and retain their AI-video return path after reload',async({page})=>{
+  const {plans,submissions}=await carouselFixture(page);
+  const form=await openCarousel(page);
+  await form.getByRole('group',{name:'생성 장수',exact:true}).getByRole('button',{name:'2장',exact:true}).click();
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
+  const results=page.locator('.batch-results');
+  await expect(results.locator('.batch-grid img')).toHaveCount(2);
+  await results.getByLabel('전체 선택',{exact:true}).check();
+  await results.getByRole('button',{name:'이미지·영상으로 편집',exact:true}).click();
+  await expect(page).toHaveURL(/#carousel-media$/);
+  await expect(page.getByRole('heading',{name:'사진·영상 캐러셀 만들기',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^\d+번 카드 선택$/})).toHaveCount(2);
+  await expect(page.getByRole('checkbox',{name:'문구 표시',exact:true})).not.toBeChecked();
+  await expect(page.getByRole('textbox',{name:'카드 제목',exact:true})).toHaveCount(0);
+  await expect(page.locator('.mc-save-status')).toContainText('보관했습니다.');
+  await page.getByRole('button',{name:'2번 카드 선택',exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:'문구 표시',exact:true})).not.toBeChecked();
+  await page.getByRole('button',{name:'이 카드에 AI 움직임 만들기',exact:true}).click();
+  await expect(page).toHaveURL(/#video$/);
+  await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveAttribute('href','#carousel-media');
+  const originalTarget=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.carousel-video-return')!));
+  expect(originalTarget.cardId).toBeTruthy();expect(originalTarget.owner).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveAttribute('href','#carousel-media');
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.carousel-video-return')!))).toEqual(originalTarget);
+  await page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true}).click();
+  await expect(page.getByRole('button',{name:/^\d+번 카드 선택$/})).toHaveCount(2);
+  await expect(page.getByRole('checkbox',{name:'문구 표시',exact:true})).not.toBeChecked();
+  expect(plans).toHaveLength(1);expect(submissions).toHaveLength(1);
+});
+
+test('a saved AI-video return target from another owner cannot change the current account route',async({page})=>{
+  await carouselFixture(page);
+  await page.addInitScript(()=>sessionStorage.setItem('aiadcast.carousel-video-return',JSON.stringify({owner:'another-account',cardId:'foreign-card'})));
+  await page.goto('/#video');
+  await expect(page.getByRole('link',{name:'숏폼 구성으로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
+  await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveCount(0);
 });
