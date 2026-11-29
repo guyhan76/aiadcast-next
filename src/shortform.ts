@@ -14,7 +14,7 @@ export type ShortformDraft = {
   version:1;title:string;highlights:string;layout:ShortformLayout;motion:ShortformMotion;
   sound:boolean;sources:ShortformSource[];cta:ShortformCta[];
   format?:ShortformFormat;showText?:boolean;
-  feedKind?:FeedMotionKind;feedRequest?:string;logo?:FeedMotionLogo;feedPlan?:FeedMotionSaved;feedCtaStyle?:'platform'|'graphic';feedSceneHighlights?:string[];
+  feedKind?:FeedMotionKind;feedRequest?:string;logo?:FeedMotionLogo;feedPlan?:FeedMotionSaved;feedSceneHighlights?:string[];
 };
 export const shortformLimits = {sources:8,fileBytes:20*1024*1024,totalBytes:40*1024*1024,seconds:60} as const;
 export const shortformSize = {width:720,height:1280,fps:24} as const;
@@ -73,11 +73,12 @@ export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(draft.sources.reduce((total,source)=>total+source.duration,0)>60+1e-8)return '완성 영상은 60초 이내로 구성해 주세요.';
   if(draft.sources.some(s=>!(s.file instanceof Blob)||s.file.size===0||s.file.size>shortformLimits.fileBytes))return '자료 한 개의 용량은 20MB 이하여야 해요.';
   if(draft.sources.reduce((total,s)=>total+s.file.size,0)>shortformLimits.totalBytes)return '첨부 자료의 전체 용량은 40MB 이하여야 해요.';
-  if(draft.cta.length>2)return '연결 버튼은 최대 두 개까지 넣을 수 있어요.';
-  if(draft.cta.some(c=>!c.label.trim()||c.label.length>24||!normalizeShortformUrl(c.url)))return '버튼 이름(24자 이내)과 http:// 또는 https://로 시작하는 홈페이지 주소를 입력해 주세요.';
+  if(!draft.feedKind&&draft.cta.length>2)return '연결 버튼은 최대 두 개까지 넣을 수 있어요.';
+  if(!draft.feedKind&&draft.cta.some(c=>!c.label.trim()||c.label.length>24||!normalizeShortformUrl(c.url)))return '버튼 이름(24자 이내)과 http:// 또는 https://로 시작하는 홈페이지 주소를 입력해 주세요.';
   return undefined;
 }
 export function shortformPublishingText(draft:ShortformDraft) {
+  if(draft.feedKind)return [draft.title.trim(),draft.highlights.trim()].filter(Boolean).join('\n\n');
   return [draft.title.trim(),draft.highlights.trim(),...draft.cta.map(c=>c.label.trim()+': '+(normalizeShortformUrl(c.url)??c.url.trim())),
     '게시 설정: 유료 광고는 광고 플랫폼에서 CTA를 설정하세요. 일반 인스타그램 게시물·릴스는 프로필 링크 또는 상품 태그, 스토리는 링크 스티커를 사용하세요. 유튜브 숏츠는 채널 프로필 링크 등을 사용하세요. MP4 안의 버튼 그림에는 클릭 기능이 없습니다.'].filter(Boolean).join('\n\n');
 }
