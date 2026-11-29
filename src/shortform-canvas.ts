@@ -110,7 +110,7 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
   const logo=drawLogo(ctx,draft,{x:44,y:14,width:180,height:42});
   drawText(ctx,draft.title,{x:44,y:logo?62:(poster?48:28)*ratio,width:632,height:logo?Math.round(236*ratio)-72:(poster?160:112)*ratio},poster?44:38,20,700,'#181b1e');
   const bodyY=(poster?860:940)*ratio;
-  const bodyHeight=draft.feedKind?(ctaButtons.length?1080*ratio-bodyY-12:height-bodyY-24):(poster?164:112)*ratio;
+  const bodyHeight=draft.feedKind?height-bodyY-24:(poster?164:112)*ratio;
   drawText(ctx,highlights,{x:44,y:bodyY,width:632,height:bodyHeight},poster?30:32,16,500,'#3e4348');
   if(ctaButtons.length){
     const gap=16,count=Math.min(2,ctaButtons.length),width=(632-gap*(count-1))/count;
