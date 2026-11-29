@@ -1,3 +1,4 @@
+import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
 import {withCarouselCopy} from './story-carousel.mjs';
 import {reviewPoseResult,editCorrectionPrompt} from './edit-vision.mjs';
 import {locateEditRegion,poseRequested} from './locate-edit-region.mjs';
@@ -275,7 +276,10 @@ export class OpenAIImageAdapter {
   }
   async generate(options) {
     const started=Date.now(),diagnostic={timeoutMs:this.timeoutMs,endpoint:options.request.mode==='creative'&&options.source?'edits':'generations'};
-    try { return await this.generateResponse({...options,diagnostic}); }
+    try { const result=await this.generateResponse({...options,diagnostic});
+      if(!options.request.output?.coordinateDimensionLayout)return result;
+      const {assistCopy}=await import('./text-assistant.mjs');
+      return await analyzeCoordinateResult({...options,result,assist:request=>assistCopy({request,apiKey:this.apiKey,fetchImpl:this.fetchImpl,attemptId:request.requestId}),Failure:ProviderFailure}); }
     catch(error) { if(error instanceof Error)error.transportDiagnostic={...diagnostic,elapsedMs:Date.now()-started};throw error; }
   }
   async generateResponse({ request, source, references = [], attemptId, diagnostic }) {
