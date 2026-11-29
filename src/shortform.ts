@@ -1,7 +1,7 @@
 import {shortformFrameCounts,shortformFps} from './shortform-timing.ts';
 export const shortformLayouts = ['sequence','poster','editorial','immersive'] as const;
 export type ShortformLayout = typeof shortformLayouts[number];
-export const shortformFormats = ['9:16','4:5'] as const;
+export const shortformFormats = ['9:16','4:5','1:1'] as const;
 export type ShortformFormat = typeof shortformFormats[number];
 export type ShortformMotion = 'still' | 'zoom' | 'pan';
 export type ShortformSource = {
@@ -18,7 +18,7 @@ export const shortformLimits = {sources:8,fileBytes:20*1024*1024,totalBytes:40*1
 export const shortformSize = {width:720,height:1280,fps:24} as const;
 export function shortformOutputSize(format:ShortformFormat='9:16') {
   if(!shortformFormats.includes(format))throw Error('SHORTFORM_INVALID');
-  return {width:720,height:format==='4:5'?900:1280,fps:24};
+  return {width:720,height:format==='1:1'?720:format==='4:5'?900:1280,fps:24};
 }
 export function shortformBackground(layout:ShortformLayout,showText=true) {
   return showText&&layout==='immersive'?'#111318':'#ffffff';

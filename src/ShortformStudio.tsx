@@ -8,7 +8,7 @@ import {renderShortform,shortformCapability,shortformError} from './shortform-re
 import {ShortformPreview} from './ShortformPreview';
 import './shortform-studio.css';
 
-type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void;variant?:'feed'|'reels';onStyle?:(style:'presenter'|'product')=>void};
+type Props={draft:ShortformDraft;change:(draft:ShortformDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft)=>void;variant?:'feed'|'reels'};
 type Work='reading'|'rendering'|'saving';
 type Output={file:File;url:string;draft:ShortformDraft};
 const {sources:maxFiles,fileBytes:maxFileBytes,totalBytes:maxTotalBytes}=shortformLimits;
@@ -54,7 +54,7 @@ function SourceThumbnail({source}:{source:ShortformSource}){
   return <div className="shortform-source-image">{url&&(source.kind==='image'?<img src={url} alt=""/>:<video ref={video} src={url} muted playsInline preload="metadata" aria-hidden="true" onLoadedMetadata={e=>seek(e.currentTarget)}/>)}</div>;
 }
 
-export function ShortformStudio({draft,change,onNew,onAi,variant='reels',onStyle}:Props){
+export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props){
   const {t}=useUiLanguage(),id=useId();
   const input=useRef<HTMLInputElement>(null),manualCopy=useRef<HTMLTextAreaElement>(null);
   const latest=useRef(draft);latest.current=draft;
@@ -159,8 +159,6 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels',onStyle
       {variant==='feed'?<p className="shortform-format-summary">{t('피드 광고 · 4:5 · 한 화면 모션','Feed ad · 4:5 · One-page motion')}</p>:<div className="shortform-choice shortform-layout shortform-ad-types" role="group" aria-label={t('숏폼 광고 유형','Short-form ad type')}>
         <button type="button" aria-pressed={draft.layout==='poster'} onClick={()=>edit({layout:'poster'})}>{t('원페이지 릴스','One-page Reel')}</button>
         <button type="button" aria-pressed={draft.layout==='sequence'} onClick={()=>edit({layout:'sequence'})}>{t('장면 전환형 숏폼','Scene-based short')}</button>
-        {onStyle&&<><button type="button" aria-pressed={false} onClick={()=>onStyle('presenter')}>{t('UGC 숏폼','UGC short')}</button>
-        <button type="button" aria-pressed={false} onClick={()=>onStyle('product')}>{t('상품·서비스 소개','Product / service')}</button></>}
       </div>}
       <section className="shortform-section" aria-labelledby={id+'-media'}>
         <h2 id={id+'-media'}><span>1</span>{t('사진·영상 첨부','Photos and videos')}</h2>

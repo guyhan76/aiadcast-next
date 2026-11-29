@@ -44,7 +44,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
   const input=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
-    : {...starterProject(initialKind==='service'?'services':'other'),locale:language};
+    : {...starterProject(initialKind==='service'?'services':'other'),locale:language,format:'4:5'};
   return automaticDimensionDraft(photoGenerationDraft(initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input));
  });
  const submitting=useRef(false),photoImporting=useRef(false);

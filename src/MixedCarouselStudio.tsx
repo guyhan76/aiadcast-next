@@ -13,7 +13,7 @@ import {normalizeShortformUrl,type ShortformDraft,type ShortformSource} from './
 import {readShortformSource} from './shortform-media';
 import {renderCarouselImage,renderShortform,shortformCapability,shortformError} from './shortform-render';
 import {ShortformPreview} from './ShortformPreview';
-import {addMixedSources,applyMixedCarouselPlan,createMixedCard,mixedCardDraft,mixedCardIssue,mixedCarouselBytes,mixedCarouselIssue,mixedCarouselLimits,replaceMixedSource,type MixedCarouselCard,type MixedCarouselDraft} from './mixed-carousel';
+import {addMixedSources,applyMixedCarouselPlan,createMixedCard,mixedCardDraft,mixedCardIssue,mixedCarouselBytes,mixedCarouselIssue,mixedCarouselLimits,mixedCarouselOutputFormat,replaceMixedSource,type MixedCarouselCard,type MixedCarouselDraft,type MixedCarouselPostingMode} from './mixed-carousel';
 import './mixed-carousel.css';
 
 type Props={draft:MixedCarouselDraft;owner?:string;change:(draft:MixedCarouselDraft)=>void;onNew:()=>void;onAi?:(draft:ShortformDraft,cardId:string,kind?:'product'|'service')=>void};
@@ -57,6 +57,7 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
   const commonIssue=mixedCarouselIssue(draft),cardIssue=mixedCardIssue(draft,selectedIndex);
   const readyCount=draft.cards.filter((_,index)=>!mixedCardIssue(draft,index)).length;
   const hasVideo=draft.cards.some(card=>card.source?.kind==='video');
+  const outputFormat=mixedCarouselOutputFormat(draft);
   const readyFiles=draft.cards.filter(card=>outputs[card.id]?.snapshot===draft).length;
   function clearOutputs(){urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current.clear();outputRef.current={};setOutputs({});}
   function current(snapshot:MixedCarouselDraft,signal?:AbortSignal){signal?.throwIfAborted();if(storageNamespace()!==owner||latest.current!==snapshot)throw Error('SESSION_CHANGED');}
@@ -205,6 +206,8 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
     <fieldset className="mc-fields" disabled={busy}>
       <section className="mc-section" aria-labelledby={id+'-brief'}><h2 id={id+'-brief'}>{t('광고할 내용','Your advertising brief')}</h2>
         <label className="mc-field"><span>{t('상품·서비스와 전달할 내용','Product, service and key facts')}</span><textarea maxLength={1800} rows={4} value={draft.brief} placeholder={t('무엇을 소개하나요? 실제 특징, 가격, 행사 정보를 적어 주세요.','What are you advertising? Add actual features, prices or offer details.')} onChange={e=>edit({brief:e.target.value})}/></label>
+        <label className="mc-field"><span>{t('게시 목적','Publishing purpose')}</span><select aria-label={t('게시 목적','Publishing purpose')} value={draft.postingMode??'post'} onChange={e=>edit({postingMode:e.target.value as MixedCarouselPostingMode})}><option value="post">{t('인스타 게시물·홍보','Instagram post / Boost')}</option><option value="ads">{t('Meta 광고 관리자','Meta Ads Manager')}</option></select></label>
+        <p className="mc-ratio-summary" role="status">{t(`추천 출력 비율 ${outputFormat}`,`Recommended output ${outputFormat}`)}{draft.postingMode==='ads'&&!hasVideo?t(' · 영상 추가 시 1:1',' · 1:1 when video is added'):''}</p>
         <details className="mc-options"><summary>{t('마지막 안내·스타일 (선택)','Closing action and style (optional)')}</summary>
           <label className="mc-field"><span>{t('마지막 행동 안내','Closing action')}</span><input maxLength={24} value={draft.finalCta} placeholder={t('예: 자세히 보기','For example: Learn more')} onChange={e=>edit({finalCta:e.target.value})}/></label>
           <label className="mc-field"><span>{t('연결 주소 (선택)','Destination URL (optional)')}</span><input type="url" inputMode="url" maxLength={2048} value={draft.ctaUrl} placeholder="https://example.com" autoCapitalize="none" spellCheck={false} aria-invalid={!!draft.ctaUrl&&!normalizeShortformUrl(draft.ctaUrl)} onChange={e=>edit({ctaUrl:e.target.value})}/></label>
@@ -214,7 +217,7 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
         <button type="button" className="mc-wide" disabled={!draft.brief.trim()} onClick={()=>void plan()}><Sparkles size={19} aria-hidden="true"/>{t('AI 구성 만들기','Create an AI plan')}</button><p className="mc-help">{t('현재 카드 수에 맞춰 제목과 본문을 제안합니다. 적용 전에 확인할 수 있어요.','Get headline and body suggestions for the current card count. Review before applying.')}</p>
       </section>
       {suggestion?.snapshot===draft&&<section className="mc-section mc-plan" aria-label={t('AI 구성안','AI plan')}><h2>{t('AI 구성안','AI plan')}</h2><p>{suggestion.plan.continuity}</p><ol>{suggestion.plan.cards.map((item,index)=><li key={index}><strong>{index+1}. {item.caption}</strong>{item.body&&<p>{item.body}</p>}<small>{item.layout==='immersive'?t('전체 화면','Full image'):t('글과 사진 나누기','Split copy and image')}</small></li>)}</ol><p className="mc-help">{t('원본 자료와 순서는 유지합니다. 이미 문구가 있는 이미지는 문구 표시를 직접 켤 때까지 원본으로 표시합니다.','Original assets and order are kept. Images with existing copy keep their original view until you turn on text.')}</p><div className="mc-inline-actions"><button type="button" className="primary-action" onClick={()=>{if(suggestion.snapshot===latest.current)edit(applyMixedCarouselPlan(latest.current,suggestion.plan));}}>{t('구성 적용','Apply plan')}</button><button type="button" onClick={()=>setSuggestion(undefined)}>{t('닫기','Close')}</button></div></section>}
-      <section className="mc-section" aria-labelledby={id+'-cards'}><div className="mc-section-title"><h2 id={id+'-cards'}>{t('카드 구성','Your cards')}</h2><strong>{draft.cards.length}{t('장',' cards')} · 4:5</strong></div>
+      <section className="mc-section" aria-labelledby={id+'-cards'}><div className="mc-section-title"><h2 id={id+'-cards'}>{t('카드 구성','Your cards')}</h2><strong>{draft.cards.length}{t('장',' cards')} · {outputFormat}</strong></div>
         <input ref={addInput} className="mc-file-input" type="file" accept={accept} multiple aria-label={t('캐러셀 사진·영상 첨부','Add carousel photos and videos')} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void upload(files);}}/>
         <input ref={replaceInput} className="mc-file-input" type="file" accept={accept} aria-label={t('선택 카드 자료 바꾸기','Replace selected card asset')} onChange={e=>{const files=Array.from(e.target.files??[]),target=replacement.current;e.target.value='';if(target)void upload(files,target);}}/>
         <button type="button" className="mc-upload" onClick={()=>addInput.current?.click()}><ImagePlus size={26} aria-hidden="true"/><strong>{t('사진·영상 첨부','Add photos and videos')}</strong><span>{t('여러 개를 한 번에 선택할 수 있어요.','Select several files at once.')}</span></button>

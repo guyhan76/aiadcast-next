@@ -7,7 +7,7 @@ import {shortformError} from './shortform-render';
 import {storageNamespace} from './beta-session';
 import {useUiLanguage} from './ui-language';
 
-export function ShortformPage({onAi,imported,onImported,variant='reels',onStyle}:{onAi:(draft:ShortformDraft)=>void;imported?:File;onImported:()=>void;variant?:'feed'|'reels';onStyle?:(style:'presenter'|'product')=>void}) {
+export function ShortformPage({onAi,imported,onImported,variant='reels'}:{onAi:(draft:ShortformDraft)=>void;imported?:File;onImported:()=>void;variant?:'feed'|'reels'}) {
   const {t}=useUiLanguage();
   const [owner]=useState(storageNamespace),[draft,setDraft]=useState<ShortformDraft>(),[error,setError]=useState(''),[saved,setSaved]=useState(true),[attempt,setAttempt]=useState(0);
   const version=useRef(0),importing=useRef<File|undefined>(undefined);
@@ -40,7 +40,7 @@ export function ShortformPage({onAi,imported,onImported,variant='reels',onStyle}
   if(imported)return <section className="sf-studio"><p role="status">{t('만든 영상을 숏폼 구성에 가져오는 중…','Adding the generated video to your composition…')}</p></section>;
   return <>
     {error&&<p className="wizard-error" role="alert">{error}<button type="button" onClick={()=>{setError('');setDraft({...draft});}}>{t('보관 다시 시도','Retry saving')}</button></p>}
-    <ShortformStudio variant={variant} onStyle={onStyle} draft={draft} change={next=>{if(storageNamespace()===owner){setError('');setDraft(next);}}} onNew={()=>setDraft(fresh())} onAi={onAi}/>
+    <ShortformStudio variant={variant} draft={draft} change={next=>{if(storageNamespace()===owner){setError('');setDraft(next);}}} onNew={()=>setDraft(fresh())} onAi={onAi}/>
     <p className="help" role="status">{saved?t('입력한 구성과 자료는 이 기기에 자동 보관됩니다.','Your composition and source files are kept on this device.'):t('이 기기에 구성을 보관하는 중…','Keeping your composition on this device…')}</p>
   </>;
 }

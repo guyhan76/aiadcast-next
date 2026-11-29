@@ -5,7 +5,6 @@ import {OpenMixedCarousel,type CarouselImageImport} from './MixedCarouselAction'
 import type {ShortformDraft} from './shortform';
 import {carouselCount} from './story-carousel';
 import {videoDraft} from './VideoDurationEditor';
-import type {VideoStyle} from './video-style';
 import {OpenVideoDraft} from './VideoDraftAction';
 import './creation-home.css';
 import homeImageCover from './assets/home-lipstick-palette.jpg';
@@ -118,14 +117,6 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   rememberCarouselTarget();
   setVideoReturnPage('shortform');
   setVideo(videoDraft());
-  setVideoKey(key=>key+1);
-  go('video');
- }
- function beginStyledVideo(style:'presenter'|'product'){
-  rememberCarouselTarget();
-  setVideoReturnPage('shortform');
-  const brief={kind:'product' as const,style:style as VideoStyle,title:'',description:'',emphasis:'',contact:''};
-  setVideo(videoDraft([],brief));
   setVideoKey(key=>key+1);
   go('video');
  }
@@ -272,7 +263,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
       <div className="creation-choice-copy">
        <Clapperboard className="creation-choice-icon" size={22} aria-hidden="true"/>
        <strong id="home-video-title">{t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</strong>
-       <span id="home-video-detail">{t('원페이지 · 장면 전환 · UGC','One-page · Scenes · UGC')}</span>
+       <span id="home-video-detail">{t('원페이지 · 장면 전환','One-page · Scene sequence')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
      </a>
@@ -280,7 +271,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    </main>}
    {(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
     {page==='feed-motion'&&<div className="app-page sf-page"><ShortformPage key={'feed-'+shortformScope} variant="feed" onAi={draft=>beginAiFromShortform(draft,'feed-motion')} imported={videoReturnPage==='feed-motion'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
-    {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} onStyle={beginStyledVideo} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
+    {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
    {(page==='carousel'||page==='carousel-media')&&<nav className="carousel-media-tabs" aria-label={t('캐러셀 제작 방식','Carousel creation mode')}><a href="#carousel" aria-current={page==='carousel'?'page':undefined}>{t('정지 이미지 여러 장','Still image cards')}</a><a href="#carousel-media" aria-current={page==='carousel-media'?'page':undefined}>{t('이미지·모션 카드','Images and motion cards')}</a></nav>}
    {page==='carousel-media'&&<div className="app-page"><MixedCarouselPage key={shortformScope} onAi={beginAiFromCarousel} imported={carouselImport} onImported={()=>{setCarouselImport(undefined);rememberCarouselTarget();}} importedImages={carouselImageImport} onImagesImported={()=>setCarouselImageImport(undefined)}/></div>}
    {page==='video'&&<div className="app-page vd-page"><div className="shortform-ai-return"><a href={carouselVideoTarget?'#carousel-media':'#'+videoReturnPage}>{carouselVideoTarget?t('캐러셀로 돌아가기','Back to carousel'):videoReturnPage==='feed-motion'?t('피드 광고로 돌아가기','Back to feed ad'):t('릴스·숏츠로 돌아가기','Back to Reels & Shorts')}</a>{video.file&&<button type="button" onClick={()=>{if(carouselVideoTarget){setCarouselImageImport(undefined);setCarouselImport({file:video.file!,cardId:carouselVideoTarget});go('carousel-media');}else{setShortformImport(video.file);go(videoReturnPage);}}}>{carouselVideoTarget?t('이 영상을 카드에 넣기','Use this video in the card'):videoReturnPage==='feed-motion'?t('이 영상으로 피드 모션 만들기','Use in a feed motion ad'):t('이 영상으로 숏폼 꾸미기','Use this video in a short-form ad')}</button>}</div><VideoAdPage key={videoKey} draft={video} change={setVideo} onNew={beginVideo}/></div>}
