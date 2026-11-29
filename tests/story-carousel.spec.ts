@@ -62,6 +62,31 @@ async function openCarousel(page:Page){
   return form;
 }
 
+async function revealCarouselQuestions(page:Page){
+  const questions=page.locator('.consumer-create .carousel-questions');
+  // Scroll normally; keep the real sticky submit bar in place for this check.
+  await questions.evaluate(element=>{
+    const bar=element.closest('form')!.querySelector('.wizard-actions')!,box=element.getBoundingClientRect();
+    const bottom=['sticky','fixed'].includes(getComputedStyle(bar).position)?Math.min(innerHeight,bar.getBoundingClientRect().top):innerHeight;
+    window.scrollBy({top:box.top-Math.max(16,(bottom-box.height)/2),behavior:'instant'});
+  });
+  await expect.poll(()=>questions.evaluate(element=>{
+    const bar=element.closest('form')!.querySelector('.wizard-actions')!,box=element.getBoundingClientRect();
+    const bottom=['sticky','fixed'].includes(getComputedStyle(bar).position)?Math.min(innerHeight,bar.getBoundingClientRect().top):innerHeight;
+    const fields=[...element.querySelectorAll('textarea')],last=fields.at(-1)!.getBoundingClientRect();
+    return {
+      wholeQuestionAreaVisible:box.top>=8&&box.bottom<=bottom-8,
+      actionAboveSubmit:last.bottom<=bottom-8,
+      inputsReceivePointer:fields.every(field=>{const rect=field.getBoundingClientRect();return [rect.top+12,rect.bottom-12].every(y=>document.elementFromPoint(rect.left+rect.width/2,y)===field);})
+    };
+  })).toEqual({wholeQuestionAreaVisible:true,actionAboveSubmit:true,inputsReceivePointer:true});
+  const action=questions.locator('textarea').last(),value=await action.inputValue();
+  await action.click({position:{x:18,y:18}});await expect(action).toBeFocused();
+  await action.press('ControlOrMeta+End');await action.press('Space');await expect(action).toHaveValue(value+' ');
+  await action.press('Backspace');await expect(action).toHaveValue(value);
+  return questions;
+}
+
 test('three questions restore with business details and send every reference and the selected count to AI planning',async({page},testInfo)=>{
   const {plans,submissions}=await carouselFixture(page);
   await page.goto('/#carousel');
@@ -107,7 +132,7 @@ test('three questions restore with business details and send every reference and
   await expect(introduction).toHaveValue(questions.introduction);await expect(emphasis).toHaveValue(questions.emphasis);await expect(action).toHaveValue(questions.action);
   await expect(form.getByRole('combobox',{name:'캐러셀 장수',exact:true})).toHaveValue('8');
   await expect(form.locator('.reference-photos img')).toHaveCount(2);
-  const questionsArea=form.locator('.carousel-questions');
+  const questionsArea=await revealCarouselQuestions(page);
   await questionsArea.screenshot({path:testInfo.outputPath('carousel-three-questions-ko.png')});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
@@ -197,7 +222,8 @@ test('the accessible English carousel select keeps the standard-ad buttons and t
   await action.fill('Visit the supplied website.');
   await expect(form.getByLabel('Your ad in one line',{exact:true})).toHaveCount(0);
   await expect(form.getByLabel('Additional requests',{exact:true})).toHaveCount(0);
-  await form.locator('.carousel-questions').screenshot({path:testInfo.outputPath('carousel-three-questions-en.png')});
+  const questionsArea=await revealCarouselQuestions(page);
+  await questionsArea.screenshot({path:testInfo.outputPath('carousel-three-questions-en.png')});
   await expect(counts).toHaveValue('4');
   await expect(counts.locator('option')).toHaveText(['2 cards','3 cards','4 cards','5 cards','6 cards','7 cards','8 cards','9 cards','10 cards']);
   await counts.selectOption('7');
