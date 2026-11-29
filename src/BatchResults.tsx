@@ -15,6 +15,7 @@ import {completeAdKey} from './complete-ad';
 import {generatedCompatibilityKey,projectWithGenerated} from './generated';
 import {generationSourceHash} from './generation-input';
 import {render} from './render';
+import {recoverReferenceDimensions} from './reference-dimension-recovery';
 import {withCoordinatePlacement,coordinatePreview,coordinateReview} from './coordinate-dimension-plan';
 import {ManualDimensionPanel} from './ManualDimensionPanel';
 import {manualRequested,manualIncomplete} from './manual-dimensions';
@@ -64,7 +65,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
      const asset=await verifiedArtifact(job),display=await parseAiDimensionDisplay(job.dimensionDisplay);
      if(aiDimensionRequested(p)?display?.inputKey!==projectAiDimensionKey(p):!!display)throw Error('INVALID_ARTIFACT');
      const base=projectWithGenerated({...p,id:job.projectId,...(cached?.artifact===job.artifactId?{dimensionAnnotation:cached.item.dimensionAnnotation}:{})},{...(job.inputMode?{inputMode:job.inputMode}:{}),downloadExpiresAt:job.downloadExpiresAt,jobId:job.id,mode:job.mode,sourceHash:job.sourceHash,asset,role:job.artifact.role,model:job.model,createdAt:job.createdAt,specificationKey:generatedCompatibilityKey(p),composition:job.composition,compositionKey:job.compositionKey,...(display?{dimensionDisplay:display}:{}),...(job.dimensionReview?{dimensionReview:job.dimensionReview}:{})});
-     const composed=withCoordinatePlacement(base,job.dimensionLandmarks,job.coordinateReview),view=coordinatePreview(composed);
+     const composed=await recoverReferenceDimensions(withCoordinatePlacement(base,job.dimensionLandmarks,job.coordinateReview),signal),view=coordinatePreview(composed);
      const canvas=document.createElement('canvas'),issues=await render(canvas,view,undefined,manualBaseExport(view));
      if(issues.length)throw Error('RENDER_FAILED');
      const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'));
@@ -136,19 +137,20 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  function back(){setDetail(undefined);setRetry(n=>n+1);}
  if(detail)return <>{renderDetail(detail,back)}</>;
  const count=eligible.length;
+ const pendingDimensions=chosen.find(j=>manualIncomplete(images[j.id].item));
  return <section className="batch-results"><header className="gallery-heading"><h2>{t('생성된 광고 이미지','Generated ad images')}</h2>
   {batch.count>1&&<label><input type="checkbox" disabled={busy||!count} checked={!!count&&chosen.length===count} onChange={e=>setSelected(e.target.checked?eligible.map(j=>j.id):[])}/>{t('전체 선택','Select all')}</label>}</header>
   {!jobs.length&&!error&&<p role="status">{t('이미지 불러오는 중…','Loading images…')}</p>}
   {!!carouselReview?.similarPairs.length&&<p role="status">{t('비슷하게 보이는 이미지가 있습니다. 확대해서 장면과 구도를 확인해주세요.','Some images look similar. Enlarge them to review the scenes and layouts.')} {carouselReview.similarPairs.map(pair=>`${pair.first}·${pair.second}`).join(', ')}{t('번','')}</p>}
   <ol className="batch-grid">{jobs.map((j,i)=>{const image=images[j.id],available=eligible.some(x=>x.id===j.id);return <li key={j.id}>
-   {available?<>{manualIncomplete(image.item)&&<p role="status">{j.dimensionLandmarks?.status==='review-required'?t('광고 생성 완료 · 규격 확인 필요','Ad generated · dimensions need review'):t('규격 확인 필요','Dimensions need review')}</p>}<button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>{setPlacement(image.item);setZoom(j.id);}}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
+   {available?<>{manualIncomplete(image.item)&&<p role="status">{image.item.dimensionAnnotation?.manual?.landmarks?t('규격 배치 · 확인 필요','Dimension preview · review required'):t('규격 미적용 · 확인 필요','Dimensions not applied · review required')}</p>}<button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>{setPlacement(image.item);setZoom(j.id);}}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
    <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label></>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):j.errorCode?.startsWith('DIMENSION_')?t('규격 배치 실패','Dimension placement failed'):t('결과 없음','No image')}</p>}
   </li>})}</ol>
   {error&&<p role="alert">{error} <button onClick={()=>{setError('');setRetry(n=>n+1);}}>{t('다시 확인','Retry')}</button></p>}{notice&&<p role="status">{notice}</p>}
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
   {!!chosen.length&&chosen.every(canReuse)&&<VideoDraftAction disabled={busy} project={project} getSources={()=>chosen.map(j=>({name:images[j.id].item.name,media:images[j.id].file,kind:'image'}))}/>}
   {!!chosen.length&&chosen.every(canReuse)&&<MixedCarouselAction disabled={busy} project={project} getFiles={()=>chosen.map(j=>images[j.id].file)}/>}
-  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></div>}
+  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 확인','Review dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
   {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>{setZoom(undefined);setReviewItem(undefined);}} aria-label={reviewItem?t('규격 확인','Check dimensions'):t('광고 미리보기','Ad preview')}>
    <button className="gallery-close" autoFocus onClick={()=>zoomDialog.current?.close()}>{t('닫기','Close')}</button>
