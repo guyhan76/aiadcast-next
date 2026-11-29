@@ -11,7 +11,7 @@ export async function paintManualDimensions(canvas:HTMLCanvasElement,p:Project){
  // contrast outline, no opaque label box, and prominent arrowheads.
  const line=Math.max(3.5,plan.width/240),outline=Math.max(1.4,plan.width/680);
  ctx.lineCap='round';ctx.lineJoin='round';
- function contrastPath(width:number){ctx.strokeStyle='rgba(0,0,0,.88)';ctx.lineWidth=width+2*outline;ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=width;ctx.stroke();}
+ const contrastPath=(width:number)=>{ctx.strokeStyle='rgba(0,0,0,.88)';ctx.lineWidth=width+2*outline;ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=width;ctx.stroke();};
  for(const edge of plan.planned){
   const angle=Math.atan2(edge.b[1]-edge.a[1],edge.b[0]-edge.a[0]),arrow=Math.max(line*3.2,plan.fontSize*.65);
   ctx.beginPath();ctx.moveTo(...edge.start);ctx.lineTo(...edge.a);ctx.moveTo(...edge.end);ctx.lineTo(...edge.b);contrastPath(line*.45);
