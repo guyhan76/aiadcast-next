@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {IDBFactory} from 'fake-indexeddb';
 import ts from 'typescript-compiler';
-import {createShortformDraft,normalizeShortformUrl,shortformIssue,shortformDuration,shortformSceneHighlights,shortformPublishingText} from '../src/shortform.ts';
+import {createShortformDraft,normalizeShortformUrl,shortformIssue,shortformDuration,shortformSceneHighlights,shortformPublishingText,shortformOutputSize,shortformMediaRect,shortformBackground} from '../src/shortform.ts';
 import {shortformFrameCounts} from '../src/shortform-timing.ts';
 
 const source=(kind='image',overrides={})=>({id:'asset-1',name:kind+'.png',kind,file:new File(['local media'],'photo.png',{type:'image/png'}),width:320,height:240,start:0,duration:4,...(kind==='video'?{mediaDuration:59.9}:{}),...overrides});
@@ -24,6 +24,26 @@ test('keeps complete approved copy when there are fewer scenes than key messages
   const longer={...value,sources:Array.from({length:6},(_,index)=>source('image',{id:'asset-'+index}))};
   assert.deepEqual([...new Set(longer.sources.map((_,index)=>shortformSceneHighlights(longer,index)))],value.highlights.split('\n'));
   assert.equal(shortformSceneHighlights({...longer,layout:'poster'},5),value.highlights);
+});
+
+test('feed cards share explicit 4:5 geometry and preserve source-only copy without changing legacy defaults',()=>{
+  assert.deepEqual(shortformOutputSize(),{width:720,height:1280,fps:24});
+  assert.deepEqual(shortformOutputSize('4:5'),{width:720,height:900,fps:24});
+  assert.deepEqual(shortformMediaRect('poster'),{x:40,y:236,width:640,height:600});
+  assert.deepEqual(shortformMediaRect('sequence'),{x:0,y:160,width:720,height:760});
+  assert.deepEqual(shortformMediaRect('editorial','4:5'),{x:336,y:0,width:384,height:900});
+  assert.deepEqual(shortformMediaRect('immersive','4:5'),{x:0,y:0,width:720,height:900});
+  assert.deepEqual(shortformMediaRect('editorial','4:5',false),{x:0,y:0,width:720,height:900});
+  assert.equal(shortformBackground('immersive',false),'#ffffff');
+  for(const layout of ['editorial','immersive']){
+    assert.equal(shortformIssue({...draft(),layout,format:'4:5'}),undefined);
+    assert.equal(shortformIssue({...draft(),layout,format:'4:5',showText:false,title:''}),undefined);
+    assert.equal(shortformSceneHighlights({...draft(),layout},0),draft().highlights);
+  }
+  assert.match(shortformIssue({...draft(),showText:true,title:''}),/제목/);
+  assert.match(shortformIssue({...draft(),format:'900x900'}),/영상 구성/);
+  assert.match(shortformIssue({...draft(),showText:'false'}),/영상 구성/);
+  assert.throws(()=>shortformOutputSize('4:5;movie=http://internal'),/SHORTFORM_INVALID/);
 });
 
 test('eight fractional scenes use one total frame budget at the 60-second boundary',()=>{

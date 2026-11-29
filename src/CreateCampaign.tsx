@@ -1,6 +1,6 @@
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
-import {validStoryPlan,isCarouselCount,carouselCounts,carouselCount,carouselFormat} from './story-carousel';
+import {validStoryPlan,isCarouselCount,carouselCounts,carouselCount,carouselFormat,type CarouselStyle} from './story-carousel';
 import {BatchConfirmation} from './BatchConfirmation';
 import {batchPrice,type BatchPrice} from './batch-price';
 import {imageCredits} from './pricing';
@@ -151,7 +151,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
     <button type="button" aria-pressed={!carousel} onClick={()=>change(p=>({...p,storyCarousel:false,storyPlan:undefined,resultSet:undefined}))}>{t('일반 광고','Standard ad')}</button>
     <button type="button" aria-pressed={carousel} onClick={()=>change(p=>({...p,storyCarousel:true,requestedImageCount:isCarouselCount(p.requestedImageCount)?p.requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined}))}>{t('인스타 피드 캐러셀','Instagram feed carousel')}</button>
    </div>}
-   {carousel&&<p className="carousel-intro">{t('넘겨보는 4:5 광고, 하나의 이야기로.','One story across swipeable 4:5 ads.')}</p>}
+   {carousel&&<p className="carousel-intro">{t('첫 장은 궁금하게, 마지막 장은 행동으로.','Open with curiosity. Close with a clear next step.')}</p>}
    <section className="creation-section" data-order="1"><h2><span>1</span>{t('광고할 분야','Your industry')}</h2>
     <AdFieldPicker id={id+'-industry'} kind={kind} onKind={setKind} project={project} chosen={chosen} onChosen={setChosen} change={change}/>
     
@@ -170,13 +170,21 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
     </label>
     <label className="field">{carousel?t('원하는 광고 한 줄','Your ad in one line'):t('상세설명','Description')}
      <textarea id={id+'-description'} className="campaign-description" rows={carousel?2:project.productProfile.material ? 4 : examples.description.split('\n').length}
-       maxLength={2000} value={project.productProfile.material} placeholder={carousel?t('친구 둘이 마지막 피자 조각을 보고 한 판 더 주문하는 이야기','Two friends spot the last pizza slice and order another pizza.'):examples.description}
+       maxLength={2000} value={project.productProfile.material} placeholder={carousel?(service?t('서비스의 특징을 소개하고, 마지막에 상담을 안내해주세요.','Introduce the service and finish with an invitation to enquire.'):t('이 향수를 겨울 선물로 소개하고, 마지막에 상품 보기를 안내해주세요.','Present this perfume as a winter gift and invite viewers to explore it.')):examples.description}
        onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
     </label>
     <label className="field">{t('추가 요청','Additional requests')}
      <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={examples.request}
        onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
     </label>
+    {carousel&&<details className="optional-block carousel-options"><summary>{t('구성 방식 조정','Adjust the structure')}<small>{t('선택','Optional')}</small></summary><label className="field">{t('캐러셀 구성','Carousel structure')}<select value={project.carouselStyle??'auto'} onChange={e=>change(p=>({...p,carouselStyle:e.target.value as CarouselStyle,storyPlan:undefined}))}>
+     <option value="auto">{t('AI가 정하기','Let AI decide')}</option>
+     <option value="story">{t('질문과 이야기','Questions and story')}</option>
+     <option value="service">{t('상품·서비스 소개','Product or service')}</option>
+     <option value="expert">{t('전문성·신뢰 강조','Expertise and trust')}</option>
+     <option value="editorial">{t('설명과 이미지','Explanation and image')}</option>
+     <option value="seasonal">{t('시즌·선물 연출','Seasonal and gift scenes')}</option>
+    </select></label></details>}
     {!carousel&&<InputExampleGuide kind="facts" service={service}/>} 
    </section>
    {!carousel&&<section className="creation-section" data-order="6"><h2><span>6</span>{t('광고 문구','Advertising copy')}</h2><div className="simple-choice" role="group" aria-label={t('광고 문구 작성 방식','Copy mode')}>{(['ai','manual'] as const).map(mode=><button type="button" key={mode} aria-pressed={copyMode===mode} onClick={()=>change(p=>withCreative(p,{copyMode:mode}))}>{mode==='ai'?(project.dimensionControl?t('문구 초안 사용','Use draft copy'):t('AI가 만들기','Let AI write it')):t('직접 입력','Write my own')}</button>)}</div>{copyMode==='ai'?<p className="help">{project.dimensionControl?t('입력 내용의 문구 초안을 검증용 화면에 사용합니다. AI 문구 생성은 실행하지 않습니다.','Use a draft from your inputs for the proof. AI copy generation is not executed.'):t('상세설명을 바탕으로 AI가 광고 제목과 문구를 함께 만듭니다.','AI writes the headline and supporting copy from your description.')}</p>:<><label className="field">{t('광고 제목','Ad headline')}<textarea id={id+'-headline'} rows={2} maxLength={400} value={copy.title} onChange={e=>setCopy('title',e.target.value)}/></label><InputExampleGuide kind="headline" service={service}/><label className="field">{t('광고 설명','Ad supporting copy')}<textarea rows={3} maxLength={400} value={copy.description} onChange={e=>setCopy('description',e.target.value)}/></label><InputExampleGuide kind="copy" service={service}/></>}</section>

@@ -1,4 +1,5 @@
 import {VideoDraftAction} from './VideoDraftAction';
+import {MixedCarouselAction} from './MixedCarouselAction';
 import {Check, Download, Share2} from 'lucide-react';
 import {saveProjectSet} from './storage';
 import {PrecisionEditAction} from './PrecisionEditAction';
@@ -124,6 +125,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {error&&<p role="alert">{error} <button onClick={()=>{setError('');setRetry(n=>n+1);}}>{t('다시 확인','Retry')}</button></p>}{notice&&<p role="status">{notice}</p>}
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
   {!!chosen.length&&chosen.every(canReuse)&&<VideoDraftAction disabled={busy} project={project} getSources={()=>chosen.map(j=>({name:images[j.id].item.name,media:images[j.id].file,kind:'image'}))}/>}
+  {!!chosen.length&&chosen.every(canReuse)&&<MixedCarouselAction disabled={busy} project={project} getFiles={()=>chosen.map(j=>images[j.id].file)}/>}
   {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></div>}
   {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>{setZoom(undefined);setReviewItem(undefined);}} aria-label={reviewItem?t('규격 확인','Check dimensions'):t('광고 미리보기','Ad preview')}>

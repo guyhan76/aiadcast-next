@@ -4,13 +4,13 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import sharp from 'sharp';
 import {shortformFrameCounts} from '../src/shortform-timing.ts';
+import {shortformLayouts,shortformFormats,shortformOutputSize,shortformMediaRect,shortformBackground} from '../src/shortform.ts';
 
 // These routes only compose uploaded originals. They never call an AI provider,
 // fetch a URL, or initialize a generation service / credit wallet.
 export const SHORTFORM_REQUEST_LIMIT=68*1024*1024;
-const MiB=1024*1024, FPS=24, WIDTH=720, HEIGHT=1280, SAMPLE_RATE=48000;
+const MiB=1024*1024, FPS=24, SAMPLE_RATE=48000;
 const MAX_OUTPUT=32*MiB, DEFAULT_TIMEOUT=180_000;
-const REGIONS={sequence:{x:0,y:160,w:720,h:760},poster:{x:40,y:236,w:640,h:600}};
 const IMAGE_MIMES=new Set(['image/png','image/jpeg','image/webp']);
 const VIDEO_MIMES=new Set(['video/mp4','video/quicktime','video/webm']);
 const VIDEO_CODECS=new Set(['h264','hevc','vp8','vp9','av1','mpeg4']);
@@ -95,7 +95,8 @@ function videoDemuxer(bytes,mime){
 }
 
 export function validateShortformRequest(body){
-  if(!keysWithin(body,['version','layout','motion','sound','sources','overlays'])||body.version!==1||!Object.hasOwn(REGIONS,body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean')invalid();
+  if(!keysWithin(body,['version','layout','motion','sound','sources','overlays','format','showText'])||body.version!==1||!shortformLayouts.includes(body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean'||
+    (body.format!==undefined&&!shortformFormats.includes(body.format))||(body.showText!==undefined&&typeof body.showText!=='boolean'))invalid();
   if(!Array.isArray(body.sources)||body.sources.length<1||body.sources.length>8||!Array.isArray(body.overlays)||body.overlays.length!==body.sources.length)invalid();
   let totalBytes=0,totalDuration=0;
   const validatedSources=body.sources.map(source=>{
@@ -122,7 +123,12 @@ export function validateShortformRequest(body){
     if(imageKind(bytes)!=='png')mediaInvalid();
     return bytes;
   });
-  return {layout:body.layout,motion:body.motion,sound:body.sound,sources,overlays,totalFrames};
+  return {layout:body.layout,format:body.format??'9:16',showText:body.showText!==false,motion:body.motion,sound:body.sound,sources,overlays,totalFrames};
+}
+
+function mediaRegion(plan){
+  const box=shortformMediaRect(plan.layout,plan.format,plan.showText);
+  return {x:box.x,y:box.y,w:box.width,h:box.height};
 }
 
 async function probe(path,context,demuxer){
@@ -137,24 +143,24 @@ async function probe(path,context,demuxer){
 
 function dimensionsAllowed(width,height){return Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=8192&&height<=8192&&width*height<=30_000_000;}
 
-async function prepareImage(bytes,path,region,context,overlay=false){
+async function prepareImage(bytes,path,region,context,overlaySize){
   check(context);
   try{
     const source=sharp(bytes,{limitInputPixels:30_000_000,animated:false,failOn:'error'});
     const metadata=await source.metadata();
     if(!['png','jpeg','webp'].includes(metadata.format)||!dimensionsAllowed(metadata.width,metadata.height)||(metadata.pages??1)!==1)mediaInvalid();
-    if(overlay&&(metadata.format!=='png'||metadata.width!==WIDTH||metadata.height!==HEIGHT))mediaInvalid();
+    if(overlaySize&&(metadata.format!=='png'||metadata.width!==overlaySize.width||metadata.height!==overlaySize.height))mediaInvalid();
     // Rotate from EXIF and fit once before ffmpeg to bound decoder memory. This
     // preserves the whole photographed product, including transparent margins.
     let pipeline=source.rotate();
-    if(!overlay)pipeline=pipeline.resize({width:region.w,height:region.h,fit:'inside',withoutEnlargement:false});
+    if(!overlaySize)pipeline=pipeline.resize({width:region.w,height:region.h,fit:'inside',withoutEnlargement:false});
     await pipeline.png().toFile(path);
   }catch(error){if(error instanceof ShortformFailure)throw error;mediaInvalid();}
   check(context);
 }
 
 async function prepareSources(plan,directory,context){
-  const region=REGIONS[plan.layout],prepared=[];
+  const region=mediaRegion(plan),size=shortformOutputSize(plan.format),prepared=[];
   for(let index=0;index<plan.sources.length;index++){
     check(context);
     const source=plan.sources[index],path=join(directory,`source-${index}.${source.kind==='image'?'png':source.encoding==='mov'?'mp4':'webm'}`),overlayPath=join(directory,`overlay-${index}.png`);
@@ -172,7 +178,7 @@ async function prepareSources(plan,directory,context){
       videoIndex=videos[0].index;
       audioIndex=streams.find(stream=>stream.codec_type==='audio')?.index;
     }
-    await prepareImage(plan.overlays[index],overlayPath,region,context,true);
+    await prepareImage(plan.overlays[index],overlayPath,region,context,size);
     prepared.push({...source,bytes:undefined,path,overlayPath,videoIndex,audioIndex});
   }
   return prepared;
@@ -182,7 +188,7 @@ const inputGuards=['-protocol_whitelist','file,pipe','-threads','2'];
 const encodingArgs=['-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','2500k','-bufsize','5000k','-pix_fmt','yuv420p','-r',String(FPS),'-threads','2','-c:a','aac','-b:a','128k','-ar',String(SAMPLE_RATE),'-ac','2','-map_metadata','-1','-map_chapters','-1','-movflags','+faststart'];
 
 function segmentGraph(source,plan){
-  const region=REGIONS[plan.layout],frames=source.frames,duration=frames/FPS;
+  const region=mediaRegion(plan),size=shortformOutputSize(plan.format),frames=source.frames,duration=frames/FPS;
   const photo=source.kind==='image',pan=photo&&plan.motion==='pan',zoom=photo&&plan.motion==='zoom';
   const motionScale=zoom?`(0.92+0.08*min(n/${frames-1},1))`:pan?'0.9':'1';
   const aspect='if(gt(sar,0),sar,1)';
@@ -191,12 +197,12 @@ function segmentGraph(source,plan){
   const x=pan?`${region.x}+(${region.w}-overlay_w)*min(max(n-1,0)/${frames-1},1)`:`${region.x}+(${region.w}-overlay_w)/2`;
   const y=`${region.y}+(${region.h}-overlay_h)/2`;
   const graph=[
-    `color=c=white:s=${WIDTH}x${HEIGHT}:r=${FPS}:d=${duration}[base]`,
+    `color=c=${shortformBackground(plan.layout,plan.showText).replace('#','0x')}:s=${size.width}x${size.height}:r=${FPS}:d=${duration}[base]`,
     `[0:${source.videoIndex}]setpts=PTS-STARTPTS,fps=${FPS},tpad=stop_mode=clone:stop_duration=0.05,trim=end_frame=${frames},setpts=N/(${FPS}*TB),${scale}[media]`,
     `[base][media]overlay=x='${x}':y='${y}':shortest=1:format=auto[scene]`,
-    `[1:v:0]format=rgba[copy]`,
-    `[scene][copy]overlay=0:0:shortest=1:format=auto,format=yuv420p[video]`,
   ];
+  if(plan.showText)graph.push(`[1:v:0]format=rgba[copy]`,`[scene][copy]overlay=0:0:shortest=1:format=auto,format=yuv420p[video]`);
+  else graph.push('[scene]format=yuv420p[video]');
   const samples=frames*(SAMPLE_RATE/FPS);
   if(plan.sound&&source.audioIndex!==undefined)graph.push(`[0:${source.audioIndex}]aresample=${SAMPLE_RATE}:async=1:first_pts=0,apad=whole_len=${samples},atrim=end_sample=${samples},asetpts=N/SR/TB,aformat=sample_fmts=fltp:sample_rates=${SAMPLE_RATE}:channel_layouts=stereo[audio]`);
   else graph.push(`anullsrc=r=${SAMPLE_RATE}:cl=stereo,atrim=end_sample=${samples},asetpts=N/SR/TB[audio]`);
@@ -251,10 +257,11 @@ async function render(body,{signal,timeoutMs=DEFAULT_TIMEOUT,tempRoot=tmpdir()}=
     }
     const output=paths.length===1?paths[0]:join(directory,'output.mp4');
     if(paths.length>1)await joinSegments(paths,sources,output,context);
-    const size=(await stat(output)).size;
-    if(size>MAX_OUTPUT)fail('SHORTFORM_TOO_LARGE',413);
+    const byteSize=(await stat(output)).size;
+    if(byteSize>MAX_OUTPUT)fail('SHORTFORM_TOO_LARGE',413);
     const metadata=await probe(output,context,'mov'),video=metadata.streams?.find(stream=>stream.codec_type==='video'),audio=metadata.streams?.find(stream=>stream.codec_type==='audio');
-    if(video?.codec_name!=='h264'||video.width!==WIDTH||video.height!==HEIGHT||video.r_frame_rate!==`${FPS}/1`||Number(video.nb_frames)!==plan.totalFrames||audio?.codec_name!=='aac')fail('SHORTFORM_RENDER_FAILED',500);
+    const size=shortformOutputSize(plan.format);
+    if(video?.codec_name!=='h264'||video.width!==size.width||video.height!==size.height||video.r_frame_rate!==`${FPS}/1`||Number(video.nb_frames)!==plan.totalFrames||audio?.codec_name!=='aac')fail('SHORTFORM_RENDER_FAILED',500);
     check(context);
     return await readFile(output);
   }finally{await rm(directory,{recursive:true,force:true});}

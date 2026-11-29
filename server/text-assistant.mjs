@@ -128,7 +128,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     return {kind:request.kind,requestId:request.requestId,issues:proposal.issues,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='carousel-plan'){
-    if(!validStoryPlan(proposal,request.count??carouselCount))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||(request.style===undefined&&proposal.version!==undefined))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
     return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(video){

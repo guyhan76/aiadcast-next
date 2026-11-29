@@ -87,6 +87,37 @@ for(const count of [4,6,10])test(`a retried ${count}-card carousel keeps ordered
  assert.deepEqual(completeRetry.wallet,finished.wallet);assert.equal(calls(),count);
 });
 
+for(const ending of ['cta','closing'])test(`v2 ${ending} survives admission, persistence and dispatch with approved body and layout`,async t=>{
+ const {s,body,release,sent,calls}=fixture(t),b=carouselBody(body,4);
+ b.request={...b.request,creativeDirection:{...b.request.creativeDirection,additionalInstructions:ending==='closing'?'사람과 행동 유도 문구 없이 소개.':'마지막에 서비스 문의 안내.'},
+   batchDirection:{body:'Untrusted body',layout:'bad',purpose:'cta'}};
+ b.batch.storyPlan={version:2,style:'editorial',continuity:'같은 서비스 주제, 보라색 계열과 큰 글씨. 실제 제공 자료만 사용.',cards:[
+   {scene:'서비스를 나타내는 단순한 개념 이미지.',caption:'어떤 서비스일까요?',body:'제공된 서비스 소개.',purpose:'hook',layout:'immersive',motion:''},
+   {scene:'서비스 단계 한 가지를 개념 이미지로 설명.',caption:'이용 과정은 어떻게 될까요?',body:'고객이 제공한 과정 설명.',purpose:'explain',layout:'editorial',motion:''},
+   {scene:'제공 자료에서 확인되는 특징 하나를 보여줌.',caption:'알려드린 특징',body:'자료에 있는 특징만 표시.',purpose:'benefit',layout:'editorial',motion:''},
+   {scene:'서비스를 대표하는 마지막 이미지와 짧은 마무리.',caption:ending==='cta'?'서비스를 문의하세요.':'서비스의 특징을 한눈에.',body:'고객이 확인한 정보.',purpose:ending,layout:'immersive',motion:''}
+ ]};
+ const accepted=await s.create(b);
+ assert.equal(accepted.jobs.length,4);
+ const changed=structuredClone(b);changed.batch.storyPlan.cards[1].body='바뀐 설명.';
+ await assert.rejects(s.create(changed),/IDEMPOTENCY_CONFLICT/);
+ release();await s.waitForIdle();
+ assert.equal(calls(),4);assert.ok(s.batchSummary(batchId).jobs.every(job=>job.state==='ready'));
+ for(const [i,r] of sent.entries()){
+   const card=b.batch.storyPlan.cards[i],saved=JSON.parse(s.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(accepted.jobs[i].id).request_json);
+   assert.equal(r.batchDirection.storyVersion,2);assert.equal(r.batchDirection.body,card.body);
+   assert.equal(r.batchDirection.layout,card.layout);assert.equal(r.batchDirection.purpose,card.purpose);
+   assert.deepEqual(saved.batchDirection,r.batchDirection);
+   const prompt=promptFor(r);
+   assert.ok(prompt.includes(JSON.stringify(card.caption)));assert.ok(prompt.includes(JSON.stringify(card.body)));
+   assert.ok(!prompt.includes('Untrusted body'));
+   if(card.layout==='editorial')assert.ok(prompt.includes('a spacious text column beside one large visual region'));
+   if(i===3)assert.equal(prompt.includes('Use only the explicitly requested CTA provided in creativeDirection.direction.callToAction.'),ending==='cta');
+ }
+ assert.deepEqual(s.wallet().credits,{available:80,reserved:0});
+ assert.equal((await s.create(b)).reused,true);assert.equal(calls(),4);
+});
+
 test('carousel length mismatches, unsupported counts and wrong ratios reserve nothing',async t=>{
  const {s,body,calls}=fixture(t),before=s.wallet();
  const wrongCount=[0,1,3,5,12,2.5,'6',null].map(count=>{

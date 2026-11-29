@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Play,Pause,RotateCcw} from 'lucide-react';
 import {loadVideoScene,type LoadedVideoScene} from './video-compose';
 import {createShortformOverlay,drawShortformFrame,shortformFonts} from './shortform-canvas';
-import {shortformDuration,type ShortformDraft} from './shortform';
+import {shortformDuration,shortformOutputSize,type ShortformDraft} from './shortform';
 import {shortformFrameCounts,shortformFps} from './shortform-timing';
 import {useUiLanguage} from './ui-language';
 
@@ -12,7 +12,7 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
   const frame=useRef(0),cursor=useRef(0),active=useRef(-1),playStarted=useRef(0),running=useRef(false),live=useRef(draft);
   const [ready,setReady]=useState(false),[playing,setPlaying]=useState(false),[time,setTime]=useState(0),[error,setError]=useState('');
   live.current=draft;
-  const duration=shortformDuration(draft);
+  const duration=shortformDuration(draft),size=shortformOutputSize(draft.format);
   function pause(){
     running.current=false;setPlaying(false);cancelAnimationFrame(frame.current);
     scenes.current.forEach(scene=>{if(scene.visual instanceof HTMLVideoElement)scene.visual.pause();});
@@ -78,7 +78,7 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
     try{paint(at,false);}catch{/* The input message explains invalid copy. */}
   }
   return <div className="sf-preview-player">
-    <canvas ref={canvas} width={720} height={1280} role="img" aria-label={t('숏폼 영상 구성 미리보기','Short-form composition preview')} style={{display:'block',width:'100%',height:'auto',aspectRatio:'9 / 16',background:'#fff',borderRadius:16}}/>
+    <canvas ref={canvas} width={size.width} height={size.height} role="img" aria-label={draft.format==='4:5'?t('캐러셀 카드 미리보기','Carousel card preview'):t('숏폼 영상 구성 미리보기','Short-form composition preview')} style={{display:'block',width:'100%',height:'auto',aspectRatio:`${size.width} / ${size.height}`,background:'#fff',borderRadius:16}}/>
     <div className="sf-preview-controls" style={{display:'flex',alignItems:'center',gap:8,marginTop:12}}>
       <button type="button" disabled={!ready} onClick={playing?pause:start} aria-label={playing?t('미리보기 일시정지','Pause preview'):t('미리보기 재생','Play preview')}>{playing?<Pause size={18}/>:<Play size={18}/>}</button>
       <button type="button" disabled={!ready} onClick={()=>seek(0)} aria-label={t('미리보기 처음으로','Restart preview')}><RotateCcw size={18}/></button>
