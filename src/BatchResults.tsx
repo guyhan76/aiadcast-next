@@ -96,10 +96,11 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  }
  const [placement,setPlacement]=useState<Project>();
  function canReuse(j:GenerationJob) {
-  return !manualIncomplete(images[j.id].item)&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
+  return !manualIncomplete(images[j.id].item)&&(!images[j.id].item.dimensionAnnotation?.coordinate||j.state==='accepted'||confirmed.current.has(j.id))&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
    &&(j.creditUnit!=='legacy-ticket'||!j.creditCost||j.state==='accepted'||confirmed.current.has(j.id));
  }
  const canEditPreview=displayed&&canReuse(displayed);
+ const blockedPlacement=displayed?.dimensionLandmarks?.status==='review-required'&&!displayed.dimensionLandmarks.manualAllowed&&!displayed.dimensionLandmarks.landmarks;
  async function deliver(mode:'save'|'share'){
   if(lock.current||!chosen.length)return;
   const missing=chosen.find(j=>manualIncomplete(images[j.id].item));if(missing){setPlacement(images[missing.id].item);setZoom(missing.id);return;}
@@ -140,8 +141,8 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {!jobs.length&&!error&&<p role="status">{t('이미지 불러오는 중…','Loading images…')}</p>}
   {!!carouselReview?.similarPairs.length&&<p role="status">{t('비슷하게 보이는 이미지가 있습니다. 확대해서 장면과 구도를 확인해주세요.','Some images look similar. Enlarge them to review the scenes and layouts.')} {carouselReview.similarPairs.map(pair=>`${pair.first}·${pair.second}`).join(', ')}{t('번','')}</p>}
   <ol className="batch-grid">{jobs.map((j,i)=>{const image=images[j.id],available=eligible.some(x=>x.id===j.id);return <li key={j.id}>
-   {available?<>{manualIncomplete(image.item)&&<p role="status">{t('규격 확인 필요','Dimensions need review')}</p>}<button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>{setPlacement(image.item);setZoom(j.id);}}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
-   <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label></>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):t('결과 없음','No image')}</p>}
+   {available?<>{manualIncomplete(image.item)&&<p role="status">{j.dimensionLandmarks?.status==='review-required'?t('광고 생성 완료 · 규격 확인 필요','Ad generated · dimensions need review'):t('규격 확인 필요','Dimensions need review')}</p>}<button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>{setPlacement(image.item);setZoom(j.id);}}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
+   <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label></>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):j.errorCode?.startsWith('DIMENSION_')?t('규격 배치 실패','Dimension placement failed'):t('결과 없음','No image')}</p>}
   </li>})}</ol>
   {error&&<p role="alert">{error} <button onClick={()=>{setError('');setRetry(n=>n+1);}}>{t('다시 확인','Retry')}</button></p>}{notice&&<p role="status">{notice}</p>}
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
@@ -152,7 +153,8 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>{setZoom(undefined);setReviewItem(undefined);}} aria-label={reviewItem?t('규격 확인','Check dimensions'):t('광고 미리보기','Ad preview')}>
    <button className="gallery-close" autoFocus onClick={()=>zoomDialog.current?.close()}>{t('닫기','Close')}</button>
    <img src={images[displayed.id].url} alt={t('광고 미리보기','Ad preview')}/>
-   {manualRequested(images[displayed.id].item)&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
+   {blockedPlacement&&<p role="alert">{t('규격을 검증하지 못했습니다. 이 원본은 미리보기만 가능합니다.','Dimension verification failed. This base image is preview-only.')}</p>}
+   {manualRequested(images[displayed.id].item)&&!blockedPlacement&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
    {reviewItem&&displayed.dimensionDisplay?<button onClick={()=>{
     setReviews(r=>({...r,[displayed.id]:{inputHash:displayed.dimensionDisplay!.inputHash,artifactHash:displayed.artifactId!,values:true,axes:true,complete:true}}));zoomDialog.current?.close();
    }}>{t('규격의 수치·단위·축·누락 확인 완료','Confirm values, units, axes and completeness')}</button>:<div className="gallery-options">{canEditPreview&&!manualRequested(images[displayed.id].item)&&<PrecisionEditAction getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>}

@@ -48,21 +48,58 @@ test('two independent mocked checks share original image job cost; image bytes u
  const ordinary={...request,output:{...request.output,coordinateDimensionLayout:undefined}};
  assert.equal(await analyzeCoordinateResult({request:ordinary,result:asset,assist:()=>{throw Error('Unexpected call');}}),asset);
 });
-test('unclear landmarks fail before delivery with known image plus analysis cost',async()=>{
- await assert.rejects(analyzeCoordinateResult({request,result:asset,attemptId:'fixture-attempt',Failure:ProviderFailure,assist:async body=>({kind:body.kind,requestId:body.requestId,sourceHash:body.sourceHash,landmarks:{...landmarks,clean:false,outline:[],edges:[]},cost:{microUsd:3500}})}),error=>error.code==='DIMENSION_PLACEMENT_FAILED'&&!error.uncertain&&error.knownCostMicros===123500);
+test('existing marks: keep paid base for preview only, not a completed ad',async()=>{
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-attempt',Failure:ProviderFailure,assist:async body=>({kind:body.kind,requestId:body.requestId,sourceHash:body.sourceHash,landmarks:{...landmarks,clean:false,outline:[],edges:[]},cost:{microUsd:3500}})});
+ assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,123500);
+ assert.equal(result.dimensionLandmarks.status,'review-required');assert.equal(result.dimensionLandmarks.reason,'DIMENSION_EXISTING_MARKS');assert.equal(result.dimensionLandmarks.manualAllowed,false);
+ const p=withCoordinatePlacement(fixture(),result.dimensionLandmarks);assert.ok(manualIncomplete(p));assert.equal(coordinatePreview(p),p);
+ const approved=coordinateReview(coordinatePreview(withCoordinatePlacement(fixture(),evidence)));
+ assert.equal(validateCoordinateReview(request,{...job,dimensionLandmarks:result.dimensionLandmarks},approved),null);
 });
-
-test('independent reviewer rejects width/depth reversal before ready and settles both known calls',async()=>{
+test('uncertain axes retain original with explicit admin-only manual review; no false AI confirmation',async()=>{
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-unclear',Failure:ProviderFailure,assist:async body=>({kind:body.kind,requestId:body.requestId,sourceHash:body.sourceHash,landmarks:{...landmarks,located:false,outline:[],edges:[]},cost:{microUsd:3500}})});
+ assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,123500);
+ assert.equal(result.dimensionLandmarks.status,'review-required');assert.equal(result.dimensionLandmarks.manualAllowed,true);
+ const p=withCoordinatePlacement(fixture(),result.dimensionLandmarks),reviewJob={...job,dimensionLandmarks:result.dimensionLandmarks};
+ assert.equal(p.dimensionAnnotation.manual.operatorReview,true);assert.equal(p.dimensionAnnotation.manual.confirmed,false);
+ assert.equal(coordinatePreview(p),p);assert.throws(()=>coordinateReview(p),/REVIEW_REQUIRED/);
+ const normal=coordinateReview(coordinatePreview(withCoordinatePlacement(fixture(),evidence)));
+ assert.equal(validateCoordinateReview(request,reviewJob,normal),null);
+ const placement={...p.dimensionAnnotation.manual,axes:normal.placement.axes,clearBase:true,confirmed:true};
+ const edited={...p,dimensionAnnotation:{...p.dimensionAnnotation,manual:placement}};
+ const review=coordinateReview(edited);
+ assert.ok(validateCoordinateReview(request,reviewJob,review));assert.equal(validateCoordinateReview(request,reviewJob,{...review,placement:{...placement,confirmed:false}}),null);
+});
+test('independent reviewer rejects width/depth reversal but preserves the original for operator review',async()=>{
  const swapped={certain:true,assignments:axisAudit.assignments.map(a=>({...a,axis:a.axis==='width'?'depth':a.axis==='depth'?'width':a.axis}))};
  let calls=0;
- await assert.rejects(analyzeCoordinateResult({request,result:asset,attemptId:'fixture-swap',Failure:ProviderFailure,assist:async body=>{
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-swap',Failure:ProviderFailure,assist:async body=>{
   calls++;return {kind:body.kind,requestId:body.requestId,sourceHash:body.sourceHash,...(body.kind==='dimension-axis-audit'?{audit:swapped}:{landmarks}),cost:{microUsd:3500}};
- }}),e=>e.code==='DIMENSION_AXIS_AUDIT_FAILED'&&!e.uncertain&&e.knownCostMicros===127000);
- assert.equal(calls,2);
+ }});
+ assert.equal(calls,2);assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,127000);
+ assert.equal(result.dimensionLandmarks.reason,'DIMENSION_AXIS_AUDIT_FAILED');assert.equal(result.dimensionLandmarks.manualAllowed,true);
+ const pending=withCoordinatePlacement(fixture(),result.dimensionLandmarks);assert.ok(manualIncomplete(pending));assert.equal(coordinatePreview(pending),pending);
  assert.throws(()=>withCoordinatePlacement(fixture(),{...evidence,axisAudit:swapped}),/DIMENSION_AXIS_AUDIT_FAILED/);
  const reviewed=coordinatePreview(withCoordinatePlacement(fixture(),evidence)),receipt=coordinateReview(reviewed);
  assert.equal(validateCoordinateReview(request,{...job,dimensionLandmarks:{...evidence,axisAudit:swapped}},receipt),null);
  const a=receipt.placement.axes;
  const altered={...receipt,placement:{...receipt.placement,axes:{...a,width:{...a.depth},depth:{...a.width}}}};
  assert.equal(validateCoordinateReview(request,job,altered),null);
+});
+test('crowded layout retains audited landmarks and original bytes without auto-approval',async()=>{
+ const crowded={...landmarks,protectedText:[[0,0,1,1]]};let calls=0;
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-crowded',Failure:ProviderFailure,assist:async body=>{calls++;return {kind:body.kind,requestId:body.requestId,sourceHash:body.sourceHash,...(body.kind==='dimension-axis-audit'?{audit:axisAudit}:{landmarks:crowded}),cost:{microUsd:3500}};}});
+ assert.equal(calls,2);assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,127000);assert.equal(result.dimensionLandmarks.reason,'DIMENSION_NO_SAFE_SPACE');assert.deepEqual(result.dimensionLandmarks.landmarks,crowded);
+ const p=withCoordinatePlacement(fixture(),result.dimensionLandmarks);assert.ok(manualIncomplete(p));assert.equal(coordinatePreview(p),p);
+ assert.equal(validateCoordinateReview(request,{...job,dimensionLandmarks:result.dimensionLandmarks},{kind:'coordinate',artifactHash:asset.sha256,placement:{...p.dimensionAnnotation.manual,confirmed:true}}),null);
+});
+test('unknown supplier usage is not settled as a normal preview',async()=>{
+ await assert.rejects(analyzeCoordinateResult({request,result:asset,attemptId:'fixture-unknown',Failure:ProviderFailure,assist:async()=>{throw new ProviderFailure('PROVIDER_UNCERTAIN');}}),e=>e.code==='PROVIDER_UNCERTAIN'&&e.uncertain);
+});
+
+test('known vision failure retains already-paid original with the actual known cost',async()=>{
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-invalid-vision',Failure:ProviderFailure,assist:async()=>{throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:false,knownCostMicros:3500});}});
+ assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,123500);
+ assert.equal(result.dimensionLandmarks.status,'review-required');assert.equal(result.dimensionLandmarks.reason,'DIMENSION_ANALYSIS_FAILED');
+ const p=withCoordinatePlacement(fixture(),result.dimensionLandmarks);assert.ok(manualIncomplete(p));
 });

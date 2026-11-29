@@ -18,40 +18,49 @@ export async function analyzeCoordinateResult({request,result,source,references=
  if(!request.output.coordinateDimensionLayout)return result;
  const imageCost=result.cost?.microUsd;
  if(!Number.isSafeInteger(imageCost)||imageCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
+ let total=imageCost;
+ const evidence={version:1,artifactHash:result.sha256};
+ const delivered=(proof)=>({...result,cost:{...result.cost,microUsd:total,usd:total/1e6,dimensionAnalysisMicros:total-imageCost},dimensionLandmarks:{...evidence,...proof}});
+ // The admin trial must retain an already-paid image. A pending review is NOT a
+ // successful dimension result and cannot be accepted without a valid review.
+ const pending=(reason,manualAllowed=false,extra={})=>delivered({status:'review-required',reason,manualAllowed,...extra});
+ const knownFailure=(error,reason,manualAllowed=false)=>{
+  if(error instanceof Failure&&!error.uncertain&&Number.isSafeInteger(error.knownCostMicros??0)&&(error.knownCostMicros??0)>=0){
+   total+=error.knownCostMicros??0;return pending(reason,manualAllowed);
+  }
+  throw error; // Unknown supplier usage must retain existing reconciliation.
+ };
  let body;
  try{
-  const descriptors=[request.source,...request.references??[]],refs=[source,...references].filter(a=>a&&descriptors.some(d=>d?.sha256===a.sha256&&(d.purpose??'subject')==='subject')).slice(0,3);
+  const descriptors=[request.source,...(request.references??[])],refs=[source,...references].filter(a=>a&&descriptors.some(d=>d?.sha256===a.sha256&&(d.purpose??'subject')==='subject')).slice(0,3);
   body={kind:'dimension-landmarks',requestId:attemptId+'-dimensions',targetLocale:request.output.locale,sourceHash:result.sha256,specType:request.productProfile.specType,layout:request.output.coordinateDimensionLayout,productName:request.productName.slice(0,120),measurements:request.specifications,image:await reducedJpeg(result.bytes),references:[]};
   for(const ref of refs)body.references.push(await reducedJpeg(ref.bytes));
- }catch{throw new Failure('DIMENSION_ANALYSIS_INPUT',{uncertain:false,knownCostMicros:imageCost});}
+ }catch{return pending('DIMENSION_ANALYSIS_INPUT',true);}
  let analysis;
- try{analysis=await assist(body);}catch(error){
-  if(error instanceof Failure&&!error.uncertain)throw new Failure('DIMENSION_ANALYSIS_FAILED',{uncertain:false,knownCostMicros:imageCost+(error.knownCostMicros??0)});
-  throw error;
- }
+ try{analysis=await assist(body);}catch(error){return knownFailure(error,'DIMENSION_ANALYSIS_FAILED',true);}
  const analysisCost=analysis?.cost?.microUsd;
  if(!Number.isSafeInteger(analysisCost)||analysisCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
- let total=imageCost+analysisCost;
- if(analysisCost>=COORDINATE_ANALYSIS_HOLD_MICROS)throw new Failure('DIMENSION_AXIS_AUDIT_BUDGET',{uncertain:false,knownCostMicros:total});
- const project=coordinateProject(request,result);
- try{
-  if(analysis.kind!==body.kind||analysis.requestId!==body.requestId||analysis.sourceHash!==result.sha256||!validLandmarkProposal(analysis.landmarks,body))throw Error('INVALID_DIMENSION_EVIDENCE');
-  proposeDimensionPlacement(project,analysis.landmarks);
- }catch{throw new Failure('DIMENSION_PLACEMENT_FAILED',{uncertain:false,knownCostMicros:total});}
- // Independent semantic check: A/B/C markers disclose geometry, not the first model's axis mapping.
+ total+=analysisCost;
+ if(analysis.kind!==body.kind||analysis.requestId!==body.requestId||analysis.sourceHash!==result.sha256||!validLandmarkProposal(analysis.landmarks,body))return pending('DIMENSION_EVIDENCE_INVALID');
+ const landmarks=analysis.landmarks;
+ if(!landmarks.clean)return pending('DIMENSION_EXISTING_MARKS');
+ if(!landmarks.located)return pending('DIMENSION_LANDMARKS_UNCERTAIN',true);
+ if(analysisCost>=COORDINATE_ANALYSIS_HOLD_MICROS)return pending('DIMENSION_AXIS_AUDIT_BUDGET',true);
+ // Audit even when the first placement is crowded: verified physical spans
+ // can be reused for local adjustment without another image generation.
  let auditBody;
- try{auditBody={kind:'dimension-axis-audit',requestId:attemptId+'-axis-audit',targetLocale:body.targetLocale,sourceHash:body.sourceHash,specType:body.specType,productName:body.productName,measurements:body.measurements,image:await markAxisSpans(body.image,analysis.landmarks.edges),references:body.references};}
- catch{throw new Failure('DIMENSION_AXIS_AUDIT_INPUT',{uncertain:false,knownCostMicros:total});}
+ try{auditBody={kind:'dimension-axis-audit',requestId:attemptId+'-axis-audit',targetLocale:body.targetLocale,sourceHash:body.sourceHash,specType:body.specType,productName:body.productName,measurements:body.measurements,image:await markAxisSpans(body.image,landmarks.edges),references:body.references};}
+ catch{return pending('DIMENSION_AXIS_AUDIT_INPUT',true);}
  let verified;
- try{verified=await assist(auditBody);}catch(error){
-  if(error instanceof Failure&&!error.uncertain)throw new Failure('DIMENSION_AXIS_AUDIT_FAILED',{uncertain:false,knownCostMicros:total+(error.knownCostMicros??0)});
-  throw error;
- }
+ try{verified=await assist(auditBody);}catch(error){return knownFailure(error,'DIMENSION_AXIS_AUDIT_FAILED',true);}
  const auditCost=verified?.cost?.microUsd;
  if(!Number.isSafeInteger(auditCost)||auditCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
  total+=auditCost;
- if(verified.kind!==auditBody.kind||verified.requestId!==auditBody.requestId||verified.sourceHash!==result.sha256||!matchesIndependentAxes(analysis.landmarks.edges,verified.audit,body.specType)||analysisCost+auditCost>COORDINATE_ANALYSIS_HOLD_MICROS)throw new Failure('DIMENSION_AXIS_AUDIT_FAILED',{uncertain:false,knownCostMicros:total});
- return {...result,cost:{...result.cost,microUsd:total,usd:total/1e6,dimensionAnalysisMicros:analysisCost+auditCost},dimensionLandmarks:{version:1,artifactHash:result.sha256,landmarks:analysis.landmarks,axisAudit:verified.audit}};
+ if(verified.kind!==auditBody.kind||verified.requestId!==auditBody.requestId||verified.sourceHash!==result.sha256||!matchesIndependentAxes(landmarks.edges,verified.audit,body.specType)||analysisCost+auditCost>COORDINATE_ANALYSIS_HOLD_MICROS)return pending('DIMENSION_AXIS_AUDIT_FAILED',true);
+ const audited={landmarks,axisAudit:verified.audit};
+ try{proposeDimensionPlacement(coordinateProject(request,result),landmarks);}
+ catch{return pending('DIMENSION_NO_SAFE_SPACE',false,audited);}
+ return delivered(audited);
 }
 
 function coordinateProject(request,asset){
@@ -63,9 +72,11 @@ export function validateCoordinateReview(request,job,raw){
  try{
   const evidence=job.dimensionLandmarks;
   if(!request.output.coordinateDimensionLayout||!job.artifact||evidence?.version!==1||evidence.artifactHash!==job.artifactId||raw?.kind!=='coordinate'||raw.artifactHash!==job.artifactId)throw Error();
-  if(!matchesIndependentAxes(evidence.landmarks.edges,evidence.axisAudit,request.productProfile.specType))throw Error();
-  const placement=parseManualPlacement({...raw.placement,landmarks:evidence.landmarks});
-  if(!placement?.confirmed||!placement.clearBase)throw Error();
+  const audited=!!evidence.landmarks&&matchesIndependentAxes(evidence.landmarks.edges,evidence.axisAudit,request.productProfile.specType);
+  const operator=evidence.status==='review-required'&&evidence.manualAllowed===true&&!audited;
+  if(!audited&&!operator)throw Error();
+  const placement=parseManualPlacement({...raw.placement,landmarks:audited?evidence.landmarks:undefined,operatorReview:operator?true:undefined});
+  if(!placement?.confirmed||!placement.clearBase||operator&&raw.placement?.operatorReview!==true)throw Error();
   manualPlan(coordinateProject(request,job.artifact),placement);
   return {kind:'coordinate',artifactHash:job.artifactId,placement};
  }catch{return null;}
