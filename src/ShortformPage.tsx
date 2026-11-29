@@ -13,10 +13,10 @@ export function ShortformPage({onAi,imported,onImported,variant='reels'}:{onAi:(
   const version=useRef(0),importing=useRef<File|undefined>(undefined);
   // Reels retain their original key. Feed motion has an independent 4:5 draft.
   const scope=variant==='feed'?owner+'::feed-motion':owner;
-  const fresh=():ShortformDraft=>variant==='feed'?{...createShortformDraft('4:5'),feedKind:'product',feedCtaStyle:'platform'}:createShortformDraft();
+  const fresh=():ShortformDraft=>variant==='feed'?{...createShortformDraft('4:5'),feedKind:'product'}:createShortformDraft();
   useEffect(()=>{
     let active=true;setError('');
-    void loadShortformDraft(scope).then(value=>{if(active&&storageNamespace()===owner)setDraft(value?(variant==='feed'?{...value,format:'4:5',layout:'poster',feedKind:value.feedKind??'product',feedCtaStyle:value.feedCtaStyle??(value.cta.length?'graphic':'platform')}:value):fresh());}).catch(()=>{if(active)setError(t('저장한 숏폼 구성을 읽지 못했어요. 다시 불러와 주세요.','Could not read the saved composition. Please retry.'));});
+    void loadShortformDraft(scope).then(value=>{if(active&&storageNamespace()===owner)setDraft(value?(variant==='feed'?{...value,format:'4:5',layout:'poster',feedKind:value.feedKind??'product'}:value):fresh());}).catch(()=>{if(active)setError(t('저장한 숏폼 구성을 읽지 못했어요. 다시 불러와 주세요.','Could not read the saved composition. Please retry.'));});
     return()=>{active=false;};
   },[owner,attempt,scope,variant]);
   useLayoutEffect(()=>{
