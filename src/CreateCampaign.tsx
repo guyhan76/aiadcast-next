@@ -97,14 +97,14 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   change(p=>{
    if((dimensionAxes(p.productProfile).length>0)===on)return p;
    const ai=p.generation.mode==='creative',visible=on&&!isTextExample(p);
-   return {...p,productProfile:{...p.productProfile,specType:on?'rectangular':'none'},generation:{...p.generation,dimensionBased:false,planarSourceHash:undefined},dimensions:{...p.dimensions,visible,lines:ai&&visible},...(!on?{dimensionControl:undefined}:{}),...(ai?{dimensionAnnotation:{method:'manual' as const,mode:visible?'main' as const:'none' as const,...(visible?{coordinate:true as const}:{}),snapshot:''}}:!on&&p.dimensionAnnotation?{dimensionAnnotation:{method:p.dimensionAnnotation.method,mode:'none' as const,snapshot:''}}:{})};
+   return {...p,productProfile:{...p.productProfile,specType:on?'rectangular':'none'},generation:{...p.generation,dimensionBased:false,planarSourceHash:undefined},dimensions:{...p.dimensions,visible,lines:ai&&visible},...(!on?{dimensionControl:undefined}:{}),...(ai?{dimensionAnnotation:{method:'ai' as const,mode:visible?'main' as const:'none' as const,snapshot:''}}:!on&&p.dimensionAnnotation?{dimensionAnnotation:{method:p.dimensionAnnotation.method,mode:'none' as const,snapshot:''}}:{})};
   });
  }
  function setDimensionVisibility(visible:boolean){
   change(p=>{
    if(p.generation.mode!=='creative')return {...p,dimensions:{...p.dimensions,visible}};
    const mode=visible?(p.dimensionAnnotation?.mode==='inset'?'inset':'main'):'none';
-   return {...p,dimensionAnnotation:{method:'manual',mode,...(visible?{coordinate:true as const}:{}),snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
+   return {...p,dimensionAnnotation:{method:'ai',mode,snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
   });
  }
  async function submit(){
@@ -114,7 +114,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   if((!carousel&&!project.productName.trim())||!project.productProfile.material.trim()){setError(carousel?t('소개할 내용을 입력해주세요.','Enter what you would like to introduce.'):t('상품·서비스 이름과 상세설명을 입력해주세요.','Enter the name and description.'));document.getElementById(id+(!carousel&&!project.productName.trim()?'-name':'-description'))?.focus();return;}
   if(copyMode==='manual'&&!copy.title.trim()){setError(t('직접 사용할 광고 제목을 입력해주세요.','Enter your advertising headline.'));document.getElementById(id+'-headline')?.focus();return;}
   const input:Project=carousel?{...project,productName:project.productName.trim()||project.productProfile.material.trim().slice(0,60),format:carouselFormat,requestedImageCount:selectedCount,storyPlan:undefined}:{...project,storyCarousel:undefined,storyPlan:undefined};
-  const prepared=prepareCampaign(photoGenerationDraft(withCreative(input,{copyMode}))),issues=newGenerationIssues(prepared);
+  let prepared=prepareCampaign(photoGenerationDraft(withCreative(input,{copyMode})));const issues=newGenerationIssues(prepared);
   if(issues.length){setError(!prepared.product&&photoImportIssue?photoImportIssue:issues.map(text).join(' '));if(!prepared.product)document.getElementById(id+'-photos')?.focus();return;}
   submitting.current=true;setSubmittingBusy(true);setError('');
   const token=betaSession()?.token;
@@ -125,6 +125,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    if(status.generation.batchVersion!==1)throw Error('BATCH_UNAVAILABLE');
    if(!status.generation.enabled&&status.generation.reason!=='NO_TEST_CREDITS')throw Error(status.generation.reason??'GENERATION_DISABLED');
    setCreditStatus(status);
+   if(!carousel&&status.generation.coordinateDimensionOverlay===true&&status.wallet.unlimited===true)prepared=prepareCampaign(photoGenerationDraft(withCreative(input,{copyMode})),true);
    const price=batchPrice(status.wallet,prepared.requestedImageCount??1);
    if(carousel&&price.creditsAfter<0){setConfirmation({project:prepared,price,token});return;}
    if(carousel&&status.assistant?.available===false)throw Error(status.assistant.reason??'ASSISTANT_DISABLED');
