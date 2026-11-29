@@ -144,7 +144,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  }
  const companyFields:[FooterField,string,string][]=[['company',t('회사명','Company'),'셀업랩스'],['contact',t('연락처','Phone'),'010-0000-0000'],['email',t('이메일 주소','Email'),'hello@brand.com'],['website',t('홈페이지','Website'),'https://www.brand.com']];
  return <div className="create-page consumer-create">
-  <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('인스타 캐러셀 만들기','Create an Instagram carousel'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
+  <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('캐러셀 이미지 만들기','Create carousel images'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
   <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
    <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    {!offlineDemo()&&!project.dimensionControl&&<div className="simple-choice carousel-mode" role="group" aria-label={t('이미지 형식','Image format')}>

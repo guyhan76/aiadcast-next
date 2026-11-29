@@ -231,10 +231,10 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
      <a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
       <div className="creation-choice-copy">
        <Layers className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-carousel-title">{t('인스타 캐러셀 만들기','Create an Instagram carousel')}</strong>
+       <strong id="home-carousel-title">{t('캐러셀 이미지 만들기','Create carousel images')}</strong>
        <span id="home-carousel-detail">{t('넘겨보는 피드 광고 · 2~10장','Swipeable feed ads · 2–10 cards')}</span>
       </div>
-      <div className="creation-choice-cover creation-carousel-cover"><img src={homeImageCover} alt=""/><span aria-hidden="true">01 / 04</span></div>
+      <div className="creation-choice-cover"><img src="/ads/home-carousel-sneaker.webp" alt=""/></div>
      </a>
      <a href="#shortform" aria-labelledby="home-video-title" aria-describedby="home-video-detail">
       <div className="creation-choice-copy">
