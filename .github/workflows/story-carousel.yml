@@ -5,6 +5,8 @@ on:
       - "**/*carousel*"
       - "src/CarouselEditor.tsx"
       - "src/CreateCampaign.tsx"
+      - "src/model.ts"
+      - "src/ad-batch.css"
       - "src/BatchConfirmation.tsx"
       - "src/batch-price.ts"
       - "src/generation-client.ts"

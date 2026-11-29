@@ -53,7 +53,7 @@ style을 보내지 않는 기존 요청과 `continuity/cards[{scene,caption}]` �
 
 CI는 `.github/workflows/story-carousel.yml`과 `.github/workflows/shortform-studio.yml`에서 관련 검사를 실행한다.
 
-### 2026-11-29 실행 결과
+### 2026-11-29 로컬 실행 결과
 
 | 검사 | 결과 |
 | --- | --- |
@@ -65,6 +65,8 @@ CI는 `.github/workflows/story-carousel.yml`과 `.github/workflows/shortform-stu
 | Android 공용 자산·다운로드 브리지 | 자산 준비 및 브리지 4개 검사 통과; 새 APK·실기기 검증은 수행하지 않음 |
 
 문구가 들어 있는 생성 이미지를 중복 문구 없이 혼합 편집으로 가져오는 흐름과 계정별 AI 영상 복귀 경로를 검증했다. 복귀 경로는 새로고침 후에도 유지하지만 AI 영상 편집 상태나 생성 작업 자체를 새로 복구하는 기능은 추가하지 않았다. 모바일 편집 화면과 출력 PNG의 한글·줄바꿈·버튼 배치를 시각적으로 확인했다. 모든 생성 API 검증은 모의 응답을 사용했으며 실제 유료 AI 생성은 호출하지 않았다.
+
+운영 브랜치의 기존 자동 Android Preview 빌드는 웹·APK 소스 일치 검증을 통과한 뒤 발행하는 흐름을 유지한다. 이번 버전 표시는 웹과 Android 모두 0.2.123, Android versionCode 125로 맞췄다. APK 버전 검사는 package.json의 버전과 비교하도록 보강했다. 자동 빌드·서명·에뮬레이터·발행 성공 여부는 해당 GitHub Actions 실행 결과로 별도 확인한다.
 
 ## 범위의 한계
 
