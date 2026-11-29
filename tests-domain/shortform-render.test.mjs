@@ -54,9 +54,10 @@ test('request limits reject untrusted URLs, paths, filters, invalid timings, lay
 });
 
 test('feed formats and source-only mode are strict enumerated values rather than ffmpeg options',()=>{
-  for(const format of ['1:1','720x900','4:5;movie=http://internal',4,null,{},['4:5']])assert.throws(()=>validateShortformRequest(body({format})),/INVALID_SHORTFORM/);
+  for(const format of ['720x900','4:5;movie=http://internal',4,null,{},['4:5']])assert.throws(()=>validateShortformRequest(body({format})),/INVALID_SHORTFORM/);
   for(const showText of ['false',0,null,{}])assert.throws(()=>validateShortformRequest(body({showText})),/INVALID_SHORTFORM/);
   assert.equal(validateShortformRequest(body()).format,'9:16');
+  assert.equal(validateShortformRequest(body({format:'1:1',layout:'editorial'})).format,'1:1');
   assert.equal(validateShortformRequest(body()).showText,true);
   assert.equal(validateShortformRequest(body({format:'4:5',layout:'editorial',showText:false})).showText,false);
 });
