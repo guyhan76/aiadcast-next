@@ -1,7 +1,7 @@
 // Distinguish physical axis identity from projected screen length.
 const axesFor={rectangular:['width','depth','height'],flat:['width','depth'],cylindrical:['width','height']};
 export function normalizeAxisMeasurements(raw,specType){
- const required=axesFor[specType];
+ const required=Object.hasOwn(axesFor,specType)?axesFor[specType]:undefined;
  if(!required||!Array.isArray(raw)||raw.length!==required.length)throw Error('INVALID_AXIS_MEASUREMENTS');
  return required.map(axis=>{
   const entries=raw.filter(s=>(s?.axis==='diameter'&&specType==='cylindrical'?'width':s?.axis)===axis);
@@ -15,7 +15,7 @@ export function markedSpans(edges){
  return [...edges].sort((a,b)=>midpoint(a)[0]-midpoint(b)[0]||midpoint(a)[1]-midpoint(b)[1]).map((edge,i)=>({id:['A','B','C'][i],axis:edge.axis,start:edge.start,end:edge.end}));
 }
 export function validAxisAssignments(raw,specType){
- const axes=axesFor[specType];
+ const axes=Object.hasOwn(axesFor,specType)?axesFor[specType]:undefined;
  if(!axes||!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||typeof raw.certain!=='boolean'||!Array.isArray(raw.assignments))return false;
  if(!raw.certain)return raw.assignments.length===0;
  if(raw.assignments.length!==axes.length)return false;
