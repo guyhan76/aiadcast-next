@@ -96,7 +96,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  }
  const [placement,setPlacement]=useState<Project>();
  function canReuse(j:GenerationJob) {
-  return !manualIncomplete(images[j.id].item)&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
+  return !manualIncomplete(images[j.id].item)&&(!images[j.id].item.dimensionAnnotation?.coordinate||j.state==='accepted'||confirmed.current.has(j.id))&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
    &&(j.creditUnit!=='legacy-ticket'||!j.creditCost||j.state==='accepted'||confirmed.current.has(j.id));
  }
  const canEditPreview=displayed&&canReuse(displayed);
