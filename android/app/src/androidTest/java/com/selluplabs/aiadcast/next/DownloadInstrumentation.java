@@ -2,6 +2,7 @@ package com.selluplabs.aiadcast.next;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -23,6 +25,7 @@ import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
 import org.json.JSONObject;
 
 /** Exercises the installed Preview's production batch handler and reopens the published gallery entries. */
@@ -77,6 +80,8 @@ public final class DownloadInstrumentation extends Instrumentation {
             result.putString("share", "single JPEG and 12 mixed originals reopened from chooser");
             verifyPrecisionPicker(activity);
             result.putString("picker", "photos and JSON in one document picker");
+            verifyMixedMediaPicker(activity);
+            result.putString("mixed_picker", "multiple photo and video URIs delivered to WebView");
             runOnMainSync(activity::finish);
             result.putString("files", "3 originals reopened from Pictures/aiadcast");
             finish(Activity.RESULT_OK, result);
@@ -159,6 +164,52 @@ public final class DownloadInstrumentation extends Instrumentation {
         String[] types = intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES);
         if (types == null || !Arrays.asList(types).containsAll(Arrays.asList("application/json", "image/png", "image/jpeg", "image/webp")))
             throw new AssertionError("Missing supported photo or backup types");
+    }
+
+    private void verifyMixedMediaPicker(MainActivity activity) throws Exception {
+        Field field = MainActivity.class.getDeclaredField("webView");
+        field.setAccessible(true);
+        WebView webView = (WebView) field.get(activity);
+        Uri[] expected = {Uri.parse("content://media/picker/photo1"), Uri.parse("content://media/picker/video2"), Uri.parse("content://media/picker/photo3")};
+        AtomicReference<Intent> launched = new AtomicReference<>();
+        AtomicReference<Uri[]> delivered = new AtomicReference<>();
+        CountDownLatch received = new CountDownLatch(1);
+        ActivityMonitor monitor = new ActivityMonitor() {
+            @Override public ActivityResult onStartActivity(Intent intent) {
+                launched.set(new Intent(intent));
+                Intent data = new Intent().setData(expected[0]);
+                ClipData clip = ClipData.newRawUri("mixed media", expected[0]);
+                clip.addItem(new ClipData.Item(expected[1]));
+                clip.addItem(new ClipData.Item(expected[2]));
+                data.setClipData(clip);
+                return new ActivityResult(Activity.RESULT_OK, data);
+            }
+        };
+        addMonitor(monitor);
+        try {
+            runOnMainSync(() -> webView.getWebChromeClient().onShowFileChooser(webView, values -> {
+                delivered.set(values);
+                received.countDown();
+            }, new WebChromeClient.FileChooserParams() {
+                @Override public int getMode() { return MODE_OPEN_MULTIPLE; }
+                @Override public String[] getAcceptTypes() { return new String[]{"image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"}; }
+                @Override public boolean isCaptureEnabled() { return false; }
+                @Override public CharSequence getTitle() { return null; }
+                @Override public String getFilenameHint() { return null; }
+                @Override public Intent createIntent() { return new Intent(Intent.ACTION_GET_CONTENT); }
+            }));
+            if (!received.await(10, TimeUnit.SECONDS)) throw new AssertionError("mixed picker result not delivered");
+        } finally { removeMonitor(monitor); }
+        Intent intent = launched.get();
+        if (intent == null) throw new AssertionError("missing media picker");
+        if (Build.VERSION.SDK_INT >= 33 && MediaStore.getPickImagesMaxLimit() > 1) {
+            if (!MediaStore.ACTION_PICK_IMAGES.equals(intent.getAction()) || intent.getType() != null ||
+                intent.getIntExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 0) != Math.min(10, MediaStore.getPickImagesMaxLimit()))
+                throw new AssertionError("expected multi-select system picker for both photos and videos");
+        } else if (!Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction()) || !intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)) {
+            throw new AssertionError("expected multi-select document picker fallback");
+        }
+        if (!Arrays.equals(expected, delivered.get())) throw new AssertionError("mixed media selection was lost or reordered");
     }
 
     private static JSONObject message(String id, String owner, String op) throws Exception {
