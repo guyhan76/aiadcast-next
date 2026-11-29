@@ -1,5 +1,6 @@
 import {refundDeadline} from '../server/cloud/refund-window.mjs';
 import {refundPolicyVersion} from '../src/refund-policy.ts';
+import {imageCredits} from '../src/pricing.ts';
 import manifest from '../package.json' with {type:'json'};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -807,8 +808,20 @@ test('cloud request-key lookup is authenticated, tenant/project bound, restart d
  await s.restart();assert.equal((await s.call(path,{token:a.token})).data.jobId,job.id);
  const after=(await s.call('/api/status',{token:a.token})).data;assert.deepEqual(after.wallet,original.wallet);assert.deepEqual(after.budget,original.budget);assert.equal(s.calls(),1);
 });
+// Fund the current credit policy explicitly rather than relying on an old invite balance.
+async function fundedRecoveryFixture(s,label){
+ const a=await s.member(label,1_000_000,0);
+ const status=await s.call('/api/status',{token:a.token});assert.equal(status.status,200,JSON.stringify(status.data));
+ const service=s.app.store.membership.jobs.get(a.user.id);assert.ok(service,'generation service initialized');
+ await service.recordTestPurchase({purchaseId:'fixture-recovery-'+randomUUID(),unit:'credit-v2',credits:2*imageCredits});
+ const funded=await s.call('/api/status',{token:a.token});assert.equal(funded.status,200,JSON.stringify(funded.data));
+ assert.equal(funded.data.generation.enabled,true,JSON.stringify(funded.data.generation));
+ assert.deepEqual(funded.data.generation.creditQuote,{unit:'credit-v2',amount:imageCredits,policy:'delivered-2026-10-18'});
+ return {a,body:{...generation(),creditQuote:funded.data.generation.creditQuote},balance:funded.data.wallet.credits.available};
+}
+
 test('cloud transport diagnosis: client abort during source persistence does not cancel or duplicate provider work',async t=>{
- const s=await setup(t),a=await s.member('Client disconnect',1_000_000,3),body=generation();
+ const s=await setup(t),{a,body,balance}=await fundedRecoveryFixture(s,'Client disconnect');
  // Observe this HTTP connection directly. Production telemetry intentionally
  // samples at most 20 requests/minute and is not a reliable test barrier.
  let disconnected;
@@ -821,15 +834,22 @@ test('cloud transport diagnosis: client abort during source persistence does not
  s.app.storage.put=async(...args)=>{if(first){first=false;entered();await gate;}return put(...args);};
  const controller=new AbortController();
  const pending=fetch('http://127.0.0.1:'+s.app.server.address().port+'/api/generations',{method:'POST',signal:controller.signal,headers:{Origin:origin,Authorization:'Bearer '+a.token,'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'},body:JSON.stringify(body)});
- await waiting;const missing=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});assert.equal(missing.data.state,'not-recorded');assert.equal(s.calls(),0);controller.abort();await assert.rejects(pending,e=>e.name==='AbortError');let timer;
+ let admissionTimer,closeTimer;
+ // Fail promptly on an unexpected admission rejection instead of waiting forever
+ // for a storage callback that cannot run. Release the gate on every exit path.
  try{
-  const connection=await Promise.race([closed,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('server did not observe disconnect')),5000);})]);
+  await Promise.race([waiting,pending.then(async response=>{throw Error(`generation returned HTTP ${response.status} before entering storage: ${await response.text()}`);}),new Promise((_,reject)=>{admissionTimer=setTimeout(()=>reject(Error('generation did not enter source persistence')),15000);})]);
+  clearTimeout(admissionTimer);
+  const missing=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});assert.equal(missing.data.state,'not-recorded');assert.equal(s.calls(),0);
+  controller.abort();await assert.rejects(pending,e=>e.name==='AbortError');
+  const connection=await Promise.race([closed,new Promise((_,reject)=>{closeTimer=setTimeout(()=>reject(Error('server did not observe disconnect')),5000);})]);
   assert.equal(connection.finished,false);assert.equal(s.calls(),0,'source persistence is still gated');
- }finally{clearTimeout(timer);release();}
+ }finally{clearTimeout(admissionTimer);clearTimeout(closeTimer);controller.abort();release();await pending.catch(()=>{});}
  let job;for(let i=0;i<100;i++){job=(await s.call('/api/generations?projectId='+body.projectId,{token:a.token})).data.jobs[0];if(job?.state==='ready')break;await new Promise(r=>setTimeout(r,10));}
  assert.equal(job.state,'ready');assert.ok(job.artifactId);assert.equal(s.calls(),1);
- const retry=await s.call('/api/generations',{token:a.token,body});assert.equal(retry.data.job.id,job.id);assert.equal(s.calls(),1);
+ const retry=await s.call('/api/generations',{token:a.token,body});assert.equal(retry.status,202,JSON.stringify(retry.data));assert.equal(retry.data.job.id,job.id);assert.equal(s.calls(),1);
  await s.restart();assert.equal((await s.call('/api/generations/'+job.id,{token:a.token})).data.job.state,'ready');
+ const final=(await s.call('/api/status',{token:a.token})).data;assert.equal(final.wallet.credits.available,balance-imageCredits);assert.equal(final.wallet.credits.reserved,0);
 });
 
 for(const admin of [false,true])test(`cloud storage preflight refuses full account before provider or credit reservation (${admin?'admin':'member'})`,async t=>{
@@ -937,13 +957,14 @@ for(const missing of [false,true])test(`committed immutable assets are verified 
 test('cloud returns durable request-key acceptance while the mock provider is still pending',async t=>{
  let release,entered,calls=0;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
  const s=await setup(t,{adapter:{generate:async()=>{calls++;entered();await gate;return {bytes,mime:'image/png',width:8,height:8,sha256:hash,role:'background',usage,cost:imageUsageCost(usage),model:IMAGE_MODEL,revision:IMAGE_REVISION};}}});
- const a=await s.member('Durable acceptance',1_000_000,3),body=generation();let timer;
+ const {a,body}=await fundedRecoveryFixture(s,'Durable acceptance');let timer,providerTimer;
  try{
-  const created=await Promise.race([s.call('/api/generations',{token:a.token,body}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('acceptance waited for provider result')),5000);})]);clearTimeout(timer);
-  assert.equal(created.status,202);assert.equal(created.data.job.state,'running');await started;
+  const created=await Promise.race([s.call('/api/generations',{token:a.token,body}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('acceptance waited for provider result')),15000);})]);clearTimeout(timer);
+  assert.equal(created.status,202,JSON.stringify(created.data));assert.equal(created.data.job.state,'running');
+  await Promise.race([started,new Promise((_,reject)=>{providerTimer=setTimeout(()=>reject(Error('mock provider did not start')),15000);})]);clearTimeout(providerTimer);
   const lookup=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});assert.equal(lookup.data.state,'found');assert.equal(lookup.data.jobId,created.data.job.id);
   const duplicate=await s.call('/api/generations',{token:a.token,body});assert.equal(duplicate.data.job.id,created.data.job.id);assert.equal(calls,1);
- }finally{clearTimeout(timer);release();}
+ }finally{clearTimeout(timer);clearTimeout(providerTimer);release();}
 });
 
 test('membership rejects server saves for both plans, isolates withdrawal and retries failed object deletion',async t=>{
