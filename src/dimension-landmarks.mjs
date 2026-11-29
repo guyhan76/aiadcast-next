@@ -19,6 +19,7 @@ export function validLandmarks(raw,axes){
  if(area<.012||area>.85)return false;
  // Require a convex silhouette, in cyclic order; reject self-crossing proposals.
  if(o.some((a,i)=>{const b=o[(i+1)%o.length];return !o.every(p=>cross(a,b,p)>=-1e-8)&&!o.every(p=>cross(a,b,p)<=1e-8);}))return false;
+ if(raw.edges.some(edge=>!keys(edge,['axis','start','end'])||!isPoint(edge.start)||!isPoint(edge.end)))return false;
  const seen=new Set();
  for(const edge of raw.edges){
   if(!keys(edge,['axis','start','end'])||!axes.includes(edge.axis)||seen.has(edge.axis)||!isPoint(edge.start)||!isPoint(edge.end)||Math.hypot(edge.start[0]-edge.end[0],edge.start[1]-edge.end[1])<.035)return false;
