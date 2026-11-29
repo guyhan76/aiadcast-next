@@ -10,10 +10,10 @@ export const feedPoints=(text:string)=>text.split(/\r?\n/).map(s=>s.trim()).filt
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const keys=(value:Record<string,unknown>,names:string[])=>Object.keys(value).length===names.length&&names.every(name=>Object.hasOwn(value,name));
 export function validFeedMotionPlan(value:unknown,sources:readonly FeedMotionSourceInfo[],pointCount:number):value is FeedMotionPlan{
-  if(!object(value)||!keys(value,['layout','scenes'])||!['poster','editorial'].includes(String(value.layout))||!Array.isArray(value.scenes)||value.scenes.length!==sources.length||sources.length<1||sources.length>8||!Number.isInteger(pointCount)||pointCount<0||pointCount>5)return false;
+  if(!object(value)||!keys(value,['layout','scenes'])||typeof value.layout!=='string'||!['poster','editorial'].includes(value.layout)||!Array.isArray(value.scenes)||value.scenes.length!==sources.length||sources.length<1||sources.length>8||!Number.isInteger(pointCount)||pointCount<0||pointCount>5)return false;
   const seenSources=new Set<number>(),seenPoints=new Set<number>();let seconds=0;
   for(const scene of value.scenes){
-    if(!object(scene)||!keys(scene,['sourceIndex','motion','seconds','points'])||typeof scene.sourceIndex!=='number'||!Number.isInteger(scene.sourceIndex)||scene.sourceIndex<0||scene.sourceIndex>=sources.length||seenSources.has(scene.sourceIndex)||!['still','zoom','pan'].includes(String(scene.motion))||typeof scene.seconds!=='number'||!Number.isFinite(scene.seconds)||scene.seconds<1||scene.seconds>30||Math.abs(scene.seconds*10-Math.round(scene.seconds*10))>1e-6||!Array.isArray(scene.points)||scene.points.length>5)return false;
+    if(!object(scene)||!keys(scene,['sourceIndex','motion','seconds','points'])||typeof scene.sourceIndex!=='number'||!Number.isInteger(scene.sourceIndex)||scene.sourceIndex<0||scene.sourceIndex>=sources.length||seenSources.has(scene.sourceIndex)||typeof scene.motion!=='string'||!['still','zoom','pan'].includes(scene.motion)||typeof scene.seconds!=='number'||!Number.isFinite(scene.seconds)||scene.seconds<1||scene.seconds>30||Math.abs(scene.seconds*10-Math.round(scene.seconds*10))>1e-6||!Array.isArray(scene.points)||scene.points.length>5)return false;
     const source=sources[scene.sourceIndex];
     if(source.kind==='video'&&(scene.motion!=='still'||!Number.isFinite(source.mediaDuration)||scene.seconds>source.mediaDuration!))return false;
     for(const point of scene.points){
