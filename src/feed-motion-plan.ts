@@ -25,7 +25,7 @@ export function validFeedMotionPlan(value:unknown,sources:readonly FeedMotionSou
   return seconds<=60+1e-8&&seenPoints.size===pointCount;
 }
 export function feedMotionKey(draft:ShortformDraft){
-  return JSON.stringify([draft.feedKind,draft.title,draft.highlights,draft.logo?.id,draft.cta.map(c=>c.label),draft.feedCtaStyle,draft.sources.map(s=>[s.id,s.kind,s.width,s.height,s.mediaDuration])]);
+  return JSON.stringify([draft.feedKind,draft.title,draft.highlights,draft.feedRequest,draft.logo?.id,draft.cta.map(c=>c.label),draft.feedCtaStyle,draft.sources.map(s=>[s.id,s.kind,s.width,s.height,s.mediaDuration])]);
 }
 export function currentFeedMotionPlan(draft:ShortformDraft){
   const saved=draft.feedPlan;
