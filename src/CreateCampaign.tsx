@@ -57,6 +57,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    ...(initialCarousel?{format:carouselFormat}: {})};
  });},[initialCarousel]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
+ const [submissionSlow,setSubmissionSlow]=useState(false);
  const live=useRef(active);live.current=active;
  useEffect(()=>{setConfirmation(undefined);},[active,betaSession()?.token]);
  const [creditStatus,setCreditStatus]=useState<ApiStatus|null>(null),sessionToken=betaSession()?.token;
@@ -136,6 +137,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   const code=e instanceof Error?e.message:'';
   const message:Record<string,[string,string]>={
    BUDGET_NOT_AVAILABLE:['생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.','Generation budget is unavailable. Contact your administrator.'],
+   SUBMISSION_STATUS_UNCERTAIN:['접수 확인이 지연되고 있습니다. 내 프로젝트에서 진행 상태를 확인해주세요. 같은 광고를 다시 생성하지 마세요.','Submission confirmation is delayed. Check My Projects for its status. Do not submit the same ad again.'],
    CREDIT_QUOTE_CHANGED:['잔액이 변경되었습니다. 광고 생성을 다시 눌러 최신 금액을 확인해주세요.','Your balance changed. Check the updated amount before generating.'],
    GENERATION_ALREADY_RUNNING:['다른 광고를 생성 중입니다. 완료 후 다시 시도해주세요.','Another generation is running. Try again when it finishes.'],
    STORAGE_CAPACITY_UNAVAILABLE:['이미지를 저장할 서버 공간이 부족합니다. 관리자에게 문의해주세요.','Server storage is full. Contact your administrator.'],
@@ -156,9 +158,10 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  async function confirm(){
   if(!active||!confirmation||submitting.current||confirmation.token!==betaSession()?.token||confirmation.price.creditsAfter<0)return;
   if(confirmation.project.storyCarousel&&!confirmedCarousel(confirmation.project,confirmation.price.count))return;
-  submitting.current=true;setSubmittingBusy(true);setError('');
+  submitting.current=true;setSubmittingBusy(true);setError('');setSubmissionSlow(false);
+  const slowNotice=window.setTimeout(()=>setSubmissionSlow(true),12_000);
   try{await onReady(confirmation.project,confirmation.price);}catch(e){showError(e);}
-  finally{setConfirmation(undefined);submitting.current=false;setSubmittingBusy(false);}
+  finally{window.clearTimeout(slowNotice);setSubmissionSlow(false);setConfirmation(undefined);submitting.current=false;setSubmittingBusy(false);}
  }
  const companyFields:[FooterField,string,string][]=[['company',t('회사명','Company'),'셀업랩스'],['contact',t('연락처','Phone'),'010-0000-0000'],['email',t('이메일 주소','Email'),'hello@brand.com'],['website',t('홈페이지','Website'),'https://www.brand.com']];
  return <div className="create-page consumer-create">
@@ -222,6 +225,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
+   {submittingBusy&&submissionSlow&&<p className="help" role="status">{t('서버 접수를 확인 중입니다. 다시 누르지 마세요.','Checking server submission. Do not submit again.')}</p>}
    <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!active||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):carousel?t('캐러셀 구성 만들기','Plan carousel'):project.dimensionControl?t('기하 검증 이미지 만들기','Create geometry proof'):t('광고 생성','Generate ad')}</button></div>{!project.dimensionControl&&creditStatus?.wallet?.unlimited&&<p className="help submit-help">{t('관리자 테스트 · 차감 없음','Administrator test · no charge')}</p>}
   </form>
   {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
