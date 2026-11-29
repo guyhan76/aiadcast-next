@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {manualPlan,parseManualPlacement} from '../src/manual-dimensions.ts';
 import {proposeDimensionPlacement} from '../src/coordinate-dimension-plan.ts';
 import {validLandmarkProposal} from './dimension-landmark-assistant.mjs';
 export const COORDINATE_ANALYSIS_HOLD_MICROS=70000;
@@ -30,12 +31,26 @@ export async function analyzeCoordinateResult({request,result,source,references=
  const analysisCost=analysis?.cost?.microUsd;
  if(!Number.isSafeInteger(analysisCost)||analysisCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
  const total=imageCost+analysisCost;
- const dimensions={displayUnit:request.output.displayUnit,width:'',depth:'',height:''};
- for(const s of request.specifications)dimensions[s.axis==='diameter'?'width':s.axis]=s.value;
- const project={format:request.output.format,locale:request.output.locale,generation:{mode:'creative',dimensionBasis:'outer-body'},productProfile:request.productProfile,dimensions,dimensionAnnotation:{method:'manual',mode:body.layout,coordinate:true,snapshot:''},generated:{composition:'complete-ad',compositionKey:request.output.compositionKey,asset:{sha256:result.sha256,width:result.width,height:result.height}}};
+ const project=coordinateProject(request,result);
  try{
   if(analysis.kind!==body.kind||analysis.requestId!==body.requestId||analysis.sourceHash!==result.sha256||!validLandmarkProposal(analysis.landmarks,body))throw Error('INVALID_DIMENSION_EVIDENCE');
   proposeDimensionPlacement(project,analysis.landmarks);
  }catch{throw new Failure('DIMENSION_PLACEMENT_FAILED',{uncertain:false,knownCostMicros:total});}
  return {...result,cost:{...result.cost,microUsd:total,usd:total/1e6,dimensionAnalysisMicros:analysisCost},dimensionLandmarks:{version:1,artifactHash:result.sha256,landmarks:analysis.landmarks}};
+}
+
+function coordinateProject(request,asset){
+ const dimensions={displayUnit:request.output.displayUnit,width:'',depth:'',height:''};
+ for(const s of request.specifications)dimensions[s.axis==='diameter'?'width':s.axis]=s.value;
+ return {format:request.output.format,locale:request.output.locale,generation:{mode:'creative',dimensionBasis:request.dimensionPlan?.basis??'outer-body'},productProfile:request.productProfile,dimensions,dimensionAnnotation:{method:'manual',mode:request.output.coordinateDimensionLayout,coordinate:true,snapshot:''},generated:{composition:'complete-ad',compositionKey:request.output.compositionKey,asset:{sha256:asset.sha256,width:asset.width,height:asset.height}}};
+}
+export function validateCoordinateReview(request,job,raw){
+ try{
+  const evidence=job.dimensionLandmarks;
+  if(!request.output.coordinateDimensionLayout||!job.artifact||evidence?.version!==1||evidence.artifactHash!==job.artifactId||raw?.kind!=='coordinate'||raw.artifactHash!==job.artifactId)throw Error();
+  const placement=parseManualPlacement({...raw.placement,landmarks:evidence.landmarks});
+  if(!placement?.confirmed||!placement.clearBase)throw Error();
+  manualPlan(coordinateProject(request,job.artifact),placement);
+  return {kind:'coordinate',artifactHash:job.artifactId,placement};
+ }catch{return null;}
 }
