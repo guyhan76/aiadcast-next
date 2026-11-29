@@ -1,15 +1,18 @@
 import type {Project} from './model.ts';
+import {isImageCount} from './batch-price.ts';
 
+// Standard-ad UI choices remain unchanged. Stored/generated carousel sets
+// accept every count through the shared validator instead of these buttons.
 export const imageCounts = [1,2,4,6,8,10] as const;
 export type ResultSet = {id:string;projectIds:string[]};
 export function parseResultSet(value:unknown,projectId:string):ResultSet|undefined {
  if(value===undefined)return;
  const r=value as ResultSet;
- if(!r||typeof r.id!=='string'||!r.id||r.id.length>100||!Array.isArray(r.projectIds)||!imageCounts.includes(r.projectIds.length as typeof imageCounts[number])||r.projectIds.some(id=>typeof id!=='string'||!id||id.length>100)||new Set(r.projectIds).size!==r.projectIds.length||!r.projectIds.includes(projectId))throw Error('INVALID_RESULT_SET');
+ if(!r||typeof r.id!=='string'||!r.id||r.id.length>100||!Array.isArray(r.projectIds)||!isImageCount(r.projectIds.length)||r.projectIds.some(id=>typeof id!=='string'||!id||id.length>100)||new Set(r.projectIds).size!==r.projectIds.length||!r.projectIds.includes(projectId))throw Error('INVALID_RESULT_SET');
  return {id:r.id,projectIds:[...r.projectIds]};
 }
 export async function createResultSet(source:Project,count:number):Promise<Project[]> {
- if(!imageCounts.includes(count as typeof imageCounts[number]))throw Error('INVALID_IMAGE_COUNT');
+ if(!isImageCount(count))throw Error('INVALID_IMAGE_COUNT');
  if(count===1)return [{...source,requestedImageCount:1,resultSet:undefined}];
  const {updatedAt:_updated,resultSet:_set,generated:_generated,...input}=source;
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({input,count})));

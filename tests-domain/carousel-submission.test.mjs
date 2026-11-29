@@ -41,6 +41,20 @@ test('the approved six-card plan, quote, order and format reach one batch reques
   assert.equal(saved[0].owner,'owner-a');
 });
 
+for(const count of [3,5,7,9])test(`${count}-card approval submits the matching quote and stable batch identity`,async()=>{
+  const p=project(count),quote=price(count),first=await submitAdBatch(p,quote,'owner-a');
+  const retry=await submitAdBatch(p,quote,'owner-a');
+  assert.equal(first.id,retry.id);assert.equal(first.adBatch.count,count);
+  const {requests,saved}=globalThis.carouselSubmission;
+  assert.equal(requests.length,2);assert.equal(saved.length,2);
+  for(const {body} of requests){
+    assert.equal(body.requestId,first.id);assert.equal(body.projectId,first.id);
+    assert.equal(body.batch.count,count);assert.equal(body.batch.quote.count,count);
+    assert.equal(body.batch.quote.creditsUsed,count*5);
+    assert.deepEqual(body.batch.storyPlan,p.storyPlan);assert.equal(body.batch.storyPlan.cards.length,count);
+  }
+});
+
 test('stale plans, mismatched quotes and non-feed formats create neither drafts nor requests',async()=>{
   const p=project(6);
   for(const [draft,quote] of [

@@ -9,7 +9,7 @@ export type StoryCardLayout = 'immersive'|'editorial';
 export type StoryCard = {scene:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string};
 export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2; style?:ResolvedCarouselStyle};
 
-export const carouselCounts = [2,4,6,8,10] as const;
+export const carouselCounts = [2,3,4,5,6,7,8,9,10] as const;
 export type CarouselCount = typeof carouselCounts[number];
 // Keep four cards as the initial choice and the legacy request default.
 export const carouselCount = 4;
@@ -19,10 +19,10 @@ export function isCarouselCount(value:unknown):value is CarouselCount {
   return typeof value==='number' && carouselCounts.some(count=>count===value);
 }
 
-// Mixed-media planning can match an existing odd-sized set. Paid image batches
-// continue to use isCarouselCount, not this broader planning-only range.
-export function isCarouselPlanCount(value:unknown):value is number {
-  return typeof value==='number' && Number.isInteger(value) && value>=2 && value<=10;
+// Keep the planning export compatible while both image and mixed-media
+// carousels share the same supported card counts.
+export function isCarouselPlanCount(value:unknown):value is CarouselCount {
+  return isCarouselCount(value);
 }
 
 export function isCarouselStyle(value:unknown):value is CarouselStyle {

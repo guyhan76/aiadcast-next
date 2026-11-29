@@ -14,9 +14,9 @@ function storyPlan(count:number,style:CarouselStyle='story'):StoryPlan{
   }))};
 }
 
-async function carouselFixture(page:Page,credits=100){
+async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
   await protectedScreen(page,mockSession('carousel-owner'));
-  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  await page.addInitScript(value=>localStorage.setItem('aiadcast.ui-language',value),language);
   const png=await sharp({create:{width:320,height:400,channels:4,background:'#a8472f'}}).png().toBuffer();
   const hash=createHash('sha256').update(png).digest('hex');
   // Transport-only images and a simulated wallet; no provider or paid API can be called.
@@ -61,13 +61,16 @@ async function openCarousel(page:Page){
   return form;
 }
 
-for(const count of [2,4,6,10]){
-  test(`approve, edit, generate and save a ${count}-card feed carousel at five credits per image`,async({page})=>{
+for(const count of [2,3,4,5,7,9,10]){
+  test(`approve, edit, generate and save a ${count}-card feed carousel at five credits per image`,async({page},testInfo)=>{
     const {submissions,plans}=await carouselFixture(page);
-    const form=await openCarousel(page),counts=form.getByRole('group',{name:'생성 장수',exact:true});
-    await expect(counts.getByRole('button')).toHaveText(['2장','4장','6장','8장','10장']);
-    await expect(counts.getByRole('button',{name:'4장',exact:true})).toHaveAttribute('aria-pressed','true');
-    if(count!==4)await counts.getByRole('button',{name:`${count}장`,exact:true}).click();
+    const form=await openCarousel(page),counts=form.getByRole('combobox',{name:'캐러셀 장수',exact:true});
+    await expect(counts.locator('option')).toHaveText(['2장','3장','4장','5장','6장','7장','8장','9장','10장']);
+    await expect(counts).toHaveValue('4');
+    await counts.selectOption(String(count));
+    await expect(form.locator('.carousel-count-summary span')).toHaveText(`${count}장 · 인스타 피드 4:5`);
+    await expect(form.locator('.carousel-count-summary strong')).toHaveText(`${count*5}크레딧`);
+    if(count===3)await form.locator('.carousel-count-section').screenshot({path:testInfo.outputPath('carousel-count-dropdown-ko.png')});
     const outputRatio=form.getByRole('combobox',{name:'출력 비율',exact:true});
     await expect(outputRatio).toHaveValue('4:5');
     await expect(outputRatio).toBeDisabled();
@@ -107,41 +110,71 @@ for(const count of [2,4,6,10]){
   });
 }
 
-test('changing six cards to ten replans and rejects an old-length response before any image request',async({page})=>{
+test('the accessible English carousel select keeps the standard-ad buttons and their supported selection',async({page},testInfo)=>{
+  const {plans,submissions}=await carouselFixture(page,100,'en');
+  await page.goto('/#carousel');
+  const form=page.locator('.consumer-create'),counts=form.getByRole('combobox',{name:'Carousel card count',exact:true});
+  await expect(counts).toHaveValue('4');
+  await expect(counts.locator('option')).toHaveText(['2 cards','3 cards','4 cards','5 cards','6 cards','7 cards','8 cards','9 cards','10 cards']);
+  await counts.selectOption('7');
+  await expect(form.locator('.carousel-count-summary span')).toHaveText('7 cards · Instagram feed 4:5');
+  await expect(form.locator('.carousel-count-summary strong')).toHaveText('35 credits');
+  expect((await counts.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await form.locator('.carousel-count-section').screenshot({path:testInfo.outputPath('carousel-count-dropdown-en.png')});
+  await form.getByRole('button',{name:'Standard ad',exact:true}).click();
+  const standard=form.getByRole('group',{name:'Number of images',exact:true});
+  await expect(counts).toHaveCount(0);
+  await expect(standard.getByRole('button')).toHaveText(['1','2','4','6','8','10']);
+  await expect(standard.getByRole('button',{name:'1',exact:true})).toHaveAttribute('aria-pressed','true');
+  await standard.getByRole('button',{name:'6',exact:true}).click();
+  await form.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await expect(counts).toHaveValue('6');
+  await form.getByRole('button',{name:'Standard ad',exact:true}).click();
+  await standard.getByRole('button',{name:'1',exact:true}).click();
+  await form.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await expect(counts).toHaveValue('4');
+  expect(plans).toHaveLength(0);expect(submissions).toHaveLength(0);
+});
+
+test('changing three cards to nine updates the quote and rejects a stale three-card plan before any image request',async({page})=>{
   const {submissions}=await carouselFixture(page);
   const planning:any[]=[];
   await page.route('**/api/assistant',r=>{
     const body=r.request().postDataJSON();planning.push(body);
-    // The second response has the new request ID but a stale six-card plan.
-    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(planning.length===2?6:body.count)}});
+    // The second response has the new request ID but a stale three-card plan.
+    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(planning.length===2?3:body.count)}});
   });
-  const form=await openCarousel(page),counts=form.getByRole('group',{name:'생성 장수',exact:true});
-  await counts.getByRole('button',{name:'6장',exact:true}).click();
+  const form=await openCarousel(page),counts=form.getByRole('combobox',{name:'캐러셀 장수',exact:true});
+  await counts.selectOption('3');
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
   const dialog=page.getByRole('dialog');
-  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(6);
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(3);
+  await expect(dialog.locator('dd')).toHaveText(['100','15','85']);
   await dialog.getByRole('button',{name:'취소',exact:true}).click();
-  await counts.getByRole('button',{name:'10장',exact:true}).click();
+  await counts.selectOption('9');
+  await expect(form.locator('.carousel-count-summary span')).toHaveText('9장 · 인스타 피드 4:5');
+  await expect(form.locator('.carousel-count-summary strong')).toHaveText('45크레딧');
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
   await expect(form.getByRole('alert')).toContainText('장별 구성안을 확인하지 못했습니다');
   await expect(dialog).toHaveCount(0);expect(submissions).toHaveLength(0);
-  expect(planning.map(request=>request.count)).toEqual([6,10]);
+  expect(planning.map(request=>request.count)).toEqual([3,9]);
   expect(planning[1].requestId).not.toBe(planning[0].requestId);
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
-  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(10);
-  await expect(dialog.locator('dd')).toHaveText(['100','50','50']);
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(9);
+  await expect(dialog.locator('dd')).toHaveText(['100','45','55']);
   expect(planning[2].requestId).toBe(planning[1].requestId);
   expect(submissions).toHaveLength(0);
-  await dialog.getByRole('button',{name:'캐러셀 10장 생성',exact:true}).click();
+  await dialog.getByRole('button',{name:'캐러셀 9장 생성',exact:true}).click();
   await expect.poll(()=>submissions.length).toBe(1);
-  expect(submissions[0].batch.storyPlan.cards).toHaveLength(10);
-  expect(submissions[0].batch.count).toBe(10);
+  expect(submissions[0].batch.storyPlan.cards).toHaveLength(9);
+  expect(submissions[0].batch.count).toBe(9);
+  expect(submissions[0].batch.quote).toMatchObject({count:9,creditsUsed:45,creditsAfter:55});
 });
 
 test('insufficient credit stops a ten-card plan before calling the planner or image generator',async({page})=>{
   const {plans,submissions}=await carouselFixture(page,40);
   const form=await openCarousel(page);
-  await form.getByRole('group',{name:'생성 장수',exact:true}).getByRole('button',{name:'10장',exact:true}).click();
+  await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('10');
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog).toContainText('10크레딧이 부족');
@@ -171,7 +204,7 @@ test('seasonal composition preserves edited supporting copy and final CTA in the
 test('generated images open as source-only mixed cards and retain their AI-video return path after reload',async({page})=>{
   const {plans,submissions}=await carouselFixture(page);
   const form=await openCarousel(page);
-  await form.getByRole('group',{name:'생성 장수',exact:true}).getByRole('button',{name:'2장',exact:true}).click();
+  await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('2');
   await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
   await page.getByRole('dialog').getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
   const results=page.locator('.batch-results');
