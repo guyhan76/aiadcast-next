@@ -151,8 +151,13 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
       let project=newProject();project={...project,id:snapshot.id,locale:snapshot.locale,storyCarousel:true,carouselStyle:snapshot.style,requestedImageCount:snapshot.cards.length,format:'4:5',
         productName:snapshot.brief.split('\n')[0].slice(0,100),productProfile:{...project.productProfile,material:snapshot.brief}};
       project=withCreative(project,{note:snapshot.finalCta.trim()?`사용자가 요청한 마지막 행동 안내: ${snapshot.finalCta.trim()}`:'CTA를 넣지 마세요. 제공 정보만으로 마지막 장을 마무리하세요.'});
-      const photo=snapshot.cards.find(card=>card.source?.kind==='image')?.source;
-      if(photo)project.product=await plannerPhoto(photo,controller.signal);
+      const photos:Asset[]=[],hashes=new Set<string>();
+      for(const card of snapshot.cards){
+        if(card.source?.kind!=='image')continue;
+        const photo=await plannerPhoto(card.source,controller.signal);current(snapshot,controller.signal);
+        if(!hashes.has(photo.sha256)){hashes.add(photo.sha256);photos.push(photo);}
+      }
+      project={...project,product:photos[0]??null,references:photos.slice(1)};
       const result=await planCarousel(project,controller.signal,snapshot.cards.length);current(snapshot,controller.signal);
       setSuggestion({snapshot,plan:result});setNotice(t('문구와 구성을 확인한 뒤 적용해 주세요.','Review the copy and composition before applying the plan.'));
     }catch(cause){if(alive.current&&!controller.signal.aborted&&storageNamespace()===owner)setError(describe(cause));}

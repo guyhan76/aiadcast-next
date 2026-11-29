@@ -3,14 +3,15 @@ import sharp from 'sharp';
 import {test,expect,type Page} from '@playwright/test';
 import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 import {generationMatchKey} from '../src/generation-match';
-import type {StoryPlan,CarouselStyle} from '../src/story-carousel';
+import {carouselRecipeIds,type StoryPlan,type CarouselStyle} from '../src/story-carousel';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
 function storyPlan(count:number,style:CarouselStyle='story'):StoryPlan{
-  return {version:2,style:style==='auto'?'story':style,continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
+  return {version:3,style:style==='auto'?'story':style,compositionPolicy:'varied',referenceRoles:[],continuity:'같은 매장의 친구 둘과 흰 접시 한 개',cards:Array.from({length:count},(_,i)=>({
     caption:i===count-1?'한 판 더 주세요':`피자 이야기 ${i+1}`,
     scene:`같은 피자 매장에서 이어지는 장면 ${i+1}`,
-    body:'매장에서 함께 나누는 피자.',purpose:i===0?'hook':i===count-1?'cta':'scene',layout:style==='editorial'?'editorial':'immersive',motion:''
+    body:'매장에서 함께 나누는 피자.',purpose:i===0?'hook':i===count-1?'cta':'scene',layout:style==='editorial'?'editorial':'immersive',motion:'',
+    primarySkill:carouselRecipeIds[i],accentSkills:[],composition:i===0?'hero':i===count-1?'closing':i%2?'editorial':'detail',modelPolicy:'new',referenceIds:[],protectedRegions:[]
   }))};
 }
 
@@ -197,7 +198,7 @@ test('seasonal composition preserves edited supporting copy and final CTA in the
   await dialog.getByLabel('이미지에 넣을 문구').last().fill('상품을 자세히 살펴보세요');
   await dialog.getByRole('button',{name:'캐러셀 4장 생성',exact:true}).click();
   await expect.poll(()=>submissions.length).toBe(1);
-  expect(submissions[0].batch.storyPlan).toMatchObject({version:2,style:'seasonal'});
+  expect(submissions[0].batch.storyPlan).toMatchObject({version:3,style:'seasonal'});
   expect(submissions[0].batch.storyPlan.cards[1].body).toBe('입력한 제품 정보만 설명합니다.');
   expect(submissions[0].batch.storyPlan.cards[3]).toMatchObject({purpose:'cta',caption:'상품을 자세히 살펴보세요'});
 });

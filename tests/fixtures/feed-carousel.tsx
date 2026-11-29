@@ -9,7 +9,7 @@ import '../../src/mobile-shell.css';
 import {CreateCampaign,starterProject} from '../../src/CreateCampaign';
 import {UiLanguageProvider,LanguageSwitcher} from '../../src/ui-language';
 import {setBetaSession} from '../../src/beta-session';
-import {isCarouselCount,type StoryPlan} from '../../src/story-carousel';
+import {isCarouselCount,carouselRecipeIds,type CarouselStyle,type StoryPlan} from '../../src/story-carousel';
 import type {BatchPrice} from '../../src/batch-price';
 import type {Project} from '../../src/model';
 import type {WizardDraft} from '../../src/workspace-draft';
@@ -33,7 +33,7 @@ window.addEventListener('pagehide',()=>{
   }
 },{once:true});
 
-function samplePlan(count:number):StoryPlan{
+function samplePlan(count:number,style:CarouselStyle='auto',references:{id:string;purpose:'subject'|'style'}[]=[]):StoryPlan{
   const moments=[
     ['차가운 유리잔 안으로 에스프레소가 흐르고 우유 위에 선명한 갈색 곡선이 퍼진다.','지금, 시원한 한 잔'],
     ['같은 아이스라떼 잔 옆으로 부드러운 창가 빛이 들어온다.','잠시 쉬어가는 시간'],
@@ -47,7 +47,7 @@ function samplePlan(count:number):StoryPlan{
     ['첫 장과 동일한 아이스라떼 한 잔을 마지막 대표 장면으로 보여준다.','한 잔의 여유를 만나세요']
   ];
   const selected=count===2?[moments[0],moments[9]]:[...moments.slice(0,count-1),moments[9]];
-  return {continuity:'같은 투명 유리잔의 아이스라떼 한 잔, 밝은 테이블과 부드러운 창가 빛을 유지한다. 실재 매장이나 추가 상품을 지어내지 않는다.',cards:selected.map(([scene,caption])=>({scene,caption}))};
+  return {version:3,style:style==='auto'?'story':style,compositionPolicy:'varied',referenceRoles:references.map(ref=>({referenceId:ref.id,role:ref.purpose,summary:'첨부한 참조 사진'})),continuity:'같은 투명 유리잔의 아이스라떼 한 잔, 밝은 테이블과 부드러운 창가 빛을 유지한다. 실재 매장이나 추가 상품을 지어내지 않는다.',cards:selected.map(([scene,caption],i)=>({scene,caption,body:'',purpose:i===0?'hook':i===count-1?'closing':'scene',layout:'immersive',motion:'',primarySkill:carouselRecipeIds[i],accentSkills:[],composition:i===0?'hero':i===count-1?'closing':i%2?'detail':'editorial',modelPolicy:'none',referenceIds:references.map(ref=>ref.id),protectedRegions:[]}))};
 }
 
 window.fetch=async(input,init)=>{
@@ -64,7 +64,7 @@ window.fetch=async(input,init)=>{
     const body=typeof init?.body==='string'?JSON.parse(init.body):input instanceof Request?await input.clone().json():{};
     if(body.kind!=='carousel-plan'||!isCarouselCount(body.count))return Response.json({error:{code:'INVALID_ASSISTANT_REQUEST'}},{status:400});
     const count=scenario.wrongLength?(body.count===4?6:4):body.count;
-    return Response.json({requestId:body.requestId,plan:samplePlan(count)});
+    return Response.json({requestId:body.requestId,plan:samplePlan(count,body.style,body.references)});
   }
   traffic.blocked++;report();
   return Response.json({error:{code:'FIXTURE_NETWORK_BLOCKED'}},{status:503});

@@ -1,6 +1,8 @@
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
-import {validStoryPlan,isCarouselCount,carouselCounts,carouselCount,carouselFormat,type CarouselStyle} from './story-carousel';
+import {validStoryPlan,validStoryReferences,isCarouselCount,carouselCounts,carouselCount,carouselFormat,type CarouselStyle} from './story-carousel';
+import {referenceAssets} from './model';
+import {photoRole} from './photo-roles';
 import {BatchConfirmation} from './BatchConfirmation';
 import {batchPrice,type BatchPrice} from './batch-price';
 import {imageCredits} from './pricing';
@@ -36,6 +38,8 @@ import './create-campaign.css';
 
 export {starterProject,prepareCampaign} from './consumer-campaign';
 import {starterProject,prepareCampaign,automaticDimensionDraft} from './consumer-campaign';
+const confirmedCarousel=(project:Project,count:number)=>project.requestedImageCount===count&&validStoryPlan(project.storyPlan,count)&&
+ validStoryReferences(project.storyPlan,referenceAssets(project).map(asset=>({id:asset.sha256,purpose:photoRole(project,asset.sha256)})));
 export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;initialCarousel?:boolean;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
@@ -137,7 +141,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  }
  async function confirm(){
   if(!active||!confirmation||submitting.current||confirmation.token!==betaSession()?.token||confirmation.price.creditsAfter<0)return;
-  if(confirmation.project.storyCarousel&&(confirmation.project.requestedImageCount!==confirmation.price.count||!validStoryPlan(confirmation.project.storyPlan,confirmation.price.count)))return;
+  if(confirmation.project.storyCarousel&&!confirmedCarousel(confirmation.project,confirmation.price.count))return;
   submitting.current=true;setSubmittingBusy(true);setError('');
   try{await onReady(confirmation.project,confirmation.price);}catch(e){showError(e);}
   finally{setConfirmation(undefined);submitting.current=false;setSubmittingBusy(false);}
@@ -201,8 +205,8 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
    <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!active||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):carousel?t('캐러셀 구성 만들기','Plan carousel'):project.dimensionControl?t('기하 검증 이미지 만들기','Create geometry proof'):t('광고 생성','Generate ad')}</button></div>{!project.dimensionControl&&creditStatus?.wallet?.unlimited&&<p className="help submit-help">{t('관리자 테스트 · 차감 없음','Administrator test · no charge')}</p>}
   </form>
-  {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||(confirmation.project.requestedImageCount===confirmation.price.count&&validStoryPlan(confirmation.project.storyPlan,confirmation.price.count))}>
-   {confirmation.project.storyPlan&&<CarouselEditor plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current)}/>}
+  {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
+   {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current)}/>}
   </BatchConfirmation>}
  </div>;
 }

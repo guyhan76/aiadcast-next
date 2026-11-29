@@ -1,13 +1,30 @@
+import {imageRecipes} from './image-skills.ts';
+
 export const carouselStyles = ['auto','story','service','expert','editorial','seasonal'] as const;
 export type CarouselStyle = typeof carouselStyles[number];
 export type ResolvedCarouselStyle = Exclude<CarouselStyle,'auto'>;
 export const storyCardPurposes = ['hook','explain','benefit','evidence','scene','cta','closing'] as const;
 export type StoryCardPurpose = typeof storyCardPurposes[number];
 export type StoryCardLayout = 'immersive'|'editorial';
-// Extra fields are optional in the TS shape so saved legacy plans stay editable.
-// The v2 validator below requires the complete richer card contract.
-export type StoryCard = {scene:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string};
-export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2; style?:ResolvedCarouselStyle};
+export const storyCompositions = ['hero','typography','comparison','diagram','editorial','detail','gallery','closing'] as const;
+export type StoryComposition = typeof storyCompositions[number];
+export const storyReferenceRoles = ['subject','identity','model','before-after','style','mixed'] as const;
+export type StoryReferenceRole = typeof storyReferenceRoles[number];
+export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string};
+export type StoryCrop = {x:number;y:number;width:number;height:number};
+export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document';crop:StoryCrop};
+export type StoryReferenceInput = {id:string;purpose:'subject'|'style'};
+export type StoryModelPolicy = 'preserve'|'new'|'none';
+// New fields stay optional in the TS shape so saved v1/v2 plans remain editable.
+// The validator requires the complete contract for the declared version.
+export type StoryCard = {scene:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string;
+  primarySkill?:string;accentSkills?:string[];composition?:StoryComposition;modelPolicy?:StoryModelPolicy;
+  referenceIds?:string[];protectedRegions?:StoryProtectedRegion[]};
+export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2|3; style?:ResolvedCarouselStyle;
+  referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed'};
+export const carouselRecipeIds = imageRecipes.map(recipe=>recipe.id);
+const recipeIds = new Set(carouselRecipeIds);
+const referenceId = (value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 
 export const carouselCounts = [2,3,4,5,6,7,8,9,10] as const;
 export type CarouselCount = typeof carouselCounts[number];
@@ -38,27 +55,82 @@ function exactKeys(value:object,keys:string[]):boolean {
   return actual.length===keys.length && keys.every(key=>Object.hasOwn(value,key));
 }
 
+export function validStoryCrop(value:unknown):value is StoryCrop {
+  if(!value||typeof value!=='object'||Array.isArray(value)||!exactKeys(value,['x','y','width','height']))return false;
+  const crop=value as StoryCrop;
+  return [crop.x,crop.y,crop.width,crop.height].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000)&&
+    crop.width>=20&&crop.height>=20&&crop.x+crop.width<=1000&&crop.y+crop.height<=1000;
+}
+
+// Binding is checked both after planning and before paid generation. IDs refer to
+// original uploaded assets; previews never replace or identify the originals.
+export function validStoryReferences(plan:StoryPlan,references:readonly StoryReferenceInput[]):boolean {
+  if(plan.version!==3)return true;
+  if(!Array.isArray(references)||references.length>10||
+    references.some(ref=>!ref||!referenceId(ref.id)||!['subject','style'].includes(ref.purpose))||
+    new Set(references.map(ref=>ref.id)).size!==references.length||
+    !Array.isArray(plan.referenceRoles)||plan.referenceRoles.length!==references.length)return false;
+  const inputs=new Map(references.map(ref=>[ref.id,ref]));
+  if(plan.referenceRoles.some(ref=>!inputs.has(ref.referenceId)||
+    (inputs.get(ref.referenceId)?.purpose==='style'&&ref.role!=='style')))return false;
+  return plan.cards.every(card=>(card.referenceIds??[]).every(id=>inputs.has(id))&&
+    (card.protectedRegions??[]).every(region=>inputs.get(region.referenceId)?.purpose==='subject'));
+}
+
+export function carouselPlanWarnings(plan:StoryPlan):string[] {
+  if(plan.version!==3)return [];
+  const warnings:string[]=[];
+  const cards=plan.cards;
+  if(plan.compositionPolicy!=='fixed'&&cards.length>=3&&(new Set(cards.map(card=>card.composition)).size<2||
+    cards.some((card,index)=>index>=2&&card.composition===cards[index-1].composition&&card.composition===cards[index-2].composition&&
+      card.primarySkill===cards[index-1].primarySkill&&card.primarySkill===cards[index-2].primarySkill)))warnings.push('repeated-composition');
+  if(plan.referenceRoles?.some(ref=>ref.role==='before-after'&&!cards.some(card=>
+    card.protectedRegions?.some(region=>region.kind==='before-after'&&region.referenceId===ref.referenceId))))warnings.push('unused-before-after');
+  return warnings;
+}
+
 export function validStoryPlan(value:unknown,expectedCount?:number,expectedStyle?:CarouselStyle):value is StoryPlan {
   if(!value || typeof value!=='object' || Array.isArray(value) ||
     (expectedStyle!==undefined&&!isCarouselStyle(expectedStyle))) return false;
   const plan=value as StoryPlan;
   const style=(value as {style?:unknown}).style;
-  const richer=plan.version===2,validCount=richer?isCarouselPlanCount:isCarouselCount;
+  const v3=plan.version===3,richer=plan.version===2||v3,validCount=richer?isCarouselPlanCount:isCarouselCount;
   if((expectedCount!==undefined&&!validCount(expectedCount)) ||
-    !exactKeys(plan,richer?['version','style','continuity','cards']:['continuity','cards']) ||
+    !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy']:richer?['version','style','continuity','cards']:['continuity','cards']) ||
     (expectedStyle!==undefined&&(!richer||(expectedStyle!=='auto'&&plan.style!==expectedStyle))) ||
     (richer&&(!isCarouselStyle(style)||style==='auto')) ||
     !shortText(plan.continuity,320) || !Array.isArray(plan.cards) || !validCount(plan.cards.length) ||
     (expectedCount!==undefined&&plan.cards.length!==expectedCount)) return false;
+  if(v3&&(!['varied','fixed'].includes(plan.compositionPolicy??'')||!Array.isArray(plan.referenceRoles)||plan.referenceRoles.length>10||
+    plan.referenceRoles.some(ref=>!ref||typeof ref!=='object'||Array.isArray(ref)||!exactKeys(ref,['referenceId','role','summary'])||
+      !referenceId(ref.referenceId)||!storyReferenceRoles.some(role=>role===ref.role)||!shortText(ref.summary,180))||
+    new Set(plan.referenceRoles.map(ref=>ref.referenceId)).size!==plan.referenceRoles.length))return false;
+  const references=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref])??[]);
   return plan.cards.every((card,index)=>{
     if(!card || typeof card!=='object' || Array.isArray(card) ||
-      !exactKeys(card,richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
+      !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions']:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
       !shortText(card.scene,360) || !shortText(card.caption,richer?60:80)) return false;
     if(!richer)return true;
     const purposeAllowed=index===0?card.purpose==='hook':index===plan.cards.length-1
       ?card.purpose==='cta'||card.purpose==='closing'
       :['explain','benefit','evidence','scene'].some(purpose=>purpose===card.purpose);
-    return purposeAllowed && ['immersive','editorial'].some(layout=>layout===card.layout) &&
-      shortText(card.body,140,true) && shortText(card.motion,120,true);
+    if(!purposeAllowed||!['immersive','editorial'].some(layout=>layout===card.layout)||
+      !shortText(card.body,140,true)||!shortText(card.motion,120,true))return false;
+    if(!v3)return true;
+    if(typeof card.primarySkill!=='string'||!recipeIds.has(card.primarySkill)||
+      !Array.isArray(card.accentSkills)||card.accentSkills.length>2||card.accentSkills.some(id=>typeof id!=='string'||!recipeIds.has(id)||id===card.primarySkill)||
+      new Set(card.accentSkills).size!==card.accentSkills.length||!storyCompositions.some(value=>value===card.composition)||
+      !['preserve','new','none'].includes(card.modelPolicy??'')||!Array.isArray(card.referenceIds)||card.referenceIds.length>10||
+      card.referenceIds.some(id=>!references.has(id))||new Set(card.referenceIds).size!==card.referenceIds.length||
+      !Array.isArray(card.protectedRegions)||card.protectedRegions.length>2||
+      new Set(card.protectedRegions.map(region=>JSON.stringify(region))).size!==card.protectedRegions.length||
+      new Set(card.protectedRegions.filter(region=>region?.kind==='before-after').map(region=>region.referenceId)).size!==
+        card.protectedRegions.filter(region=>region?.kind==='before-after').length)return false;
+    return card.protectedRegions.every(region=>{
+      if(!region||typeof region!=='object'||Array.isArray(region)||!exactKeys(region,['referenceId','kind','crop'])||
+        !card.referenceIds?.includes(region.referenceId)||!['before-after','identity','document'].includes(region.kind)||!validStoryCrop(region.crop))return false;
+      const role=references.get(region.referenceId)?.role;
+      return role!=='style'&&role!=='model'&&(region.kind!=='before-after'||role==='before-after'||role==='mixed');
+    });
   }) && new Set(plan.cards.map(card=>card.scene.trim())).size===plan.cards.length;
 }

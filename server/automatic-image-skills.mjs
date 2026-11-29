@@ -160,15 +160,73 @@ export function planAdBatch(request, count, storyPlan) {
 function slotBrief(slot) {
   if (!slot) return '';
   const primary = byId.get(slot.primary);
+  if(slot.storyVersion===3){
+    const accents=(slot.accents??[]).map(id=>byId.get(id)).filter(Boolean);
+    const people=slot.modelPolicy==='new'
+      ?'Use a newly art-directed fictional adult advertising model only when this scene calls for a model. Do not copy the marketing model from a reference screenshot. A new model is not the real doctor, patient, employee or evidence of a treatment result. Real staff and patient photographs belong only in their separately composited original regions.'
+      :slot.modelPolicy==='none'
+        ?'Do not generate decorative people or beauty-model portraits. Let typography, a useful conceptual graphic or the reserved original evidence carry this card. A clearly conceptual face, contour or body diagram is allowed only when the approved scene explicitly calls for that explanation; never turn it into a photorealistic clinician, staff member, patient or treatment result. Real people may appear only within explicitly protected original source crops. An explicit customer ban on people, faces or body parts also forbids those diagrams and overrides this allowance.'
+        :'Preserve the documented identity when a real subject is required. Keep actual doctors, patients and other factual portraits in their protected original source crops; never substitute a newly generated identity or fabricate an endorsement.';
+    return '\nSELECTED CAROUSEL ART DIRECTION (internal; do not print skill IDs, planning terms or card numbers): Render only image '+slot.position+' of '+slot.count+'. '+
+      slot.direction+'\n'+
+      'Assigned primary treatment: ['+primary.id+'] '+primary.instruction+'\n'+
+      accents.map(recipe=>'Compatible accent: ['+recipe.id+'] '+recipe.instruction).join('\n')+'\n'+
+      'Approved composition family: '+slot.composition+'. '+people+' '+
+      'Apply this concrete selection to the current approved scene; keep the shared brand palette and typography while giving the card its own focal point. '+
+      'Reference screenshots supply specific approved source material, not a template to trace. Unless the customer explicitly requests a fixed layout, do not simply repeat the source heading-above-model layout or the previous card with a different background color. '+
+      'Protected evidence is composited from the original after generation; render no replacement before/after photos, patient results, time labels or duplicate doctor portraits. '+
+      'All customer exclusions, exact approved copy, real product identity, reference roles, reserved original regions, language and CTA policy take precedence over visual techniques. '+
+      'Never add an unsupported efficacy claim, qualification, price, facility or testimonial to make the design more impressive. '+
+      'The assigned treatment describes the requested design; it is not proof that the output passed a visual-quality check.\n';
+  }
   return '\nCAMPAIGN SET ART DIRECTION (internal; do not print slot numbers or recipe names): Render only image ' + slot.position + ' of ' + slot.count + '. ' +
     slot.direction + (primary ? ' Assigned primary treatment: [' + primary.id + '] ' + primary.instruction : '') +
     ' Apply the shared customer brief, approved copy, photos, identity, exclusions and placement constraints in full. Any customer-specified order, style or limit overrides these defaults; follow the instruction for this position. Coordinate the palette and typography across this campaign. Only combine compatible techniques. Do not introduce a person, prop, setting, offer or claim just to create variety.\n';
+}
+
+const carouselCompositions=new Set(['hero','typography','comparison','diagram','editorial','detail','gallery','closing']);
+const compositionRecipes={
+  hero:['adcreative','magazine-cover'],typography:['minimal-poster','magazine-cover'],
+  comparison:['editorial-spread','minimal-poster'],diagram:['infographic','abstract-geometry'],
+  editorial:['editorial-spread','brochure'],detail:['closeup','macro'],
+  gallery:['showcase','catalog'],closing:['minimal-poster','adcreative'],
+};
+function carouselRecipeContext(request){
+  const notes=[request.creativeDirection?.additionalInstructions,request.brief].filter(value=>typeof value==='string').join('\n');
+  const excluded=new Set();
+  const fallback=byId.get(startingPoint(request,[request.source,...request.references??[]].some(photo=>photo&&photo.purpose!=='style')));
+  suggestedRecipes(request,fallback,excluded);
+  return {excluded,fallback,explicit:requestedImageSkills(notes).filter(recipe=>!excluded.has(recipe.id))};
+}
+
+// The resolved selection is safe to persist with the job: it records the actual
+// production instructions, not an unobservable claim about model adherence.
+export function carouselSkillSelection(request){
+  const slot=request.batchDirection;
+  if(slot?.storyVersion!==3)return null;
+  if(!byId.has(slot.primary)||!Array.isArray(slot.accents)||slot.accents.length>2||slot.accents.some(id=>!byId.has(id))||
+     !carouselCompositions.has(slot.composition)||!['preserve','new','none'].includes(slot.modelPolicy)||!Array.isArray(slot.referenceIds))throw Error('INVALID_CAROUSEL_SKILL');
+  const {excluded,fallback,explicit}=carouselRecipeContext(request);
+  const primary=explicit[0]?.id??[slot.primary,...compositionRecipes[slot.composition],fallback.id]
+    .find(id=>!excluded.has(id));
+  if(!primary)throw Error('INVALID_CAROUSEL_SKILL');
+  const accents=[...new Set([...explicit.slice(1).map(recipe=>recipe.id),...slot.accents])]
+    .filter(id=>id!==primary&&!excluded.has(id)).slice(0,2);
+  return {version:3,primary,accents,composition:slot.composition,modelPolicy:slot.modelPolicy,referenceIds:[...slot.referenceIds]};
 }
 
 export function finishedAdSkillBrief(request) {
   const notes = [request.creativeDirection?.additionalInstructions, request.brief]
     .filter(value => typeof value === 'string').join('\n');
   const explicit = imageSkillBrief(notes);
+  const selected=carouselSkillSelection(request);
+  if(selected){
+    // The legacy slash parser recognizes fewer negations than ordinary-language
+    // matching. Filter before adding full requested instructions on v3 cards so
+    // an excluded recipe cannot slip back in through the explicit brief.
+    const approved=carouselRecipeContext(request).explicit.map(recipe=>'/'+recipe.id).join(' ');
+    return imageSkillBrief(approved)+slotBrief({...request.batchDirection,...selected});
+  }
   if (explicit || request.inputMode === 'text-example') return explicit + slotBrief(request.batchDirection);
   const photos = [request.source, ...(request.references ?? [])].filter(Boolean);
   const hasSubject = photos.some(photo => photo.purpose !== 'style');

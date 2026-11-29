@@ -4,6 +4,7 @@ import {quotedVideoProvider} from './quoted-video.mjs';
 import {seedanceConfig,seedancePayload,seedanceTask,seedanceMovie} from './seedance-video.mjs';
 import {videoDurationPrices} from './video-duration-prices.mjs';
 import {planAdBatch,validCarouselBatch} from './automatic-image-skills.mjs';
+import {carouselBatchReview} from './carousel-review.mjs';
 import {batchPrice,validBatch} from '../src/batch-price.ts';
 import {verifiedPreservation} from '../src/selective-preservation.ts';
 import {prepareSelectiveEdit,finalizeSelectiveEdit} from './selective-image-edit.mjs';
@@ -21,7 +22,7 @@ import { mkdirSync, openSync, closeSync, writeFileSync, readFileSync, unlinkSync
 import { dirname } from 'node:path';
 import { BillingLedger } from './billing.mjs';
 import { GENERATION_SIZES, IMAGE_MODEL, IMAGE_REVISION, hashBytes, parseSourceAsset, ProviderFailure, generationFailureDiagnostic } from './openai-image-adapter.mjs';
-import { normalizeAssistantRequest, TEXT_MODEL, TEXT_MAX_HOLD_MICROS } from './text-assistant.mjs';
+import { normalizeAssistantRequest, assistantMaxHoldMicros, TEXT_MODEL, TEXT_MAX_HOLD_MICROS } from './text-assistant.mjs';
 import {createMarketingPlan} from '../src/marketing-plan.ts';
 import {parseCampaign} from '../src/campaign.ts';
 
@@ -516,7 +517,7 @@ export class GenerationService {
     const editReview=includeArtifact && request.selectiveEdit && row.error_code==='EDIT_POSE_QUALITY_FAILED' && billing.expires_at>this.now() ? metadata?.editReview : null;
     const errorCode=editEnded?'EDIT_NOT_DELIVERED':row.error_code;
     const state = errorCode === 'PROVIDER_UNCERTAIN' ? 'uncertain' : errorCode ? 'failed' : billing.status === 'released' ? (billing.reason === 'customer_rejected' ? 'rejected' : 'expired') : billing.status === 'refunded' ? 'refunded' : billing.status === 'reserved' ? 'running' : billing.status;
-    return { id, ...(editReview?{editReview}:{}), ...(request.selectiveEdit?{selectiveEdit:metadata?.preservation?.requestMaskHash===request.selectiveEdit.maskHash?{...request.selectiveEdit,maskHash:metadata.preservation.maskHash}:request.selectiveEdit,...(metadata?.preservation?{preservation:metadata.preservation}:{})}:{}), requestFingerprint:hashBytes(Buffer.from(generationMatchKey(request))), ...(request.dimensionDisplay?{dimensionDisplay:request.dimensionDisplay,...(metadata?.dimensionReview?{dimensionReview:metadata.dimensionReview}:{})}:{}), ...(request.inputMode==='text-example'?{inputMode:'text-example'}:{}),...(request.dimensionPlan?{dimensionPlan:request.dimensionPlan}:{}), ...(metadata?.planarReport?{planarReport:metadata.planarReport,...(includeArtifact?{planarOriginal:this.asset(metadata.planarReport.originalHash,{optional:true})}:{})}:{}), creditUnit:billing.unit,creditPolicy:billing.creditExempt?'admin-unlimited':billing.policy,creditCost:billing.creditExempt?0:billing.credits,creditCaptured:billing.captured,...(defectReport?{defectReport}:{}), requestId: requestIds[0] ?? null, requestIds, projectId: row.project_id, state, mode: request.mode, sourceHash: row.source_hash, createdAt: new Date(row.created_at).toISOString(), model: metadata?.model??IMAGE_MODEL, quality: 'high', outputFormat: request.output.format, ...(metadata?.composition?{composition:metadata.composition,...(metadata.composition==='complete-ad'?{compositionKey:request.output.compositionKey}:{})}:{}), artifact: ['ready','accepted'].includes(state) && includeArtifact && row.artifact_hash ? { ...this.asset(row.artifact_hash), role: row.artifact_role } : null, artifactId: editEnded?null:row.artifact_hash, errorCode, usage: metadata?.usage ?? null, cost: metadata?.cost ?? null, providerRequestId: metadata?.providerRequestId ?? null, marketingPlan: request.marketingPlan ?? null, review: 'human-review-required', billingStatus: billing.status, expiresAt: billing.expires_at };
+    return { id, ...(metadata?.carousel?{carousel:metadata.carousel}:{}), ...(editReview?{editReview}:{}), ...(request.selectiveEdit?{selectiveEdit:metadata?.preservation?.requestMaskHash===request.selectiveEdit.maskHash?{...request.selectiveEdit,maskHash:metadata.preservation.maskHash}:request.selectiveEdit,...(metadata?.preservation?{preservation:metadata.preservation}:{})}:{}), requestFingerprint:hashBytes(Buffer.from(generationMatchKey(request))), ...(request.dimensionDisplay?{dimensionDisplay:request.dimensionDisplay,...(metadata?.dimensionReview?{dimensionReview:metadata.dimensionReview}:{})}:{}), ...(request.inputMode==='text-example'?{inputMode:'text-example'}:{}),...(request.dimensionPlan?{dimensionPlan:request.dimensionPlan}:{}), ...(metadata?.planarReport?{planarReport:metadata.planarReport,...(includeArtifact?{planarOriginal:this.asset(metadata.planarReport.originalHash,{optional:true})}:{})}:{}), creditUnit:billing.unit,creditPolicy:billing.creditExempt?'admin-unlimited':billing.policy,creditCost:billing.creditExempt?0:billing.credits,creditCaptured:billing.captured,...(defectReport?{defectReport}:{}), requestId: requestIds[0] ?? null, requestIds, projectId: row.project_id, state, mode: request.mode, sourceHash: row.source_hash, createdAt: new Date(row.created_at).toISOString(), model: metadata?.model??IMAGE_MODEL, quality: 'high', outputFormat: request.output.format, ...(metadata?.composition?{composition:metadata.composition,...(metadata.composition==='complete-ad'?{compositionKey:request.output.compositionKey}:{})}:{}), artifact: ['ready','accepted'].includes(state) && includeArtifact && row.artifact_hash ? { ...this.asset(row.artifact_hash), role: row.artifact_role } : null, artifactId: editEnded?null:row.artifact_hash, errorCode, usage: metadata?.usage ?? null, cost: metadata?.cost ?? null, providerRequestId: metadata?.providerRequestId ?? null, marketingPlan: request.marketingPlan ?? null, review: 'human-review-required', billingStatus: billing.status, expiresAt: billing.expires_at };
   }
   requestStatus(requestId, projectId) {
     if (!identifier(requestId) || !identifier(projectId)) fail('INVALID_REQUEST');
@@ -540,7 +541,8 @@ export class GenerationService {
     const row=this.db.prepare('SELECT job_ids FROM ad_batches WHERE id=?').get(id);
     if(!row)fail('BATCH_NOT_FOUND',404);
     const jobs=JSON.parse(row.job_ids).map(jobId=>this.job(jobId,{includeArtifact:false}));
-    return {id,jobs,wallet:this.wallet()};
+    const review=carouselBatchReview(jobs);
+    return {id,jobs,...(review?{review}:{}),wallet:this.wallet()};
   }
   async createBatch(body,request,source,references) {
     const {id,count,quote}=body.batch??{};
@@ -777,7 +779,7 @@ export class GenerationService {
       if(result.planarOriginal)this.storeAsset(result.planarOriginal);
       this.storeAsset(result);
       stage='persist-metadata';
-      this.db.prepare('UPDATE generation_records SET artifact_hash=?,artifact_role=?,metadata_json=? WHERE id=?').run(result.sha256, result.role, JSON.stringify({ model: result.model, revision: result.revision, ...(result.composition?{composition:result.composition}:{}), ...(result.planarReport?{planarReport:result.planarReport}:{}), ...(region&&result.preservation?{preservation:result.preservation}:{}), ...(result.poseReview ? { poseReview: result.poseReview } : {}), usage: result.usage, cost: result.cost, providerRequestId: result.providerRequestId }), id);
+      this.db.prepare('UPDATE generation_records SET artifact_hash=?,artifact_role=?,metadata_json=? WHERE id=?').run(result.sha256, result.role, JSON.stringify({ model: result.model, revision: result.revision, ...(result.composition?{composition:result.composition}:{}), ...(result.planarReport?{planarReport:result.planarReport}:{}), ...(result.carousel?{carousel:result.carousel}:{}), ...(region&&result.preservation?{preservation:result.preservation}:{}), ...(result.poseReview ? { poseReview: result.poseReview } : {}), usage: result.usage, cost: result.cost, providerRequestId: result.providerRequestId }), id);
       stage='usage';
       if (!result.cost) throw new ProviderFailure('PROVIDER_USAGE_UNCERTAIN');
       stage='settle';
@@ -836,17 +838,17 @@ export class GenerationService {
     }
     const status = this.status();
     if (!status.assistant.available) fail(status.assistant.reason, 503);
-    const period = this.period();
+    const period = this.period(), maximumHoldMicros=assistantMaxHoldMicros(request);
     try {
       this.ledger.transaction(() => {
         const imageLimit=this.budgetLimit(period),cumulative=this.supplierBudget(period,imageLimit);
-        const limit=this.ledger.reserveSupplierBudget(period,TEXT_MAX_HOLD_MICROS,cumulative?imageLimit:Math.min(this.budgetMicros,imageLimit));
+        const limit=this.ledger.reserveSupplierBudget(period,maximumHoldMicros,cumulative?imageLimit:Math.min(this.budgetMicros,imageLimit));
         this.db.prepare('INSERT INTO budgets(period,limit_micros) VALUES (?,?) ON CONFLICT DO NOTHING').run(period, limit);
         if(this.budgetForPeriod||cumulative){if(period!==this.period())throw Error('BUDGET_PERIOD_CHANGED');this.db.prepare('UPDATE budgets SET limit_micros=? WHERE period=?').run(limit,period);}
         // October image approval never enlarges the text assistant allowance.
-        const held = this.db.prepare('UPDATE budgets SET held_micros=held_micros+? WHERE period=? AND limit_micros>=? AND spent_micros+held_micros+?<=?').run(TEXT_MAX_HOLD_MICROS, period, limit, TEXT_MAX_HOLD_MICROS, limit);
+        const held = this.db.prepare('UPDATE budgets SET held_micros=held_micros+? WHERE period=? AND limit_micros>=? AND spent_micros+held_micros+?<=?').run(maximumHoldMicros, period, limit, maximumHoldMicros, limit);
         if (held.changes !== 1) throw Error();
-        this.db.prepare("INSERT INTO assistant_requests(request_id,fingerprint,period,held_micros,state,created_at) VALUES (?,?,?,?,'pending',?)").run(request.requestId, fingerprint, period, TEXT_MAX_HOLD_MICROS, this.now());
+        this.db.prepare("INSERT INTO assistant_requests(request_id,fingerprint,period,held_micros,state,created_at) VALUES (?,?,?,?,'pending',?)").run(request.requestId, fingerprint, period, maximumHoldMicros, this.now());
       });
     } catch { fail('BUDGET_NOT_AVAILABLE', 503); }
     const work = (async () => {
@@ -854,7 +856,7 @@ export class GenerationService {
         const result = await this.assistantAdapter({ request, attemptId:request.requestId });
         if (!result.cost || !Number.isSafeInteger(result.cost.microUsd) || result.cost.microUsd < 0 || result.cost.microUsd > 1_000_000_000) throw new ProviderFailure('PROVIDER_USAGE_UNCERTAIN');
         this.ledger.transaction(() => {
-          this.db.prepare('UPDATE budgets SET held_micros=held_micros-?,spent_micros=spent_micros+? WHERE period=?').run(TEXT_MAX_HOLD_MICROS, result.cost.microUsd, period);
+          this.db.prepare('UPDATE budgets SET held_micros=held_micros-?,spent_micros=spent_micros+? WHERE period=?').run(maximumHoldMicros, result.cost.microUsd, period);
           this.db.prepare("UPDATE assistant_requests SET state='completed',actual_micros=?,response_json=? WHERE request_id=?").run(result.cost.microUsd, JSON.stringify(result), request.requestId);
         });
         return result;
@@ -862,7 +864,7 @@ export class GenerationService {
         const known = error instanceof ProviderFailure && !error.uncertain;
         const code = known ? error.code : 'PROVIDER_UNCERTAIN';
         this.ledger.transaction(() => {
-          if (known) this.db.prepare('UPDATE budgets SET held_micros=held_micros-? WHERE period=?').run(TEXT_MAX_HOLD_MICROS, period);
+          if (known) this.db.prepare('UPDATE budgets SET held_micros=held_micros-? WHERE period=?').run(maximumHoldMicros, period);
           this.db.prepare('UPDATE assistant_requests SET state=?,error_code=?,actual_micros=? WHERE request_id=?').run(known ? 'failed' : 'uncertain', code, known ? 0 : null, request.requestId);
         });
         fail(code, 502);

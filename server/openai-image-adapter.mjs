@@ -7,7 +7,8 @@ import {preparePlanarSource,requestPlanarRatio,controlPlanarResult} from './plan
 import {maximumGeneratedImageBytes as MAX_GENERATED_IMAGE_BYTES} from '../src/image-media.ts';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import {finishedAdSkillBrief} from './automatic-image-skills.mjs';
+import {finishedAdSkillBrief,carouselSkillSelection} from './automatic-image-skills.mjs';
+import {prepareCarouselEvidence,carouselEvidencePrompt,compositeCarouselEvidence,carouselVisualSignature} from './carousel-evidence.mjs';
 import {artDirectionFor} from '../src/art-direction.ts';
 import {dimensionLabel,dimensionUnit} from '../src/dimension-units.ts';
 import {imageSkillBrief} from '../src/image-skills.ts';
@@ -15,6 +16,7 @@ import {imageSkillBrief} from '../src/image-skills.ts';
 // Pinned, opt-in development adapter. No model discovery or automatic upgrades.
 export const IMAGE_MODEL = 'gpt-image-2.6-sunburst';
 export const IMAGE_REVISION = 'gpt-image-2.6-sunburst/aiadcast-images-v15-service-reference/2026-11-05';
+export const CAROUSEL_IMAGE_REVISION = 'gpt-image-2.6-sunburst/aiadcast-carousel-v3/2026-11-29';
 export const PRICE_VERSION = 'openai-direct-images-2026-10-10';
 export const GENERATION_SIZES = Object.freeze({
   '1:1': '1024x1024', '4:5': '1024x1280', '3:4': '960x1280',
@@ -77,6 +79,38 @@ ACTUAL SUBJECT images: ${subjects.length?subjects.join(', '):'none'}. DESIGN REF
 ${subjects.length?`Image ${subjects[0]} establishes the actual advertised subject. Other ACTUAL SUBJECT images show its relevant details or actual service evidence. Keep its silhouette, materials, printing, colors, attachments and identity; do not replace it with a subject from a DESIGN REFERENCE.`:'No image establishes the actual business premises, staff or inventory. Create a conceptual service composition from the supplied business facts, not a claim that the design reference depicts this business.'}
 DESIGN REFERENCE images guide ${complete?'color palette, lighting, typography hierarchy and composition':'color palette, lighting and photographic atmosphere only; do not reproduce page layouts or typography in this photo plate'}. Adapt those design qualities to the ACTUAL SUBJECT and requested format. Do not copy their product, portrait, property, brand, logo, headline, figures, price, loan terms, performance promises, contact details or business identity. A style reference is not factual evidence, a measurement reference or permission to add a CTA. Subject identity takes priority when a reference style conflicts with it. Original files remain stored separately; generated resemblance and text accuracy require human review.`;
 }
+// Original request hashes remain immutable for billing, evidence and result matching.
+// Only the provider's upload set changes; protected clinical/identity pixels never
+// pass through the image generator before they are composited from the originals.
+export function carouselProviderInputs(request,source,references=[]){
+ const slot=request.batchDirection;
+ if(slot?.role!=='story'||slot.storyVersion!==3)return {request,source,references};
+ const roles=new Map((slot.referenceRoles??[]).map(ref=>[ref.referenceId,ref.role]));
+ const selected=new Set(slot.referenceIds??[]),protectedIds=new Set((slot.protectedRegions??[]).map(region=>region.referenceId));
+ const descriptors=[...(request.source?[request.source]:[]),...request.references??[]];
+ const assets=new Map([...(source?[source]:[]),...references].map(asset=>[asset.sha256,asset]));
+ const chosen=descriptors.map(descriptor=>({descriptor,asset:assets.get(descriptor.sha256)})).filter(({descriptor,asset})=>{
+  const role=roles.get(descriptor.sha256);
+  return asset&&selected.has(descriptor.sha256)&&!protectedIds.has(descriptor.sha256)&&role!=='before-after'&&role!=='identity'&&
+   !(slot.modelPolicy!=='preserve'&&(role==='model'||role==='mixed'&&request.subjectType!=='physical-product'));
+ });
+ return {request:{...request,source:chosen[0]?.descriptor??null,references:chosen.slice(1).map(item=>item.descriptor)},
+  source:chosen[0]?.asset??null,references:chosen.slice(1).map(item=>item.asset)};
+}
+function carouselReferenceBrief(request){
+ const slot=request.batchDirection;
+ if(slot?.role!=='story'||slot.storyVersion!==3)return '';
+ const photos=[...(request.source?[request.source]:[]),...request.references??[]];
+ const roles=new Map(slot.referenceRoles.map(ref=>[ref.referenceId,ref.role]));
+ const portrait=slot.modelPolicy==='new'
+  ? 'When the approved scene calls for a person, create a distinct fictional adult advertising model with a new face, pose, wardrobe and setting. Do not reuse a reference promotional model. This person is never an actual clinician, staff member, patient or treatment result.'
+  :slot.modelPolicy==='none'?'Do not add decorative advertising models or unrequested faces and body parts. An expressly approved conceptual explanatory diagram may show the relevant features, but never as a real patient or treatment result; an explicit customer ban on people or body parts still overrides it. Documentary faces may appear only in the original protected photo regions added after generation.'
+  :'Retain a supplied recurring advertising model only when called for in the approved scene; never invent real staff or clinical results.';
+ return `CAROUSEL SOURCE MAP (the following list is the exact provider upload order): ${JSON.stringify(photos.map((photo,index)=>({image:index+1,referenceId:photo.sha256,purpose:photo.purpose??'subject',role:roles.get(photo.sha256)})))}.
+Only attached actual-subject images establish product or service appearance. Preserve actual product shape, label, colors and supplied business facts. Style images establish visual style only. Original clinical comparisons, staff identity and source documents reserved for later composition are not generative references; never reconstruct them from the story or invent missing evidence.
+PORTRAIT POLICY: ${portrait}
+Rebuild the advertisement around this card's assigned composition, focal point and scale. Do not trace the source website's layout, large portrait placement, menus or headline arrangement. Preserve brand palette and factual identity while following the card-specific art direction. A missing reference photo is not permission to fabricate the premises or staff. ${photoRoleBrief(request)}`;
+}
 export function completeAdPrompt(request,production){
  const specifications=displayedSpecifications(request);
  const english=request.output.locale==='en';
@@ -85,7 +119,7 @@ export function completeAdPrompt(request,production){
  const suppliedMaterial=[request.productProfile?.material,request.brief,...(request.attributes??[]).map(a=>a.value)].filter(v=>typeof v==='string').join('\n');
  const singleWallB=/(?:^|[^a-z])B\s*골|\bB[\s-]*flute\b/i.test(suppliedMaterial);
  const materialBrief=service?'':`${singleWallB?'Do not change B골 to BB골 or add strength grades. For B골 / B flute single-wall board, any structural inset must contain exactly TWO flat liners and ONE corrugated middle layer, never two fluted layers. ':''}Do not illustrate a material cross-section or hidden internals when the structure is not established. Render supplied moisture resistance without implying waterproof coating or an invented water test. Match all detail views to the same product.`;
- const referenceBrief=request.inputMode==='text-example'?'TEXT-ONLY PRODUCT EXAMPLE: No product photograph is supplied or verified. Create a conceptual product from the supplied name, description and attributes. Do not claim to preserve actual identity, proprietary printing, logo, exact material, color or measured geometry. Do not invent brand marks, certifications or performance promises.':photoRoleBrief(request)||(service
+ const referenceBrief=request.inputMode==='text-example'?'TEXT-ONLY PRODUCT EXAMPLE: No product photograph is supplied or verified. Create a conceptual product from the supplied name, description and attributes. Do not claim to preserve actual identity, proprietary printing, logo, exact material, color or measured geometry. Do not invent brand marks, certifications or performance promises.':carouselReferenceBrief(request)||photoRoleBrief(request)||(service
   ? 'SERVICE REFERENCES: Use supplied photos as evidence of the actual place, people, menu, equipment or service process. Preserve their relevant identity and appearance. Additional references are supporting evidence, not permission to invent facilities. If no references document the real premises or staff, use a conceptual service composition; never present a fabricated venue, person or testimonial as the actual business. A reference advertisement supplies visual evidence only, not its prices, claims or contacts.'
   : 'Use the FIRST reference as the advertised subject identity. Additional images are details or other views, not different products. An uploaded reference advertisement is only a source of product appearance: never borrow its facts, price, dimensions, claims or contact information. Keep the same silhouette, construction, colors, physical printing, attachments and materials. Original pixels remain stored separately; this generated page still needs human identity review.');
  const purpose=request.creativeDirection?.direction?.id;
@@ -116,9 +150,10 @@ ${JSON.stringify({inputMode:request.inputMode,subjectType:request.subjectType,pr
 Return the completed advertisement with all its approved copy and facts included. ${english?languageRule:''}`;
 }
 export class ProviderFailure extends Error {
-  constructor(code, { uncertain = true, providerStatus = null, diagnosticCode = null } = {}) {
+  constructor(code, { uncertain = true, providerStatus = null, diagnosticCode = null, knownCostMicros } = {}) {
     super(code); this.name = 'ProviderFailure'; this.code = code;
     this.uncertain = uncertain; this.providerStatus = providerStatus; this.diagnosticCode = diagnosticCode;
+    if(Number.isSafeInteger(knownCostMicros)&&knownCostMicros>=0)this.knownCostMicros=knownCostMicros;
   }
 }
 export {MAX_GENERATED_IMAGE_BYTES};
@@ -248,8 +283,14 @@ export class OpenAIImageAdapter {
     if (!this.apiKey) throw new ProviderFailure('PROVIDER_NOT_CONFIGURED', { uncertain: false });
     const size = photographSize(request);
     if (!size) throw new ProviderFailure('UNSUPPORTED_FORMAT', { uncertain: false });
-    const prompt = promptFor(request);
-    let reference = request.mode === 'creative' ? source : null;
+    let prepared,selection;
+    try { selection=carouselSkillSelection(withCarouselCopy(request));prepared=await prepareCarouselEvidence({request,source,references}); }
+    catch { throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:false}); }
+    const providerInputs=carouselProviderInputs(request,source,references);
+    if(selection)providerInputs.request={...providerInputs.request,batchDirection:{...providerInputs.request.batchDirection,primary:selection.primary,accents:selection.accents}};
+    const prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
+    let reference = request.mode === 'creative' ? providerInputs.source : null;
+    const providerReferences=providerInputs.references;
     if(request.proportionControl)reference={...source,bytes:await preparePlanarSource(source.bytes,requestPlanarRatio(request)),mime:'image/png'};
     const headers = { Authorization: `Bearer ${this.apiKey}`, 'X-Client-Request-Id': attemptId };
     let body;
@@ -257,12 +298,13 @@ export class OpenAIImageAdapter {
       body = new FormData();
       body.set('model', IMAGE_MODEL); body.set('prompt', prompt); body.set('size', size);
       body.set('quality', 'high'); body.set('n', '1'); body.set('output_format', 'png');
-      for(const [i,ref] of [reference,...references].entries())body.append(references.length?'image[]':'image',new Blob([ref.bytes],{type:ref.mime}),`reference-${i+1}.${ref.mime.split('/')[1]}`);
+      for(const [i,ref] of [reference,...providerReferences].entries())body.append(providerReferences.length?'image[]':'image',new Blob([ref.bytes],{type:ref.mime}),`reference-${i+1}.${ref.mime.split('/')[1]}`);
     } else {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify({ model: IMAGE_MODEL, prompt, size, quality: 'high', n: 1, output_format: 'png' });
     }
     let response;
+    diagnostic.endpoint=reference?'edits':'generations';
     try {
       response = await this.fetchImpl(`https://api.openai.com/v1/images/${reference ? 'edits' : 'generations'}`, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs) });
     } catch (error) { throw new ProviderFailure('PROVIDER_UNCERTAIN',{diagnosticCode:error?.name==='TimeoutError'?'PROVIDER_TIMEOUT':'PROVIDER_NETWORK'}); }
@@ -288,7 +330,18 @@ export class OpenAIImageAdapter {
     const cost = imageUsageCost(result.usage);
     let planar={};
     if(request.proportionControl){const original={...meta,bytes};const controlled=await controlPlanarResult(bytes,requestPlanarRatio(request));bytes=controlled.bytes;meta=await validateImage(bytes,'image/png',{maximumPixels:8_294_400,maximumBytes:MAX_GENERATED_IMAGE_BYTES});planar={planarReport:{...controlled.report,variantLabel:request.proportionControl.variantLabel},planarOriginal:original};}
-    return { ...meta, bytes,...planar, usage: result.usage ?? null, cost, providerRequestId: response.headers.get('x-request-id')?.slice(0, 200) ?? null, model: IMAGE_MODEL, revision: IMAGE_REVISION, role: request.mode === 'original' ? 'background' : 'creative', composition: completeAdRequest(request)?'complete-ad':'photo-plate', size, quality: 'high' };
+    let carousel;
+    if(selection){
+      try {
+        const composed=await compositeCarouselEvidence({request,bytes,prepared});
+        bytes=composed.bytes;
+        meta=await validateImage(bytes,'image/png',{maximumPixels:8_294_400,maximumBytes:MAX_GENERATED_IMAGE_BYTES});
+        carousel={...selection,evidence:composed.report??null,visualSignature:await carouselVisualSignature(bytes)};
+      } catch {
+        throw new ProviderFailure('CAROUSEL_COMPOSITION_FAILED',{uncertain:!cost,knownCostMicros:cost?.microUsd});
+      }
+    }
+    return { ...meta, bytes,...planar,...(carousel?{carousel}:{}), usage: result.usage ?? null, cost, providerRequestId: response.headers.get('x-request-id')?.slice(0, 200) ?? null, model: IMAGE_MODEL, revision: carousel?CAROUSEL_IMAGE_REVISION:IMAGE_REVISION, role: request.mode === 'original' ? 'background' : 'creative', composition: completeAdRequest(request)?'complete-ad':'photo-plate', size, quality: 'high' };
   }
 }
 
