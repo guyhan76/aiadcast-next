@@ -36,9 +36,9 @@ export function withCoordinatePlacement(project:Project,evidence:unknown,review?
  const result=evidence as CoordinateDimensionEvidence|undefined;
  if(result?.version!==1||result.artifactHash!==project.generated?.asset.sha256)throw Error('INVALID_DIMENSION_EVIDENCE');
  const prior=project.dimensionAnnotation.manual;
- if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
+ if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks&&JSON.stringify(prior.landmarks)===JSON.stringify(result.landmarks)){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
  const saved=review as ReturnType<typeof coordinateReview>|undefined;
- if(saved?.kind==='coordinate'&&saved.artifactHash===result.artifactHash&&saved.placement.confirmed&&saved.placement.clearBase&&JSON.stringify(saved.placement.landmarks)===JSON.stringify(result.landmarks)){
+ if(saved?.kind==='coordinate'&&saved.artifactHash===result.artifactHash&&saved.placement?.confirmed&&saved.placement.clearBase&&JSON.stringify(saved.placement.landmarks)===JSON.stringify(result.landmarks)){
   manualPlan(project,saved.placement);return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:saved.placement}};
  }
  return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:proposeDimensionPlacement(project,result.landmarks)}};
