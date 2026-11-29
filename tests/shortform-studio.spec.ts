@@ -242,7 +242,7 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
 });
 
-test('feed motion AI plan uses originals, logo, five points and two links in real 4:5 export',async({page})=>{
+test('feed motion AI plan uses originals, logo, five points without CTA controls in real 4:5 export',async({page})=>{
   await protectedScreen(page,mockSession('feed-motion-ai-fixture'));
   await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
   await page.route('**/api/shortform/capability',route=>route.fulfill({json:{available:true}}));
@@ -273,19 +273,15 @@ test('feed motion AI plan uses originals, logo, five points and two links in rea
   await expect(page.getByRole('img',{name:'첨부한 회사 로고',exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'광고 제목',exact:true}).fill('데일리 보습 크림');
   for(const [index,value] of ['보습 케어','산뜻한 사용감','50mL','구매 혜택','공식몰 안내'].entries())await page.getByRole('textbox',{name:'핵심 포인트 '+(index+1),exact:true}).fill(value);
-  await page.getByRole('button',{name:'연결 추가',exact:true}).click();
-  await page.getByRole('textbox',{name:'버튼 1 문구',exact:true}).fill('더 알아보기');
-  await page.getByRole('textbox',{name:'버튼 1 연결 주소',exact:true}).fill('https://example.com/info');
-  await page.getByRole('button',{name:'두 번째 연결 추가',exact:true}).click();
-  await page.getByRole('textbox',{name:'버튼 2 문구',exact:true}).fill('구매하기');
-  await page.getByRole('textbox',{name:'버튼 2 연결 주소',exact:true}).fill('https://example.com/buy');
-  await expect(page.getByRole('button',{name:'두 번째 연결 추가',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'영상에 문구 표시',exact:true}).click();
+  await expect(page.locator('.shortform-fields > .shortform-section')).toHaveCount(3);
+  await expect(page.getByRole('button',{name:/연결 추가|버튼 추가|게시 플랫폼 연결|영상에 문구 표시/})).toHaveCount(0);
+  await expect(page.getByRole('textbox',{name:/연결 주소|버튼 문구/})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:/연결 정보|연결 버튼|버튼 만들기/})).toHaveCount(0);
   await page.getByRole('button',{name:'AI 광고 구성',exact:true}).click();
   await expect(page.getByText('AI 구성 완료 · 미리보기 확인',{exact:true})).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].points).toEqual(['보습 케어','산뜻한 사용감','50mL','구매 혜택','공식몰 안내']);
-  expect(requests[0].hasLogo).toBe(true);
+  expect(requests[0].hasLogo).toBe(true);expect(requests[0]).not.toHaveProperty('buttonLabels');
   expect(requests[0].sources.map((s:any)=>s.previews.length)).toEqual([1,2]);
   expect(JSON.stringify(requests[0])).not.toContain('https://example.com');
   await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
@@ -298,6 +294,8 @@ test('feed motion AI plan uses originals, logo, five points and two links in rea
   expect(overlay.info.width).toBe(720);expect(overlay.info.height).toBe(900);
   const pixel=(30*720+50)*overlay.info.channels;
   expect(overlay.data[pixel+1]).toBeGreaterThan(100);
+  expect(overlay.info.channels).toBe(4);
+  expect(overlay.data[(770*720+650)*4+3]).toBe(0); // no painted CTA at former button position
   await page.getByRole('textbox',{name:'광고 제목',exact:true}).fill('변경한 제목');
   await expect(page.getByRole('button',{name:'AI 광고 구성',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'완성한 피드 모션 광고',exact:true})).toHaveCount(0);
