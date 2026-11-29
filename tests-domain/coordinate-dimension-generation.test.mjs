@@ -96,3 +96,10 @@ test('crowded layout retains audited landmarks and original bytes without auto-a
 test('unknown supplier usage is not settled as a normal preview',async()=>{
  await assert.rejects(analyzeCoordinateResult({request,result:asset,attemptId:'fixture-unknown',Failure:ProviderFailure,assist:async()=>{throw new ProviderFailure('PROVIDER_UNCERTAIN');}}),e=>e.code==='PROVIDER_UNCERTAIN'&&e.uncertain);
 });
+
+test('known vision failure retains already-paid original with the actual known cost',async()=>{
+ const result=await analyzeCoordinateResult({request,result:asset,attemptId:'fixture-invalid-vision',Failure:ProviderFailure,assist:async()=>{throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:false,knownCostMicros:3500});}});
+ assert.equal(result.bytes,bytes);assert.equal(result.cost.microUsd,123500);
+ assert.equal(result.dimensionLandmarks.status,'review-required');assert.equal(result.dimensionLandmarks.reason,'DIMENSION_ANALYSIS_FAILED');
+ const p=withCoordinatePlacement(fixture(),result.dimensionLandmarks);assert.ok(manualIncomplete(p));
+});
