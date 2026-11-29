@@ -53,6 +53,22 @@ test('request limits reject untrusted URLs, paths, filters, invalid timings, lay
   const valid=validateShortformRequest(body({sources:[{...source,duration:1.25}]}));assert.equal(valid.totalFrames,30);
 });
 
+test('fractional scenes totaling 60 seconds receive exactly 1440 frames despite rounding and floating-point sums',()=>{
+  const cases=[
+    {durations:[7.4,7.4,7.4,7.4,7.4,7.4,7.4,8.2],expected:[178,178,178,178,177,177,177,197]},
+    {durations:[1.8,1.8,1.8,1.8,1.8,1.8,21.6,27.6],expected:[43,43,43,43,43,43,519,663]},
+  ];
+  for(const {durations,expected} of cases){
+    const input=body({sources:durations.map(duration=>({kind:'image',dataUrl:photo,start:0,duration})),overlays:durations.map(()=>overlay)});
+    const valid=validateShortformRequest(input);
+    assert.equal(valid.totalFrames,1440);assert.equal(valid.totalFrames/24,60);
+    assert.deepEqual(valid.sources.map(source=>source.frames),expected);
+    assert.deepEqual(valid.sources.map(source=>source.duration),durations);
+    input.sources.at(-1).duration+=.000001;
+    assert.throws(()=>validateShortformRequest(input),/INVALID_SHORTFORM/);
+  }
+});
+
 test('encoded and decoded size limits and media signatures cannot be bypassed with base64 MIME labels',()=>{
   const oversized='data:image/png;base64,'+'A'.repeat(Math.ceil((20*1024*1024+1)/3)*4);
   assert.throws(()=>validateShortformRequest(body({sources:[{...body().sources[0],dataUrl:oversized}]})),/SHORTFORM_TOO_LARGE/);

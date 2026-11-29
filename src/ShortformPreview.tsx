@@ -3,6 +3,7 @@ import {Play,Pause,RotateCcw} from 'lucide-react';
 import {loadVideoScene,type LoadedVideoScene} from './video-compose';
 import {createShortformOverlay,drawShortformFrame,shortformFonts} from './shortform-canvas';
 import {shortformDuration,type ShortformDraft} from './shortform';
+import {shortformFrameCounts,shortformFps} from './shortform-timing';
 import {useUiLanguage} from './ui-language';
 
 export function ShortformPreview({draft}:{draft:ShortformDraft}) {
@@ -18,12 +19,13 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
   }
   function paint(at:number,play:boolean) {
     const current=live.current,ctx=canvas.current?.getContext('2d');if(!ctx)return;
+    const seconds=shortformFrameCounts(current.sources.map(source=>Number.isFinite(source.duration)&&source.duration>=0&&source.duration<=30?source.duration:0)).map(frames=>frames/shortformFps);
     let index=0,offset=0;
     for(let i=0;i<current.sources.length-1;i++){
-      if(at<offset+current.sources[i].duration)break;
-      offset+=current.sources[i].duration;index=i+1;
+      if(at<offset+seconds[i])break;
+      offset+=seconds[i];index=i+1;
     }
-    const source=current.sources[index],scene=scenes.current[index],progress=source?(at-offset)/source.duration:0;
+    const source=current.sources[index],scene=scenes.current[index],progress=source&&seconds[index]?(at-offset)/Math.max(1/shortformFps,seconds[index]-1/shortformFps):0;
     if(index!==active.current){
       scenes.current.forEach(item=>{if(item.visual instanceof HTMLVideoElement)item.visual.pause();});
       active.current=index;
@@ -40,7 +42,7 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
     const controller=new AbortController(),resources:LoadedVideoScene[]=[];
     void (async()=>{
       try {
-        await shortformFonts(draft);controller.signal.throwIfAborted();
+        await shortformFonts(draft,controller.signal);controller.signal.throwIfAborted();
         layers.current=(draft.sources.length?draft.sources:[undefined]).map((_,index)=>createShortformOverlay(draft,index));
         for(const source of draft.sources){
           const scene=await loadVideoScene({kind:source.kind,name:source.name,media:source.file},controller.signal);
@@ -80,7 +82,7 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
     <div className="sf-preview-controls" style={{display:'flex',alignItems:'center',gap:8,marginTop:12}}>
       <button type="button" disabled={!ready} onClick={playing?pause:start} aria-label={playing?t('미리보기 일시정지','Pause preview'):t('미리보기 재생','Play preview')}>{playing?<Pause size={18}/>:<Play size={18}/>}</button>
       <button type="button" disabled={!ready} onClick={()=>seek(0)} aria-label={t('미리보기 처음으로','Restart preview')}><RotateCcw size={18}/></button>
-      <input type="range" style={{minWidth:0,flex:1}} min={0} max={Number.isFinite(duration)?Math.max(.1,duration):1} step={.1} value={Math.min(time,Math.max(.1,duration))} disabled={!ready} aria-label={t('미리보기 재생 위치','Preview position')} onChange={event=>seek(Number(event.target.value))}/>
+      <input type="range" style={{minWidth:0,flex:1}} min={0} max={Number.isFinite(duration)?Math.max(.1,duration):1} step={.1} value={Number.isFinite(duration)?Math.min(time,Math.max(.1,duration)):0} disabled={!ready} aria-label={t('미리보기 재생 위치','Preview position')} onChange={event=>seek(Number(event.target.value))}/>
       <span style={{fontSize:12,whiteSpace:'nowrap'}}>{time.toFixed(1)} / {Number.isFinite(duration)?duration.toFixed(1):'0'}s</span>
     </div>
     {error&&<p role="status">{error}</p>}

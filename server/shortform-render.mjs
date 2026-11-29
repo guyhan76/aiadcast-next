@@ -3,6 +3,7 @@ import {mkdtemp,readFile,writeFile,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import sharp from 'sharp';
+import {shortformFrameCounts} from '../src/shortform-timing.ts';
 
 // These routes only compose uploaded originals. They never call an AI provider,
 // fetch a URL, or initialize a generation service / credit wallet.
@@ -96,20 +97,23 @@ function videoDemuxer(bytes,mime){
 export function validateShortformRequest(body){
   if(!keysWithin(body,['version','layout','motion','sound','sources','overlays'])||body.version!==1||!Object.hasOwn(REGIONS,body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean')invalid();
   if(!Array.isArray(body.sources)||body.sources.length<1||body.sources.length>8||!Array.isArray(body.overlays)||body.overlays.length!==body.sources.length)invalid();
-  let totalBytes=0,totalFrames=0,totalDuration=0;
-  const sources=body.sources.map(source=>{
+  let totalBytes=0,totalDuration=0;
+  const validatedSources=body.sources.map(source=>{
     if(!keysWithin(source,['kind','dataUrl','start','duration'])||!['image','video'].includes(source.kind)||!Number.isFinite(source.start)||source.start<0||!Number.isFinite(source.duration)||source.duration<1||source.duration>30)invalid();
     if(source.kind==='image'&&source.start!==0)invalid();
     if(source.kind==='video'&&(source.start>=60||source.start+source.duration>60.05))invalid();
-    const frames=Math.round(source.duration*FPS);
-    totalFrames+=frames;totalDuration+=source.duration;
+    totalDuration+=source.duration;
     const decoded=dataBytes(source.dataUrl,source.kind==='image'?IMAGE_MIMES:VIDEO_MIMES,20*MiB);
     totalBytes+=decoded.bytes.length;
     if(totalBytes>40*MiB)fail('SHORTFORM_TOO_LARGE',413);
     const encoding=source.kind==='image'?imageKind(decoded.bytes):videoDemuxer(decoded.bytes,decoded.mime);
-    return {kind:source.kind,start:source.start,duration:source.duration,frames,...decoded,encoding};
+    return {kind:source.kind,start:source.start,duration:source.duration,...decoded,encoding};
   });
-  if(totalDuration>60||totalFrames>FPS*60)invalid();
+  if(totalDuration>60+1e-8)invalid();
+  const frameCounts=shortformFrameCounts(validatedSources.map(source=>source.duration));
+  const totalFrames=frameCounts.reduce((sum,frames)=>sum+frames,0);
+  if(totalFrames>FPS*60)invalid();
+  const sources=validatedSources.map((source,index)=>({...source,frames:frameCounts[index]}));
   let overlayBytes=0;
   const overlays=body.overlays.map(value=>{
     const {bytes}=dataBytes(value,new Set(['image/png']),MiB);

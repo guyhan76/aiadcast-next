@@ -1,3 +1,4 @@
+import {shortformFrameCounts,shortformFps} from './shortform-timing.ts';
 export type ShortformLayout = 'sequence' | 'poster';
 export type ShortformMotion = 'still' | 'zoom' | 'pan';
 export type ShortformSource = {
@@ -15,7 +16,8 @@ export function createShortformDraft():ShortformDraft {
   return {version:1,title:'',highlights:'',layout:'poster',motion:'zoom',sound:true,sources:[],cta:[]};
 }
 export function shortformDuration(draft:ShortformDraft) {
-  return Math.round(draft.sources.reduce((total,source)=>total+source.duration,0)*1000)/1000;
+  if(draft.sources.some(source=>!Number.isFinite(source.duration)||source.duration<0||source.duration>30))return NaN;
+  return shortformFrameCounts(draft.sources.map(source=>source.duration)).reduce((total,frames)=>total+frames,0)/shortformFps;
 }
 export function normalizeShortformUrl(value:string):string|undefined {
   const text=value.trim();
@@ -46,7 +48,7 @@ export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(draft.sources.some(s=>!Number.isFinite(s.duration)||s.duration<1||s.duration>30||!Number.isFinite(s.start)||s.start<0))return '장면 길이는 1~30초, 시작 시간은 0초 이상으로 입력해 주세요.';
   if(draft.sources.some(s=>s.kind==='video'&&(!Number.isFinite(s.mediaDuration)||s.mediaDuration!>=60||s.mediaDuration!<1||s.start+s.duration>s.mediaDuration!+.05)))return '1초 이상, 1분 미만 영상에서 재생할 구간을 선택해 주세요.';
   if(draft.sources.some(s=>s.kind==='image'&&s.start!==0))return '사진의 시작 시간은 0초로 설정해 주세요.';
-  if(shortformDuration(draft)>60)return '완성 영상은 60초 이내로 구성해 주세요.';
+  if(draft.sources.reduce((total,source)=>total+source.duration,0)>60+1e-8)return '완성 영상은 60초 이내로 구성해 주세요.';
   if(draft.sources.some(s=>!(s.file instanceof Blob)||s.file.size===0||s.file.size>shortformLimits.fileBytes))return '자료 한 개의 용량은 20MB 이하여야 해요.';
   if(draft.sources.reduce((total,s)=>total+s.file.size,0)>shortformLimits.totalBytes)return '첨부 자료의 전체 용량은 40MB 이하여야 해요.';
   if(draft.cta.length>2)return '연결 버튼은 최대 두 개까지 넣을 수 있어요.';

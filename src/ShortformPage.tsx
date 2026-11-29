@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ShortformStudio} from './ShortformStudio';
-import {createShortformDraft,type ShortformDraft} from './shortform';
+import {createShortformDraft,shortformLimits,type ShortformDraft} from './shortform';
 import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
 import {readShortformSource} from './shortform-media';
 import {shortformError} from './shortform-render';
@@ -23,11 +23,12 @@ export function ShortformPage({onAi,imported,onImported}:{onAi:(draft:ShortformD
   },[draft,owner]);
   useEffect(()=>{
     if(!draft||!imported||importing.current===imported)return;
+    if(draft.sources.length>=shortformLimits.sources){setError(t('자료가 8개예요. 한 개를 삭제한 뒤 만든 영상을 첨부해 주세요.','Eight assets are already attached. Remove one and attach the generated video.'));onImported();return;}
+    if(draft.sources.reduce((total,source)=>total+source.file.size,0)+imported.size>shortformLimits.totalBytes){setError(t('영상 추가 후 자료가 40MB를 넘어요. 기존 자료를 줄인 뒤 다시 가져와 주세요.','Adding this video would exceed 40MB. Remove some assets before importing it again.'));onImported();return;}
     importing.current=imported;const controller=new AbortController();
     void readShortformSource(imported,controller.signal).then(source=>{
       if(controller.signal.aborted||storageNamespace()!==owner)return;
-      setDraft(current=>current?{...current,sources:current.sources.length<8?[...current.sources,source]:current.sources}:current);
-      if(draft.sources.length>=8)setError(t('자료가 8개예요. 한 개를 삭제한 뒤 만든 영상을 첨부해 주세요.','Eight assets are already attached. Remove one and attach the generated video.'));
+      setDraft(current=>current?{...current,sources:[...current.sources,source]}:current);
       onImported();
     }).catch(error=>{if(!controller.signal.aborted){setError(shortformError(error));onImported();}});
     return()=>{controller.abort();importing.current=undefined;};

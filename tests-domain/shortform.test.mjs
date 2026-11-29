@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {IDBFactory} from 'fake-indexeddb';
 import ts from 'typescript-compiler';
 import {createShortformDraft,normalizeShortformUrl,shortformIssue,shortformDuration,shortformSceneHighlights,shortformPublishingText} from '../src/shortform.ts';
+import {shortformFrameCounts} from '../src/shortform-timing.ts';
 
 const source=(kind='image',overrides={})=>({id:'asset-1',name:kind+'.png',kind,file:new File(['local media'],'photo.png',{type:'image/png'}),width:320,height:240,start:0,duration:4,...(kind==='video'?{mediaDuration:59.9}:{}),...overrides});
 const draft=()=>({...createShortformDraft(),title:'피부 상담 안내',highlights:'제공받은 안내 문구\n진료 일정 확인',sources:[source()]});
@@ -24,6 +25,16 @@ test('keeps complete approved copy when there are fewer scenes than key messages
   assert.deepEqual([...new Set(longer.sources.map((_,index)=>shortformSceneHighlights(longer,index)))],value.highlights.split('\n'));
   assert.equal(shortformSceneHighlights({...longer,layout:'poster'},5),value.highlights);
 });
+
+test('eight fractional scenes use one total frame budget at the 60-second boundary',()=>{
+  const durations=[7.4,7.4,7.4,7.4,7.4,7.4,7.4,8.2],frames=shortformFrameCounts(durations);
+  assert.equal(frames.reduce((sum,value)=>sum+value,0),1440);
+  assert.ok(frames.every((count,index)=>Math.abs(count-durations[index]*24)<1));
+  const value={...draft(),sources:durations.map((duration,index)=>source('image',{id:'asset-'+index,duration}))};
+  assert.equal(shortformIssue(value),undefined);assert.equal(shortformDuration(value),60);
+  const decimals={...value,sources:[1.8,1.8,1.8,1.8,1.8,1.8,21.6,27.6].map((duration,index)=>source('image',{id:'decimal-'+index,duration}))};
+  assert.equal(shortformIssue(decimals),undefined);assert.equal(shortformDuration(decimals),60);
+});
 test('CTA URLs permit only complete HTTP(S) destinations without credentials or control characters',()=>{
   assert.equal(normalizeShortformUrl('https://shop.example/product?id=2'), 'https://shop.example/product?id=2');
   assert.equal(normalizeShortformUrl('http://example.com'), 'http://example.com/');
@@ -31,6 +42,20 @@ test('CTA URLs permit only complete HTTP(S) destinations without credentials or 
   assert.match(shortformIssue({...draft(),cta:[{label:'상담 예약',url:'javascript:alert(1)'}]}),/홈페이지 주소/);
   assert.equal(shortformIssue({...draft(),cta:[{label:'상담 예약',url:'https://example.com/book'}]}),undefined);
   assert.match(shortformPublishingText({...draft(),cta:[{label:'상담 예약',url:'https://example.com/book'}]}),/MP4 안의 버튼 그림에는 클릭 기능이 없습니다/);
+});
+
+test('font preparation loads the approved Korean copy and remains cancellable before export', {timeout:1000},async()=>{
+  let source=await readFile(new URL('../src/shortform-canvas.ts',import.meta.url),'utf8');
+  source=source.replace("from './shortform'",'from '+JSON.stringify(new URL('../src/shortform.ts',import.meta.url).href));
+  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+  const {shortformFonts}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const previous=globalThis.document,requests=[];
+  globalThis.document={fonts:{load:(font,copy)=>{requests.push({font,copy});return new Promise(()=>{});},ready:Promise.resolve()}};
+  try {
+    const controller=new AbortController(),pending=shortformFonts(draft(),controller.signal);controller.abort();
+    await assert.rejects(pending,error=>error.name==='AbortError');
+    assert.equal(requests.length,3);assert.ok(requests.every(request=>request.copy.includes('피부 상담 안내')&&request.copy.includes('제공받은 안내 문구')));
+  } finally {globalThis.document=previous;}
 });
 
 globalThis.indexedDB=new IDBFactory();globalThis.window=new EventTarget();globalThis.shortformOwner='owner-a';

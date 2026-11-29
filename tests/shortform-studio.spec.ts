@@ -151,12 +151,15 @@ for(const layout of ['sequence','poster'] as const)test(`photos and moving clips
   expect(Math.abs(Number(metadata.format.duration)-3)).toBeLessThan(.15);
   await ffmpeg(['-i',exported,'-f','null','-']);
   const photoFrame=await frameAt(exported,.5),firstMoving=await frameAt(exported,1.25),laterMoving=await frameAt(exported,2.5);
-  const product=await sharp(photoFrame).extract({left:120,top:360,width:480,height:300}).stats();
+  // stats() reads input pixels; materialize the crop before measuring its channels.
+  const productCrop=await sharp(photoFrame).extract({left:120,top:360,width:480,height:300}).toBuffer();
+  const product=await sharp(productCrop).stats();
   expect(product.channels[0].mean).toBeGreaterThan(170);expect(product.channels[1].mean).toBeLessThan(80);expect(product.channels[2].mean).toBeLessThan(80);
   expect(meanDifference(await mediaPixels(photoFrame),await mediaPixels(firstMoving))).toBeGreaterThan(20);
   // Compare only the media area: animated titles or timers cannot masquerade as a moving source clip.
   expect(meanDifference(await mediaPixels(firstMoving),await mediaPixels(laterMoving))).toBeGreaterThan(3);
-  const cta=await sharp(laterMoving).extract({left:layout==='poster'?400:60,top:1100,width:80,height:30}).stats();
+  const ctaCrop=await sharp(laterMoving).extract({left:layout==='poster'?400:60,top:1100,width:80,height:30}).toBuffer();
+  const cta=await sharp(ctaCrop).stats();
   expect(cta.channels.slice(0,3).every(channel=>channel.mean<70)).toBe(true);
   await testInfo.attach('media-inspection',{contentType:'application/json',body:Buffer.from(JSON.stringify({video,duration:metadata.format.duration},null,2))});
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('수정한 제목');

@@ -55,7 +55,7 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
   signal.addEventListener('abort',abort,{once:true});window.addEventListener('aiadcast-session-change',sessionChanged);
   const timeout=setTimeout(()=>controller.abort(Error('SHORTFORM_TIMEOUT')),240000);
   try {
-    onState?.('prepare');await shortformFonts(draft);controller.signal.throwIfAborted();
+    onState?.('prepare');await shortformFonts(draft,controller.signal);controller.signal.throwIfAborted();
     const sources=[];
     for(const source of draft.sources){
       sources.push({kind:source.kind,dataUrl:await dataUrl(source.file,controller.signal),start:source.start,duration:source.duration});

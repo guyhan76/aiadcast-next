@@ -1,11 +1,17 @@
 import {normalizeShortformUrl,shortformMediaRect,shortformSceneHighlights,shortformSize,type ShortformDraft} from './shortform';
 
-export async function shortformFonts(draft:ShortformDraft) {
+export async function shortformFonts(draft:ShortformDraft,signal?:AbortSignal) {
+  signal?.throwIfAborted();
   // Load the actual Korean unicode subsets before measuring or baking copy.
   // FontFaceSet.load without the text argument would load only the space glyph.
   const copy=[draft.title,draft.highlights,...draft.cta.map(cta=>cta.label),'사진 · 영상'].join(' ');
-  await Promise.all([500,600,700].map(weight=>document.fonts.load(weight+' 36px "Noto Sans KR Variable"',copy)));
-  await document.fonts.ready;
+  const ready=Promise.all([500,600,700].map(weight=>document.fonts.load(weight+' 36px "Noto Sans KR Variable"',copy))).then(()=>document.fonts.ready);
+  await new Promise<void>((resolve,reject)=>{
+    const cleanup=()=>signal?.removeEventListener('abort',abort);
+    const abort=()=>{cleanup();reject(signal?.reason??new DOMException('Cancelled','AbortError'));};
+    signal?.addEventListener('abort',abort,{once:true});
+    ready.then(()=>{cleanup();if(signal?.aborted)abort();else resolve();},error=>{cleanup();reject(error);});
+  });
 }
 function wrap(ctx:CanvasRenderingContext2D,text:string,width:number) {
   const lines:string[]=[];
