@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {validLandmarks,projectedArrow,safeLandmarkPlan} from '../src/dimension-landmarks.mjs';
-import {normalizeLandmarkRequest,landmarkPayload,validLandmarkProposal} from '../server/dimension-landmark-assistant.mjs';
+import {normalizeLandmarkRequest,landmarkPayload,validLandmarkProposal,normalizeLandmarkProposal} from '../server/dimension-landmark-assistant.mjs';
 const axes=['width','depth','height'];
 // Manually selected illustrative pixel landmarks from the supplied MiniPC screenshot.
 // This is a coordinate regression fixture, not an AI prediction or physical measurement.
@@ -54,4 +54,15 @@ test('AI request permits only bounded JPEG previews and no arbitrary credentials
  assert.equal(validLandmarkProposal(screenshot,request),true);
  assert.throws(()=>normalizeLandmarkRequest({...body,image:'https://private.example/image'}),/INVALID_ASSISTANT_REQUEST/);
  assert.throws(()=>normalizeLandmarkRequest({...body,specType:'unknown'}),/INVALID_ASSISTANT_REQUEST/);
+});
+
+test('integer wire coordinates are normalized without changing any named axis endpoints',()=>{
+ const body={specType:'rectangular',productName:'MiniPC',layout:'main',image:'data:image/jpeg;base64,/9j/AAAA',references:[]};
+ const point=p=>p.map(v=>Math.round(v*1000));
+ const wire={located:true,clean:true,outline1000:screenshot.outline.map(point).reverse(),edges1000:screenshot.edges.map(e=>({...e,start:point(e.start),end:point(e.end)})),protected1000:[[10,10,200,100]],inset1000:null};
+ const result=normalizeLandmarkProposal(wire,body);assert.ok(result);
+ assert.deepEqual(result.edges,wire.edges1000.map(e=>({...e,start:e.start.map(v=>v/1000),end:e.end.map(v=>v/1000)})));
+ assert.deepEqual(result.protectedText,[[.01,.01,.19,.09]]);
+ assert.equal(landmarkPayload(body).response_format.json_schema.schema.properties.edges1000.items.properties.start.items.type,'integer');
+ assert.equal(normalizeLandmarkProposal({...wire,edges1000:[...wire.edges1000.slice(0,2),{...wire.edges1000[2],start:[1001,1]}]},body),null);
 });
