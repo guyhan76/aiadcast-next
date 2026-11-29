@@ -12,6 +12,9 @@ on:
       - "src/ad-batch.css"
       - "src/StudioApp.tsx"
       - "src/creation-home.css"
+      - "src/feed-motion-*"
+      - "server/feed-motion-*"
+      - "server/text-assistant.mjs"
       - "server/shortform-*"
       - "server/beta-server.mjs"
       - "server/generation-server.mjs"
@@ -23,6 +26,7 @@ on:
       - "tests/*carousel*.spec.ts"
       - "tests/fixtures/shortform-studio.*"
       - "tests/fixtures/*carousel*"
+      - "tests-domain/feed-motion*.test.mjs"
       - "tests-domain/shortform*.test.mjs"
       - "tests-domain/mixed-carousel*.test.mjs"
       - ".github/workflows/shortform-studio.yml"
@@ -45,7 +49,7 @@ jobs:
           sudo apt-get install -y ffmpeg
       - run: npm run check:cloud
       - name: Verify shortform validation and actual FFmpeg rendering
-        run: node --experimental-strip-types --test tests-domain/shortform*.test.mjs tests-domain/mixed-carousel*.test.mjs
+        run: node --experimental-strip-types --test tests-domain/shortform*.test.mjs tests-domain/mixed-carousel*.test.mjs tests-domain/feed-motion*.test.mjs
       - run: npm run build
       - run: node native/prepare-android.mjs
       - run: npx playwright install --with-deps chromium
