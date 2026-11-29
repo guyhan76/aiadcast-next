@@ -14,7 +14,7 @@ export function ManualDimensionPanel({project,change}:{project:Project;change:(f
  const draft=stored?.snapshot===key?stored:freshManualPlacement(project);
  const coordinate=project.dimensionAnnotation?.coordinate===true;
  const [selection,setSelection]=useState<Selection>({axis:axes[0]??'width',end:'start'}),[cursor,setCursor]=useState<ManualPoint>([.5,.5]),[cropStart,setCropStart]=useState<ManualPoint|null>(null),[message,setMessage]=useState(''),[expanded,setExpanded]=useState(false),[analyzing,setAnalyzing]=useState(false);
- const analysis=useRef<AbortController|undefined>(undefined),attempted=useRef(''),latest=useRef(project);latest.current=project;
+ const analysis=useRef<AbortController|undefined>(undefined),latest=useRef(project);latest.current=project;
  async function autoPlace(){
   if(analysis.current||!latest.current.generated)return;const p=latest.current,snapshot=manualSnapshot(p),controller=new AbortController();analysis.current=controller;setAnalyzing(true);setExpanded(true);setMessage('');
   try{const placement=await analyzeDimensionPlacement(p,controller.signal);if(controller.signal.aborted||manualSnapshot(latest.current)!==snapshot)return;
@@ -23,7 +23,7 @@ export function ManualDimensionPanel({project,change}:{project:Project;change:(f
   finally{if(analysis.current===controller){analysis.current=undefined;setAnalyzing(false);}}
  }
  useEffect(()=>{setSelection({axis:axes[0]??'width',end:'start'});setCropStart(null);setMessage('');setAnalyzing(false);setExpanded(!draft.confirmed);},[key]);
- useEffect(()=>{if(coordinate||!project.generated||attempted.current===key||stored?.snapshot===key&&Object.keys(stored.axes).length)return;const timer=setTimeout(()=>{attempted.current=key;void autoPlace();},0);return()=>{clearTimeout(timer);analysis.current?.abort();analysis.current=undefined;};},[key,coordinate]);
+ useEffect(()=>()=>{analysis.current?.abort();analysis.current=undefined;},[key]);
  function update(fn:(m:ManualDimensionPlacement)=>ManualDimensionPlacement){if(analysis.current){analysis.current.abort();analysis.current=undefined;setAnalyzing(false);}setExpanded(true);change(p=>manualSnapshot(p)!==key?p:{...p,dimensionAnnotation:{...p.dimensionAnnotation!,manual:{...fn(p.dimensionAnnotation?.manual?.snapshot===key?p.dimensionAnnotation.manual:freshManualPlacement(p)),snapshot:key,confirmed:false}}});setMessage('');}
  const name=(axis:ManualAxis)=>axisLabel(axis,language,project.productProfile);
  const endpoint=(end:'start'|'end')=>end==='start'?t('시작점','start'):t('끝점','end');
