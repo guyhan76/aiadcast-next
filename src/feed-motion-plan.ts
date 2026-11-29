@@ -25,7 +25,7 @@ export function validFeedMotionPlan(value:unknown,sources:readonly FeedMotionSou
   return seconds<=60+1e-8&&seenPoints.size===pointCount;
 }
 export function feedMotionKey(draft:ShortformDraft){
-  return JSON.stringify([draft.feedKind,draft.title,draft.highlights,draft.feedRequest,draft.logo?.id,draft.cta.map(c=>c.label),draft.feedCtaStyle,draft.sources.map(s=>[s.id,s.kind,s.width,s.height,s.mediaDuration])]);
+  return JSON.stringify([draft.feedKind,draft.title,draft.highlights,draft.feedRequest,draft.logo?.id,draft.sources.map(s=>[s.id,s.kind,s.width,s.height,s.mediaDuration])]);
 }
 export function currentFeedMotionPlan(draft:ShortformDraft){
   const saved=draft.feedPlan;
@@ -39,6 +39,6 @@ export function localFeedMotionPlan(draft:ShortformDraft):FeedMotionPlan{
 export function feedRenderDraft(draft:ShortformDraft):ShortformDraft{
   if(!draft.feedKind)return draft;
   const saved=currentFeedMotionPlan(draft),plan=saved?.plan??localFeedMotionPlan(draft),points=feedPoints(draft.highlights);
-  if(!validFeedMotionPlan(plan,draft.sources,points.length))return {...draft,cta:draft.feedCtaStyle==='graphic'?draft.cta:[]};
-  return {...draft,layout:plan.layout,motion:'still',cta:draft.feedCtaStyle==='graphic'?draft.cta:[],sources:plan.scenes.map(scene=>({...draft.sources[scene.sourceIndex],start:0,duration:scene.seconds,motion:scene.motion})),feedSceneHighlights:plan.scenes.map(scene=>scene.points.map(index=>points[index]).join('\n'))};
+  if(!validFeedMotionPlan(plan,draft.sources,points.length))return {...draft,cta:[]};
+  return {...draft,layout:plan.layout,motion:'still',cta:[],sources:plan.scenes.map(scene=>({...draft.sources[scene.sourceIndex],start:0,duration:scene.seconds,motion:scene.motion})),feedSceneHighlights:plan.scenes.map(scene=>scene.points.map(index=>points[index]).join('\n'))};
 }
