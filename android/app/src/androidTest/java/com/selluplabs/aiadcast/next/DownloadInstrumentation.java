@@ -80,6 +80,7 @@ public final class DownloadInstrumentation extends Instrumentation {
             result.putString("share", "single JPEG and 12 mixed originals reopened from chooser");
             verifyPrecisionPicker(activity);
             result.putString("picker", "photos and JSON in one document picker");
+            waitForIdleSync();
             verifyMixedMediaPicker(activity);
             result.putString("mixed_picker", "multiple photo and video URIs delivered to WebView");
             runOnMainSync(activity::finish);
