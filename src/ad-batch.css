@@ -67,3 +67,5 @@
 .carousel-options { margin-top:18px; }
 .carousel-options summary { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;cursor:pointer;font-weight:600; }
 @media (max-width:400px) { .batch-confirm.carousel-confirm { padding:18px 14px; } .carousel-editor section { padding:12px; } }
+
+.batch-results .gallery-actions button.primary-action{background:#171717;color:#fff;min-height:48px;flex:1;}
