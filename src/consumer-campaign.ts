@@ -21,7 +21,7 @@ export function automaticDimensionDraft(project:Project):Project{
 export function prepareCampaign(project:Project):Project{
  // Convert only the explicitly submitted new request, never the restored draft/result.
  const annotation=project.dimensionAnnotation;
- project=withoutDimensionReshape(project.generation.mode==='creative'?{...project,dimensionAnnotation:{method:'manual',mode:annotation?.mode??'none',snapshot:''},dimensions:{...project.dimensions,visible:!!annotation&&annotation.mode!=='none',lines:!!annotation&&annotation.mode!=='none'}}:project);
+ project=withoutDimensionReshape(project.generation.mode==='creative'?{...project,dimensionAnnotation:{method:'manual',mode:annotation?.mode??'none',snapshot:'',...(annotation&&annotation.mode!=='none'?{coordinate:true as const}:{})},dimensions:{...project.dimensions,visible:!!annotation&&annotation.mode!=='none',lines:!!annotation&&annotation.mode!=='none'}}:project);
  return campaignContent(project);
 }
 function campaignContent(project:Project):Project{
@@ -36,5 +36,5 @@ export function creativeCampaignDraft(project:Project):Project{
  // Opening an editable draft is not submission: retain every dimension input
  // and display choice, but do not reuse placement evidence from the old result.
  const a=source.dimensionAnnotation;
- return campaignContent({...source,id:crypto.randomUUID(),dimensionAnnotation:a?{method:a.method,mode:a.mode,snapshot:''}:undefined,generation:{mode:'creative',brief:project.generation.brief,...(isTextExample(project)?{inputMode:'text-example',photoMode:project.generation.photoMode}:{})},background:{...background,image:null}});
+ return campaignContent({...source,id:crypto.randomUUID(),dimensionAnnotation:a?{method:a.mode==='none'?a.method:'manual',mode:a.mode,snapshot:'',...(a.mode!=='none'?{coordinate:true as const}:{})}:undefined,generation:{mode:'creative',brief:project.generation.brief,...(isTextExample(project)?{inputMode:'text-example',photoMode:project.generation.photoMode}:{})},background:{...background,image:null}});
 }
