@@ -25,6 +25,7 @@ export async function analyzeCoordinateResult({request,result,source,references=
  // successful dimension result and cannot be accepted without a valid review.
  const pending=(reason,manualAllowed=false,extra={})=>delivered({status:'review-required',reason,manualAllowed,...extra});
  const knownFailure=(error,reason,manualAllowed=false)=>{
+  console.info(JSON.stringify({event:'dimension_analysis_failure',phase:reason,providerStatus:Number.isInteger(error?.providerStatus)?error.providerStatus:null,code:error instanceof Failure&&/^[A-Z_]{1,70}$/.test(error.code??'')?error.code:'UNCLASSIFIED'}));
   if(error instanceof Failure&&!error.uncertain&&Number.isSafeInteger(error.knownCostMicros??0)&&(error.knownCostMicros??0)>=0){
    total+=error.knownCostMicros??0;return pending(reason,manualAllowed);
   }
