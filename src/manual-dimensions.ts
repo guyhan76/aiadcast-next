@@ -1,6 +1,7 @@
 import type {Project} from './model.ts';
 import {dimensionAxes} from './product.ts';
 import {dimensionLabel,dimensionUnit,validMillimeters} from './dimension-units.ts';
+import {preservesAxisSpan} from './dimension-axis-binding.mjs';
 import {projectedArrow,validLandmarks,safeLandmarkPlan,safeInset,type DimensionLandmarks} from './dimension-landmarks.mjs';
 import {completeAdPlacement} from './complete-ad.ts';
 export type ManualAxis='width'|'depth'|'height';
@@ -59,7 +60,7 @@ export function manualPlan(p:Project,placement:ManualDimensionPlacement){
   planned.push(edge);
  }
  const result={planned,fontSize,width:w,height:h,frame,...(inset?{inset,crop:m.crop!}:{})};
- if(m.landmarks){const actual={...m.landmarks,edges:required.map(axis=>({axis,start:m.axes[axis]!.start!,end:m.axes[axis]!.end!}))};if(!validLandmarks(actual,required)||!safeLandmarkPlan(actual,result))throw Error('MANUAL_LABEL_COLLISION');}
+ if(m.landmarks){const actual={...m.landmarks,edges:required.map(axis=>({axis,start:m.axes[axis]!.start!,end:m.axes[axis]!.end!}))};if(!validLandmarks(actual,required)||p.dimensionAnnotation?.coordinate&&actual.edges.some(edge=>!preservesAxisSpan(m.landmarks!.edges.find(e=>e.axis===edge.axis),edge))||!safeLandmarkPlan(actual,result))throw Error('MANUAL_LABEL_COLLISION');}
  return result;
 }
 export function manualIncomplete(p:Project):string|null{
