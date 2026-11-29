@@ -10,13 +10,14 @@ import {carouselCounts} from '../src/story-carousel.ts';
 // Run the real submission function with in-memory transport and persistence.
 // No request may reach storage or the server before plan/quote validation.
 let source=await readFile(new URL('../src/submit-ad-batch.ts',import.meta.url),'utf8');
-for(const name of ['generation','generation-input','generation-match','ai-dimension-display','story-carousel']){
+for(const name of ['generation','generation-input','generation-match','ai-dimension-display','story-carousel','ad-batch-receipt']){
   source=source.replace(`from './${name}'`,`from ${JSON.stringify(new URL(`../src/${name}.ts`,import.meta.url).href)}`);
 }
 source=source
   .replace("import {preflightProportions} from './proportion-browser';","const preflightProportions=async()=>null;")
-  .replace("import {apiRequest} from './generation-client';","const apiRequest=async(path,body)=>{globalThis.carouselSubmission.requests.push({path,body});return {id:body.batch.id};};")
+  .replace("import {apiRequest,ApiRequestFailure} from './generation-client';","class ApiRequestFailure extends Error { constructor(code,status){super(code);this.code=code;this.status=status;} }; const apiRequest=async(path,body)=>{globalThis.carouselSubmission.requests.push({path,body});return {id:body.batch.id};};")
   .replace("import {storageNamespace} from './beta-session';","const storageNamespace=()=>globalThis.carouselSubmission.owner;")
+  .replace("import {betaSession} from './beta-session';","const betaSession=()=>({token:globalThis.carouselSubmission.owner});")
   .replace("import {saveProject} from './storage';","const saveProject=async(project,owner)=>{globalThis.carouselSubmission.saved.push({project,owner});};");
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {submitAdBatch}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
