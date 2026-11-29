@@ -12,7 +12,7 @@ import {recoveryDiagnostic,type RecoveryDiagnostic} from './recovery-diagnostic'
 import {setUnacceptedPreview} from './PreviewLeaveGuard';
 import {dimensionInputHash,aiDimensionRequested,projectAiDimensionKey,parseAiDimensionDisplay,validAiDimensionReview,type AiDimensionReview} from './ai-dimension-display';
 import {isTextExample,generationInputs,generationSourceHash} from './generation-input';
-import {withCoordinatePlacement,coordinatePreview} from './coordinate-dimension-plan';
+import {withCoordinatePlacement,coordinatePreview,coordinateReview} from './coordinate-dimension-plan';
 import {ManualDimensionPanel} from './ManualDimensionPanel';
 import {manualIncomplete,manualRequested} from './manual-dimensions';
 import {annotationIncomplete,manualBaseExport} from './dimension-annotation';
@@ -218,7 +218,7 @@ export function GenerationPanel({project,change,simple=false,onEditInputs,onCrea
     if(planarReport){const raw=currentJob.planarOriginal;if(!project.generation.planarSourceHash||Math.abs(planarReport.expectedRatio-Number(project.dimensions.width)/Number(project.dimensions.depth))>1e-9||planarReport.variantLabel!==(project.generation.dimensionVariant??'')||planarReport.outputRatio!==null&&Math.abs(asset.width/asset.height-planarReport.outputRatio)>1e-9||!raw||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw.dataUrl)||raw.dataUrl.length>14000000||raw.sha256!==planarReport.originalHash)throw Error('INVALID_ARTIFACT');const response=await fetch(raw.dataUrl);planarOriginal=await imageFile(new File([await response.blob()],'generated-before-adjustment.png',{type:'image/png'}));if(planarOriginal.sha256!==raw.sha256||planarOriginal.width!==raw.width||planarOriginal.height!==raw.height)throw Error('INVALID_ARTIFACT');}
 
     const base=projectWithGenerated(project,{...(dimensionDisplay?{dimensionDisplay}:{}),...(currentJob.dimensionReview?{dimensionReview:currentJob.dimensionReview}:{}),...(currentJob.inputMode?{inputMode:currentJob.inputMode}:{}),downloadExpiresAt:currentJob.downloadExpiresAt,jobId:currentJob.id,mode:currentJob.mode,sourceHash:currentJob.sourceHash,asset,...(dimensionPlan?{dimensionPlan}:{}),...(planarReport?{planarReport,planarOriginal}:{}),role:currentJob.artifact!.role,model:currentJob.model,createdAt:currentJob.createdAt,specificationKey:pending.current!.key,...(marketingPlan?{marketingPlan}:{}),...(currentJob.composition?{composition:currentJob.composition}:{}),...(currentJob.compositionKey?{compositionKey:currentJob.compositionKey}:{})});
-    const composed=withCoordinatePlacement(base,currentJob.dimensionLandmarks),view=coordinatePreview(composed);
+    const composed=withCoordinatePlacement(base,currentJob.dimensionLandmarks,currentJob.coordinateReview),view=coordinatePreview(composed);
      const canvas=document.createElement('canvas'),errors=await render(canvas,view,undefined,manualBaseExport(view));
     if(cancelled||latest.current!==project)return;
     const ready={source:project,composed,dataUrl:canvas.toDataURL('image/png'),errors,jobId:currentJob.id};previewRef.current=ready;setPreview(ready);
@@ -312,10 +312,12 @@ export function GenerationPanel({project,change,simple=false,onEditInputs,onCrea
    // Clicking Accept confirms the fully rendered, hash-verified ad.
    const reviewedAd=previewRef.current,record=pending.current;if(!reviewedAd||reviewedAd.source!==latest.current||reviewedAd.errors.length||!record||record.key!==generatedCompatibilityKey(latest.current))throw Error('STALE_PROJECT');
    const dimensionReview:AiDimensionReview|undefined=job.dimensionDisplay?{inputHash:job.dimensionDisplay.inputHash,artifactHash:job.artifactId!,values:true,axes:true,complete:true}:undefined;
-   const result=job.state==='accepted'?await apiRequest<JobResponse>(`/api/generations/${encodeURIComponent(job.id)}`):await apiRequest<JobResponse>(`/api/generations/${job.id}/accept`,{artifactId:job.artifactId,...(dimensionReview?{dimensionReview}:{})});
+   const coordinate=coordinateReview(reviewedAd.composed);
+    const result=job.state==='accepted'?await apiRequest<JobResponse>(`/api/generations/${encodeURIComponent(job.id)}`):await apiRequest<JobResponse>(`/api/generations/${job.id}/accept`,{artifactId:job.artifactId,...(coordinate||dimensionReview?{dimensionReview:coordinate??dimensionReview}:{})});
    if(!alive.current)return;
    if(reviewedAd.source!==latest.current||record.key!==generatedCompatibilityKey(latest.current))throw Error('STALE_PROJECT');
-   if(dimensionReview&&!validAiDimensionReview(result.job.dimensionReview,job.dimensionDisplay!,job.artifactId!))throw Error('INVALID_ARTIFACT');
+   if(coordinate&&result.job.coordinateReview?.artifactHash!==job.artifactId)throw Error('INVALID_ARTIFACT');
+    if(dimensionReview&&!validAiDimensionReview(result.job.dimensionReview,job.dimensionDisplay!,job.artifactId!))throw Error('INVALID_ARTIFACT');
    const reviewedComposed=dimensionReview?{...reviewedAd.composed,generated:{...reviewedAd.composed.generated!,dimensionReview}}:reviewedAd.composed;
    const composed={...reviewedComposed,generated:{...reviewedComposed.generated!,acceptedAt:new Date().toISOString()}};
    // Keep the confirmed result durable before it can outlive the pending request.
