@@ -351,6 +351,6 @@ test('a saved AI-video return target from another owner cannot change the curren
   await carouselFixture(page);
   await page.addInitScript(()=>sessionStorage.setItem('aiadcast.carousel-video-return',JSON.stringify({owner:'another-account',cardId:'foreign-card'})));
   await page.goto('/#video');
-  await expect(page.getByRole('link',{name:'숏폼 구성으로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
+  await expect(page.getByRole('link',{name:'릴스·숏츠로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
   await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveCount(0);
 });
