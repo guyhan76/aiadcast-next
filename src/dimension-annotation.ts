@@ -5,7 +5,7 @@ export type AnnotationPoint=[number,number];
 export type AnnotationBox=[number,number,number,number];
 export type AnnotationAxis='width'|'depth'|'height';
 export type AnnotationProposal={located:boolean;product:AnnotationBox;axes:Record<AnnotationAxis,[AnnotationPoint,AnnotationPoint]>;protectedText:AnnotationBox[];existingAnnotations:AnnotationBox[];inset:AnnotationBox};
-export type DimensionAnnotation={mode:'none'|'main'|'inset';method?:'ai'|'verified'|'manual';manual?:ManualDimensionPlacement;snapshot:string;proposal?:AnnotationProposal;adjusted?:boolean;analysisAttempted?:boolean};
+export type DimensionAnnotation={mode:'none'|'main'|'inset';method?:'ai'|'verified'|'manual';coordinate?:true;manual?:ManualDimensionPlacement;snapshot:string;proposal?:AnnotationProposal;adjusted?:boolean;analysisAttempted?:boolean};
 export function annotationIncomplete(p:Project):string|null{
  const a=p.dimensionAnnotation;if(!a||a.mode==='none')return null;
  if(a.method==='manual')return manualIncomplete(p);
@@ -22,11 +22,12 @@ export function parseAnnotation(raw:unknown):DimensionAnnotation|undefined{
  const r=raw as DimensionAnnotation;
  if(!r||!['none','main','inset'].includes(r.mode)||typeof r.snapshot!=='string'||r.snapshot.length>500||r.adjusted!==undefined&&typeof r.adjusted!=='boolean')throw Error('규격 표시 정보를 확인해주세요.');
  if(r.method!==undefined&&!['ai','verified','manual'].includes(r.method)||r.method==='ai'&&(r.proposal||r.analysisAttempted))throw Error('INVALID_AI_DIMENSION_DISPLAY');
+ if(r.coordinate!==undefined&&(r.coordinate!==true||r.method!=='manual'||r.mode==='none'))throw Error('INVALID_MANUAL_DIMENSIONS');
  if(r.analysisAttempted!==undefined&&typeof r.analysisAttempted!=='boolean')throw Error('INVALID_ANALYSIS_ATTEMPT');
  if(r.method==='manual'&&(r.proposal||r.analysisAttempted)||r.method!=='manual'&&r.manual)throw Error('INVALID_MANUAL_DIMENSIONS');
  const manual=r.manual?parseManualPlacement(r.manual):undefined;
  if(r.proposal)validateAnnotationProposal(r.proposal);
- return {mode:r.mode,snapshot:r.snapshot,...(manual?{manual}:{}),...(r.method?{method:r.method}:{}),...(r.proposal?{proposal:structuredClone(r.proposal)}:{}),...(r.adjusted?{adjusted:true}:{}),...(r.analysisAttempted?{analysisAttempted:true}:{})};
+ return {mode:r.mode,snapshot:r.snapshot,...(r.coordinate?{coordinate:true as const}:{}),...(manual?{manual}:{}),...(r.method?{method:r.method}:{}),...(r.proposal?{proposal:structuredClone(r.proposal)}:{}),...(r.adjusted?{adjusted:true}:{}),...(r.analysisAttempted?{analysisAttempted:true}:{})};
 }
 const point=(p:unknown):p is AnnotationPoint=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1);
 const box=(b:unknown):b is AnnotationBox=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]>=0&&b[1]>=0&&b[2]>0&&b[3]>0&&b[0]+b[2]<=1&&b[1]+b[3]<=1;

@@ -4,7 +4,7 @@ import {generationInputs} from './generation-input';
 import {generationMatchKey} from './generation-match';
 import {dimensionInputHash} from './ai-dimension-display';
 import {preflightProportions} from './proportion-browser';
-import {apiRequest,ApiRequestFailure} from './generation-client';
+import {apiRequest,ApiRequestFailure,type ApiStatus} from './generation-client';
 import {recoverAdBatchReceipt} from './ad-batch-receipt';
 import {betaSession} from './beta-session';
 import {storageNamespace} from './beta-session';
@@ -23,6 +23,7 @@ export async function submitAdBatch(project:Project,price:BatchPrice,owner:strin
    (project.requestedImageCount??carouselCount)!==price.count||
    !validStoryPlan(project.storyPlan,price.count)))throw Error('INVALID_STORY_PLAN');
  const request=buildNewGenerationRequest(project);
+ if(request.output.manualDimensionBase){const status=await apiRequest<ApiStatus>('/api/status');check();if(status.generation.manualDimensionOverlay!==true||request.output.coordinateDimensionLayout&&status.generation.coordinateDimensionOverlay!==true)throw Error('INVALID_MANUAL_DIMENSIONS');}
  if((await preflightProportions(project))?.status==='mismatch')throw Error('PROPORTION_MISMATCH');
  const id='ads-'+await dimensionInputHash(JSON.stringify([owner,project.id,price.count,generationMatchKey(request),...(project.storyCarousel?[project.storyPlan]:[])]));
  const batch:AdBatch={id,count:price.count};
