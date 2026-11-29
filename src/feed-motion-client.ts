@@ -45,7 +45,7 @@ export async function requestFeedMotionPlan(draft:ShortformDraft,language:'ko'|'
       sources.push({kind:source.kind,width:source.width,height:source.height,...(source.kind==='video'?{mediaDuration:source.mediaDuration}:{}),previews});
     }finally{scene.dispose();}
   }
-  const body={kind:'feed-motion-plan',targetLocale:language,feedKind:draft.feedKind??'product',title:draft.title.trim(),points:feedPoints(draft.highlights),request:draft.feedRequest?.trim()??'',hasLogo:!!draft.logo,buttonLabels:draft.cta.filter(c=>c.label.trim()).map(c=>c.label.trim()),sources};
+  const body={kind:'feed-motion-plan',targetLocale:language,feedKind:draft.feedKind??'product',title:draft.title.trim(),points:feedPoints(draft.highlights),request:draft.feedRequest?.trim()??'',hasLogo:!!draft.logo,sources};
   // Stable content-based request ID: a lost response never auto-dispatches a second paid request.
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(body)));
   const requestId='motion-'+Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
