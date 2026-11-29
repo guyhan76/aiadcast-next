@@ -70,11 +70,9 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const examples=campaignFieldExamples[language][service?'service':'product'];
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const carousel=!!project.storyCarousel&&!project.dimensionControl&&!offlineDemo();
- const carouselExamples=project.productProfile.category==='hospital'
-  ? [t('예: OO성형외과의 리프팅 진료를 소개해주세요.','For example: Introduce the lifting consultations at OO Clinic.'),t('예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.','For example: Highlight the supplied staff introduction and actual before-and-after photos.'),t('예: 마지막에 홈페이지 상담 예약을 안내해주세요.','For example: Finish by inviting viewers to book a consultation on the website.')]
-  : service
-   ? [t('예: 우리 서비스의 특징과 이용 방법을 소개해주세요.','For example: Introduce our service and how customers can use it.'),t('예: 첨부한 현장 사진과 서비스의 장점을 강조해주세요.','For example: Highlight the supplied location photos and service benefits.'),t('예: 마지막에 홈페이지에서 상담을 신청하도록 안내해주세요.','For example: Finish by inviting viewers to enquire on the website.')]
-   : [t('예: 이 향수를 겨울 선물로 소개해주세요.','For example: Introduce this perfume as a winter gift.'),t('예: 첨부한 상품의 디자인과 선물 포장을 강조해주세요.','For example: Highlight the supplied product design and gift packaging.'),t('예: 마지막에 홈페이지에서 상품을 보도록 안내해주세요.','For example: Finish by inviting viewers to explore the product on the website.')];
+ const carouselExamples=service
+  ? [t('예: OO성형외과의 리프팅 진료를 소개해주세요.','For example: Introduce the lifting consultations at OO Plastic Surgery Clinic.'),t('예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.','For example: Highlight the supplied staff introduction and actual before-and-after photos.'),t('예: 마지막에 홈페이지 상담 예약을 안내해주세요.','For example: Finish by inviting viewers to book a consultation on the website.')]
+  : [t('예: OO화장품의 수분크림을 소개해주세요.','For example: Introduce the moisturizing cream from OO Cosmetics.'),t('예: 첨부한 제품의 디자인과 크림 제형을 강조해주세요.','For example: Highlight the supplied product design and cream texture.'),t('예: 마지막에 홈페이지에서 제품을 구매하도록 안내해주세요.','For example: Finish by inviting viewers to buy the product on the website.')];
  const selectedCount=carousel?(isCarouselCount(project.requestedImageCount)?project.requestedImageCount:carouselCount):(project.requestedImageCount??1);
  const previewPrice=(()=>{try{return creditStatus?batchPrice(creditStatus.wallet,selectedCount):undefined;}catch{return undefined;}})();
  const copyMode=carousel?'ai':settings.copyMode??'ai';
