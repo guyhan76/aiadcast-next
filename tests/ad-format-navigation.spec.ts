@@ -25,10 +25,10 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await page.getByRole('button',{name:'장면 전환형 숏폼',exact:true}).click();
   await expect(page.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.goto('/#feed-motion');
-  await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
+  await expect(page.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('cosmetic.png');
   await page.reload();
-  await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
+  await expect(page.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
   await page.goto('/#shortform');
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('릴스 전용 구성');
