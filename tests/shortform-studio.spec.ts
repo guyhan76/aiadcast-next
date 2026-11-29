@@ -73,7 +73,7 @@ async function fixture(page:Page,url='/tests/fixtures/shortform-studio.html?lang
     try{await route.fulfill({response});}finally{await response.dispose();}
   });
   await page.goto(url);
-  await expect(page.getByRole('heading',{name:'숏폼 영상 만들기',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'릴스·숏츠 광고 만들기',exact:true})).toBeVisible();
   return {paidRequests};
 }
 
@@ -82,7 +82,7 @@ async function prepareMixed(page:Page,layout:'sequence'|'poster'='sequence'){
   await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('오늘의 특별한 한 잔');
   await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill('사진 속 제품 그대로\n움직임까지 생생하게');
-  await page.getByRole('button',{name:layout==='sequence'?'장면 이어붙이기':'한 화면에서 움직이기',exact:true}).click();
+  await page.getByRole('button',{name:layout==='sequence'?'장면 전환형 숏폼':'원페이지 릴스',exact:true}).click();
   await page.getByRole('button',{name:'그대로',exact:true}).click();
   await page.getByRole('spinbutton',{name:'장면 1 길이(초)',exact:true}).fill('1');
   await page.getByRole('spinbutton',{name:'장면 2 길이(초)',exact:true}).fill('2');
@@ -175,7 +175,7 @@ test('app routes restore the shortform draft and its media, then preselect the I
   await page.getByRole('textbox',{name:'버튼 1 연결 주소',exact:true}).fill('https://example.com/retained');
   await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading',{name:'숏폼 영상 만들기',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'릴스·숏츠 광고 만들기',exact:true})).toBeVisible();
   await expectFourFields(page);
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('오늘의 특별한 한 잔');
   await expect(page.getByRole('textbox',{name:'강조할 내용',exact:true})).toHaveValue('사진 속 제품 그대로\n움직임까지 생생하게');
@@ -183,7 +183,7 @@ test('app routes restore the shortform draft and its media, then preselect the I
   await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toContainText('moving-product.mp4');
   await expect(page.getByRole('spinbutton',{name:'장면 1 길이(초)',exact:true})).toHaveValue('1');
   await expect(page.getByRole('spinbutton',{name:'장면 2 길이(초)',exact:true})).toHaveValue('2');
-  await expect(page.getByRole('button',{name:'한 화면에서 움직이기',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:'원페이지 릴스',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('button',{name:'그대로',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('link',{name:'보관한 링크',exact:true})).toHaveAttribute('href','https://example.com/retained');
   // Preview readiness requires the restored File objects to decode, not just their filenames to survive.

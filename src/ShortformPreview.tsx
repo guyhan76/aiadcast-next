@@ -6,7 +6,7 @@ import {shortformDuration,shortformOutputSize,type ShortformDraft} from './short
 import {shortformFrameCounts,shortformFps} from './shortform-timing';
 import {useUiLanguage} from './ui-language';
 
-export function ShortformPreview({draft}:{draft:ShortformDraft}) {
+export function ShortformPreview({draft,variant='reels'}:{draft:ShortformDraft;variant?:'feed'|'reels'}) {
   const {t}=useUiLanguage();
   const canvas=useRef<HTMLCanvasElement>(null),scenes=useRef<LoadedVideoScene[]>([]),layers=useRef<HTMLCanvasElement[]>([]);
   const frame=useRef(0),cursor=useRef(0),active=useRef(-1),playStarted=useRef(0),running=useRef(false),live=useRef(draft);
@@ -78,7 +78,7 @@ export function ShortformPreview({draft}:{draft:ShortformDraft}) {
     try{paint(at,false);}catch{/* The input message explains invalid copy. */}
   }
   return <div className="sf-preview-player">
-    <canvas ref={canvas} width={size.width} height={size.height} role="img" aria-label={draft.format==='4:5'?t('캐러셀 카드 미리보기','Carousel card preview'):t('숏폼 영상 구성 미리보기','Short-form composition preview')} style={{display:'block',width:'100%',height:'auto',aspectRatio:`${size.width} / ${size.height}`,background:'#fff',borderRadius:16}}/>
+    <canvas ref={canvas} width={size.width} height={size.height} role="img" aria-label={variant==='feed'?t('피드 모션 미리보기','Feed motion preview'):draft.format==='4:5'?t('캐러셀 카드 미리보기','Carousel card preview'):t('숏폼 영상 구성 미리보기','Short-form composition preview')} style={{display:'block',width:'100%',height:'auto',aspectRatio:`${size.width} / ${size.height}`,background:'#fff',borderRadius:16}}/>
     <div className="sf-preview-controls" style={{display:'flex',alignItems:'center',gap:8,marginTop:12}}>
       <button type="button" disabled={!ready} onClick={playing?pause:start} aria-label={playing?t('미리보기 일시정지','Pause preview'):t('미리보기 재생','Play preview')}>{playing?<Pause size={18}/>:<Play size={18}/>}</button>
       <button type="button" disabled={!ready} onClick={()=>seek(0)} aria-label={t('미리보기 처음으로','Restart preview')}><RotateCcw size={18}/></button>

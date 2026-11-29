@@ -12,8 +12,8 @@ for(const language of ['ko','en'] as const){
   const nav=page.locator('.mobile-app-nav');
   await expect(heading).toBeVisible();
   const choices=page.locator('.creation-choices');
-  const labels=language==='ko'?['광고 이미지 만들기','캐러셀 만들기','숏폼 영상 만들기']:['Create an ad image','Create a carousel','Create a short-form video'];
-  const headings=language==='ko'?['광고 이미지 만들기','캐러셀 이미지 만들기','숏폼 영상 만들기']:['Create an ad image','Create carousel images','Create a short-form video'];
+  const labels=language==='ko'?['피드 광고 만들기','캐러셀 광고 만들기','릴스·숏츠 광고 만들기']:['Create a feed ad','Create a carousel ad','Create Reels & Shorts ads'];
+  const headings=language==='ko'?['광고 이미지 만들기','캐러셀 이미지 만들기','릴스·숏츠 광고 만들기']:['Create an ad image','Create carousel images','Create Reels & Shorts ads'];
   await expect(choices.getByRole('link')).toHaveCount(3);
   for (const link of await choices.getByRole('link').all()) {
    await expect(link).toHaveAttribute('href',/#(?:create|carousel|shortform)$/);
@@ -27,9 +27,20 @@ for(const language of ['ko','en'] as const){
   for(const [index,label] of labels.entries()){
    await choices.getByRole('link',{name:label,exact:true}).click();
    await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
+   if(index===0){
+    const feed=page.getByRole('navigation',{name:language==='ko'?'피드 광고 형식':'Feed ad format',exact:true});
+    await feed.getByRole('link',{name:language==='ko'?'원페이지 모션':'One-page motion',exact:true}).click();
+    await expect(page.getByRole('heading',{name:language==='ko'?'원페이지 모션 광고 만들기':'Create a one-page motion ad',exact:true})).toBeVisible();
+    await expect(feed.locator('[aria-current=page]')).toHaveAttribute('href','#feed-motion');
+    await feed.getByRole('link',{name:language==='ko'?'정지 이미지':'Static image',exact:true}).click();
+    await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
+   }
+   if(index===2){
+    await expect(page.getByRole('group',{name:language==='ko'?'숏폼 광고 유형':'Short-form ad type',exact:true}).getByRole('button')).toHaveCount(4);
+   }
    if(index===1){
     const modes=page.getByRole('navigation',{name:language==='ko'?'캐러셀 제작 방식':'Carousel creation mode',exact:true});
-    await modes.getByRole('link',{name:language==='ko'?'이미지 + 영상':'Images + video',exact:true}).click();
+    await modes.getByRole('link',{name:language==='ko'?'이미지·모션 카드':'Images and motion cards',exact:true}).click();
     await expect(page.getByRole('heading',{name:language==='ko'?'사진·영상 캐러셀 만들기':'Create a mixed-media carousel',exact:true})).toBeVisible();
     await expect(modes.locator('[aria-current=page]')).toHaveAttribute('href','#carousel-media');
    }
@@ -54,7 +65,7 @@ test('home, repeated home taps, history and reload preserve the draft photo and 
  await protectedScreen(page,mockSession('home-unsaved'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  await page.goto('/#home');
- const start=page.getByRole('link',{name:'광고 이미지 만들기',exact:true});
+ const start=page.getByRole('link',{name:'피드 광고 만들기',exact:true});
  await start.click();
  const form=page.locator('.create-page');
  const name=form.getByLabel('상품명',{exact:true});

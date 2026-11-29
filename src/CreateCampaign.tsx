@@ -71,8 +71,12 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const carousel=!!project.storyCarousel&&!project.dimensionControl&&!offlineDemo();
  const carouselExamples=service
-  ? [t('예: OO성형외과의 리프팅 진료를 소개해주세요.','For example: Introduce the lifting consultations at OO Plastic Surgery Clinic.'),t('예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.','For example: Highlight the supplied staff introduction and actual before-and-after photos.'),t('예: 마지막에 홈페이지 상담 예약을 안내해주세요.','For example: Finish by inviting viewers to book a consultation on the website.')]
-  : [t('예: OO화장품의 수분크림을 소개해주세요.','For example: Introduce the moisturizing cream from OO Cosmetics.'),t('예: 첨부한 제품의 디자인과 크림 제형을 강조해주세요.','For example: Highlight the supplied product design and cream texture.'),t('예: 마지막에 홈페이지에서 제품을 구매하도록 안내해주세요.','For example: Finish by inviting viewers to buy the product on the website.')];
+  ? [t('예: 얼굴 탄력과 처짐으로 고민하는 고객을 위한 성형외과 리프팅 진료를 소개해주세요. 피부 고민에 공감하고 상담 예약으로 이어지는 광고를 만들어주세요.','For example: Introduce lifting consultations for people concerned about facial elasticity or sagging. Address their concerns and lead to a consultation.'),
+     t('예: 실제 병원 사진과 의료진 정보를 활용해 전문적이고 신뢰감 있는 분위기를 보여주세요. 개인별 고민을 확인하는 상담을 중심으로 구성하고, 과장된 시술 효과는 표현하지 마세요.','For example: Use supplied clinic photos and staff information to build trust. Highlight individual consultations, without exaggerated treatment claims.'),
+     t('예: 병원 홈페이지에서 진료 정보를 확인하고 상담을 예약하도록 안내해주세요.','For example: Invite viewers to view consultation details and book through the clinic website.')]
+  : [t('예: 건조함이 신경 쓰이는 고객을 위한 데일리 보습 크림을 소개해주세요. 제품의 매력을 보여주는 고급스럽고 세련된 캐러셀 광고를 만들어주세요.','For example: Introduce a daily moisturizing cream for customers concerned about dryness. Create a refined carousel that showcases the product.'),
+     t('예: 크림의 부드러운 질감과 제품 디자인을 강조해주세요. 첨부한 제품의 용기, 색상, 로고는 그대로 유지하고, 깨끗한 배경과 감각적인 조명으로 연출해주세요.','For example: Emphasize the cream texture and packaging. Preserve the supplied jar, colors and logo, with a clean background and elegant lighting.'),
+     t('예: 제품에 관심을 갖고 구매 페이지에서 자세한 정보를 확인하도록 안내해주세요.','For example: Invite viewers to learn more about the product on its purchase page.')];
  const selectedCount=carousel?(isCarouselCount(project.requestedImageCount)?project.requestedImageCount:carouselCount):(project.requestedImageCount??1);
  const previewPrice=(()=>{try{return creditStatus?batchPrice(creditStatus.wallet,selectedCount):undefined;}catch{return undefined;}})();
  const copyMode=carousel?'ai':settings.copyMode??'ai';
@@ -177,10 +181,10 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
     </label>
     {carousel?<div className="carousel-questions">
      <label className="field" htmlFor={id+'-description'}><span className="carousel-question-label"><b aria-hidden="true">1</b>{t('무엇을 소개할까요?','What would you like to introduce?')}</span>
-      <textarea id={id+'-description'} aria-label={t('무엇을 소개할까요?','What would you like to introduce?')} className="campaign-description" rows={2} maxLength={2000} value={project.productProfile.material} placeholder={carouselExamples[0]} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
+      <textarea id={id+'-description'} aria-label={t('무엇을 소개할까요?','What would you like to introduce?')} className="campaign-description" rows={3} maxLength={2000} value={project.productProfile.material} placeholder={carouselExamples[0]} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
      </label>
      <label className="field" htmlFor={id+'-emphasis'}><span className="carousel-question-label"><b aria-hidden="true">2</b>{t('무엇을 강조할까요?','What would you like to highlight?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
-      <textarea id={id+'-emphasis'} aria-label={t('무엇을 강조할까요?','What would you like to highlight?')} className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={carouselExamples[1]} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
+      <textarea id={id+'-emphasis'} aria-label={t('무엇을 강조할까요?','What would you like to highlight?')} className="campaign-request" rows={3} maxLength={600} value={settings.note} placeholder={carouselExamples[1]} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
      </label>
      <label className="field" htmlFor={id+'-carousel-action'}><span className="carousel-question-label"><b aria-hidden="true">3</b>{t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
       <textarea id={id+'-carousel-action'} aria-label={t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')} className="campaign-request" rows={2} maxLength={400} value={project.carouselAction??''} placeholder={carouselExamples[2]} onChange={e=>change(p=>({...p,carouselAction:e.target.value}))}/>

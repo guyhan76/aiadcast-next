@@ -23,8 +23,8 @@ export function shortformOutputSize(format:ShortformFormat='9:16') {
 export function shortformBackground(layout:ShortformLayout,showText=true) {
   return showText&&layout==='immersive'?'#111318':'#ffffff';
 }
-export function createShortformDraft():ShortformDraft {
-  return {version:1,title:'',highlights:'',layout:'poster',motion:'zoom',sound:true,sources:[],cta:[]};
+export function createShortformDraft(format?:ShortformFormat):ShortformDraft {
+  return {version:1,title:'',highlights:'',layout:'poster',motion:'zoom',sound:true,sources:[],cta:[],...(format?{format}:{})};
 }
 export function shortformDuration(draft:ShortformDraft) {
   if(draft.sources.some(source=>!Number.isFinite(source.duration)||source.duration<0||source.duration>30))return NaN;

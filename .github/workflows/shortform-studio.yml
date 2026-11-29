@@ -19,6 +19,7 @@ on:
       - "tests/shortform-studio.spec.ts"
       - "tests/story-carousel.spec.ts"
       - "tests/creation-home.spec.ts"
+      - "tests/ad-format-navigation.spec.ts"
       - "tests/*carousel*.spec.ts"
       - "tests/fixtures/shortform-studio.*"
       - "tests/fixtures/*carousel*"
@@ -51,7 +52,7 @@ jobs:
       - name: Verify desktop and mobile shortform export and carousel
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npm test -- tests/shortform-studio.spec.ts tests/creation-home.spec.ts tests/*carousel*.spec.ts --workers=1
+          npm test -- tests/shortform-studio.spec.ts tests/creation-home.spec.ts tests/ad-format-navigation.spec.ts tests/*carousel*.spec.ts --workers=1
       - name: Preserve media verification evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -101,9 +101,9 @@ test('three questions restore with business details and send every reference and
   const action=form.getByLabel('보고 나서 무엇을 하게 할까요?',{exact:true});
   await expect(form.getByLabel('원하는 광고 한 줄',{exact:true})).toHaveCount(0);
   await expect(form.getByLabel('추가 요청',{exact:true})).toHaveCount(0);
-  await expect(introduction).toHaveAttribute('placeholder','예: OO성형외과의 리프팅 진료를 소개해주세요.');
-  await expect(emphasis).toHaveAttribute('placeholder','예: 첨부한 의료진 소개와 실제 전후 사진을 강조해주세요.');
-  await expect(action).toHaveAttribute('placeholder','예: 마지막에 홈페이지 상담 예약을 안내해주세요.');
+  await expect(introduction).toHaveAttribute('placeholder','예: 얼굴 탄력과 처짐으로 고민하는 고객을 위한 성형외과 리프팅 진료를 소개해주세요. 피부 고민에 공감하고 상담 예약으로 이어지는 광고를 만들어주세요.');
+  await expect(emphasis).toHaveAttribute('placeholder','예: 실제 병원 사진과 의료진 정보를 활용해 전문적이고 신뢰감 있는 분위기를 보여주세요. 개인별 고민을 확인하는 상담을 중심으로 구성하고, 과장된 시술 효과는 표현하지 마세요.');
+  await expect(action).toHaveAttribute('placeholder','예: 병원 홈페이지에서 진료 정보를 확인하고 상담을 예약하도록 안내해주세요.');
   await expect(introduction).toHaveAttribute('maxlength','2000');
   await expect(emphasis).toHaveAttribute('maxlength','600');
   await expect(action).toHaveAttribute('maxlength','400');
@@ -351,6 +351,6 @@ test('a saved AI-video return target from another owner cannot change the curren
   await carouselFixture(page);
   await page.addInitScript(()=>sessionStorage.setItem('aiadcast.carousel-video-return',JSON.stringify({owner:'another-account',cardId:'foreign-card'})));
   await page.goto('/#video');
-  await expect(page.getByRole('link',{name:'숏폼 구성으로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
+  await expect(page.getByRole('link',{name:'릴스·숏츠로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
   await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveCount(0);
 });
