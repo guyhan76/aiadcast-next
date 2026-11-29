@@ -27,7 +27,7 @@ export async function shortformFonts(draft:ShortformDraft,signal?:AbortSignal) {
   signal?.throwIfAborted();
   // Load the actual Korean unicode subsets before measuring or baking copy.
   // FontFaceSet.load without the text argument would load only the space glyph.
-  const copy=[draft.title,draft.highlights,...draft.cta.map(cta=>cta.label),'사진 · 영상'].join(' ');
+  const copy=[draft.title,draft.highlights,...(draft.feedKind?[]:draft.cta.map(cta=>cta.label)),'사진 · 영상'].join(' ');
   const ready=Promise.all([500,600,700].map(weight=>document.fonts.load(weight+' 36px "Noto Sans KR Variable"',copy))).then(()=>document.fonts.ready);
   await new Promise<void>((resolve,reject)=>{
     const cleanup=()=>signal?.removeEventListener('abort',abort);
@@ -72,14 +72,14 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
   // Imported finished adverts already contain their approved copy. No new
   // lettering, gradient or CTA may be baked over those source-only cards.
   if(draft.showText===false)return;
-  const highlights=shortformSceneHighlights(draft,sceneIndex);
+  const highlights=shortformSceneHighlights(draft,sceneIndex),ctaButtons=draft.feedKind?[]:draft.cta;
   if(draft.layout==='editorial'){
     ctx.fillStyle='#ffffff';ctx.fillRect(0,0,336,height);
-    const count=Math.min(2,draft.cta.length),ctaTop=height-40-count*70-Math.max(0,count-1)*12;
+    const count=Math.min(2,ctaButtons.length),ctaTop=height-40-count*70-Math.max(0,count-1)*12;
     const logo=drawLogo(ctx,draft,{x:32,y:28,width:180,height:52});
     drawText(ctx,draft.title,{x:32,y:logo?100:76,width:272,height:logo?172:196},38,24,700,'#181b1e','left','top');
     drawText(ctx,highlights,{x:32,y:312,width:272,height:(count?ctaTop-32:height-40)-312},28,draft.feedKind?16:22,500,'#3e4348','left','top');
-    draft.cta.slice(0,2).forEach((cta,index)=>{
+    ctaButtons.slice(0,2).forEach((cta,index)=>{
       const y=ctaTop+index*82;
       ctx.fillStyle=index===count-1?'#171b21':'#eff1f3';
       ctx.beginPath();ctx.roundRect(32,y,272,70,14);ctx.fill();
@@ -88,7 +88,7 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
     return;
   }
   if(draft.layout==='immersive'){
-    const count=Math.min(2,draft.cta.length),bodyHeight=highlights.trim()?168:0,ctaHeight=count?88:0;
+    const count=Math.min(2,ctaButtons.length),bodyHeight=highlights.trim()?168:0,ctaHeight=count?88:0;
     const titleTop=height-40-148-(bodyHeight?bodyHeight+16:0)-ctaHeight;
     const gradient=ctx.createLinearGradient(0,Math.max(0,titleTop-160),0,height);
     gradient.addColorStop(0,'rgba(8,10,14,0)');gradient.addColorStop(.42,'rgba(8,10,14,.76)');gradient.addColorStop(1,'rgba(8,10,14,.98)');
@@ -97,7 +97,7 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
     if(bodyHeight)drawText(ctx,highlights,{x:44,y:titleTop+164,width:632,height:bodyHeight},30,22,500,'#f0f1f3','left');
     if(count){
       const buttonWidth=(632-16*(count-1))/count,y=height-110;
-      draft.cta.slice(0,2).forEach((cta,index)=>{
+      ctaButtons.slice(0,2).forEach((cta,index)=>{
         const x=44+index*(buttonWidth+16);
         ctx.fillStyle=index===count-1?'#ffffff':'#333841';ctx.beginPath();ctx.roundRect(x,y,buttonWidth,70,14);ctx.fill();
         drawText(ctx,cta.label,{x:x+14,y:y+8,width:buttonWidth-28,height:54},26,18,600,index===count-1?'#171b21':'#ffffff');
@@ -110,11 +110,11 @@ export function drawShortformOverlay(ctx:CanvasRenderingContext2D,draft:Shortfor
   const logo=drawLogo(ctx,draft,{x:44,y:14,width:180,height:42});
   drawText(ctx,draft.title,{x:44,y:logo?62:(poster?48:28)*ratio,width:632,height:logo?Math.round(236*ratio)-72:(poster?160:112)*ratio},poster?44:38,20,700,'#181b1e');
   const bodyY=(poster?860:940)*ratio;
-  const bodyHeight=draft.feedKind?(draft.cta.length?1080*ratio-bodyY-12:height-bodyY-24):(poster?164:112)*ratio;
+  const bodyHeight=draft.feedKind?(ctaButtons.length?1080*ratio-bodyY-12:height-bodyY-24):(poster?164:112)*ratio;
   drawText(ctx,highlights,{x:44,y:bodyY,width:632,height:bodyHeight},poster?30:32,16,500,'#3e4348');
-  if(draft.cta.length){
-    const gap=16,count=Math.min(2,draft.cta.length),width=(632-gap*(count-1))/count;
-    draft.cta.slice(0,2).forEach((cta,index)=>{
+  if(ctaButtons.length){
+    const gap=16,count=Math.min(2,ctaButtons.length),width=(632-gap*(count-1))/count;
+    ctaButtons.slice(0,2).forEach((cta,index)=>{
       const x=44+index*(width+gap),y=1080*ratio;
       ctx.fillStyle=index===count-1?'#171b21':'#eff1f3';
       ctx.beginPath();ctx.roundRect(x,y,width,78*ratio,18);ctx.fill();
@@ -146,5 +146,5 @@ export function drawShortformFrame(ctx:CanvasRenderingContext2D,draft:ShortformD
   const layer=overlay??createShortformOverlay(draft,index);ctx.drawImage(layer,0,0);
 }
 export function shortformPreviewLinks(draft:ShortformDraft) {
-  return draft.cta.flatMap(cta=>{const url=normalizeShortformUrl(cta.url);return url&&cta.label.trim()?[{label:cta.label,url}]:[];});
+  return (draft.feedKind?[]:draft.cta).flatMap(cta=>{const url=normalizeShortformUrl(cta.url);return url&&cta.label.trim()?[{label:cta.label,url}]:[];});
 }
