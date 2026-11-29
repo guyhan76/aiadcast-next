@@ -4,14 +4,17 @@ import {generationInputs} from './generation-input';
 import {generationMatchKey} from './generation-match';
 import {dimensionInputHash} from './ai-dimension-display';
 import {preflightProportions} from './proportion-browser';
-import {apiRequest} from './generation-client';
+import {apiRequest,ApiRequestFailure} from './generation-client';
+import {recoverAdBatchReceipt} from './ad-batch-receipt';
+import {betaSession} from './beta-session';
 import {storageNamespace} from './beta-session';
 import {saveProject} from './storage';
 import type {Project} from './model';
 import {carouselCount,carouselFormat,validStoryPlan} from './story-carousel';
 
 export async function submitAdBatch(project:Project,price:BatchPrice,owner:string){
- const check=()=>{if(owner!==storageNamespace())throw Error('SESSION_CHANGED');};
+ const startToken=betaSession()?.token;
+ const check=()=>{if(owner!==storageNamespace()||startToken!==betaSession()?.token)throw Error('SESSION_CHANGED');};
  check();
  // Check the approved plan against the quoted batch before saving or submitting.
  // An individually saved card may retain its full storyboard; it must be planned
@@ -30,8 +33,26 @@ export async function submitAdBatch(project:Project,price:BatchPrice,owner:strin
   if(result.id!==id)throw Error('INVALID_RESPONSE');
  }catch(error){
   check();
-  const recovered=await apiRequest<{id:string}>('/api/ad-batches/'+id).catch(()=>null);
-  if(recovered?.id!==id)throw error;
+  // Server admission may finish after the browser's transport has disconnected.
+  // Only read this exact previously submitted batch ID; never repeat the POST.
+  const uncertain=!(error instanceof ApiRequestFailure)||[408,429,500,502,503,504].includes(error.status);
+  const retryable=(cause:unknown)=>{
+   if(cause instanceof ApiRequestFailure)return (cause.status===404&&cause.code==='BATCH_NOT_FOUND')||
+     cause.status===408||cause.status===429||cause.status>=500;
+   return cause instanceof Error&&(['AbortError','TimeoutError','TypeError'].includes(cause.name)||cause.message==='API_UNAVAILABLE');
+  };
+  try{
+   const confirmed=await recoverAdBatchReceipt(id,price.count,
+     ()=>apiRequest('/api/ad-batches/'+id),retryable,
+     {assertCurrent:check,...(!uncertain?{delays:[0]}:{})});
+   if(!confirmed)throw uncertain?Error('SUBMISSION_STATUS_UNCERTAIN'):error;
+  }catch(recoveryError){
+   check();
+   if(recoveryError instanceof ApiRequestFailure&&[401,403].includes(recoveryError.status))throw recoveryError;
+   if(recoveryError instanceof Error&&recoveryError.message==='SESSION_CHANGED')throw recoveryError;
+   if(!uncertain)throw error;
+   throw Error('SUBMISSION_STATUS_UNCERTAIN');
+  }
  }
  check();return entry;
 }

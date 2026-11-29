@@ -2,7 +2,7 @@ import {useEffect,useRef,type ReactNode} from 'react';
 import type {BatchPrice} from './batch-price';
 import {useUiLanguage} from './ui-language';
 
-export function BatchConfirmation({price,busy,onConfirm,onClose,children,carousel=false,canConfirm=true}:{children?:ReactNode;carousel?:boolean;canConfirm?:boolean;price:BatchPrice;busy:boolean;onConfirm:()=>void;onClose:()=>void}){
+export function BatchConfirmation({price,busy,pending=false,onConfirm,onClose,children,carousel=false,canConfirm=true}:{children?:ReactNode;carousel?:boolean;canConfirm?:boolean;price:BatchPrice;busy:boolean;pending?:boolean;onConfirm:()=>void;onClose:()=>void}){
  const insufficientCredits=price.creditsAfter<0;
  const isCarousel=carousel||!!children;
  const dialog=useRef<HTMLDialogElement>(null),{t}=useUiLanguage();
@@ -21,6 +21,7 @@ export function BatchConfirmation({price,busy,onConfirm,onClose,children,carouse
   {insufficientCredits?<p role="alert">{t(`${-price.creditsAfter}크레딧이 부족합니다. 장수를 줄이거나 크레딧을 충전해주세요.`,`You need ${-price.creditsAfter} more credits. Choose fewer images or add credits.`)}</p>:
    !price.admin&&<p>{t('확인하면 사용 가능 잔액에서 예약됩니다. 생성 실패분은 복원됩니다.','Confirmation reserves the amount from your available balance. Failed images are credited back.')}</p>}
   {children}
+  {busy&&pending&&<p className="help" role="status">{t('서버 접수를 확인 중입니다. 다시 누르지 마세요.','Checking server submission. Do not submit again.')}</p>}
   </div>
   <div className="batch-actions">
    <button type="button" disabled={busy} onClick={onClose}>{t('취소','Cancel')}</button>
