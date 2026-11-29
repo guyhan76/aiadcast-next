@@ -19,12 +19,17 @@ export function proposeDimensionPlacement(project:Project,landmarks:unknown):Man
  }
  throw Error('DIMENSION_NO_SAFE_SPACE');
 }
+export function coordinatePreview(project:Project):Project {
+ const m=project.dimensionAnnotation?.manual;
+ if(!project.dimensionAnnotation?.coordinate||!m||m.confirmed)return project;
+ return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:{...m,confirmed:true}}};
+}
 export type CoordinateDimensionEvidence={version:1;artifactHash:string;landmarks:unknown};
 export function withCoordinatePlacement(project:Project,evidence:unknown):Project{
  if(!project.dimensionAnnotation?.coordinate||project.dimensionAnnotation.mode==='none')return project;
  const result=evidence as CoordinateDimensionEvidence|undefined;
  if(result?.version!==1||result.artifactHash!==project.generated?.asset.sha256)throw Error('INVALID_DIMENSION_EVIDENCE');
  const prior=project.dimensionAnnotation.manual;
- if(prior?.confirmed){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
+ if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
  return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:proposeDimensionPlacement(project,result.landmarks)}};
 }
