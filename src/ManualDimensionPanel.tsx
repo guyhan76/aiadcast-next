@@ -13,7 +13,7 @@ export function ManualDimensionPanel({project,change}:{project:Project;change:(f
  const axes=dimensionAxes(project.productProfile),key=manualSnapshot(project),stored=project.dimensionAnnotation?.manual;
  const draft=stored?.snapshot===key?stored:freshManualPlacement(project);
  const [selection,setSelection]=useState<Selection>({axis:axes[0]??'width',end:'start'}),[cursor,setCursor]=useState<ManualPoint>([.5,.5]),[cropStart,setCropStart]=useState<ManualPoint|null>(null),[message,setMessage]=useState(''),[expanded,setExpanded]=useState(false),[analyzing,setAnalyzing]=useState(false);
- const analysis=useRef<AbortController>(),attempted=useRef(''),latest=useRef(project);latest.current=project;
+ const analysis=useRef<AbortController|undefined>(undefined),attempted=useRef(''),latest=useRef(project);latest.current=project;
  async function autoPlace(){
   if(analysis.current||!latest.current.generated)return;const p=latest.current,snapshot=manualSnapshot(p),controller=new AbortController();analysis.current=controller;setAnalyzing(true);setExpanded(true);setMessage('');
   try{const placement=await analyzeDimensionPlacement(p,controller.signal);if(controller.signal.aborted||manualSnapshot(latest.current)!==snapshot)return;
@@ -23,7 +23,7 @@ export function ManualDimensionPanel({project,change}:{project:Project;change:(f
  }
  useEffect(()=>()=>{analysis.current?.abort();analysis.current=undefined;},[key]);
  useEffect(()=>{if(!project.generated||attempted.current===key||stored?.snapshot===key&&Object.keys(stored.axes).length)return;attempted.current=key;void autoPlace();},[key]);
- useEffect(()=>{setSelection({axis:axes[0]??'width',end:'start'});setCropStart(null);setMessage('');},[key]);
+ useEffect(()=>{setSelection({axis:axes[0]??'width',end:'start'});setCropStart(null);setMessage('');setAnalyzing(false);},[key]);
  function update(fn:(m:ManualDimensionPlacement)=>ManualDimensionPlacement){if(analysis.current){analysis.current.abort();analysis.current=undefined;setAnalyzing(false);}setExpanded(true);change(p=>manualSnapshot(p)!==key?p:{...p,dimensionAnnotation:{...p.dimensionAnnotation!,manual:{...fn(p.dimensionAnnotation?.manual?.snapshot===key?p.dimensionAnnotation.manual:freshManualPlacement(p)),snapshot:key,confirmed:false}}});setMessage('');}
  const name=(axis:ManualAxis)=>axisLabel(axis,language,project.productProfile);
  const endpoint=(end:'start'|'end')=>end==='start'?t('시작점','start'):t('끝점','end');
@@ -37,7 +37,7 @@ export function ManualDimensionPanel({project,change}:{project:Project;change:(f
  function confirm(){if(!plan||!draft.clearBase)return;setExpanded(false);change(p=>manualSnapshot(p)!==key?p:{...p,dimensionAnnotation:{...p.dimensionAnnotation!,manual:{...draft,confirmed:true}}});setMessage(t('위치를 확인했습니다. 같은 표시로 저장됩니다.','Positions confirmed. The same overlay will be exported.'));}
  if(!project.generated)return null;
  const active=typeof selection==='string'?t('상품 영역 모서리','Product crop corner'):`${name(selection.axis)} ${endpoint(selection.end)}`;
- return <section className="manual-dimension-panel" aria-label={t('치수선 위치 확인','Confirm dimension positions')}><details open={expanded}><summary onClick={e=>{e.preventDefault();setExpanded(!expanded);}}>{draft.confirmed?t('규격 위치 수정 · 선택','Adjust dimensions · optional'):t('규격선 확인','Review dimension lines')}</summary><p>{t('참조와 같은 부위의 두 끝점을 선택하세요. 숫자는 입력값을 그대로 사용합니다.','Select the same measured endpoints as the reference. Labels use your entered values.')}</p>
+ return <section className="manual-dimension-panel" aria-label={t('치수선 위치 확인','Confirm dimension positions')}><details open={expanded}><summary onClick={e=>{e.preventDefault();setExpanded(!expanded);}}>{draft.confirmed?t('정밀편집 · 규격 위치','Precision edit · dimensions'):t('규격선 확인','Review dimension lines')}</summary><p>{t('AI 배치 결과를 확인하세요. 필요한 경우 끝점과 간격만 조정할 수 있습니다.','Review the AI placement. Adjust endpoints and spacing only if needed.')}</p>
  {stored&&stored.snapshot!==key&&<p role="status">{t('원본이나 입력이 바뀌어 위치를 다시 지정해야 합니다.','The image or inputs changed. Set the endpoints again.')}</p>}
  {analyzing?<p role="status">{t('AI가 제품 모서리와 규격선 위치를 확인하고 있습니다…','AI is locating product edges…')}</p>:<button type="button" onClick={()=>void autoPlace()}>{t('AI 규격 자동 배치','Auto-place dimensions')}</button>}
  <div className="manual-axis-choices">{axes.map(axis=><div key={axis}><strong>{name(axis)} · {dimensionLabel(project.dimensions[axis],project.dimensions.displayUnit)}</strong><div>{(['start','end'] as const).map(end=><button type="button" key={end} aria-pressed={typeof selection!=='string'&&selection.axis===axis&&selection.end===end} onClick={()=>setSelection({axis,end})}>{name(axis)} {endpoint(end)}{draft.axes[axis]?.[end]?' ✓':''}</button>)}</div><label><span>{t('선 간격','Line spacing')}</span><input aria-label={`${name(axis)} ${t('선 간격','line spacing')}`} type="range" min="-0.2" max="0.2" step="0.005" value={draft.axes[axis]?.offset??.06} onChange={e=>{const offset=Number(e.target.value);update(m=>({...m,axes:{...m.axes,[axis]:{...m.axes[axis],offset}}}));}}/></label></div>)}</div>
