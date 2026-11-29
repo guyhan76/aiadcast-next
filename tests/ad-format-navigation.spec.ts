@@ -50,3 +50,34 @@ test('Reels and Shorts show only two layouts while retaining AI video generation
   await expect(page).toHaveURL(/#video$/);
   await expect(page.getByRole('link',{name:'릴스·숏츠로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
 });
+
+test('feed motion header has breathing room and a full-width description at narrow widths',async({page})=>{
+  await protectedScreen(page,mockSession('feed-motion-header-spacing'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
+  await page.goto('/#feed-motion');
+  const tabs=page.getByRole('navigation',{name:'피드 광고 형식',exact:true});
+  const title=page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true});
+  const reset=page.getByRole('button',{name:'새로 만들기',exact:true});
+  const description=page.getByText('한 화면의 문구는 고정하고 사진·영상 영역만 움직입니다.',{exact:true});
+  await expect(title).toBeVisible();
+  await expect(tabs.getByRole('link',{name:'원페이지 모션',exact:true})).toHaveAttribute('aria-current','page');
+  await page.evaluate(()=>document.fonts.ready);
+  for(const width of [320,360,390,400,768,1440]){
+    await page.setViewportSize({width,height:900});
+    const [nav,h1,button,copy]=await Promise.all([tabs.boundingBox(),title.boundingBox(),reset.boundingBox(),description.boundingBox()]);
+    expect(nav).not.toBeNull();expect(h1).not.toBeNull();expect(button).not.toBeNull();expect(copy).not.toBeNull();
+    expect(Math.min(h1!.y,button!.y)-(nav!.y+nav!.height)).toBeGreaterThanOrEqual(16);
+    expect(button!.x-(h1!.x+h1!.width)).toBeGreaterThanOrEqual(7);
+    expect(copy!.y-Math.max(h1!.y+h1!.height,button!.y+button!.height)).toBeGreaterThanOrEqual(8);
+    expect(Math.abs(copy!.x-h1!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(copy!.x+copy!.width-button!.x-button!.width)).toBeLessThanOrEqual(1);
+    expect(button!.height).toBeGreaterThanOrEqual(44);
+    expect(button!.x+button!.width).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await tabs.getByRole('link',{name:'정지 이미지',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+  await expect(tabs.getByRole('link',{name:'정지 이미지',exact:true})).toHaveAttribute('aria-current','page');
+});
