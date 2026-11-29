@@ -25,11 +25,21 @@ export function coordinatePreview(project:Project):Project {
  return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:{...m,confirmed:true}}};
 }
 export type CoordinateDimensionEvidence={version:1;artifactHash:string;landmarks:unknown};
-export function withCoordinatePlacement(project:Project,evidence:unknown):Project{
+export function coordinateReview(project:Project){
+ if(!project.dimensionAnnotation?.coordinate)return undefined;
+ const m=project.dimensionAnnotation.manual;if(!m?.confirmed||!m.clearBase||!project.generated?.asset)throw Error('DIMENSION_PLACEMENT_REVIEW_REQUIRED');
+ manualPlan(project,m);
+ return {kind:'coordinate' as const,artifactHash:project.generated.asset.sha256,placement:m};
+}
+export function withCoordinatePlacement(project:Project,evidence:unknown,review?:unknown):Project{
  if(!project.dimensionAnnotation?.coordinate||project.dimensionAnnotation.mode==='none')return project;
  const result=evidence as CoordinateDimensionEvidence|undefined;
  if(result?.version!==1||result.artifactHash!==project.generated?.asset.sha256)throw Error('INVALID_DIMENSION_EVIDENCE');
  const prior=project.dimensionAnnotation.manual;
  if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks){try{manualPlan(project,prior);return project;}catch{/* stale placement */}}
+ const saved=review as ReturnType<typeof coordinateReview>|undefined;
+ if(saved?.kind==='coordinate'&&saved.artifactHash===result.artifactHash&&saved.placement.confirmed&&saved.placement.clearBase&&JSON.stringify(saved.placement.landmarks)===JSON.stringify(result.landmarks)){
+  manualPlan(project,saved.placement);return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:saved.placement}};
+ }
  return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:proposeDimensionPlacement(project,result.landmarks)}};
 }
