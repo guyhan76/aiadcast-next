@@ -4,7 +4,7 @@ import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
 import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,photoShotDirections} from './video-prompt-assistant.mjs';
 import {normalizeAxisAuditRequest,axisAuditPayload,validAxisAudit} from './dimension-axis-audit.mjs';
-import {normalizeLandmarkRequest,landmarkPayload,validLandmarkProposal} from './dimension-landmark-assistant.mjs';
+import {normalizeLandmarkRequest,landmarkPayload,normalizeLandmarkProposal} from './dimension-landmark-assistant.mjs';
 import { ProviderFailure } from './openai-image-adapter.mjs';
 
 // Server-owned, pinned configuration; callers cannot choose a model or a price.
@@ -138,7 +138,8 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     return {kind:request.kind,requestId:request.requestId,sourceHash:request.sourceHash,audit:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='dimension-landmarks'){
-    if(!validLandmarkProposal(proposal,request)){const cost=textUsageCost(usage);throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:!cost,knownCostMicros:cost?.microUsd});}
+    proposal=normalizeLandmarkProposal(proposal,request);
+    if(!proposal){const cost=textUsageCost(usage);throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:!cost,knownCostMicros:cost?.microUsd});}
     return {kind:request.kind,requestId:request.requestId,sourceHash:request.sourceHash,landmarks:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='video-review'){
