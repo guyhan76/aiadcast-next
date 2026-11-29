@@ -45,10 +45,17 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const [project,setProject]=useState(()=>{
   const input:Project=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
     : {...starterProject(initialKind==='service'?'services':'other'),locale:language,format:'4:5'};
-  return automaticDimensionDraft(photoGenerationDraft(initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input));
+  const routed:Project=initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input.storyCarousel?{...input,storyCarousel:false,storyPlan:undefined,resultSet:undefined,requestedImageCount:1}:input;
+  return automaticDimensionDraft(photoGenerationDraft(routed));
  });
  const submitting=useRef(false),photoImporting=useRef(false);
- useEffect(()=>{if(initialCarousel)setProject(p=>p.storyCarousel?p:{...p,storyCarousel:true,requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined});},[initialCarousel]);
+ // Creation format follows the route, not a stale state from an older draft.
+ useEffect(()=>{setProject(p=>{
+  if(Boolean(p.storyCarousel)===initialCarousel)return p;
+  return {...p,storyCarousel:initialCarousel,storyPlan:undefined,resultSet:undefined,
+   requestedImageCount:initialCarousel?(isCarouselCount(p.requestedImageCount)?p.requestedImageCount:carouselCount):1,
+   ...(initialCarousel?{format:carouselFormat}: {})};
+ });},[initialCarousel]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
  const live=useRef(active);live.current=active;
  useEffect(()=>{setConfirmation(undefined);},[active,betaSession()?.token]);
@@ -69,7 +76,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const service=kind ? kind==='service' : isServiceCategory(project.productProfile.category);
  const examples=campaignFieldExamples[language][service?'service':'product'];
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
- const carousel=!!project.storyCarousel&&!project.dimensionControl&&!offlineDemo();
+ const carousel=initialCarousel&&!project.dimensionControl&&!offlineDemo();
  const carouselExamples=service
   ? [t('예: 얼굴 탄력과 처짐으로 고민하는 고객을 위한 성형외과 리프팅 진료를 소개해주세요. 피부 고민에 공감하고 상담 예약으로 이어지는 광고를 만들어주세요.','For example: Introduce lifting consultations for people concerned about facial elasticity or sagging. Address their concerns and lead to a consultation.'),
      t('예: 실제 병원 사진과 의료진 정보를 활용해 전문적이고 신뢰감 있는 분위기를 보여주세요. 개인별 고민을 확인하는 상담을 중심으로 구성하고, 과장된 시술 효과는 표현하지 마세요.','For example: Use supplied clinic photos and staff information to build trust. Highlight individual consultations, without exaggerated treatment claims.'),
@@ -158,10 +165,6 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('캐러셀 이미지 만들기','Create carousel images'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
   <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
    <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
-   {!initialCarousel&&!offlineDemo()&&!project.dimensionControl&&<div className="simple-choice carousel-mode" role="group" aria-label={t('이미지 형식','Image format')}>
-    <button type="button" aria-pressed={!carousel} onClick={()=>change(p=>({...p,storyCarousel:false,requestedImageCount:imageCounts.some(count=>count===p.requestedImageCount)?p.requestedImageCount:1,storyPlan:undefined,resultSet:undefined}))}>{t('일반 광고','Standard ad')}</button>
-    <button type="button" aria-pressed={carousel} onClick={()=>change(p=>({...p,storyCarousel:true,requestedImageCount:isCarouselCount(p.requestedImageCount)?p.requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined}))}>{t('인스타 피드 캐러셀','Instagram feed carousel')}</button>
-   </div>}
    {carousel&&<p className="carousel-intro">{t('첫 장은 궁금하게, 마지막 장은 행동으로.','Open with curiosity. Close with a clear next step.')}</p>}
    <section className="creation-section" data-order="1"><h2><span>1</span>{t('광고할 분야','Your industry')}</h2>
     <AdFieldPicker id={id+'-industry'} kind={kind} onKind={setKind} project={project} chosen={chosen} onChosen={setChosen} change={change}/>

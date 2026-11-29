@@ -51,9 +51,8 @@ async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
 }
 
 async function openCarousel(page:Page){
-  await page.goto('/#create');
+  await page.goto('/#carousel');
   const form=page.locator('.consumer-create');
-  await form.getByRole('button',{name:'인스타 피드 캐러셀',exact:true}).click();
   await form.getByRole('button',{name:'서비스',exact:true}).click();
   await form.getByLabel('분야',{exact:true}).selectOption('dining');
   await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
@@ -209,10 +208,9 @@ for(const count of [2,3,4,5,7,9,10]){
   });
 }
 
-test('the accessible English carousel select keeps the standard-ad buttons and their supported selection',async({page},testInfo)=>{
+test('the dedicated English carousel route keeps standard feed controls separate and preserves entered copy',async({page},testInfo)=>{
   const {plans,submissions}=await carouselFixture(page,100,'en');
-  await page.goto('/#create');
-  await page.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await page.goto('/#carousel');
   const form=page.locator('.consumer-create'),counts=form.getByRole('combobox',{name:'Carousel card count',exact:true});
   const introduction=form.getByRole('textbox',{name:'What would you like to introduce?',exact:true});
   const emphasis=form.getByRole('textbox',{name:'What would you like to highlight?',exact:true});
@@ -231,21 +229,22 @@ test('the accessible English carousel select keeps the standard-ad buttons and t
   await expect(form.locator('.carousel-count-summary strong')).toHaveText('35 credits');
   expect((await counts.boundingBox())?.height).toBeGreaterThanOrEqual(48);
   await form.locator('.carousel-count-section').screenshot({path:testInfo.outputPath('carousel-count-dropdown-en.png')});
-  await form.getByRole('button',{name:'Standard ad',exact:true}).click();
+  await page.goto('/#create');
   await expect(introduction).toHaveCount(0);await expect(emphasis).toHaveCount(0);await expect(action).toHaveCount(0);
-  await expect(form.getByRole('textbox',{name:'Description',exact:true})).toHaveValue('Introduce the supplied product.');
+  await expect(form.getByRole('group',{name:'Image format',exact:true})).toHaveCount(0);
+   await expect(form.getByRole('textbox',{name:'Description',exact:true})).toHaveValue('Introduce the supplied product.');
   await expect(form.getByRole('textbox',{name:'Additional requests',exact:true})).toHaveValue('Keep the original shape and label.');
   const standard=form.getByRole('group',{name:'Number of images',exact:true});
   await expect(counts).toHaveCount(0);
   await expect(standard.getByRole('button')).toHaveText(['1','2','4','6','8','10']);
   await expect(standard.getByRole('button',{name:'1',exact:true})).toHaveAttribute('aria-pressed','true');
   await standard.getByRole('button',{name:'6',exact:true}).click();
-  await form.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await page.goto('/#carousel');
   await expect(action).toHaveValue('Visit the supplied website.');
   await expect(counts).toHaveValue('6');
-  await form.getByRole('button',{name:'Standard ad',exact:true}).click();
+  await page.goto('/#create');
   await standard.getByRole('button',{name:'1',exact:true}).click();
-  await form.getByRole('button',{name:'Instagram feed carousel',exact:true}).click();
+  await page.goto('/#carousel');
   await expect(counts).toHaveValue('4');
   expect(plans).toHaveLength(0);expect(submissions).toHaveLength(0);
 });
