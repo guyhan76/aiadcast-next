@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import {manualPlan,parseManualPlacement} from '../src/manual-dimensions.ts';
 import {proposeDimensionPlacement} from '../src/coordinate-dimension-plan.ts';
+import {markAxisSpans,matchesIndependentAxes} from './dimension-axis-audit.mjs';
 import {validLandmarkProposal} from './dimension-landmark-assistant.mjs';
 export const COORDINATE_ANALYSIS_HOLD_MICROS=70000;
 async function reducedJpeg(bytes){
@@ -20,7 +21,7 @@ export async function analyzeCoordinateResult({request,result,source,references=
  let body;
  try{
   const descriptors=[request.source,...request.references??[]],refs=[source,...references].filter(a=>a&&descriptors.some(d=>d?.sha256===a.sha256&&(d.purpose??'subject')==='subject')).slice(0,3);
-  body={kind:'dimension-landmarks',requestId:attemptId+'-dimensions',targetLocale:request.output.locale,sourceHash:result.sha256,specType:request.productProfile.specType,layout:request.output.coordinateDimensionLayout,productName:request.productName.slice(0,120),image:await reducedJpeg(result.bytes),references:[]};
+  body={kind:'dimension-landmarks',requestId:attemptId+'-dimensions',targetLocale:request.output.locale,sourceHash:result.sha256,specType:request.productProfile.specType,layout:request.output.coordinateDimensionLayout,productName:request.productName.slice(0,120),measurements:request.specifications,image:await reducedJpeg(result.bytes),references:[]};
   for(const ref of refs)body.references.push(await reducedJpeg(ref.bytes));
  }catch{throw new Failure('DIMENSION_ANALYSIS_INPUT',{uncertain:false,knownCostMicros:imageCost});}
  let analysis;
@@ -30,13 +31,26 @@ export async function analyzeCoordinateResult({request,result,source,references=
  }
  const analysisCost=analysis?.cost?.microUsd;
  if(!Number.isSafeInteger(analysisCost)||analysisCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
- const total=imageCost+analysisCost;
+ let total=imageCost+analysisCost;
  const project=coordinateProject(request,result);
  try{
   if(analysis.kind!==body.kind||analysis.requestId!==body.requestId||analysis.sourceHash!==result.sha256||!validLandmarkProposal(analysis.landmarks,body))throw Error('INVALID_DIMENSION_EVIDENCE');
   proposeDimensionPlacement(project,analysis.landmarks);
  }catch{throw new Failure('DIMENSION_PLACEMENT_FAILED',{uncertain:false,knownCostMicros:total});}
- return {...result,cost:{...result.cost,microUsd:total,usd:total/1e6,dimensionAnalysisMicros:analysisCost},dimensionLandmarks:{version:1,artifactHash:result.sha256,landmarks:analysis.landmarks}};
+ // Independent semantic check: A/B/C markers disclose geometry, not the first model's axis mapping.
+ let auditBody;
+ try{auditBody={kind:'dimension-axis-audit',requestId:attemptId+'-axis-audit',targetLocale:body.targetLocale,sourceHash:body.sourceHash,specType:body.specType,productName:body.productName,measurements:body.measurements,image:await markAxisSpans(body.image,analysis.landmarks.edges),references:body.references};}
+ catch{throw new Failure('DIMENSION_AXIS_AUDIT_INPUT',{uncertain:false,knownCostMicros:total});}
+ let verified;
+ try{verified=await assist(auditBody);}catch(error){
+  if(error instanceof Failure&&!error.uncertain)throw new Failure('DIMENSION_AXIS_AUDIT_FAILED',{uncertain:false,knownCostMicros:total+(error.knownCostMicros??0)});
+  throw error;
+ }
+ const auditCost=verified?.cost?.microUsd;
+ if(!Number.isSafeInteger(auditCost)||auditCost<0)throw new Failure('PROVIDER_USAGE_UNCERTAIN');
+ total+=auditCost;
+ if(verified.kind!==auditBody.kind||verified.requestId!==auditBody.requestId||verified.sourceHash!==result.sha256||!matchesIndependentAxes(analysis.landmarks.edges,verified.audit,body.specType)||analysisCost+auditCost>COORDINATE_ANALYSIS_HOLD_MICROS)throw new Failure('DIMENSION_AXIS_AUDIT_FAILED',{uncertain:false,knownCostMicros:total});
+ return {...result,cost:{...result.cost,microUsd:total,usd:total/1e6,dimensionAnalysisMicros:analysisCost+auditCost},dimensionLandmarks:{version:1,artifactHash:result.sha256,landmarks:analysis.landmarks,axisAudit:verified.audit}};
 }
 
 function coordinateProject(request,asset){
@@ -48,6 +62,7 @@ export function validateCoordinateReview(request,job,raw){
  try{
   const evidence=job.dimensionLandmarks;
   if(!request.output.coordinateDimensionLayout||!job.artifact||evidence?.version!==1||evidence.artifactHash!==job.artifactId||raw?.kind!=='coordinate'||raw.artifactHash!==job.artifactId)throw Error();
+  if(!matchesIndependentAxes(evidence.landmarks.edges,evidence.axisAudit,request.productProfile.specType))throw Error();
   const placement=parseManualPlacement({...raw.placement,landmarks:evidence.landmarks});
   if(!placement?.confirmed||!placement.clearBase)throw Error();
   manualPlan(coordinateProject(request,job.artifact),placement);
