@@ -5,6 +5,8 @@ import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
+import {createHash} from 'node:crypto';
+import {carouselRecipeIds} from '../src/story-carousel';
 import {renderShortform} from '../server/shortform-render.mjs';
 import {mockSession,protectedScreen} from './helpers/authenticated-session';
 
@@ -77,11 +79,16 @@ test('real mixed originals produce separate 4:5 PNG and MP4, native saves stay s
 
 test('three-card AI planning is explicit, preserves media, and forwards approved scene notes to the quoted AI route',async({page})=>{
   const {unexpected}=await fixture(page);let calls=0,requested:any;
-  await page.route('**/api/assistant',route=>{calls++;requested=route.request().postDataJSON();return route.fulfill({json:{requestId:requested.requestId,plan:{version:2,style:'expert',continuity:'제공 정보를 순서대로 설명합니다.',cards:Array.from({length:requested.count},(_,i)=>({scene:`원본 사진의 장면 ${i+1}`,caption:`안내 제목 ${i+1}`,body:`확정 내용 ${i+1}`,purpose:i===0?'hook':i===requested.count-1?'closing':'explain',layout:i%2?'editorial':'immersive',motion:'카메라가 천천히 이동합니다.'}))}}});});
-  await page.getByLabel('캐러셀 사진·영상 첨부',{exact:true}).setInputFiles([photo,photo,photo]);
+  await page.route('**/api/assistant',route=>{calls++;requested=route.request().postDataJSON();return route.fulfill({json:{requestId:requested.requestId,plan:{version:3,style:'expert',compositionPolicy:'varied',referenceRoles:requested.references.map((ref:any)=>({referenceId:ref.id,role:'subject',summary:'첨부한 원본 사진'})),continuity:'제공 정보를 순서대로 설명합니다.',cards:Array.from({length:requested.count},(_,i)=>({scene:`원본 사진의 장면 ${i+1}`,caption:`안내 제목 ${i+1}`,body:`확정 내용 ${i+1}`,purpose:i===0?'hook':i===requested.count-1?'closing':'explain',layout:i%2?'editorial':'immersive',motion:'카메라가 천천히 이동합니다.',primarySkill:carouselRecipeIds[i],accentSkills:[],composition:i===0?'hero':i===requested.count-1?'closing':'editorial',modelPolicy:'none',referenceIds:[requested.references[i%requested.references.length].id],protectedRegions:[]}))}}});});
+  const second=join(directory,'second-original.png');
+  await sharp({create:{width:400,height:600,channels:3,background:'#234f72'}}).png().toFile(second);
+  await page.getByLabel('캐러셀 사진·영상 첨부',{exact:true}).setInputFiles([photo,second,photo]);
   await page.getByRole('textbox',{name:'상품·서비스와 전달할 내용',exact:true}).fill('상담 서비스의 실제 진행 순서와 안내 내용');
   expect(calls).toBe(0);await page.getByRole('button',{name:'AI 구성 만들기',exact:true}).click();
-  await expect(page.getByRole('button',{name:'구성 적용',exact:true})).toBeVisible();expect(requested).toMatchObject({count:3,style:'auto'});expect(requested.photo).toMatch(/^data:image\/jpeg;base64,/);
+  await expect(page.getByRole('button',{name:'구성 적용',exact:true})).toBeVisible();expect(requested).toMatchObject({planVersion:3,count:3,style:'auto'});
+  expect(requested.references).toHaveLength(2);
+  expect(requested.references.map((ref:any)=>ref.id)).toEqual(await Promise.all([photo,second].map(async path=>createHash('sha256').update(await readFile(path)).digest('hex'))));
+  for(const ref of requested.references)expect(ref.image).toMatch(/^data:image\/jpeg;base64,/);
   await page.getByRole('button',{name:'구성 적용',exact:true}).click();await expect(page.getByRole('textbox',{name:'카드 제목',exact:true})).toHaveValue('안내 제목 1');
   await choose(page,2);await expect(page.getByRole('textbox',{name:'카드 본문',exact:true})).toHaveValue('확정 내용 2');
   await page.getByRole('button',{name:'이 카드에 AI 움직임 만들기',exact:true}).click();

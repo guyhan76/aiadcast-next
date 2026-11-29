@@ -6,6 +6,7 @@ import {PrecisionEditAction} from './PrecisionEditAction';
 import {useEffect,useRef,useState} from 'react';
 import type {Project} from './model';
 import type {AdBatch} from './batch-price';
+import type {CarouselBatchReview} from './carousel-result';
 import {apiRequest,verifiedArtifact,type GenerationJob} from './generation-client';
 import {dimensionInputHash,projectAiDimensionKey,aiDimensionRequested,parseAiDimensionDisplay,validAiDimensionReview} from './ai-dimension-display';
 import {buildGenerationRequest} from './generation';
@@ -21,7 +22,7 @@ import {useUiLanguage} from './ui-language';
 import './ad-batch.css';
 
 type Preview={file:File;url:string;artifact:string;item:Project;accepted:boolean};
-type Summary={id:string;jobs:GenerationJob[]};
+type Summary={id:string;jobs:GenerationJob[];review?:CarouselBatchReview};
 export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:Project;batch:AdBatch;onEdit:()=>void;onNew?:()=>void;renderDetail:(item:Project,back:()=>void)=>React.ReactNode}){
  const {t}=useUiLanguage(),[jobs,setJobs]=useState<GenerationJob[]>([]),[images,setImages]=useState<Record<string,Preview>>({});
  const [selected,setSelected]=useState<string[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
@@ -29,6 +30,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  const source=useRef(project),cache=useRef<Record<string,Preview>>({}),confirmed=useRef(new Map<string,GenerationJob>()),autoSelected=useRef(false),owner=useRef(storageNamespace());
  const [reviews,setReviews]=useState<Record<string,NonNullable<GenerationJob['dimensionReview']>>>({});
  const [reviewItem,setReviewItem]=useState<string>();
+ const [carouselReview,setCarouselReview]=useState<CarouselBatchReview>();
  const [zoom,setZoom]=useState<string>(),zoomDialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{if(zoom||reviewItem)zoomDialog.current?.showModal();},[zoom,reviewItem]);
  useEffect(()=>{
@@ -48,6 +50,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
     if(!live())return;
     if(result.id!==batch.id||result.jobs.length!==batch.count||result.jobs.some((j,i)=>j.projectId!==batch.id+'-'+(i+1)))throw Error('INVALID_BATCH');
     setJobs(result.jobs);
+    setCarouselReview(result.review);
     const fingerprint=await dimensionInputHash(generationMatchKey(buildGenerationRequest(p)));
     for(const [index,summary] of result.jobs.entries()){
      if(!live())return;
@@ -118,6 +121,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  return <section className="batch-results"><header className="gallery-heading"><h2>{t('생성된 광고 이미지','Generated ad images')}</h2>
   {batch.count>1&&<label><input type="checkbox" disabled={busy||!count} checked={!!count&&chosen.length===count} onChange={e=>setSelected(e.target.checked?eligible.map(j=>j.id):[])}/>{t('전체 선택','Select all')}</label>}</header>
   {!jobs.length&&!error&&<p role="status">{t('이미지 불러오는 중…','Loading images…')}</p>}
+  {!!carouselReview?.similarPairs.length&&<p role="status">{t('비슷하게 보이는 이미지가 있습니다. 확대해서 장면과 구도를 확인해주세요.','Some images look similar. Enlarge them to review the scenes and layouts.')} {carouselReview.similarPairs.map(pair=>`${pair.first}·${pair.second}`).join(', ')}{t('번','')}</p>}
   <ol className="batch-grid">{jobs.map((j,i)=>{const image=images[j.id],available=eligible.some(x=>x.id===j.id);return <li key={j.id}>
    {available?<><button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>setZoom(j.id)}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
    <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label></>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):t('결과 없음','No image')}</p>}

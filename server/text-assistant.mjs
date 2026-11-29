@@ -1,4 +1,4 @@
-import {validStoryPlan,carouselCount} from '../src/story-carousel.ts';
+import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
 import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
@@ -10,6 +10,9 @@ export const TEXT_MODEL = 'gpt-5.4-mini';
 export const TEXT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 export const TEXT_PRICE_VERSION = 'openai-text-2026-10-10';
 export const TEXT_MAX_HOLD_MICROS = 30_000;
+// Detailed review of all ten references and the richer plan have a larger bound.
+// Existing copy/video/legacy carousel requests keep their current reservation.
+export const assistantMaxHoldMicros=request=>request?.kind==='carousel-plan'&&request.planVersion===3?70_000:TEXT_MAX_HOLD_MICROS;
 const MAX_OUTPUT_TOKENS = 1_200;
 const MAX_INPUT_BYTES = 8_000;
 const locales = new Set(['ko', 'en']);
@@ -87,8 +90,9 @@ async function readLimitedJson(response) {
   } catch (error) { throw error instanceof ProviderFailure ? error : new ProviderFailure('PROVIDER_UNCERTAIN'); }
 }
 
-export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, apiKey, model = TEXT_MODEL, attemptId, timeoutMs = 45_000 }) {
+export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, apiKey, model = TEXT_MODEL, attemptId, timeoutMs }) {
   const request = normalizeAssistantRequest(raw);
+  const requestTimeoutMs=timeoutMs??(request.kind==='carousel-plan'&&request.planVersion===3?90_000:45_000);
   if (!apiKey) throw new ProviderFailure('PROVIDER_NOT_CONFIGURED', { uncertain: false });
   if (model !== TEXT_MODEL) throw new ProviderFailure('ASSISTANT_MODEL_NOT_APPROVED', { uncertain: false });
   const video=request.kind==='video-prompt';
@@ -106,7 +110,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   if(request.kind==='carousel-plan')Object.assign(payload,carouselPlanningPayload(request));
   let response;
   try {
-    response = await fetchImpl(TEXT_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Client-Request-Id': attemptId ?? request.requestId }, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetchImpl(TEXT_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Client-Request-Id': attemptId ?? request.requestId }, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs) });
   } catch { throw new ProviderFailure('PROVIDER_UNCERTAIN'); }
   if (!response.ok) {
     await response.body?.cancel();
@@ -128,7 +132,9 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     return {kind:request.kind,requestId:request.requestId,issues:proposal.issues,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='carousel-plan'){
-    if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||(request.style===undefined&&proposal.version!==undefined))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
+    if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
+      (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
     return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(video){

@@ -8,6 +8,7 @@ import {BetaStore} from '../server/cloud/beta-store-base.mjs';
 import {GenerationService} from '../server/cloud/generation-base.mjs';
 import {SharedGenerationBudget} from '../server/cloud/shared-generation-budget.mjs';
 import {ExistingImageBudget} from '../server/recommendations/existing-image-budget.mjs';
+import {imageCredits} from '../src/pricing.ts';
 
 const local='aiadcast-next-local-developer';
 async function fixture(t){
@@ -16,7 +17,7 @@ async function fixture(t){
  const store=await new BetaStore().initialize(db,{monthlyBudgetMicros:100000000});
  const shared=await new SharedGenerationBudget(db).initialize();
  const members=[];
- for(const label of ['Owner','Free member','Paid member']){
+ for(const label of ['Owner','Test-purchase member','Paid member']){
   const u=await store.provision({label,credits:0});
   const ledgerDb=await new PostgresDatabase(pool,cloudSchema(u.userId)).initialize();
   const service=await new GenerationService().initialize({db:ledgerDb,testCredits:0,budgetMicros:0,enabled:true,providerConfigured:true});
@@ -32,14 +33,17 @@ async function fixture(t){
  return {db,pool,store,shared,members,ownerPolicy,external,activate};
 }
 async function attempt(s,{id=randomUUID(),period=s.period(),exempt=true}={}){
- await s.ledger.reserve({jobId:id,userId:local,unit:'credit-v2',credits:10,creditExempt:exempt,requestHash:id,modelRevision:'fixture',expiresAt:Date.now()+60000});
+ await s.ledger.reserve({jobId:id,userId:local,unit:'credit-v2',credits:imageCredits,creditExempt:exempt,requestHash:id,modelRevision:'fixture',expiresAt:Date.now()+60000});
  return s.ledger.beginAttempt({jobId:id,attemptId:'attempt-'+id,period,maximumMicros:500000,limitMicros:100000000,periodScoped:true});
 }
 async function historicalCost(s,amount){const a=await attempt(s);await s.ledger.settleAttempt(a.id,amount,'completed');return a;}
+// Explicit isolated test receipt; account creation itself must not grant credits.
+async function purchaseFixtureCredits(s){return s.recordTestPurchase({purchaseId:'fixture-shared-budget-credit',unit:'credit-v2',credits:imageCredits});}
 
 test('member funding stays off by default and requires an existing verified lifetime owner policy',async t=>{
  const f=await fixture(t),member=f.members[1].s;
- await member.grantWelcomeAd();assert.equal((await member.status()).generation.reason,'BUDGET_NOT_AVAILABLE');
+ assert.deepEqual((await member.wallet()).credits,{available:0,reserved:0});
+ await purchaseFixtureCredits(member);assert.equal((await member.status()).generation.reason,'BUDGET_NOT_AVAILABLE');
  await assert.rejects(f.shared.initialize('client-selected-owner'),/OWNER_INVALID/);
  await assert.rejects(f.shared.initialize(f.members[0].id),/OWNER_POLICY_REQUIRED/);
  await f.ownerPolicy();await assert.rejects(f.shared.initialize(f.members[0].id),/EXTERNAL_SUPPLIER_HISTORY_UNVERIFIED/);
@@ -54,19 +58,20 @@ test('activation rejects unreconciled historic spending without resetting any am
  assert.equal(await f.db.prepare('SELECT * FROM shared_generation_budget_policy').get(),undefined);
 });
 
-test('free and verified purchased credits enable zero-allocation members and only delivery consumes credits',async t=>{
- const f=await fixture(t);await f.activate();const [,free,paid]=f.members;
- await free.s.grantWelcomeAd();await paid.s.recordVerifiedPurchase({purchaseId:'fixture-verified',unit:'credit-v2',credits:30});
- for(const {s,id} of [free,paid]){
+test('explicit test and verified purchases enable zero-allocation members and only delivery consumes credits',async t=>{
+ const f=await fixture(t);await f.activate();const [,small,paid]=f.members;
+ assert.equal((await small.s.wallet()).credits.available,0);assert.equal((await paid.s.wallet()).credits.available,0);
+ await purchaseFixtureCredits(small.s);await paid.s.recordVerifiedPurchase({purchaseId:'fixture-verified',unit:'credit-v2',credits:30});
+ for(const {s,id} of [small,paid]){
   assert.equal((await f.db.prepare('SELECT budget FROM users WHERE id=?').get(id)).budget,0);
   assert.equal((await s.status()).generation.enabled,true);
   const a=await attempt(s,{exempt:false});await s.ledger.settleAttempt(a.id,42000,'completed');
   await s.ledger.markReady(a.job_id,'fixture-artifact');
   assert.equal((await s.wallet()).credits.reserved,0);
  }
- assert.equal((await free.s.wallet()).credits.available,0);
- assert.equal((await paid.s.wallet()).credits.available,20);
- assert.equal((await free.s.status()).generation.reason,'NO_TEST_CREDITS');
+ assert.equal((await small.s.wallet()).credits.available,0);
+ assert.equal((await paid.s.wallet()).credits.available,30-imageCredits);
+ assert.equal((await small.s.status()).generation.reason,'NO_TEST_CREDITS');
  assert.equal((await f.shared.snapshot()).spentMicros,84000);
 });
 
@@ -81,17 +86,17 @@ test('concurrent different-account reservations share the final half-dollar; dir
 });
 
 test('known failure restores credits, releases unused reservation and retains incurred supplier cost',async t=>{
- const f=await fixture(t);await f.activate();const s=f.members[1].s;await s.grantWelcomeAd();
+ const f=await fixture(t);await f.activate();const s=f.members[1].s;await purchaseFixtureCredits(s);
  const a=await attempt(s,{exempt:false});await s.ledger.settleAttempt(a.id,9000,'failed');await s.ledger.release(a.job_id,local,'system_error');
- assert.deepEqual((await s.wallet()).credits,{available:10,reserved:0});
+ assert.deepEqual((await s.wallet()).credits,{available:imageCredits,reserved:0});
  const totals=await f.shared.snapshot();assert.equal(totals.spentMicros,9000);assert.equal(totals.heldMicros,0);assert.equal(totals.availableMicros,99991000);
 });
 
 test('uncertain attempt returns customer credits but keeps the shared supplier reservation across policy reload',async t=>{
- const f=await fixture(t);await f.activate();const s=f.members[1].s;await s.grantWelcomeAd();
+ const f=await fixture(t);await f.activate();const s=f.members[1].s;await purchaseFixtureCredits(s);
  const a=await attempt(s,{exempt:false});await s.ledger.markAttemptUncertain(a.id);await s.ledger.release(a.job_id,local,'system_error');
  const restarted=await new SharedGenerationBudget(f.db).initialize();
- assert.equal(restarted.active,true);assert.equal((await restarted.snapshot()).heldMicros,500000);assert.equal((await s.wallet()).credits.available,10);
+ assert.equal(restarted.active,true);assert.equal((await restarted.snapshot()).heldMicros,500000);assert.equal((await s.wallet()).credits.available,imageCredits);
  await s.ledger.settleAttempt(a.id,30000,'failed');await s.ledger.settleAttempt(a.id,30000,'failed');
  assert.equal((await restarted.snapshot()).spentMicros,30000);assert.equal((await restarted.snapshot()).heldMicros,0);
 });
@@ -148,10 +153,10 @@ test('changing or disabling the authorized owner fails closed instead of reverti
 });
 
 test('image entitlements do not enable extra assistant calls after an account loses administrator privileges',async t=>{
- const f=await fixture(t);await f.activate();const s=f.members[1].s;await s.grantWelcomeAd();s.assistantEnabled=true;
+ const f=await fixture(t);await f.activate();const s=f.members[1].s;await purchaseFixtureCredits(s);s.assistantEnabled=true;
  assert.equal((await s.status()).generation.enabled,true);assert.equal((await s.status()).assistant.reason,'ASSISTANT_DISABLED');
  s.adminTestUnlimited=true;assert.equal((await s.status()).assistant.available,true);
  s.adminTestUnlimited=false;assert.equal((await s.status()).assistant.reason,'ASSISTANT_DISABLED');
  await assert.rejects(s.assist({requestId:'copy-request-1234',kind:'suggest',sourceLocale:'ko',targetLocale:'ko',productName:'커피',description:'신메뉴 출시',copy:{title:'커피',description:''}}),/ASSISTANT_DISABLED/);
- assert.equal((await f.shared.snapshot()).spentMicros,0);assert.equal((await s.wallet()).credits.available,10);
+ assert.equal((await f.shared.snapshot()).spentMicros,0);assert.equal((await s.wallet()).credits.available,imageCredits);
 });

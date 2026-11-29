@@ -15,6 +15,10 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Install the actual media renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: npm run check:isolation
       - run: npm run check:cloud
       - run: npm run typecheck

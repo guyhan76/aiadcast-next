@@ -5,7 +5,7 @@ import {photoRole} from './photo-roles';
 import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {creativeSettings} from './creative';
-import {validStoryPlan,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
+import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number){
   signal?.throwIfAborted();
@@ -19,20 +19,30 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     description:project.productProfile.material,requests:settings.note,
     ...(settings.copyMode==='manual'&&(copy.title.trim()||copy.description.trim())?{approvedCopy:{title:copy.title,description:copy.description}}:{})});
   if(brief.length>3200)throw Error('INVALID_ASSISTANT_REQUEST');
-  const subject=referenceAssets(project).find(asset=>photoRole(project,asset.sha256)!=='style');
-  const photo=subject?referenceJpeg(await loadImage(subject.data),448):undefined;
+  const assets=referenceAssets(project);
+  if(assets.length>10||new Set(assets.map(asset=>asset.sha256)).size!==assets.length)throw Error('INVALID_ASSISTANT_REQUEST');
+  const references:{id:string;purpose:'subject'|'style';image:string}[]=[];
+  for(const asset of assets){
+    signal?.throwIfAborted();
+    const visual=await loadImage(asset.data);
+    let image=referenceJpeg(visual,768);
+    for(const edge of [640,512,448]){if(image.length<=240000)break;image=referenceJpeg(visual,edge);}
+    if(image.length>240000)throw Error('INVALID_ASSISTANT_REQUEST');
+    references.push({id:asset.sha256,purpose:photoRole(project,asset.sha256),image});
+  }
   signal?.throwIfAborted();
-  const input={kind:'carousel-plan',targetLocale:project.locale,count,style,brief,photo};
+  const input={kind:'carousel-plan',planVersion:3,targetLocale:project.locale,count,style,brief,references};
   const key='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
   signal?.throwIfAborted();
   const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
-  const timeout=AbortSignal.timeout(65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
+  const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
   const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,requestId},requestSignal).catch(error=>{
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;
   });
   requestSignal.throwIfAborted();
-  if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style))throw Error('INVALID_STORY_PLAN');
+  if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
+    !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
   return result.plan;
 }

@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {IDBFactory,IDBDatabase} from 'fake-indexeddb';
 import ts from 'typescript-compiler';
 import {createMixedCarouselDraft,createMixedCard,addMixedSources,replaceMixedSource,mixedCarouselFromImages,mixedCardDraft,mixedCardIssue,mixedCarouselIssue,applyMixedCarouselPlan,validMixedCarouselDraft} from '../src/mixed-carousel.ts';
+import {carouselRecipeIds} from '../src/story-carousel.ts';
 
 const source=(kind='image',overrides={})=>({id:crypto.randomUUID(),name:kind+'.'+(kind==='image'?'png':'mp4'),kind,file:new File(['original-'+kind],kind+'.'+(kind==='image'?'png':'mp4'),{type:kind==='image'?'image/png':'video/mp4'}),width:720,height:900,start:0,duration:kind==='image'?4:2,...(kind==='video'?{mediaDuration:4}:{}),...overrides});
 const filled=()=>{const draft=addMixedSources(createMixedCarouselDraft(),[source(),source('video')]);return {...draft,cards:draft.cards.map((card,i)=>({...card,title:'확정 제목 '+(i+1),body:'제공된 사실'}))};};
@@ -41,6 +42,17 @@ test('v2 planning only changes copy and direction, preserving IDs, bytes and hid
   assert.equal(applied.cards[1].body,'확정 정보 1');assert.equal(applied.cards[1].sceneNote,'원본을 보존한 장면 1');
   assert.equal(applied.cards[1].motionNote,'원본 영상의 움직임 유지');
   assert.throws(()=>applyMixedCarouselPlan(draft,plan(2)),/INVALID_STORY_PLAN/);
+});
+test('v3 mixed planning retains resolved style and existing media without implying generated evidence composition',()=>{
+  const draft=addMixedSources(createMixedCarouselDraft(),[source(),source('video'),source()]);draft.cards[0].showText=false;
+  const approved={...plan(),version:3,compositionPolicy:'varied',referenceRoles:[{referenceId:'a'.repeat(64),role:'before-after',summary:'첨부한 원본 전후 사진'}],cards:plan().cards.map((card,i)=>({...card,primarySkill:carouselRecipeIds[i],accentSkills:[],composition:['hero','comparison','closing'][i],modelPolicy:'none',referenceIds:['a'.repeat(64)],protectedRegions:i===1?[{referenceId:'a'.repeat(64),kind:'before-after',crop:{x:0,y:500,width:1000,height:500}}]:[]}))};
+  const applied=applyMixedCarouselPlan(draft,approved);
+  assert.equal(applied.resolvedStyle,'expert');assert.equal(applied.cards[0].showText,false);
+  assert.deepEqual(applied.cards.map(card=>card.id),draft.cards.map(card=>card.id));
+  assert.deepEqual(applied.cards.map(card=>card.source),draft.cards.map(card=>card.source));
+  assert.equal(applied.cards[1].body,approved.cards[1].body);
+  assert.equal(applied.cards[1].protectedRegions,undefined);assert.equal(applied.cards[1].primarySkill,undefined);
+  assert.equal(validMixedCarouselDraft(applied),true);
 });
 test('only the final card receives an explicit CTA and video trims remain bounded',()=>{
   const draft={...filled(),finalCta:'자세히 보기',ctaUrl:'https://example.com/product'};

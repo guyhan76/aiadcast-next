@@ -19,27 +19,31 @@ source=source
   .replace("from './story-carousel'",`from ${JSON.stringify(new URL('../src/story-carousel.ts',import.meta.url).href)}`);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {planCarousel}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-const approved=(count=4,style='story')=>({version:2,style,continuity:'Same actual serum bottle and readable dark lettering.',
+const approved=(count=4,style='story',references=[])=>({version:3,style,continuity:'Same actual serum bottle and readable dark lettering.',
+  compositionPolicy:'varied',referenceRoles:references.map(ref=>({referenceId:ref.id,role:ref.purpose==='style'?'style':'subject',summary:'Supplied reference.'})),
   cards:Array.from({length:count},(_,i)=>({scene:`Scene ${i+1}.`,caption:`Headline ${i+1}.`,body:'',
-    purpose:i===0?'hook':i===count-1?'cta':'scene',layout:'immersive',motion:''}))});
+    purpose:i===0?'hook':i===count-1?'cta':'scene',layout:'immersive',motion:'',primarySkill:['adcreative','editorial-spread','macro','minimal-poster'][i%4],
+    accentSkills:[],composition:['hero','editorial','detail','closing'][i%4],modelPolicy:'none',referenceIds:references.map(ref=>ref.id),protectedRegions:[]}))});
 const project=()=>({id:'customer-project',locale:'ko',requestedImageCount:4,productName:'실제 세럼',
   productProfile:{industryDetail:'화장품',material:'제공된 제품을 소개. 사람 없이.'},
-  product:{sha256:'style-image',data:'style-image-must-not-reach-planner'},
-  references:[{sha256:'subject-image',data:'data:image/jpeg;base64,/9j/AAAA'}],referenceRoles:{'style-image':'style','subject-image':'subject'},
+  product:{sha256:'a'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAB'},
+  references:[{sha256:'b'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAA'}],referenceRoles:{['a'.repeat(64)]:'style',['b'.repeat(64)]:'subject'},
   campaign:{creative:{note:'마지막에 제품 보기. 효과 보장 문구 제외.',copyMode:'ai'}},
   copy:{ko:{title:'Generated starting text',description:'Generated description'}}});
 beforeEach(()=>{
   const storage=new Map();globalThis.sessionStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
   const state={owner:'owner-a',calls:[],storage,hash:async value=>createHash('sha256').update(value).digest('hex')};
-  state.api=async(path,body,signal)=>{state.calls.push({path,body,signal});return {requestId:body.requestId,plan:approved(body.count,body.style==='auto'?'story':body.style)};};
+  state.api=async(path,body,signal)=>{state.calls.push({path,body,signal});return {requestId:body.requestId,plan:approved(body.count,body.style==='auto'?'story':body.style,body.references)};};
   globalThis.carouselPlanningClient=state;
 });
 
-test('client sends auto v2, actual-subject reference and separate customer facts/restrictions',async()=>{
+test('client sends v3 with every original reference ID and purpose, including design references',async()=>{
   const result=await planCarousel(project()),{calls}=globalThis.carouselPlanningClient;
-  assert.equal(result.version,2);assert.equal(result.style,'story');assert.equal(calls.length,1);
+  assert.equal(result.version,3);assert.equal(result.style,'story');assert.equal(calls.length,1);
   const {path,body,signal}=calls[0];assert.equal(path,'/api/assistant');assert.equal(body.style,'auto');
-  assert.equal(body.count,4);assert.equal(body.photo,'data:image/jpeg;base64,/9j/AAAA');
+  assert.equal(body.count,4);assert.equal(body.planVersion,3);assert.equal(body.photo,undefined);
+  assert.deepEqual(body.references,[{id:'a'.repeat(64),purpose:'style',image:'data:image/jpeg;base64,/9j/AAAB'},
+    {id:'b'.repeat(64),purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]);
   assert.deepEqual(JSON.parse(body.brief),{product:'실제 세럼',industry:'화장품',description:'제공된 제품을 소개. 사람 없이.',requests:'마지막에 제품 보기. 효과 보장 문구 제외.'});
   assert.equal(signal.aborted,false);
 });
@@ -52,12 +56,13 @@ test('explicit count/style and manual wording reach planning without overriding 
   assert.deepEqual(JSON.parse(body.brief).approvedCopy,p.copy.ko);assert.deepEqual(p,before);
 });
 
-test('request IDs reuse unchanged inputs and distinguish style, requested count and account',async()=>{
+test('request IDs include all photographs and distinguish later-photo changes, style, count and account',async()=>{
   const p=project();await planCarousel(p);await planCarousel(p);
   await planCarousel({...p,carouselStyle:'editorial'});await planCarousel(p,undefined,3);
+  await planCarousel({...p,references:[{sha256:'c'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAC'}]});
   globalThis.carouselPlanningClient.owner='owner-b';await planCarousel(p);
   const ids=globalThis.carouselPlanningClient.calls.map(call=>call.body.requestId);
-  assert.equal(ids[0],ids[1]);assert.equal(new Set(ids).size,4);
+  assert.equal(ids[0],ids[1]);assert.equal(new Set(ids).size,5);
 });
 
 test('wrong style, legacy output or mismatched request IDs are rejected before callers can apply a plan',async()=>{
@@ -68,6 +73,61 @@ test('wrong style, legacy output or mismatched request IDs are rejected before c
   await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
   state.api=async()=>({requestId:'different-request',plan:approved(4,'editorial')});
   await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
+  state.api=async(_path,body)=>({requestId:body.requestId,plan:approved(4,'editorial',body.references.slice(0,1))});
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
+});
+
+test('all ten attached photos are represented and changing the last photo invalidates its planning request',async()=>{
+  const p=project();p.product.sha256='f'.repeat(64);p.referenceRoles={['f'.repeat(64)]:'style'};
+  p.references=Array.from({length:9},(_,i)=>({sha256:(i+2).toString(16).repeat(64),data:'data:image/jpeg;base64,/9j/AAAA'}));
+  await planCarousel(p);const first=globalThis.carouselPlanningClient.calls.at(-1).body;
+  assert.equal(first.references.length,10);
+  assert.equal(first.references.at(-1).id,'a'.repeat(64));
+  p.references[8]={sha256:'c'.repeat(64),data:'data:image/jpeg;base64,/9j/AAAC'};
+  await planCarousel(p);const second=globalThis.carouselPlanningClient.calls.at(-1).body;
+  assert.notEqual(first.requestId,second.requestId);assert.equal(second.references.at(-1).id,'c'.repeat(64));
+});
+
+test('a cached plan for an earlier second photo cannot bind to a changed original with the same preview',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient,previous=await planCarousel(p);
+  const originalId=state.calls[0].body.requestId,changed=structuredClone(p);
+  changed.references[0].sha256='c'.repeat(64);
+  state.api=async(_path,body)=>{
+    assert.notEqual(body.requestId,originalId);
+    assert.equal(body.references[1].image,p.references[0].data);
+    return {requestId:body.requestId,plan:previous};
+  };
+  await assert.rejects(planCarousel(changed),/INVALID_STORY_PLAN/);
+});
+
+test('changing a photo to design-only invalidates planning and forbids reusing its earlier subject classification',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient,previous=await planCarousel(p);
+  const originalId=state.calls[0].body.requestId;
+  p.referenceRoles[p.references[0].sha256]='style';
+  state.api=async(_path,body)=>{
+    assert.notEqual(body.requestId,originalId);
+    assert.equal(body.references[1].purpose,'style');
+    return {requestId:body.requestId,plan:previous};
+  };
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
+});
+
+test('text-only service planning sends an explicit empty reference set at the smallest and largest counts',async()=>{
+  const p=project();p.product=null;p.references=[];p.referenceRoles={};
+  for(const count of [2,10]){
+    const result=await planCarousel(p,undefined,count);
+    assert.equal(result.cards.length,count);assert.deepEqual(result.referenceRoles,[]);
+    assert.deepEqual(globalThis.carouselPlanningClient.calls.at(-1).body.references,[]);
+  }
+});
+
+test('v3 client allows all-reference planning to finish within its longer bound without retries',async()=>{
+  const timeouts=[],originalTimeout=AbortSignal.timeout;
+  AbortSignal.timeout=ms=>{timeouts.push(ms);return new AbortController().signal;};
+  try{
+    await planCarousel(project());
+    assert.deepEqual(timeouts,[110000]);assert.equal(globalThis.carouselPlanningClient.calls.length,1);
+  }finally{AbortSignal.timeout=originalTimeout;}
 });
 
 test('canceling before or during planning prevents result application while retaining in-flight idempotency',async()=>{

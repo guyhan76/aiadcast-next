@@ -30,12 +30,23 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Install the actual media renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: npm run check:cloud
-      - run: node --experimental-strip-types --test tests-domain/story-carousel.test.mjs tests-domain/carousel-reference-plan.test.mjs tests-domain/carousel-planner-client.test.mjs tests-domain/carousel-submission.test.mjs tests-domain/text-assistant.test.mjs tests-domain/batch-art-direction.test.mjs tests-domain/ad-batch.test.mjs tests-domain/result-set.test.mjs tests-domain/result-set-storage.test.mjs
+      - run: node --experimental-strip-types --test tests-domain/story-carousel.test.mjs tests-domain/carousel-directed-plan.test.mjs tests-domain/carousel-evidence.test.mjs tests-domain/carousel-generation.test.mjs tests-domain/carousel-editor-component.test.mjs tests-domain/carousel-reference-plan.test.mjs tests-domain/carousel-planner-client.test.mjs tests-domain/carousel-submission.test.mjs tests-domain/text-assistant.test.mjs tests-domain/batch-art-direction.test.mjs tests-domain/ad-batch.test.mjs tests-domain/result-set.test.mjs tests-domain/result-set-storage.test.mjs
       - run: npm run build
       - run: node native/prepare-android.mjs
       - run: npx playwright install --with-deps chromium
       - name: Verify desktop and mobile creation
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npm test -- tests/story-carousel.spec.ts
+          npm test -- tests/story-carousel.spec.ts tests/carousel-plan-editor.spec.ts tests/mixed-carousel.spec.ts
+      - name: Keep original-source review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carousel-original-review
+          path: test-results/**/*carousel-original-review.png
+          if-no-files-found: ignore

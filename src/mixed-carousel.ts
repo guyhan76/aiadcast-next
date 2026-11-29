@@ -66,7 +66,7 @@ export function mixedCarouselFromImages(input:MixedCarouselImageImport,sources:S
 }
 export function applyMixedCarouselPlan(draft:MixedCarouselDraft,plan:StoryPlan):MixedCarouselDraft {
   if(!validStoryPlan(plan,draft.cards.length,draft.style))throw Error('INVALID_STORY_PLAN');
-  return {...draft,continuity:plan.continuity,resolvedStyle:plan.version===2?plan.style:undefined,
+  return {...draft,continuity:plan.continuity,resolvedStyle:(plan.version??1)>=2?plan.style:undefined,
     cards:draft.cards.map((card,index)=>({...card,title:plan.cards[index].caption,body:plan.cards[index].body??'',
       layout:plan.cards[index].layout??card.layout,purpose:plan.cards[index].purpose,sceneNote:plan.cards[index].scene,motionNote:plan.cards[index].motion}))};
 }

@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createHash} from 'node:crypto';
+import {carouselRecipeIds,validStoryPlan,validStoryReferences,validStoryCrop,carouselPlanWarnings} from '../src/story-carousel.ts';
+import {normalizeCarouselPlanning,carouselPlanningPayload,validCarouselBatch,carouselRequests,withCarouselCopy} from '../server/story-carousel.mjs';
+import {assistCopy,assistantMaxHoldMicros,TEXT_MAX_HOLD_MICROS} from '../server/text-assistant.mjs';
+
+const a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64),foreign='f'.repeat(64);
+const inputs=[{id:a,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'},
+  {id:b,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAB'},
+  {id:c,purpose:'style',image:'data:image/jpeg;base64,/9j/AAAC'}];
+const raw={kind:'carousel-plan',requestId:'directed-plan-123',targetLocale:'ko',brief:'리팅 병원 소개. 제공된 전후 사진과 시점은 유지하고 광고 모델과 배치를 새롭게 구성.',count:8,style:'auto',planVersion:3,references:inputs};
+const plan=(count=8)=>({version:3,style:'expert',continuity:'Same actual clinic and restrained purple brand palette. Original clinical photographs remain unchanged.',
+  compositionPolicy:'varied',referenceRoles:[{referenceId:a,role:'identity',summary:'Actual doctor portrait supplied by the customer.'},
+    {referenceId:b,role:'before-after',summary:'Original paired photographs with a 1-month label.'},
+    {referenceId:c,role:'style',summary:'Lighting and typography reference only.'}],
+  cards:Array.from({length:count},(_,i)=>({scene:`Distinct approved clinic advertising composition ${i+1}.`,caption:`Approved headline ${i+1}`,body:'',
+    purpose:i===0?'hook':i===count-1?'cta':'evidence',layout:i%2?'editorial':'immersive',motion:'',
+    primarySkill:['adcreative','editorial-spread','abstract-geometry','macro'][i%4],accentSkills:['studio-key-fill'],
+    composition:i===0?'hero':i===count-1?'closing':['comparison','diagram','editorial','detail','gallery'][i%5],
+    modelPolicy:'none',referenceIds:i===0?[a,c]:i===count-1?[c]:[b,c],
+    protectedRegions:i===0?[{referenceId:a,kind:'identity',crop:{x:50,y:210,width:450,height:460}}]:i===count-1?[]:
+      [{referenceId:b,kind:'before-after',crop:{x:50,y:650,width:900,height:220}}]}))});
+const generation={mode:'creative',subjectType:'service',source:{sha256:a,purpose:'subject'},references:[{sha256:b,purpose:'subject'},{sha256:c,purpose:'style'}],
+  output:{format:'4:5'},copy:{title:'Original copy',description:'Original description'},creativeDirection:{copyMode:'ai',direction:{id:'brand'},ctaPolicy:'omit'}};
+const response=proposal=>Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:120,completion_tokens:100}});
+
+test('v3 accepts every supported card count and binds all input references before generation',()=>{
+  assert.equal(carouselRecipeIds.length,180);assert.equal(new Set(carouselRecipeIds).size,180);
+  for(let count=2;count<=10;count++){
+    const approved=plan(count);
+    assert.ok(validStoryPlan(approved,count,'auto'));
+    assert.ok(validStoryReferences(approved,inputs));
+    assert.ok(validCarouselBatch(approved,generation,count));
+    assert.equal(validCarouselBatch(approved,{...generation,references:generation.references.slice(1)},count),false);
+  }
+  assert.equal(validStoryReferences(plan(),inputs.slice(1)),false);
+  assert.equal(validStoryReferences(plan(),[...inputs,{id:foreign,purpose:'subject'}]),false);
+  assert.equal(validCarouselBatch(plan(),{...generation,references:[{sha256:b,purpose:'style'},generation.references[1]]},8),false);
+});
+
+test('v3 service campaigns without photographs keep empty source bindings for every supported count',()=>{
+  for(let count=2;count<=10;count++){
+    const approved=plan(count);approved.referenceRoles=[];
+    approved.cards.forEach(card=>{card.referenceIds=[];card.protectedRegions=[];});
+    assert.ok(validStoryPlan(approved,count));assert.ok(validStoryReferences(approved,[]));
+    assert.ok(validCarouselBatch(approved,{...generation,source:null,references:[]},count));
+    const payload=carouselPlanningPayload({...raw,count,references:[]});
+    assert.equal(payload.response_format.json_schema.schema.properties.referenceRoles.maxItems,0);
+    assert.equal(payload.response_format.json_schema.schema.properties.cards.items.properties.referenceIds.maxItems,0);
+    assert.equal(payload.response_format.json_schema.schema.properties.cards.minItems,count);
+    assert.equal(payload.response_format.json_schema.schema.properties.cards.maxItems,count);
+  }
+});
+
+test('v3 rejects invented skills, foreign evidence, duplicate IDs, unsafe or split-pair crops and style evidence',()=>{
+  const invalid=[
+    p=>{p.cards[2].primarySkill='made-up-skill';},p=>{p.cards[2].accentSkills=['macro','macro'];},
+    p=>{p.cards[2].accentSkills=[p.cards[2].primarySkill];},p=>{p.cards[2].accentSkills=['macro','studio-key-fill','minimal-poster'];},
+    p=>{p.cards[2].referenceIds=[foreign];},p=>{p.cards[2].referenceIds=[b,b];},
+    p=>{p.cards[2].protectedRegions[0].referenceId=c;},p=>{p.cards[2].protectedRegions[0].referenceId=a;},
+    p=>{p.referenceRoles[1].role='model';},p=>{p.referenceRoles[1].role='style';},
+    p=>{p.referenceRoles[1].referenceId=a;},p=>{p.referenceRoles[1].summary='';},
+    p=>{p.cards[2].protectedRegions[0].crop.width=951;},p=>{p.cards[2].protectedRegions[0].crop.y=-1;},
+    p=>{p.cards[2].protectedRegions[0].crop.height=19;},p=>{p.cards[2].protectedRegions[0].crop.x=1.5;},
+    p=>{p.cards[2].protectedRegions[0].crop.extra=5;},p=>{p.cards[2].protectedRegions.push(structuredClone(p.cards[2].protectedRegions[0]));},
+    p=>{p.cards[2].protectedRegions.push({...structuredClone(p.cards[2].protectedRegions[0]),crop:{x:50,y:650,width:400,height:220}});},
+    p=>{delete p.cards[2].modelPolicy;},p=>{p.cards[2].composition='random';},p=>{p.compositionPolicy='anything';}
+  ];
+  for(const mutate of invalid){const broken=plan();mutate(broken);assert.equal(validStoryPlan(broken),false,mutate.toString());}
+  for(const crop of [null,[],{x:0,y:0,width:0,height:1000},{x:0,y:0,width:Infinity,height:1000}])assert.equal(validStoryCrop(crop),false);
+  assert.equal(validStoryCrop({x:0,y:0,width:1000,height:1000}),true);
+});
+
+test('all-photo normalization is bounded, idempotent and rejects unrecognized or duplicated references',()=>{
+  assert.deepEqual(normalizeCarouselPlanning(normalizeCarouselPlanning(raw)),normalizeCarouselPlanning(raw));
+  assert.equal(assistantMaxHoldMicros(raw),70000);assert.equal(assistantMaxHoldMicros({kind:'carousel-plan'}),TEXT_MAX_HOLD_MICROS);
+  const invalid=[{...raw,planVersion:4},{...raw,photo:inputs[0].image},{...raw,style:undefined},
+    {...raw,references:[inputs[0],inputs[0]]},{...raw,references:[{...inputs[0],id:'not-a-hash'}]},
+    {...raw,references:[{...inputs[0],purpose:'identity'}]},{...raw,references:[{...inputs[0],image:'https://example.test/photo.jpg'}]},
+    {...raw,references:[{...inputs[0],image:'data:image/jpeg;base64,/9j/'+'A'.repeat(260000)}]},
+    {...raw,references:[{...inputs[0],extra:'untrusted'}]},{...raw,references:Array(11).fill(inputs[0])}];
+  for(const request of invalid)assert.throws(()=>normalizeCarouselPlanning(request),/INVALID_ASSISTANT_REQUEST/);
+});
+
+test('v3 planner sees all images and the complete catalog with strict production and evidence fields',()=>{
+  const payload=carouselPlanningPayload(normalizeCarouselPlanning(raw));
+  assert.equal(payload.response_format.json_schema.name,'story_carousel_v3');
+  const schema=payload.response_format.json_schema.schema;
+  assert.deepEqual(schema.properties.version.enum,[3]);
+  assert.equal(schema.properties.referenceRoles.minItems,inputs.length);
+  assert.equal(schema.properties.referenceRoles.maxItems,inputs.length);
+  assert.deepEqual(schema.properties.cards.items.properties.primarySkill.enum,carouselRecipeIds);
+  assert.deepEqual(payload.messages[1].content.filter(part=>part.type==='image_url').map(part=>part.image_url.url),inputs.map(ref=>ref.image));
+  assert.ok(payload.messages[1].content.filter(part=>part.type==='image_url').every(part=>part.image_url.detail==='high'));
+  for(const phrase of ['Examine EVERY supplied image','exactly one referenceRoles entry','180 available recipes','COMPLETE before-and-after comparison AS ONE RECTANGLE',
+    'original Before/After captions','Never crop a new model as a patient result','distinct fictional ADULT marketing model','fixed only when the customer explicitly asks'])
+    assert.ok(payload.messages[0].content.includes(phrase),phrase);
+  assert.ok(payload.max_completion_tokens<=6800);
+  const noPhotos=carouselPlanningPayload({...raw,references:[]});
+  assert.equal(noPhotos.messages[1].content.length,1);
+  assert.equal(noPhotos.response_format.json_schema.schema.properties.cards.items.properties.protectedRegions.maxItems,0);
+});
+
+test('provider v3 output must match its version, complete reference set and original-purpose binding',async()=>{
+  const run=proposal=>assistCopy({request:raw,apiKey:'mock-key',fetchImpl:async()=>response(proposal)});
+  assert.deepEqual((await run(plan())).plan,plan());
+  const invalid=[];
+  const foreignPlan=plan();foreignPlan.referenceRoles[1].referenceId=foreign;
+  foreignPlan.cards.slice(1,-1).forEach(card=>{card.referenceIds=[foreign,c];card.protectedRegions[0].referenceId=foreign;});invalid.push(foreignPlan);
+  const styleClaim=plan();styleClaim.referenceRoles[2].role='identity';invalid.push(styleClaim);
+  const missing=plan();missing.referenceRoles.pop();invalid.push(missing);
+  const v2=plan();v2.version=2;delete v2.referenceRoles;delete v2.compositionPolicy;
+  v2.cards=v2.cards.map(({scene,caption,body,purpose,layout,motion})=>({scene,caption,body,purpose,layout,motion}));invalid.push(v2);
+  for(const proposal of invalid)await assert.rejects(run(proposal),error=>error.code==='PROVIDER_INVALID_RESPONSE');
+});
+
+test('only v3 planning receives a longer provider timeout and explicit caller limits take precedence',async()=>{
+  const timeouts=[],originalTimeout=AbortSignal.timeout;
+  AbortSignal.timeout=ms=>{timeouts.push(ms);return new AbortController().signal;};
+  try{
+    let calls=0;
+    const invoke=(request,proposal,timeoutMs)=>assistCopy({request,apiKey:'mock-key',timeoutMs,
+      fetchImpl:async()=>{calls++;return response(proposal);}});
+    await invoke(raw,plan());
+    await invoke(raw,plan(),1234);
+    const legacy={...raw,planVersion:undefined,references:undefined,style:undefined,count:2};
+    await invoke(legacy,{continuity:'Same cup.',cards:[{scene:'First scene.',caption:'First.'},{scene:'Last scene.',caption:'Last.'}]});
+    assert.deepEqual(timeouts,[90000,1234,45000]);assert.equal(calls,3);
+  }finally{AbortSignal.timeout=originalTimeout;}
+});
+
+test('concrete per-card direction, evidence and exact approved copy reach generation slots without modifying originals',()=>{
+  const approved=plan(),before=structuredClone(generation),slots=carouselRequests(generation,approved);
+  for(const [index,slot] of slots.entries()){
+    const card=approved.cards[index],direction=slot.batchDirection;
+    assert.equal(direction.storyVersion,3);assert.equal(direction.primary,card.primarySkill);assert.deepEqual(direction.accents,card.accentSkills);
+    assert.equal(direction.composition,card.composition);assert.equal(direction.modelPolicy,card.modelPolicy);
+    assert.deepEqual(direction.referenceIds,card.referenceIds);assert.deepEqual(direction.protectedRegions,card.protectedRegions);
+    assert.deepEqual(direction.referenceRoles,approved.referenceRoles);
+    assert.equal(withCarouselCopy(slot).copy.title,card.caption);assert.equal(withCarouselCopy(slot).copy.description,card.body);
+    assert.equal(withCarouselCopy(slot).creativeDirection.ctaPolicy,index===7?'customer-requested':'omit');
+    assert.ok(direction.direction.includes('ORIGINAL SOURCE PHOTOGRAPHS'));
+  }
+  assert.deepEqual(generation,before);
+  const closing=plan();closing.cards[7].purpose='closing';
+  assert.equal(withCarouselCopy(carouselRequests(generation,closing)[7]).creativeDirection.ctaPolicy,'omit');
+});
+
+test('readable review warnings flag repetitive structure or unused evidence without overriding a requested fixed layout',()=>{
+  assert.deepEqual(carouselPlanWarnings(plan()),[]);
+  const repeated=plan();repeated.cards.forEach(card=>{card.primarySkill='adcreative';card.composition='hero';card.protectedRegions=[];});
+  assert.deepEqual(carouselPlanWarnings(repeated),['repeated-composition','unused-before-after']);
+  repeated.compositionPolicy='fixed';assert.deepEqual(carouselPlanWarnings(repeated),['unused-before-after']);
+});
+
+test('legacy per-card request bytes keep their pre-v3 retry fingerprints',()=>{
+  const request={mode:'creative',source:{sha256:a,purpose:'subject'},references:[],output:{format:'4:5'}};
+  const v1={continuity:'Same cup.',cards:[{scene:'Coffee first.',caption:'One.'},{scene:'Coffee last.',caption:'Two.'}]};
+  const v2={version:2,style:'editorial',continuity:'Same cup.',cards:[
+    {scene:'Coffee first.',caption:'One.',body:'',purpose:'hook',layout:'immersive',motion:''},
+    {scene:'Coffee last.',caption:'Two.',body:'Explore coffee.',purpose:'cta',layout:'editorial',motion:'Light changes.'}]};
+  // Captured from HEAD's pre-v3 carouselRequests output, not recomputed by the implementation under test.
+  const expected=['8516626176f8e50a33b766351ab67d6698505c96bbefb3903c133852f7331486',
+    '5e7e94a9273fb43756016c7dd664e25350ef90d9cddc1cda66e5168449041e26'];
+  [v1,v2].forEach((approved,index)=>assert.equal(createHash('sha256').update(JSON.stringify(carouselRequests(request,approved))).digest('hex'),expected[index]));
+});
