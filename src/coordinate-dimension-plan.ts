@@ -9,9 +9,9 @@ export function proposeDimensionPlacement(project:Project,landmarks:unknown):Man
  if(project.dimensionAnnotation?.mode==='inset'&&!safeInset(landmarks))throw Error('DIMENSION_NO_SAFE_SPACE');
  const base:ManualDimensionPlacement={...freshManualPlacement(project),clearBase:true,confirmed:false,landmarks,
  ...(project.dimensionAnnotation?.mode==='inset'?{crop:landmarkCrop(landmarks.outline),inset:landmarks.inset!}:{})};
- for(const fontScale of [.024,.020,.016])for(const distance of [.025,.035,.045,.055,.07,.085,.015,.02,.095,.11]){
+ for(const compactHeightLabel of [false,true])for(const fontScale of [.024,.020,.016])for(const distance of [.025,.035,.045,.055,.07,.085,.015,.02,.095,.11]){
   for(let mask=0;mask<2**axes.length;mask++){
-   const candidate:ManualDimensionPlacement={...base,...(fontScale!==.024?{fontScale}:{}),axes:Object.fromEntries(axes.map((axis,i)=>{
+   const candidate:ManualDimensionPlacement={...base,...(compactHeightLabel?{compactHeightLabel:true as const}:{}),...(fontScale!==.024?{fontScale}:{}),axes:Object.fromEntries(axes.map((axis,i)=>{
     const edge=landmarks.edges.find(e=>e.axis===axis)!;
     return [axis,{start:edge.start,end:edge.end,offset:distance*((mask>>i)&1?-1:1)}];
    }))};
@@ -44,7 +44,7 @@ export function withCoordinatePlacement(project:Project,evidence:unknown,review?
   const allowed=result.manualAllowed===true;
   const saved=review as ReturnType<typeof coordinateReview>|undefined;
   const candidate=prior?.snapshot===freshManualPlacement(project).snapshot?prior:saved&&saved.artifactHash===result.artifactHash?saved.placement:undefined;
-  if(allowed&&candidate?.operatorReview===true&&!candidate.landmarks)return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:candidate}};
+  if(allowed&&candidate?.operatorReview===true)return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:candidate}};
   return {...project,dimensionAnnotation:{...project.dimensionAnnotation,manual:{...freshManualPlacement(project),...(allowed?{operatorReview:true as const}:{})}}};
  }
  if(prior?.snapshot===freshManualPlacement(project).snapshot&&prior.landmarks&&JSON.stringify(prior.landmarks)===JSON.stringify(result.landmarks))return project;

@@ -7,8 +7,8 @@ import {completeAdPlacement} from './complete-ad.ts';
 export type ManualAxis='width'|'depth'|'height';
 export type ManualPoint=[number,number];
 export type ManualBox=[number,number,number,number];
-export type ManualDimensionPlacement={version:1;snapshot:string;axes:Partial<Record<ManualAxis,{start?:ManualPoint;end?:ManualPoint;offset:number}>>;crop?:ManualBox;inset?:ManualBox;clearBase:boolean;confirmed:boolean;operatorReview?:true;fontScale?:number;landmarks?:DimensionLandmarks};
-export type ManualEdge={axis:ManualAxis;start:ManualPoint;end:ManualPoint;a:ManualPoint;b:ManualPoint;label:ManualBox;text:string};
+export type ManualDimensionPlacement={version:1;snapshot:string;axes:Partial<Record<ManualAxis,{start?:ManualPoint;end?:ManualPoint;offset:number}>>;crop?:ManualBox;inset?:ManualBox;clearBase:boolean;confirmed:boolean;operatorReview?:true;compactHeightLabel?:true;fontScale?:number;landmarks?:DimensionLandmarks};
+export type ManualEdge={axis:ManualAxis;start:ManualPoint;end:ManualPoint;a:ManualPoint;b:ManualPoint;label:ManualBox;text:string;stacked?:true};
 export const manualRequested=(p:Project)=>p.dimensionAnnotation?.method==='manual'&&p.dimensionAnnotation.mode!=='none';
 export function manualSnapshot(p:Project){return JSON.stringify({version:1,source:p.generated?.asset.sha256,composition:p.generated?.compositionKey,values:dimensionAxes(p.productProfile).map(axis=>[axis,p.dimensions[axis]]),specType:p.productProfile.specType,unit:dimensionUnit(p.dimensions.displayUnit),basis:p.generation.dimensionBasis??'outer-body',format:p.format,layout:p.dimensionAnnotation?.mode});}
 const axes:ManualAxis[]=['width','depth','height'];
@@ -20,10 +20,10 @@ export function parseManualPlacement(raw:unknown):ManualDimensionPlacement|undef
  if(!r||r.version!==1||typeof r.snapshot!=='string'||r.snapshot.length>16000||!r.axes||typeof r.axes!=='object'||Array.isArray(r.axes)||Object.keys(r.axes).some(a=>!axes.includes(a as ManualAxis))||typeof r.clearBase!=='boolean'||typeof r.confirmed!=='boolean')throw Error('INVALID_MANUAL_DIMENSIONS');
  const copied:ManualDimensionPlacement['axes']={};
  for(const axis of axes){const a=r.axes[axis];if(!a)continue;if(typeof a.offset!=='number'||!Number.isFinite(a.offset)||Math.abs(a.offset)>.25||a.start!==undefined&&!point(a.start)||a.end!==undefined&&!point(a.end))throw Error('INVALID_MANUAL_DIMENSIONS');copied[axis]={offset:a.offset,...(a.start?{start:[...a.start] as ManualPoint}:{}),...(a.end?{end:[...a.end] as ManualPoint}:{})};}
- if(r.operatorReview!==undefined&&r.operatorReview!==true||r.fontScale!==undefined&&(!Number.isFinite(r.fontScale)||r.fontScale<.016||r.fontScale>.024))throw Error('INVALID_MANUAL_DIMENSIONS');
+ if(r.compactHeightLabel!==undefined&&r.compactHeightLabel!==true||r.operatorReview!==undefined&&r.operatorReview!==true||r.fontScale!==undefined&&(!Number.isFinite(r.fontScale)||r.fontScale<.016||r.fontScale>.024))throw Error('INVALID_MANUAL_DIMENSIONS');
  if(r.crop!==undefined&&!box(r.crop)||r.inset!==undefined&&!box(r.inset))throw Error('INVALID_MANUAL_DIMENSIONS');
  if(r.landmarks!==undefined&&(!validLandmarks(r.landmarks,Object.keys(copied) as ManualAxis[])||!r.landmarks.located||!r.landmarks.clean))throw Error('INVALID_MANUAL_DIMENSIONS');
- return {version:1,snapshot:r.snapshot,axes:copied,clearBase:r.clearBase,confirmed:r.confirmed,...(r.operatorReview?{operatorReview:true as const}:{}),...(r.fontScale!==undefined?{fontScale:r.fontScale}:{}),...(r.landmarks?{landmarks:structuredClone(r.landmarks)}:{}),...(r.crop?{crop:[...r.crop] as ManualBox}:{}),...(r.inset?{inset:[...r.inset] as ManualBox}:{})};
+ return {version:1,snapshot:r.snapshot,axes:copied,clearBase:r.clearBase,confirmed:r.confirmed,...(r.operatorReview?{operatorReview:true as const}:{}),...(r.compactHeightLabel?{compactHeightLabel:true as const}:{}),...(r.fontScale!==undefined?{fontScale:r.fontScale}:{}),...(r.landmarks?{landmarks:structuredClone(r.landmarks)}:{}),...(r.crop?{crop:[...r.crop] as ManualBox}:{}),...(r.inset?{inset:[...r.inset] as ManualBox}:{})};
 }
 export function freshManualPlacement(p:Project):ManualDimensionPlacement{return {version:1,snapshot:manualSnapshot(p),axes:{},clearBase:false,confirmed:false};}
 const near=(a:ManualPoint,b:ManualPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1])<.5;
@@ -52,11 +52,11 @@ export function manualPlan(p:Project,placement:ManualDimensionPlacement){
   const mappedStart=map(entry.start),mappedEnd=map(entry.end);
   const {start,end,a,b}=projectedArrow([mappedStart[0]/w,mappedStart[1]/h],[mappedEnd[0]/w,mappedEnd[1]/h],entry.offset,w,h);
   const dx=end[0]-start[0],dy=end[1]-start[1],length=Math.hypot(dx,dy),n:ManualPoint=[-dy/length,dx/length];
-  const text=dimensionLabel(p.dimensions[axis],dimensionUnit(p.dimensions.displayUnit)),tw=text.length*fontSize*.7+fontSize*.8,th=fontSize*1.55,side=entry.offset<0?-1:1;
+  const text=dimensionLabel(p.dimensions[axis],dimensionUnit(p.dimensions.displayUnit)),stacked=axis==='height'&&m.compactHeightLabel===true,tw=(stacked?Math.max(...text.split(' ').map(t=>t.length)):text.length)*fontSize*.7+fontSize*.8,th=fontSize*(stacked?2.5:1.55),side=entry.offset<0?-1:1;
   const clearance=Math.abs(n[0])*tw/2+Math.abs(n[1])*th/2+fontSize*.3;
   const center:ManualPoint=[(a[0]+b[0])/2+n[0]*side*clearance,(a[1]+b[1])/2+n[1]*side*clearance],label:ManualBox=[center[0]-tw/2,center[1]-th/2,tw,th];
   if([start,end,a,b].some(q=>q[0]<4||q[0]>w-4||q[1]<4||q[1]>h-4)||label[0]<2||label[1]<2||label[0]+label[2]>w-2||label[1]+label[3]>h-2)throw Error('MANUAL_OUT_OF_BOUNDS');
-  const edge={axis,start,end,a,b,label,text};
+  const edge:ManualEdge={axis,start,end,a,b,label,text,...(stacked?{stacked:true as const}:{})};
   for(const previous of planned){const segments=(e:ManualEdge):[ManualPoint,ManualPoint][]=>[[e.a,e.b],[e.start,e.a],[e.end,e.b]];if(overlaps(label,previous.label)||segments(edge).some(([s,e])=>segmentBox(s,e,previous.label))||segments(previous).some(([s,e])=>segmentBox(s,e,label))||segments(edge).some(([s,e])=>segments(previous).some(([u,v])=>intersects(s,e,u,v))))throw Error('MANUAL_LABEL_COLLISION');}
   planned.push(edge);
  }
