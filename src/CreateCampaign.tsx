@@ -36,14 +36,15 @@ import './create-campaign.css';
 
 export {starterProject,prepareCampaign} from './consumer-campaign';
 import {starterProject,prepareCampaign,automaticDimensionDraft} from './consumer-campaign';
-export function CreateCampaign({initialKind,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
+export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;initialCarousel?:boolean;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
   const input=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
     : {...starterProject(initialKind==='service'?'services':'other'),locale:language};
-  return automaticDimensionDraft(photoGenerationDraft(input));
+  return automaticDimensionDraft(photoGenerationDraft(initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input));
  });
  const submitting=useRef(false),photoImporting=useRef(false);
+ useEffect(()=>{if(initialCarousel)setProject(p=>p.storyCarousel?p:{...p,storyCarousel:true,requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined});},[initialCarousel]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
  const live=useRef(active);live.current=active;
  useEffect(()=>{setConfirmation(undefined);},[active,betaSession()?.token]);
@@ -143,7 +144,7 @@ export function CreateCampaign({initialKind,onReady,onNew,draft,onDraft,active=t
  }
  const companyFields:[FooterField,string,string][]=[['company',t('회사명','Company'),'셀업랩스'],['contact',t('연락처','Phone'),'010-0000-0000'],['email',t('이메일 주소','Email'),'hello@brand.com'],['website',t('홈페이지','Website'),'https://www.brand.com']];
  return <div className="create-page consumer-create">
-  <div className="create-heading"><div className="ad-creation-title"><h1>{t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
+  <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('인스타 캐러셀 만들기','Create an Instagram carousel'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
   <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
    <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    {!offlineDemo()&&!project.dimensionControl&&<div className="simple-choice carousel-mode" role="group" aria-label={t('이미지 형식','Image format')}>

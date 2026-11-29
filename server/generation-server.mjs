@@ -1,4 +1,5 @@
 import {readProductImport} from './product-import.mjs';
+import {ShortformFailure,shortformCapability,sendShortformRender} from './shortform-render.mjs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -27,9 +28,8 @@ function sendJson(res, status, value, origin) {
   res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8','Content-Length':Buffer.byteLength(payload),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin', ...(origin ? { 'Access-Control-Allow-Origin':origin, 'Vary':'Origin' } : {}) });
   res.end(payload);
 }
-async function readJson(req) {
+async function readJson(req,max=14_100_000) {
   if (!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] ?? '')) throw new ApiFailure('JSON_REQUIRED', 415);
-  const max = 14_100_000;
   if (Number(req.headers['content-length'] ?? 0) > max) throw new ApiFailure('REQUEST_TOO_LARGE', 413);
   let length = 0; const parts = [];
   for await (const part of req) {
@@ -56,6 +56,7 @@ export function createGenerationHttpServer({ service, allowedOrigins = DEFAULT_O
         res.writeHead(204, { 'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,X-Aiadcast-Client','Access-Control-Max-Age':'600','Vary':'Origin' }); res.end(); return;
       }
       const url = new URL(req.url, ownOrigin);
+      if(req.method==='GET'&&url.pathname==='/api/shortform/capability'){sendJson(res,200,await shortformCapability(),origin);return;}
       if (req.method === 'GET' && url.pathname === '/api/status') { sendJson(res, 200, service.status(), origin); return; }
       const batch=/^\/api\/ad-batches\/(ads-[a-f0-9]{64})$/.exec(url.pathname);
       if(req.method==='GET'&&batch){sendJson(res,200,service.batchSummary(batch[1]),origin);return;}
@@ -66,6 +67,7 @@ export function createGenerationHttpServer({ service, allowedOrigins = DEFAULT_O
       if (req.method === 'GET' && route && !route[2]) { sendJson(res, 200, { job:service.job(route[1]),wallet:service.wallet() }, origin); return; }
       if (req.method === 'POST') {
         if (req.headers['x-aiadcast-client'] !== 'local-studio') throw new ApiFailure('CLIENT_HEADER_REQUIRED', 403);
+        if(url.pathname==='/api/shortform/render'){await sendShortformRender(req,res,{readBody:readJson,origin});return;}
         if (inFlightBodies >= 2) throw new ApiFailure('TOO_MANY_REQUESTS', 429);
         let body;
         inFlightBodies++;
@@ -80,11 +82,11 @@ export function createGenerationHttpServer({ service, allowedOrigins = DEFAULT_O
       }
       throw new ApiFailure('NOT_FOUND', 404);
     } catch (error) {
-      const known = error instanceof ApiFailure;
+      const known = error instanceof ApiFailure || error instanceof ShortformFailure;
       const code = known ? error.code : 'INTERNAL_ERROR';
       // Never put stack traces, request bodies, filesystem paths or upstream errors in HTTP responses.
-      if (!res.headersSent) sendJson(res, known ? error.status : 500, { error: { code, message: errorLabels[code] ?? '요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해주세요.' } }, origin && allowed.has(origin) ? origin : null);
-      else res.end();
+      if (!res.destroyed && !res.headersSent) sendJson(res, known ? error.status : 500, { error: { code, message: errorLabels[code] ?? '요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해주세요.' } }, origin && allowed.has(origin) ? origin : null);
+      else if(!res.destroyed)res.end();
     }
   });
   http.requestTimeout = 30_000; http.headersTimeout = 10_000; http.keepAliveTimeout = 5_000;
