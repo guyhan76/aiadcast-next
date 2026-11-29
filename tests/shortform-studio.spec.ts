@@ -190,7 +190,7 @@ test('app routes restore the shortform draft and its media, then preselect the I
   await expect(page.getByRole('button',{name:'미리보기 재생',exact:true})).toBeEnabled();
   await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
   await page.goto('/#carousel');
-  await expect(page.getByRole('heading',{name:'인스타 캐러셀 만들기',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'캐러셀 이미지 만들기',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'인스타 피드 캐러셀',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('group',{name:'생성 장수',exact:true}).getByRole('button',{name:'4장',exact:true})).toHaveAttribute('aria-pressed','true');
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
