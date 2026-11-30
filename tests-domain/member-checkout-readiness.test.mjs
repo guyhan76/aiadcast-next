@@ -26,12 +26,12 @@ async function fixture(t,withCheckout){
  return {call,store,app,session:signup.data,calls:()=>({confirmCalls,imageCalls})};
 }
 
-test('new server member has one welcome ad and unavailable checkout cannot create an order or authorize spending',async t=>{
+test('new server member has no automatic credits and unavailable checkout cannot create an order or authorize spending',async t=>{
  const {call,store,session,calls}=await fixture(t,false);
  const cap=await call('/api/account/capabilities');assert.equal(cap.data.checkout.enabled,false);assert.equal(cap.data.checkout.test,true);
  const status=(await call('/api/status',undefined,session.token)).data;
- assert.equal(status.wallet.available,0);assert.equal(status.wallet.credits.available,10);assert.equal(status.budget.limitMicros,0);assert.equal(status.generation.reason,'BUDGET_NOT_AVAILABLE');
- const order=await call('/api/checkout/orders',{pack:'credits-v2-30',requestId:'member-checkout-1',agreed:true},session.token);
+ assert.equal(status.wallet.available,0);assert.equal(status.wallet.credits.available,0);assert.equal(status.budget.limitMicros,0);assert.equal(status.generation.reason,'BUDGET_NOT_AVAILABLE');
+ const order=await call('/api/checkout/orders',{pack:'credits-v3-50',requestId:'member-checkout-1',agreed:true},session.token);
  assert.equal(order.status,503);assert.equal(order.data.error.code,'CHECKOUT_UNAVAILABLE');
  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM test_orders').get().n,0);
  assert.deepEqual(calls(),{confirmCalls:0,imageCalls:0});
@@ -41,13 +41,13 @@ test('successful substitute sandbox receipt grants credits once but does not aut
  const {call,store,session,calls}=await fixture(t,true);
  assert.equal((await call('/api/account/capabilities')).data.checkout.enabled,true);
  const welcome=(await call('/api/status',undefined,session.token)).data.wallet.credits.available;
- assert.equal(welcome,10);
- const order=(await call('/api/checkout/orders',{pack:'credits-v2-30',requestId:'member-checkout-2',agreed:true},session.token)).data;
+ assert.equal(welcome,0);
+ const order=(await call('/api/checkout/orders',{pack:'credits-v3-50',requestId:'member-checkout-2',agreed:true},session.token)).data;
  const q=new URLSearchParams(new URL(order.checkoutUrl).hash.split('?')[1]);
  const input={orderId:order.id,ticket:q.get('ticket'),amount:order.amount,paymentKey:'fixture-approved-payment'};
- for(let i=0;i<2;i++){const paid=await call('/api/checkout/confirm',input);assert.equal(paid.status,200);assert.equal(paid.data.state,'paid');assert.deepEqual(paid.data.receipt,{verified:true,grantedCredits:30,balance:welcome+30,unit:'credit-v2'});}
+ for(let i=0;i<2;i++){const paid=await call('/api/checkout/confirm',input);assert.equal(paid.status,200);assert.equal(paid.data.state,'paid');assert.deepEqual(paid.data.receipt,{verified:true,grantedCredits:50,balance:welcome+50,unit:'credit-v2'});}
  const status=(await call('/api/status',undefined,session.token)).data;
- assert.equal(status.wallet.credits.available,welcome+30);assert.equal(status.budget.limitMicros,0);assert.equal(status.generation.enabled,false);assert.equal(status.generation.reason,'BUDGET_NOT_AVAILABLE');
+ assert.equal(status.wallet.credits.available,welcome+50);assert.equal(status.budget.limitMicros,0);assert.equal(status.generation.enabled,false);assert.equal(status.generation.reason,'BUDGET_NOT_AVAILABLE');
  assert.equal(store.db.prepare('SELECT budget FROM users WHERE id=?').get(session.user.id).budget,0);
  assert.deepEqual(calls(),{confirmCalls:1,imageCalls:0});
 });
@@ -68,8 +68,8 @@ test('credit overview authenticates and isolates wallet, purchase and grant hist
  const {call,store,session,calls}=await fixture(t,true);
  assert.equal((await call('/api/account/credits')).status,401);
  const other=(await call('/api/auth/test/signup',{email:'other@example.com',password:'Fixture-other-password!',name:'Other'})).data;
- const ownOrder=(await call('/api/checkout/orders',{pack:'credits-v2-30',requestId:'overview-own-order',agreed:true},session.token)).data;
- await call('/api/checkout/orders',{pack:'credits-v2-100',requestId:'overview-other-order',agreed:true},other.token);
+ const ownOrder=(await call('/api/checkout/orders',{pack:'credits-v3-50',requestId:'overview-own-order',agreed:true},session.token)).data;
+ await call('/api/checkout/orders',{pack:'credits-v3-100',requestId:'overview-other-order',agreed:true},other.token);
  const insert=store.db.prepare("INSERT INTO admin_grants(id,actor_id,request_id,user_id,credits,state,created) VALUES(?,?,?,?,?,'completed',?)");
  insert.run('own-grant',session.user.id,'fixture-own-grant',session.user.id,30,Date.now());insert.run('other-grant',other.user.id,'fixture-other-grant',other.user.id,3,Date.now());
  const before=store.db.prepare('SELECT COUNT(*) n FROM admin_grants').get().n;
