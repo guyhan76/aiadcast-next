@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {imageCredits} from '../src/pricing.ts';
 import {GenerationService} from '../server/generation-service.mjs';
 import {GenerationService as AsyncGenerationService} from '../server/cloud/generation-base.mjs';
 import {starterProject,prepareCampaign} from '../src/consumer-campaign.ts';
@@ -8,7 +9,7 @@ import {withGenerationInput,generationInputs} from '../src/generation-input.ts';
 import {buildGenerationRequest} from '../src/generation.ts';
 function setup(t){const s=new GenerationService({enabled:true,providerConfigured:true,budgetMicros:2000000,adapter:{generate:()=>{throw Error('provider must not run');}}});t.after(()=>s.close());return s;}
 for(const asyncPath of [false,true])for(const [name,admin,tickets,credits,reason,unit,amount] of [
- ['admin',true,0,0,null,'legacy-ticket',0],['ticket',false,3,0,null,'legacy-ticket',1],['credits',false,0,10,null,'credit-v2',10],['empty',false,0,0,'NO_TEST_CREDITS','credit-v2',10]
+ ['admin',true,0,0,null,'legacy-ticket',0],['ticket',false,3,0,null,'legacy-ticket',1],['credits',false,0,imageCredits,null,'credit-v2',imageCredits],['empty',false,0,imageCredits-1,'NO_TEST_CREDITS','credit-v2',imageCredits]
 ])test(`${asyncPath?'async cloud':'local'} status ${name}: two SQL wallet reads after expiry with consistent response`,async t=>{
  const local=setup(t),id='aiadcast-next-local-developer';local.db.prepare('UPDATE wallets SET available=? WHERE user_id=?').run(tickets,id);
  if(credits)local.recordTestPurchase({purchaseId:randomUUID(),credits,unit:'credit-v2'});
