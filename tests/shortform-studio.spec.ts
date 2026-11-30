@@ -2,7 +2,7 @@ import {test,expect,type Page,type Route} from '@playwright/test';
 import {createServer,type Server} from 'node:http';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
@@ -13,7 +13,7 @@ const command=promisify(execFile);
 test.use({baseURL:'http://127.0.0.1:5180'});
 test.describe.configure({mode:'default'});
 test.setTimeout(90_000);
-let directory:string,photo:string,clip:string,sixtySeconds:string,bridge:Server,bridgeOrigin:string;
+let directory:string,photo:string,clip:string,motionClip:string,sixtySeconds:string,bridge:Server,bridgeOrigin:string;
 let bodies:any[]=[],renderFailures:string[]=[];
 
 async function ffmpeg(args:string[]){
@@ -24,9 +24,10 @@ async function ffmpeg(args:string[]){
 // Authentication/capability are isolated fixtures; media decoding, overlays and MP4 bytes are real.
 test.beforeAll(async()=>{
   directory=await mkdtemp(join(tmpdir(),'aiadcast-shortform-e2e-'));
-  photo=join(directory,'red-product.png');clip=join(directory,'moving-product.mp4');sixtySeconds=join(directory,'exactly-sixty-seconds.mp4');
+  photo=join(directory,'red-product.png');clip=join(directory,'moving-product.mp4');motionClip=join(directory,'generated-motion.mp4');sixtySeconds=join(directory,'exactly-sixty-seconds.mp4');
   await sharp({create:{width:320,height:240,channels:3,background:'#c42b21'}}).png().toFile(photo);
   await ffmpeg(['-f','lavfi','-i','testsrc2=size=320x240:rate=24:duration=4','-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=4','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-c:a','aac','-shortest','-movflags','+faststart',clip]);
+  await ffmpeg(['-f','lavfi','-i','testsrc2=size=320x240:rate=24:duration=10','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',motionClip]);
   await ffmpeg(['-f','lavfi','-i','color=c=blue:s=64x64:r=2:d=60','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',sixtySeconds]);
   bridge=createServer(async(req,res)=>{
     if(req.method!=='POST'||req.url!=='/render'){res.writeHead(404);res.end();return;}
@@ -240,4 +241,76 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
     await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('취소 후 다시 편집');
   }finally{release();await page.unroute('**/api/shortform/render',delayed);}
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
+});
+
+test('one-page feed: AI chooses composition, real moving footage is rendered with fixed logo and copy, retry never resubmits paid motion',async({page},testInfo)=>{
+ await protectedScreen(page,mockSession('feed-ai-motion'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
+ const plans:any[]=[],submissions:any[]=[];
+ let jobId='',renders=0;
+ const details='가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml\n29,000원';
+ await page.route('**/api/assistant',r=>{
+  const b=r.request().postDataJSON();plans.push(b);
+  expect(b.kind).toBe('video-prompt');expect(b.brief.field).toBe('AIADCAST_ONE_PAGE_MOTION_V1');expect(b.brief.description).toBe(details);
+  expect(b.references).toHaveLength(4);expect(b.brief.highlight).toContain('Last reference is the fixed company logo');
+  return r.fulfill({json:{requestId:b.requestId,shots:['연출\n[PAGE:CD:P] 세럼 용기\n제품의 실제 움직임','제형의 질감','제품 마무리'],audio:{musicMood:'Silent',narration:'히알루론산 함유',recommendVoice:false},photoFitsOpening:true}});
+ });
+ await page.route('**/api/videos',r=>{
+  if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
+  const b=r.request().postDataJSON();submissions.push(b);jobId=b.requestId;
+  expect(b.seconds).toBe(10);expect(b.expectedCredits).toBe(20);expect(b.ratio).toBe('4:3');expect(b.references).toHaveLength(2);
+  expect(b.shots.join(' ')).not.toContain('[PAGE:');expect(b.voice).toBe(false);expect(b.music).toBe(false);
+  // Simulate a lost acknowledgement. The same job is recovered by GET below.
+  return r.fulfill({status:503,json:{error:{code:'API_UNAVAILABLE'}}});
+ });
+ await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
+ const mockMovie=await readFile(motionClip);
+ await page.route('**/api/videos/*/file',r=>{expect(r.request().url()).toContain(jobId);return r.fulfill({contentType:'video/mp4',body:mockMovie});});
+ await page.route('**/api/shortform/render',async r=>{
+  renders++;
+  if(renders===1)return r.fulfill({status:503,json:{error:{code:'SHORTFORM_RENDER_FAILED'}}});
+  const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70_000});
+  try{await r.fulfill({response});}finally{await response.dispose();}
+ });
+ await page.goto('/#feed-motion');
+ await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles(photo);
+ await expect(page.locator('.fm-logo')).toContainText('red-product.png');
+ await page.getByRole('textbox',{name:'제목',exact:true}).fill('데일리 수분 세럼');
+ await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill(details);
+ await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles([photo,clip]);
+ await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
+ await page.getByRole('button',{name:/AI 광고 만들기/}).click();
+ await page.getByRole('dialog',{name:'제작 전 확인'}).getByRole('button',{name:'제작 시작',exact:true}).click();
+ // Depending on transport handling, the first POST may enter GET recovery in
+ // the same call, or the user may need to resume explicitly. Neither path
+ // may send a second POST.
+ await expect.poll(()=>submissions.length).toBe(1);
+ await expect(page.getByRole('alert')).toBeVisible({timeout:30000});
+ for(let i=0;i<2;i++){
+  if(await page.getByRole('heading',{name:'완성된 광고 영상'}).count())break;
+  await expect(page.getByRole('button',{name:/제작 이어서 진행/})).toBeEnabled();
+  await page.getByRole('button',{name:/제작 이어서 진행/}).click();
+  await page.getByRole('dialog',{name:'제작 전 확인'}).getByRole('button',{name:'제작 시작',exact:true}).click();
+  await expect.poll(async()=>await page.getByRole('heading',{name:'완성된 광고 영상'}).count()||await page.getByRole('alert').count(),{timeout:60000}).toBeGreaterThan(0);
+ }
+ await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toBeVisible({timeout:60000});
+ expect(plans).toHaveLength(1);expect(submissions).toHaveLength(1);expect(renders).toBe(2);
+ expect(bodies).toHaveLength(1);expect(bodies[0]).toMatchObject({format:'4:5',layout:'feed-center-dark',motion:'still',sound:true});
+ expect(bodies[0].sources.map((s:any)=>s.kind)).toEqual(['video','video']);
+ expect(bodies[0].overlays[0]).toBe(bodies[0].overlays[1]);
+ const download=page.waitForEvent('download');
+ await page.locator('.fm-result').getByRole('button',{name:'저장',exact:true}).click();
+ const file=await download,out=testInfo.outputPath('one-page-motion.mp4');await file.saveAs(out);
+ const meta=JSON.parse((await command('ffprobe',['-v','error','-show_streams','-show_format','-of','json',out])).stdout);
+ const video=meta.streams.find((v:any)=>v.codec_type==='video');
+ expect(video.width).toBe(720);expect(video.height).toBe(900);expect(video.codec_name).toBe('h264');
+ expect(Math.abs(Number(meta.format.duration)-14)).toBeLessThan(.2);
+ const a=await frameAt(out,.3),b=await frameAt(out,1.7);
+ const fixed=async(f:Buffer)=>sharp(f).extract({left:20,top:20,width:680,height:195}).removeAlpha().raw().toBuffer();
+ const moving=async(f:Buffer)=>sharp(f).extract({left:90,top:290,width:540,height:360}).removeAlpha().raw().toBuffer();
+ expect(meanDifference(await fixed(a),await fixed(b))).toBeLessThan(3);
+ expect(meanDifference(await moving(a),await moving(b))).toBeGreaterThan(5);
 });

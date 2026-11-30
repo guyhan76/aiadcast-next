@@ -350,7 +350,7 @@ test('still image results require saving before separate motion creation and ret
   await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(savedPaths);
   await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('saved-card-1.png');
   await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toContainText('saved-card-2.png');
-  await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeVisible();
   await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
   // The separate mixed-card workflow remains available through its own page.
   await page.goto('/#carousel-media');

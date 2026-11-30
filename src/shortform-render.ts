@@ -46,7 +46,7 @@ function dataUrl(blob:Blob,signal:AbortSignal):Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
-export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,onState?:(stage:'prepare'|'render')=>void):Promise<File> {
+export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,onState?:(stage:'prepare'|'render')=>void,fixedOverlay?:HTMLCanvasElement):Promise<File> {
   signal.throwIfAborted();
   if(offlineDemo())throw Error('SHORTFORM_DEMO');
   const issue=shortformIssue(draft);if(issue)throw Error('SHORTFORM_INVALID');
@@ -61,7 +61,8 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
     for(const source of draft.sources){
       sources.push({kind:source.kind,dataUrl:await dataUrl(source.file,controller.signal),start:source.start,duration:source.duration});
     }
-    const overlays=draft.sources.map((_,index)=>createShortformOverlay(draft,index).toDataURL('image/png'));
+    if(draft.layout.startsWith('feed-')&&!fixedOverlay||fixedOverlay&&(draft.format!=='4:5'||!draft.layout.startsWith('feed-')||fixedOverlay.width!==720||fixedOverlay.height!==900))throw Error('SHORTFORM_INVALID');
+    const overlays=draft.sources.map((_,index)=>(fixedOverlay??createShortformOverlay(draft,index)).toDataURL('image/png'));
     controller.signal.throwIfAborted();onState?.('render');
     const response=await fetch(url,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio',...(session?{Authorization:'Bearer '+session.token}:{})},
       body:JSON.stringify({version:1,layout:draft.layout,motion:draft.motion,sound:draft.sound,sources,overlays,...(draft.format?{format:draft.format}:{}),...(draft.showText!==undefined?{showText:draft.showText}:{})}),signal:controller.signal});

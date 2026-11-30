@@ -31,7 +31,7 @@ async function timedVideoRequest<T>(signal:AbortSignal,ms:number,work:(requestSi
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }
 
-export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini'){
+export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini',fixedRequestId?:string,recoverOnly=false){
   const session=betaSession();
   const references:string[]=[];let bytes=0;
   const opening=draft.promptMode!=='manual'&&draft.review?.openingStill?.active?draft.review.openingStill:undefined;
@@ -77,12 +77,14 @@ export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,sign
   const ratio=draft.ratio??defaultVideoRatio;
   const payload=pilot?{...creativePayload,pilot}:creativePayload;
   // Preserve the request key for vertical jobs already submitted by older clients.
-  const id=await requestId(JSON.stringify(ratio===defaultVideoRatio?payload:{...payload,ratio}));
+  if(fixedRequestId!==undefined&&!/^[a-f0-9-]{36}$/.test(fixedRequestId))throw Error('VIDEO_TASK_MISMATCH');
+  const id=fixedRequestId??await requestId(JSON.stringify(ratio===defaultVideoRatio?payload:{...payload,ratio}));
   signal.throwIfAborted();
   const path='/api/videos/'+encodeURIComponent(id);
   onState('submit');
   let acknowledged=false;
-  try{
+  if(recoverOnly&&!fixedRequestId)throw Error('VIDEO_TASK_MISMATCH');
+  if(!recoverOnly)try{
     const submitted=await timedVideoRequest(signal,120_000,s=>apiRequest<{id:string}>('/api/videos',{...payload,ratio,promptMode,requestId:id,expectedCredits},s));
     if(submitted.id!==id)throw Error('VIDEO_TASK_MISMATCH');
     acknowledged=true;
@@ -104,7 +106,7 @@ export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,sign
     }
     if(!acknowledged){acknowledged=true;onState('queue');}
     if(status.state==='ready')break;
-    if(status.state==='failed'){sessionStorage.removeItem(storageKey());throw Error(status.code??'VIDEO_FAILED');}
+    if(status.state==='failed'){if(!fixedRequestId)sessionStorage.removeItem(storageKey());throw Error(status.code??'VIDEO_FAILED');}
     if(status.state==='uncertain')throw Error('VIDEO_SUBMISSION_UNCERTAIN');
     if(status.state!=='running'||Date.now()>=deadline)throw Error('VIDEO_WAIT');
     await new Promise<void>((resolve,reject)=>{
