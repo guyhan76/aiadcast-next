@@ -39,13 +39,13 @@ const textWidth=(s,f)=>[...s].reduce((w,c)=>w+(/[^\x00-\x7f]/.test(c)?1:.64)*f,0
 export function vectorDimensionPlan(landmarks,contract,width,height){
  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<100||height<100||width*height>8294400||!validLandmarks(landmarks,contract.measurements.map(m=>mapAxis(m.axis))))return null;
  const min=Math.min(width,height),line=Math.max(3,min*.004);
- for(const scale of [.027,.024,.021,.018])for(const stacked of [false,true])for(const offset of [.032,.043,.055,.07,.085,.025,.018,.10])for(let mask=0;mask<2**contract.measurements.length;mask++){
+ for(const scale of [.027,.024,.021,.018])for(const stacked of [0,1,2])for(const offset of [.032,.043,.055,.07,.085,.025,.018,.10])for(let mask=0;mask<2**contract.measurements.length;mask++){
   const font=Math.max(13,min*scale),planned=[];
   try{
    for(const [i,m] of contract.measurements.entries()){
     const edge=landmarks.edges.find(e=>e.axis===mapAxis(m.axis)),g=projectedArrow(edge.start,edge.end,offset*((mask>>i)&1?-1:1),width,height);
     const mid=centerOf(g.a,g.b),base=centerOf(g.start,g.end),nx=(mid[0]-base[0])/g.gap,ny=(mid[1]-base[1])/g.gap;
-    const texts=stacked?[m.label,m.value+' '+m.unit]:[m.label+' '+m.value+' '+m.unit],tw=Math.max(...texts.map(t=>textWidth(t,font))),th=font*(stacked?2.5:1.5),distance=Math.abs(nx)*tw/2+Math.abs(ny)*th/2+font*.32;
+    const texts=stacked===2&&m.axis==='height'?[m.label,m.value,m.unit]:stacked?[m.label,m.value+' '+m.unit]:[m.label+' '+m.value+' '+m.unit],tw=Math.max(...texts.map(t=>textWidth(t,font))),th=font*(texts.length*1.15+.35),distance=Math.abs(nx)*tw/2+Math.abs(ny)*th/2+font*.32;
     const label=[mid[0]+nx*distance-tw/2,mid[1]+ny*distance-th/2,tw,th];
     if([g.a,g.b].some(p=>p[0]<line*3||p[0]>width-line*3||p[1]<line*3||p[1]>height-line*3)||label[0]<line||label[1]<line||label[0]+tw>width-line||label[1]+th>height-line)throw Error();
     if(planned.some(p=>overlap(p.label,label)||meets(p.a,p.b,g.a,g.b)||lineBox(p.a,p.b,label)||lineBox(g.a,g.b,p.label)))throw Error();
@@ -89,7 +89,7 @@ export async function composeVectorRepair({source,cleaned,eraseMask,landmarks,pl
  for(let i=0;i<a.length;i+=4){
   const erase=m[i+3]===0,alpha=v[i+3];if(!erase&&!alpha)continue;
   const p=[(i/4%width+.5)/width,(Math.floor(i/4/width)+.5)/height],protectedPixel=pointInOutline(p,landmarks.outline)||landmarks.protectedText.some(([x,y,w,h])=>p[0]>=x&&p[0]<=x+w&&p[1]>=y&&p[1]<=y+h);
-  if((erase||alpha)&&protectedPixel)continue;
+  if((erase||alpha)&&protectedPixel){if(alpha>32)throw Error('DIMENSION_VECTOR_PROTECTED_PIXEL');continue;}
   if(erase){b.copy(merged,i,i,i+4);erased++;}
   if(alpha){const k=alpha/255;for(let c=0;c<3;c++)merged[i+c]=Math.round(v[i+c]*k+merged[i+c]*(1-k));merged[i+3]=Math.max(merged[i+3],alpha);painted++;}
   if(erase||alpha){union[i+3]=0;selected++;}
