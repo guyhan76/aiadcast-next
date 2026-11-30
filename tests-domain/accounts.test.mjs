@@ -34,10 +34,14 @@ test('HTTP email signup through paid test receipt updates only the authenticated
  const request=(await call('/api/auth/email/request',{email:'http@example.com'})).body;
  assert.equal((await call('/api/auth/email/verify',{token:secret(mail)})).status,200);
  const session=(await call('/api/auth/email/exchange',request)).body.session;
- const order=(await call('/api/checkout/orders',{pack:'credits-v2-30',requestId:'http-request-123',agreed:true,amount:1,credits:999},session.token)).body;
- assert.equal(order.amount,3300);assert.equal(order.credits,30);
- assert.equal((await call('/api/checkout/confirm',{...grant(order),paymentKey:'test-receipt',amount:3300})).body.state,'paid');
- assert.equal((await call('/api/status',undefined,session.token)).body.wallet.credits.available,40);
+ assert.equal((await call('/api/status',undefined,session.token)).body.wallet.credits.available,0);
+ const retired=await call('/api/checkout/orders',{pack:'credits-v2-30',requestId:'retired-http-request',agreed:true},session.token);
+ assert.equal(retired.status,409);assert.equal(retired.body.error.code,'SKU_RETIRED');
+ const created=await call('/api/checkout/orders',{pack:'credits-v3-50',requestId:'http-request-123',agreed:true,amount:1,credits:999},session.token);
+ assert.equal(created.status,201,JSON.stringify(created.body));const order=created.body;
+ assert.equal(order.amount,18000);assert.equal(order.credits,50);
+ assert.equal((await call('/api/checkout/confirm',{...grant(order),paymentKey:'test-receipt',amount:order.amount})).body.state,'paid');
+ assert.equal((await call('/api/status',undefined,session.token)).body.wallet.credits.available,50);
  assert.equal((await call('/api/checkout/orders',undefined,session.token)).body.orders.length,1);
  assert.equal((await call('/api/checkout/orders/'+order.id)).status,401);
 });
