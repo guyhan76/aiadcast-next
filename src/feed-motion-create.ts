@@ -1,5 +1,5 @@
 import {apiRequest} from './generation-client';
-import {betaSession,storageNamespace} from './beta-session';
+import {storageNamespace} from './beta-session';
 import {videoDraft} from './VideoDurationEditor';
 import {promptBrief} from './video-prompt';
 import {requestAiVideo,requestVideoPrompt} from './video-ai-client';
@@ -40,9 +40,8 @@ export function feedQuote(d:FeedDraft,status:FeedAccess){
 }
 export async function feedAccess(signal:AbortSignal){return apiRequest<FeedAccess>('/api/status',undefined,signal);}
 function identity(owner:string,signal:AbortSignal){signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');}
-async function seekSample(visual:HTMLVideoElement,signal:AbortSignal){
- const target=Math.min(visual.duration*.5,6);
- if(!Number.isFinite(target)||target<.2)return;
+async function seekSample(visual:HTMLVideoElement,target:number,signal:AbortSignal){
+ if(!Number.isFinite(target)||Math.abs(visual.currentTime-target)<.05)return;
  await new Promise<void>((resolve,reject)=>{
   const cleanup=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);visual.removeEventListener('seeked',done);visual.removeEventListener('error',fail);};
   const done=()=>{cleanup();resolve();},fail=()=>{cleanup();reject(Error('SHORTFORM_UNREADABLE'));},abort=()=>{cleanup();reject(signal.reason);};
@@ -63,9 +62,10 @@ export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signa
   for(const [i,scene] of scenes.entries()){
    if(extras.length>=maxExtras)break;
    if(scene.visual instanceof HTMLVideoElement){
-    await seekSample(scene.visual,signal);
+    await seekSample(scene.visual,Math.min(scene.visual.duration*.5,6),signal);
     const preview=referenceJpeg(scene.visual,512);
     extras.push(await loadVideoScene({kind:'image',name:'video-frame.jpg',media:preview},signal));sampleIndices.push(i+1);
+    await seekSample(scene.visual,0,signal);
    }
   }
   if(d.logo)extras.push(await loadVideoScene({kind:'image',name:d.logo.name,media:d.logo},signal));
