@@ -23,3 +23,5 @@ tests-domain/*
 !tests-domain/coordinate-dimension-generation.test.mjs
 !tests-domain/manual-dimensions.test.mjs
 
+
+!tests-domain/ai-dimension-display.test.mjs
