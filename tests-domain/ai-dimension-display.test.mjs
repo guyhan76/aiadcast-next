@@ -194,3 +194,75 @@ test('position-only precision edit erases old marks with one mocked image edit a
  assert.deepEqual(pixel(next,100,350),pixel(old,100,350)); // protected advertising copy
  assert.notDeepEqual(pixel(next,500,160),pixel(old,500,160)); // erased old mark
 });
+
+import {resolveDimensionEditPrompt} from '../src/dimension-vector-request.mjs';
+import {changedDimensionLabels,planDimensionLabels,dimensionLabelSvg} from '../server/dimension-label-repair.mjs';
+
+const tomatoOriginal=buildVectorRepairPrompt('ko',[{axis:'width',value:'350',unit:'mm'},{axis:'depth',value:'250',unit:'mm'},{axis:'height',value:'300',unit:'mm'}]);
+const tomatoRequested=tomatoOriginal.replace('350 mm','400 mm').replace('250 mm','300 mm');
+const tomatoPrompt=resolveDimensionEditPrompt(tomatoOriginal,tomatoRequested);
+const tomatoContract=parseVectorRepairPrompt(tomatoPrompt);
+const tomatoLabels={located:true,labels:[
+ {axis:'width',oldValue:'350',oldUnit:'mm',box:[480,609,780,640],layout:'axis-value',ink:'light'},
+ {axis:'depth',oldValue:'250',oldUnit:'mm',box:[88,570,260,624],layout:'value',ink:'light'}
+]};
+test('reported tomato-box 350/250/300 -> 400/300/300 routes only the two changed values and retains the existing arrows',()=>{
+ assert.equal(tomatoContract.mode,'labels');
+ assert.deepEqual(tomatoContract.previous.map(m=>m.value),['350','250','300']);
+ assert.deepEqual(tomatoContract.measurements.map(m=>m.value),['400','300','300']);
+ assert.deepEqual(changedDimensionLabels(tomatoContract).map(m=>m.next.axis),['width','depth']);
+ const legacy=tomatoOriginal.replace('규격을 수정해주세요. 상품과 나머지 광고는 그대로 유지해주세요.','규격선 위치만 수정해주세요. 제품 모서리 양 끝과 평행하게 배치하고 상품과 나머지 광고는 그대로 유지해주세요.');
+ assert.equal(parseVectorRepairPrompt(resolveDimensionEditPrompt(legacy,legacy.replace('350 mm','400 mm').replace('250 mm','300 mm'))).mode,'labels');
+ const partial=parseVectorRepairPrompt(resolveDimensionEditPrompt(tomatoOriginal,'가로 400mm로 변경'));
+ assert.deepEqual(partial.measurements.map(m=>m.value),['400','250','300']);
+ assert.equal(changedDimensionLabels(partial).length,1);
+ assert.equal(parseVectorRepairPrompt(resolveDimensionEditPrompt(tomatoOriginal,'규격선 위치를 제품 모서리에 맞춰줘')).mode,undefined);
+ const combined='가로 400mm로 변경하고 가격도 바꿔줘';
+ assert.equal(resolveDimensionEditPrompt(tomatoOriginal,combined),combined);
+ assert.equal(resolveDimensionEditPrompt(tomatoOriginal,'하늘을 맑게 변경'),'하늘을 맑게 변경');
+});
+test('label-only geometry accepts safe compact text boxes, not old-value mismatches, overlap, missing axes or oversized masks',()=>{
+ const plan=planDimensionLabels(tomatoLabels,tomatoContract,1024,1536);
+ assert.ok(plan);
+ assert.deepEqual(plan.rows.map(r=>r.lines),[['가로 400 mm'],['300 mm']]);
+ const svg=dimensionLabelSvg(plan);assert.match(svg,/400 mm/);assert.match(svg,/300 mm/);assert.doesNotMatch(svg,/350 mm|250 mm|높이/);
+ for(const labels of [[{...tomatoLabels.labels[0],oldValue:'400'},tomatoLabels.labels[1]],[tomatoLabels.labels[0]],[tomatoLabels.labels[0],{...tomatoLabels.labels[1],box:tomatoLabels.labels[0].box}],[{...tomatoLabels.labels[0],box:[0,0,900,900]},tomatoLabels.labels[1]]])assert.equal(planDimensionLabels({located:true,labels},tomatoContract,1024,1536),null);
+});
+test('label edit uses one localization and one masked cleanup; old arrows, height, product and price remain byte-identical',async()=>{
+ const width=1024,height=1536;
+ // The mock boxes follow the layout of the reported open-carton ad, not a live vision result.
+ const scene='<rect width="1024" height="1536" fill="#293b27"/><path d="M170 640 L320 720 L815 660 L800 900 L320 980 L170 850 Z" fill="#b3a18a"/><path d="M310 1000 L820 940 M140 860 L285 990 M850 660 L850 900" stroke="white" stroke-width="7"/><rect x="35" y="1200" width="950" height="150" fill="#d40000"/><rect x="860" y="760" width="100" height="22" fill="white"/>';
+ const svg=body=>Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536">'+body+'</svg>');
+ const oldMarks='<rect x="515" y="944" width="205" height="20" fill="white"/><rect x="110" y="894" width="120" height="20" fill="white"/>';
+ const artwork=await sharp(svg(scene+oldMarks)).png().toBuffer(),clean=await sharp(svg(scene)).png().toBuffer();
+ const original={dataUrl:'data:image/png;base64,'+artwork.toString('base64'),sha256:createHash('sha256').update(artwork).digest('hex'),width,height};
+ const prepared=await prepareSelectiveEdit(original,{mode:'instruction'},false),calls=[];
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture-not-real',enableEdits:true,fetchImpl:async(url,opts)=>{
+  calls.push(url);
+  if(url.endsWith('/chat/completions')){
+   const payload=JSON.parse(opts.body);assert.equal(payload.response_format.json_schema.name,'dimension_label_plan');
+   assert.match(payload.messages[1].content[0].text,/350 mm/);assert.match(payload.messages[1].content[0].text,/400 mm/);
+   return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(tomatoLabels)}}],usage:{prompt_tokens:100,completion_tokens:100}});
+  }
+  assert.match(url,/images\/edits$/);assert.ok(opts.body.get('mask'));assert.match(opts.body.get('prompt'),/Erase ONLY the dimension text/);
+  return Response.json({data:[{b64_json:clean.toString('base64')}],usage:{input_tokens:10,input_tokens_details:{text_tokens:4,image_tokens:6},output_tokens:5}});
+ }});
+ const generated=await adapter.editRegion({...prepared,prompt:tomatoPrompt,attemptId:'tomato-label-regression'});
+ const final=await compositeSelectiveEdit(prepared.source,prepared.mask,generated,original.sha256);
+ assert.equal(calls.filter(u=>u.endsWith('/chat/completions')).length,1);assert.equal(calls.filter(u=>u.endsWith('/images/edits')).length,1);
+ assert.equal(final.preservation.changedOutsidePixels,0);assert.ok(final.preservation.changedSelectedPixels>0);assert.ok(final.cost.microUsd>0);
+ const old=await sharp(artwork).ensureAlpha().raw().toBuffer(),next=await sharp(final.bytes).ensureAlpha().raw().toBuffer();
+ const pixel=(b,x,y)=>b.subarray((y*width+x)*4,(y*width+x)*4+4);
+ for(const p of [[850,800],[900,770],[600,800],[50,1250],[310,1000]])assert.deepEqual(pixel(next,...p),pixel(old,...p));
+ assert.notDeepEqual(pixel(next,516,945),pixel(old,516,945));
+});
+test('unlocated numeric text stops before paid image editing with a dimension-specific error and known localization usage',async()=>{
+ const original={dataUrl:'data:image/png;base64,'+bytes.toString('base64'),sha256:hash,width:864,height:1536};
+ const prepared=await prepareSelectiveEdit(original,{mode:'instruction'},false);let imageCalls=0;
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture-not-real',enableEdits:true,fetchImpl:async(url)=>{
+  if(!url.endsWith('/chat/completions')){imageCalls++;throw Error('unexpected paid image edit');}
+  return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({located:false,labels:[]})}}],usage:{prompt_tokens:100,completion_tokens:100}});
+ }});
+ await assert.rejects(adapter.editRegion({...prepared,prompt:tomatoPrompt,attemptId:'tomato-label-unlocated'}),e=>e.code==='DIMENSION_LABEL_UNCLEAR'&&!e.uncertain&&e.knownCostMicros>0);
+ assert.equal(imageCalls,0);
+});
