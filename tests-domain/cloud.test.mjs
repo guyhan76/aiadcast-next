@@ -1,6 +1,7 @@
 import {refundDeadline} from '../server/cloud/refund-window.mjs';
 import {refundPolicyVersion} from '../src/refund-policy.ts';
 import manifest from '../package.json' with {type:'json'};
+import {imageCredits,pricingCatalog} from '../src/pricing.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -91,7 +92,17 @@ async function setup(t,{adapter,accounts,fault={}}={}){
   const r=await fetch('http://127.0.0.1:'+app.server.address().port+path,{signal:AbortSignal.timeout(30000),method:body===undefined?'GET':'POST',headers:{Origin:requestOrigin,...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
   return {status:r.status,data:await r.json()};
  };
- return {get app(){return app;},bucket,call,calls:()=>calls,async restart(enableCustomers=false){customerGeneration=enableCustomers;await app.close();app=null;return start();},async member(label='Tester',budgetMicros=0,credits=0){const i=await app.store.provision({label,budgetMicros,credits});const r=await call('/api/auth/login',{body:{invite:i.invite}});assert.equal(r.status,200,JSON.stringify(r.data));return r.data;}};
+ return {get app(){return app;},bucket,call,calls:()=>calls,async restart(enableCustomers=false){customerGeneration=enableCustomers;await app.close();app=null;return start();},async member(label='Tester',budgetMicros=0,credits=0){const i=await app.store.provision({label,budgetMicros,credits});const r=await call('/api/auth/login',{body:{invite:i.invite}});assert.equal(r.status,200,JSON.stringify(r.data));
+  // The current beta cutover clears initial invitation balances. Historical
+  // ticket-based tests explicitly fund their isolated ledger AFTER cutover.
+  if(credits>0){
+   const status=await call('/api/status',{token:r.data.token});assert.equal(status.status,200,JSON.stringify(status.data));
+   assert.equal(status.data.wallet.available,0);
+   const service=app.store.membership.jobs.get(r.data.user.id);
+   await service.recordTestPurchase({purchaseId:'fixture-legacy-'+r.data.user.id,credits,unit:'legacy-ticket'});
+   assert.equal((await service.wallet()).available,credits);
+  }
+  return r.data;}};
 }
 async function legacyProject(app,userId,project){
  const bytes=Buffer.from(JSON.stringify(project));
@@ -121,6 +132,16 @@ async function finishGeneration(s,token,body=generation()){
  return s.call('/api/generations/'+made.data.job.id,{token});
 }
 
+// Fund only isolated in-process test accounts. No payment provider is called.
+// Customer accounting accepts verified sale fixtures, not sandbox receipts.
+async function fixtureCredits(s,token,credits,{commercial=false}={}){
+ const status=await s.call('/api/status',{token});assert.equal(status.status,200,JSON.stringify(status.data));
+ const user=await s.app.store.authenticate('Bearer '+token),service=s.app.store.membership.jobs.get(user.id);
+ const purchase={purchaseId:'fixture-fund-'+randomUUID(),credits,unit:'credit-v2'};
+ if(commercial)await service.recordVerifiedPurchase({...purchase,livePlayPurchase:true,product:'credits_30'});
+ else await service.recordTestPurchase(purchase);
+ return (await s.call('/api/status',{token})).data.wallet.credits.available;
+}
 async function emailCustomer(s,mails,email){
  const auth=await s.call('/api/auth/email/request',{body:{email}});
  assert.equal(auth.status,200);
@@ -129,7 +150,7 @@ async function emailCustomer(s,mails,email){
  const signed=await s.call('/api/auth/email/exchange',{body:auth.data});assert.equal(signed.status,200);
  return signed.data.session;
 }
-test('a member can restore a Play test purchase, save one original and reopen it with two ads left', async t => {
+test('a member can restore a Play test purchase, save one original and reopen it with five ads left', async t => {
   const productId = 'credits_30';
   const purchaseToken = 'fixture-license-tester-purchase';
   let buyerId, purchaseState = 'PENDING', consumeCalls = 0;
@@ -180,7 +201,7 @@ test('a member can restore a Play test purchase, save one original and reopen it
   const result = await finishGeneration(s, token);
   assert.equal(result.status, 200);
   assert.equal(result.data.job.state, 'ready');
-  assert.equal(result.data.wallet.credits.available, 20);
+  assert.equal(result.data.wallet.credits.available, 30-imageCredits);
   const {id, artifactId} = result.data.job;
   const accepted = await s.call('/api/generations/' + id + '/accept', {token, body: {artifactId}});
   assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
@@ -199,19 +220,19 @@ test('a member can restore a Play test purchase, save one original and reopen it
   const path = join(directory, 'ad.png');
   writeFileSync(path, await original());
   assert.deepEqual(readFileSync(path), bytes);
-  assert.equal(await balance(), 20);
+  assert.equal(await balance(), 30-imageCredits);
 
   await s.restart();
   const restored = await verify();
   assert.equal(restored.status, 200);
-  assert.equal(restored.data.balance, 20);
+  assert.equal(restored.data.balance, 30-imageCredits);
   assert.equal(consumeCalls, 1);
   assert.deepEqual(await original(), readFileSync(path));
-  assert.equal(await balance(), 20);
+  assert.equal(await balance(), 30-imageCredits);
   assert.equal(s.calls(), 1);
 });
 
-test('commercial customers keep free and paid ads when the test budget is exhausted',async t=>{
+test('commercial customers can use verified paid credits when the test budget is exhausted',async t=>{
  const mails=[];let buyer,consumed=false,isTest=false;
  const play={lookup:async()=>({obfuscatedExternalAccountId:playAccountId(buyer),...(isTest?{testPurchaseContext:{}}:{}),
   purchaseStateContext:{purchaseState:'PURCHASED'},productLineItem:[{productId:'credits_30',productOfferDetails:{quantity:1,consumptionState:consumed?'CONSUMPTION_STATE_CONSUMED':'CONSUMPTION_STATE_YET_TO_BE_CONSUMED'}}]}),consume:async()=>{consumed=true;}};
@@ -226,23 +247,26 @@ test('commercial customers keep free and paid ads when the test budget is exhaus
  assert.equal((await s.call('/api/status',{token:admin.token})).data.generation.reason,'BUDGET_NOT_AVAILABLE');
  const {token,user}=await emailCustomer(s,mails,'customer-budget@example.com');buyer=user.id;
  const before=(await s.call('/api/status',{token})).data;
- assert.equal(before.generation.enabled,true);assert.equal(before.wallet.credits.available,10);assert.equal(before.budget.scope,'customer-entitlement');assert.equal(before.budget.limitMicros,0);
- const body=generation();assert.equal((await finishGeneration(s,token,body)).data.job.state,'ready');
- const again=await s.call('/api/generations',{token,body:{...body,creditQuote:before.generation.creditQuote}});assert.equal(again.data.reused,true);
- assert.equal(s.calls(),1);
+ assert.equal(before.generation.enabled,false);assert.equal(before.generation.reason,'NO_TEST_CREDITS');assert.equal(before.wallet.credits.available,0);assert.equal(before.budget.scope,'customer-entitlement');assert.equal(before.budget.limitMicros,0);
+ const body=generation();const blocked=await s.call('/api/generations',{token,body:{...body,creditQuote:before.generation.creditQuote}});
+ assert.equal(blocked.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),0);
  const customer=s.app.store.membership.jobs.get(user.id);
  await customer.recordTestPurchase({purchaseId:'fake-toss-fixture',unit:'credit-v2',credits:30});
  assert.equal((await s.call('/api/status',{token})).data.wallet.credits.available,0);
  isTest=true;const purchase=()=>s.call('/api/checkout/play/verify',{token,body:{token:'fixture-customer-purchase'}});
  assert.equal((await purchase()).status,409);isTest=false;
  for(let i=0;i<2;i++){const result=await purchase();assert.equal(result.status,200,JSON.stringify(result.data));assert.equal(result.data.balance,30);}
+ const funded=(await s.call('/api/status',{token})).data;assert.equal(funded.generation.enabled,true);
+ assert.equal((await finishGeneration(s,token,body)).data.job.state,'ready');
+ const again=await s.call('/api/generations',{token,body:{...body,creditQuote:funded.generation.creditQuote}});assert.equal(again.data.reused,true);
+ assert.equal(s.calls(),1);
  const paid=generation();paid.request.copy.title='Paid ad fixture';
  assert.equal((await finishGeneration(s,token,paid)).data.wallet.credits.available,20);
  const credits=await s.call('/api/account/credits',{token});assert.equal(credits.status,200);
  assert.equal(credits.data.wallet.credits.available,20);assert.deepEqual(credits.data.sales.map(x=>x.ads),[3]);assert.deepEqual(credits.data.orders,[]);
  assert.equal((await s.call('/api/checkout/orders',{token,body:{}})).status,403);
  const second=await emailCustomer(s,mails,'independent-budget@example.com');
- assert.equal((await s.call('/api/status',{token:second.token})).data.wallet.credits.available,10);
+ assert.equal((await s.call('/api/status',{token:second.token})).data.wallet.credits.available,0);
  await s.restart();
  assert.equal((await s.call('/api/status',{token})).data.wallet.credits.available,20);
  const result=await s.call('/api/admin/overview',{token:admin.token});assert.equal(result.status,200,JSON.stringify(result.data));
@@ -286,7 +310,7 @@ test('retained order and complaint evidence survives withdrawal and expires inde
  for(let i=0;i<2;i++){const r=await purchase();assert.equal(r.status,200,JSON.stringify(r.data));}
  for(let i=0;i<2;i++){const g=generation();g.request.copy.title='Delivery '+i;assert.equal((await finishGeneration(s,token,g)).data.job.state,'ready');}
  const lookup=async key=>(await call('lookup',admin,{key})).data;
- const [o]=(await lookup(orderNo)).orders;assert.equal(o.ads,3);assert.equal(o.delivered,1);assert.equal(o.remaining,2);
+ const [o]=(await lookup(orderNo)).orders;assert.equal(o.ads,3);assert.equal(o.delivered,2*imageCredits);assert.equal(o.remaining,30-2*imageCredits);
  assert.equal(o.paid,'2700000000000');assert.equal(o.estimated,'1800000000000');assert.equal(o.refunded,'0');
  s.app.store.membership.records.configurePayout('09'.repeat(32));
  const input={orderNo,description:'환불 검토를 요청합니다.',category:'refund',requestId:randomUUID()};
@@ -322,7 +346,7 @@ test('retained order and complaint evidence survives withdrawal and expires inde
  }
  assert.equal((await call('mine',token)).status,401);
  const rejoined=await emailCustomer(s,mails,'retention@example.com');assert.deepEqual((await call('mine',rejoined.token)).data,{orders:[],cases:[],refundBalance:{items:[],paidOrders:0,krw:0}});
- assert.equal((await lookup(receipt)).orders[0].delivered,1);
+ assert.equal((await lookup(receipt)).orders[0].delivered,2*imageCredits);
  partial=true;const refreshed=await call('sync',admin,{orderNo});assert.equal(refreshed.status,200,JSON.stringify(refreshed.data));
  assert.equal(refreshed.data.order.refunded,'900000000000');assert.equal(refreshed.data.order.refunds.length,1);
  await call('sync',admin,{orderNo});assert.equal((await lookup(orderNo)).orders[0].refunds.length,1);
@@ -349,9 +373,10 @@ test('commercial customer failure restores ad and retains uncertain operating co
  const owner=await activateMemberFunding(s,true),invite=await s.app.store.issueInvite(owner);
  const admin=(await s.call('/api/auth/login',{body:{invite:invite.invite}})).data;
  const {token,user}=await emailCustomer(s,mails,'customer-failure@example.com');
- const failed=await finishGeneration(s,token);assert.equal(failed.data.job.state,'failed');assert.equal(failed.data.wallet.credits.available,10);
+ assert.equal(await fixtureCredits(s,token,30,{commercial:true}),30);
+ const failed=await finishGeneration(s,token);assert.equal(failed.data.job.state,'failed');assert.equal(failed.data.wallet.credits.available,30);
  unknown=true;const body=generation();body.request.copy.title='Lost response fixture';
- const uncertain=await finishGeneration(s,token,body);assert.equal(uncertain.data.job.state,'uncertain');assert.equal(uncertain.data.wallet.credits.available,10);
+ const uncertain=await finishGeneration(s,token,body);assert.equal(uncertain.data.job.state,'uncertain');assert.equal(uncertain.data.wallet.credits.available,30);
  await s.restart();
  const retry=await s.call('/api/generations',{token,body:{...body,creditQuote:(await s.call('/api/status',{token})).data.generation.creditQuote}});
  assert.equal(retry.data.reused,true);assert.equal(calls,2);
@@ -364,21 +389,22 @@ test('commercial customer failure restores ad and retains uncertain operating co
  assert.equal((await s.call('/api/status',{token})).data.generation.enabled,true);
 });
 
-test('shared member budget connects signup, free generation, verified Play purchase and restart without manual allocation',async t=>{
+test('shared member budget blocks unfunded signup, accepts verified Play purchase and survives restart',async t=>{
  let buyer,consumed=false;
  const play={lookup:async()=>({obfuscatedExternalAccountId:playAccountId(buyer),purchaseStateContext:{purchaseState:'PURCHASED'},productLineItem:[{productId:'credits_30',productOfferDetails:{quantity:1,consumptionState:consumed?'CONSUMPTION_STATE_CONSUMED':'CONSUMPTION_STATE_YET_TO_BE_CONSUMED'}}]}),consume:async()=>{consumed=true;}};
  const s=await setup(t,{accounts:{password:{enabled:true},play}});const ownerId=await activateMemberFunding(s);
  const signup=await s.call('/api/auth/test/signup',{body:{email:'funded-member@example.com',password:'Fixture-funded-1234',budget:100000000,role:'admin'}});
  assert.equal(signup.status,200,JSON.stringify(signup.data));const {token,user}=signup.data;buyer=user.id;
  const before=(await s.call('/api/status',{token})).data;
- assert.equal(before.generation.enabled,true);assert.equal(before.budget.scope,'lifetime');assert.equal(before.wallet.credits.available,10);
+ assert.equal(before.generation.enabled,false);assert.equal(before.budget.scope,'lifetime');assert.equal(before.wallet.credits.available,0);
  assert.equal((await s.app.store.db.prepare('SELECT budget FROM users WHERE id=?').get(user.id)).budget,0);
- const free=await finishGeneration(s,token);assert.equal(free.data.job.state,'ready');assert.equal(free.data.wallet.credits.available,0);
- assert.equal((await s.call('/api/status',{token})).data.generation.reason,'NO_TEST_CREDITS');
+ const first=generation();const blocked=await s.call('/api/generations',{token,body:{...first,creditQuote:before.generation.creditQuote}});
+ assert.equal(blocked.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),0);
  for(let i=0;i<2;i++){
   const paid=await s.call('/api/checkout/play/verify',{token,body:{token:'fixture-funding-purchase',credits:99999}});
   assert.equal(paid.status,200,JSON.stringify(paid.data));assert.equal(paid.data.balance,30);
  }
+ const firstPaid=await finishGeneration(s,token,first);assert.equal(firstPaid.data.job.state,'ready');assert.equal(firstPaid.data.wallet.credits.available,30-imageCredits);
  const second=generation();second.projectId='second-paid-project';second.request.copy.title='새로운 광고';
  const paidAd=await finishGeneration(s,token,second);assert.equal(paidAd.data.job.state,'ready');assert.equal(paidAd.data.wallet.credits.available,20);
  const cost=(await s.app.store.sharedGenerationBudget.snapshot()).spentMicros;assert.ok(cost>0);
@@ -391,11 +417,12 @@ test('shared member budget connects signup, free generation, verified Play purch
  assert.equal(after.generation.enabled,true);assert.equal(after.wallet.credits.available,20);assert.equal(after.budget.spentMicros,cost);assert.equal(s.calls(),2);
 });
 
-test('shared member budget restores free credit on provider failure and preserves uncertain costs across restart',async t=>{
+test('shared member budget restores funded credit on provider failure and preserves uncertain costs across restart',async t=>{
  let calls=0,unknown=false;
  const s=await setup(t,{accounts:{password:{enabled:true}},adapter:{generate:async()=>{calls++;if(unknown)throw Error('fixture lost response');throw new ProviderFailure('FIXTURE_REJECTED',{uncertain:false});}}});
  await activateMemberFunding(s);
  const {data:{token}}=await s.call('/api/auth/test/signup',{body:{email:'failed-funded@example.com',password:'Fixture-failed-1234'}});
+ assert.equal(await fixtureCredits(s,token,10),10);
  let result=await finishGeneration(s,token);assert.equal(result.data.job.state,'failed');assert.equal(result.data.wallet.credits.available,10);
  assert.equal((await s.app.store.sharedGenerationBudget.snapshot()).heldMicros,0);
  unknown=true;const body=generation();body.request.copy.title='다른 요청';result=await finishGeneration(s,token,body);
@@ -408,6 +435,9 @@ test('shared member budget restores free credit on provider failure and preserve
 test('shared member withdrawal deletes signup eligibility while retaining cumulative supplier cost',async t=>{
  const s=await setup(t,{accounts:{password:{enabled:true}}});await activateMemberFunding(s);
  const {data:{token,user}}=await s.call('/api/auth/test/signup',{body:{email:'leaving-funded@example.com',password:'Fixture-leaving-1234'}});
+ assert.equal(await fixtureCredits(s,token,imageCredits),imageCredits);
+ // A historical eligibility row must also be removed, even though new grants are disabled.
+ await s.app.store.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?) ON CONFLICT DO NOTHING').run(user.id);
  const made=await finishGeneration(s,token);assert.equal(made.data.job.state,'ready');
  const before=await s.app.store.sharedGenerationBudget.snapshot();
  assert.equal((await s.call('/api/membership/withdraw',{token,body:{confirm:'delete-my-account'}})).status,200);
@@ -418,16 +448,21 @@ test('shared member withdrawal deletes signup eligibility while retaining cumula
  await s.restart();assert.equal((await s.app.store.sharedGenerationBudget.snapshot()).spentMicros,before.spentMicros);
 });
 
-test('new signup welcome ad is granted once across concurrent reads and cloud restart',async t=>{
+test('new signup has no welcome grant across concurrent reads and cloud restart; explicit funding is charged once',async t=>{
  const s=await setup(t,{accounts:{password:{enabled:true}}});
  const signup=await s.call('/api/auth/test/signup',{body:{email:'welcome-cloud@example.com',password:'Fixture-member-1234',credits:999}});
  assert.equal(signup.status,200,JSON.stringify(signup.data));
  const {token,user}=signup.data;
  for(const result of await Promise.all(Array.from({length:3},()=>s.call('/api/status',{token})))){
   assert.equal(result.status,200,JSON.stringify(result.data));
-  assert.deepEqual(result.data.wallet.credits,{available:10,reserved:0});
+  assert.deepEqual(result.data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
  }
  await s.app.store.setAllocation(user.id,500000);
+ const unfunded=(await s.call('/api/status',{token})).data;
+ assert.equal(unfunded.generation.reason,'NO_TEST_CREDITS');
+ const blocked=await s.call('/api/generations',{token,body:{...generation(),creditQuote:unfunded.generation.creditQuote}});
+ assert.equal(blocked.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),0);
+ assert.equal(await fixtureCredits(s,token,imageCredits),imageCredits);
  const status=(await s.call('/api/status',{token})).data;
  const made=await s.call('/api/generations',{token,body:{...generation(),creditQuote:status.generation.creditQuote}});
  assert.equal(made.status,202,JSON.stringify(made.data));
@@ -460,7 +495,7 @@ test('cloud test password accounts and owner login survive restart without invit
  await s.restart();
  assert.equal((await s.call('/api/projects/'+p.id,{token:admin.token})).status,404);
  assert.equal((await s.call('/api/auth/test/login',{body:{email:'member@example.com',password:memberPassword}})).data.user.id,member.user.id);
- assert.equal((await s.call('/api/status',{token:admin.token})).data.wallet.available,3);
+ assert.equal((await s.call('/api/status',{token:admin.token})).data.wallet.available,0);
  assert.equal((await s.call('/api/status',{token:member.token})).data.wallet.available,1);assert.equal((await s.call('/api/status',{token:member.token})).data.budget.limitMicros,500000);
  assert.equal((await s.call('/api/admin/overview',{token:admin.token})).status,200);
  const stored=await s.app.store.db.prepare('SELECT * FROM test_passwords').all();assert.ok(!JSON.stringify(stored).includes(password));
@@ -563,7 +598,7 @@ test('private SQL bootstrap issues one-time owner invitations and cannot change 
  const i=await s.app.store.db.prepare(sql).get('selluplabs@gmail.com');assert.match(i.invite,/^[A-Za-z0-9_-]{43}$/);
  const login=await s.call('/api/auth/login',{body:{invite:i.invite}});assert.equal(login.status,200,JSON.stringify(login.data));assert.equal(login.data.user.role,'admin');
  assert.equal((await s.call('/api/auth/login',{body:{invite:i.invite}})).status,401);
- const status=await s.call('/api/status',{token:login.data.token});assert.equal(status.data.wallet.available,3);assert.equal(status.data.budget.limitMicros,1_000_000);
+ const status=await s.call('/api/status',{token:login.data.token});assert.equal(status.data.wallet.available,0);assert.equal(status.data.budget.limitMicros,1_000_000);
  await assert.rejects(s.app.store.db.prepare(sql).get('intruder@example.com'),/OWNER_ALREADY_EXISTS/);
  const fresh=await s.app.store.db.prepare(sql).get('selluplabs@gmail.com');assert.notEqual(fresh.invite,i.invite);assert.equal((await s.call('/api/auth/me',{token:login.data.token})).status,401);
  for(const role of ['public','anon','authenticated','service_role']){const permissions=await s.app.store.db.prepare("SELECT has_function_privilege(?,'aiadcast_accounts.create_owner_invitation(text)','EXECUTE') AS allowed").get(role);assert.equal(permissions.allowed,false);}
@@ -571,7 +606,7 @@ test('private SQL bootstrap issues one-time owner invitations and cannot change 
 test('cloud test checkout confirms only once and preserves credits and orders after restart',async t=>{
  let receipt,calls=0;const provider={lookup:async()=>{if(!receipt){const e=Error('PAYMENT_NOT_FOUND');e.code='PAYMENT_NOT_FOUND';throw e;}return receipt;},confirm:async quote=>{calls++;receipt={...quote,currency:'KRW',totalAmount:quote.amount,status:'DONE'};return receipt;}};
  const s=await setup(t,{accounts:{provider,clientKey:'test_ck_fixture'}}),a=await s.member('Buyer');
- const order=await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v2-100',requestId:'checkout-fixture',agreed:true}});assert.equal(order.status,201,JSON.stringify(order.data));
+ const order=await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v3-100',requestId:'checkout-fixture',agreed:true}});assert.equal(order.status,201,JSON.stringify(order.data));
  const q=new URLSearchParams(new URL(order.data.checkoutUrl).hash.split('?')[1]),body={orderId:q.get('orderId'),ticket:q.get('ticket'),paymentKey:'test-payment-fixture',amount:order.data.amount};
  const responses=await Promise.all([s.call('/api/checkout/confirm',{body}),s.call('/api/checkout/confirm',{body})]);for(const r of responses)assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(calls,1);
  const verified=await s.call('/api/checkout/receipt',{body:{orderId:body.orderId,ticket:body.ticket}});assert.equal(verified.status,200,JSON.stringify(verified.data));assert.deepEqual(verified.data.receipt,{grantedCredits:100,balance:100,verified:true,unit:'credit-v2'});
@@ -581,7 +616,7 @@ test('cloud wallet reconciles a missed callback and returns the paid purchase an
  let receipt,lookups=0,confirms=0;
  const provider={lookup:async()=>{lookups++;return receipt;},confirm:async()=>{confirms++;throw Error('Unexpected approval');}};
  const s=await setup(t,{accounts:{provider,clientKey:'test_ck_fixture'}}),a=await s.member('Wallet buyer');
- const order=(await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v2-100',requestId:'missing-callback',agreed:true}})).data;
+ const order=(await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v3-100',requestId:'missing-callback',agreed:true}})).data;
  receipt={orderId:order.id,paymentKey:'simulated-approved',currency:'KRW',totalAmount:order.amount,status:'DONE'};
  for(let i=0;i<2;i++){
   const response=await s.call('/api/account/credits',{token:a.token});
@@ -719,13 +754,13 @@ test('v2 delivery, concurrent retries, restart, and human defect review preserve
  let payment;const provider={lookup:async()=>{if(!payment){const e=Error('PAYMENT_NOT_FOUND');e.code='PAYMENT_NOT_FOUND';throw e;}return payment;},confirm:async q=>payment={...q,currency:'KRW',totalAmount:q.amount,status:'DONE'}};
  const s=await setup(t,{accounts:{provider,clientKey:'test_ck_fixture'}}),a=await s.member('Credits member',1000000,0),owner=await s.member('Review admin');await s.app.store.setRole(owner.user.id,'admin');const invitation=await s.app.store.issueInvite(owner.user.id);owner.token=(await s.call('/api/auth/login',{body:{invite:invitation.invite}})).data.token;
  assert.equal((await s.call('/api/checkout/orders',{token:a.token,body:{pack:'basic',requestId:'retired-order',agreed:true}})).data.error.code,'SKU_RETIRED');
- const order=(await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v2-30',requestId:'credits-v2-order',agreed:true}})).data;
- assert.equal(order.amount,3300);assert.equal(order.credits,30);assert.equal(order.unit,'credit-v2');const params=new URLSearchParams(new URL(order.checkoutUrl).hash.split('?')[1]);
- const confirmation={orderId:order.id,ticket:params.get('ticket'),paymentKey:'v2-payment',amount:3300};const paid=await Promise.all([s.call('/api/checkout/confirm',{body:confirmation}),s.call('/api/checkout/confirm',{body:confirmation})]);for(const r of paid)assert.equal(r.data.receipt.balance,30);
+ const order=(await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v3-50',requestId:'credits-v3-order',agreed:true}})).data;
+ assert.equal(order.amount,18000);assert.equal(order.credits,50);assert.equal(order.unit,'credit-v2');const params=new URLSearchParams(new URL(order.checkoutUrl).hash.split('?')[1]);
+ const confirmation={orderId:order.id,ticket:params.get('ticket'),paymentKey:'v2-payment',amount:order.amount};const paid=await Promise.all([s.call('/api/checkout/confirm',{body:confirmation}),s.call('/api/checkout/confirm',{body:confirmation})]);for(const r of paid)assert.equal(r.data.receipt.balance,50);
  const status=(await s.call('/api/status',{token:a.token})).data,body={...generation(),creditQuote:status.generation.creditQuote};assert.equal(status.wallet.available,0);
  const replies=await Promise.all([s.call('/api/generations',{token:a.token,body}),s.call('/api/generations',{token:a.token,body})]);for(const r of replies)assert.equal(r.status,202,JSON.stringify(r.data));const id=replies[0].data.job.id;assert.equal(replies[1].data.job.id,id);
  let preview;for(let i=0;i<40;i++){preview=await s.call('/api/generations/'+id,{token:a.token});if(preview.data.job.state!=='running')break;await new Promise(r=>setTimeout(r,10));}
- assert.equal(preview.data.job.state,'ready',JSON.stringify(preview.data));assert.equal(preview.data.job.creditCaptured,true);assert.equal(preview.data.wallet.credits.available,20);assert.equal(preview.data.wallet.credits.reserved,0);assert.equal(s.calls(),1);
+ assert.equal(preview.data.job.state,'ready',JSON.stringify(preview.data));assert.equal(preview.data.job.creditCaptured,true);assert.equal(preview.data.wallet.credits.available,50-imageCredits);assert.equal(preview.data.wallet.credits.reserved,0);assert.equal(s.calls(),1);
  await s.restart();assert.equal((await s.call('/api/generations',{token:a.token,body})).data.job.id,id);assert.equal(s.calls(),1);
  const reportPath='/api/generations/'+id+'/report';assert.equal((await s.call(reportPath,{token:owner.token,body:{description:'Cannot report another customer result.'}})).status,404);
  const report=await s.call(reportPath,{token:a.token,body:{description:'The requested headline is missing from the delivered image.'}});assert.equal(report.status,200,JSON.stringify(report.data));
@@ -733,7 +768,7 @@ test('v2 delivery, concurrent retries, restart, and human defect review preserve
  const review={userId:a.user.id,jobId:id,decision:'confirmed',resolution:'Reviewer verified the supplied headline was omitted.'};assert.equal((await s.call('/api/admin/defect-review',{token:a.token,body:review})).status,403);
  const queue=await s.call('/api/admin/defect-reports?userId='+a.user.id,{token:owner.token});assert.equal(queue.data.reports[0].id,report.data.id);
  for(let i=0;i<2;i++){const r=await s.call('/api/admin/defect-review',{token:owner.token,body:review});assert.equal(r.status,200,JSON.stringify(r.data));}
- const final=(await s.call('/api/status',{token:a.token})).data;assert.equal(final.wallet.available,0);assert.deepEqual(final.wallet.credits,{available:30,reserved:0});assert.equal(final.budget.spentMicros,imageUsageCost(usage).microUsd);await s.restart();assert.equal((await s.call('/api/status',{token:a.token})).data.wallet.credits.available,30);
+ const final=(await s.call('/api/status',{token:a.token})).data;assert.equal(final.wallet.available,0);assert.deepEqual(final.wallet.credits,{available:50,reserved:0});assert.equal(final.budget.spentMicros,imageUsageCost(usage).microUsd);await s.restart();assert.equal((await s.call('/api/status',{token:a.token})).data.wallet.credits.available,50);
 });
 
 test('admin overview is a read-only snapshot: no expired reservation release or unused member schema initialization',async t=>{
@@ -936,7 +971,7 @@ test('cloud quota filled after admission reproduces persist-image STORAGE_LIMIT 
 test('readiness cold initialization performs schema work once and shares concurrent startup without provider dispatch',async t=>{
  const stats={queries:0,userSchema:0,ddl:0};const reset=()=>{stats.queries=stats.userSchema=stats.ddl=0;};
  const fault={observeQuery:sql=>{stats.queries++;if(/^CREATE SCHEMA IF NOT EXISTS "aiadcast_user_/.test(sql))stats.userSchema++;if(/^(CREATE|ALTER|REVOKE)/.test(sql.trim()))stats.ddl++;}};
- const s=await setup(t,{fault}),member=await s.member('Readiness fixture',500000,3);reset();
+ const s=await setup(t,{fault}),member=await s.member('Readiness fixture',500000,0);reset();
  const first=await s.call('/api/status',{token:member.token});assert.equal(first.status,200);const cold={...stats};assert.equal(cold.userSchema,1);assert.ok(cold.ddl>0);reset();
  const second=await s.call('/api/status',{token:member.token});assert.equal(second.status,200);const warm={...stats};assert.equal(warm.userSchema,0);assert.equal(warm.ddl,0);assert.deepEqual(second.data.wallet,first.data.wallet);assert.deepEqual(second.data.budget,first.data.budget);
  await s.restart();reset();const results=await Promise.all(Array.from({length:3},()=>s.call('/api/status',{token:member.token})));assert.ok(results.every(r=>r.status===200));assert.equal(stats.userSchema,1);for(const r of results){assert.deepEqual(r.data.wallet,first.data.wallet);assert.deepEqual(r.data.budget,first.data.budget);}assert.equal(s.calls(),0);
@@ -944,7 +979,7 @@ test('readiness cold initialization performs schema work once and shares concurr
 });
 
 test('table protection skips already-enabled RLS but restores disabled RLS and still revokes access',async t=>{
- let enables=0;const s=await setup(t,{fault:{observeQuery:sql=>{if(/^ALTER TABLE .* ENABLE ROW LEVEL SECURITY/.test(sql))enables++;}}});const member=await s.member('Protection fixture',500000,3);await s.call('/api/status',{token:member.token});
+ let enables=0;const s=await setup(t,{fault:{observeQuery:sql=>{if(/^ALTER TABLE .* ENABLE ROW LEVEL SECURITY/.test(sql))enables++;}}});const member=await s.member('Protection fixture',500000,0);await s.call('/api/status',{token:member.token});
  const schema=cloudSchema(member.user.id),db=new PostgresDatabase(s.app.pool,schema);enables=0;await db.protectTables();assert.equal(enables,0);
  await db.exec(`ALTER TABLE "${schema}".wallets DISABLE ROW LEVEL SECURITY; GRANT SELECT ON "${schema}".wallets TO anon;`);
  await db.protectTables();assert.equal(enables,1);
@@ -1290,7 +1325,7 @@ test('seven day refund window enforces each notified order while preserving earl
  const snapshot=(await api('mine')).data;
  assert.equal(snapshot.cases.find(c=>c.case_id===ex.data.caseId).refund_quote.krw,null);
  assert.equal(snapshot.cases.find(c=>c.case_id===initial.data.caseId).refund_quote.krw,9900);
- assert.equal(snapshot.orders[0].remaining,3);
+ assert.equal(snapshot.orders[0].remaining,30);
  await sale('old');await sale('old',refundPolicyVersion);await sale('restored',refundPolicyVersion,true);
  assert.equal((await api('receipt-seen',{orderNo:'old'})).status,404);
  assert.equal((await r.order('restored')).refund_policy,null);
