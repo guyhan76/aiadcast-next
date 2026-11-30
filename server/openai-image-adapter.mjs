@@ -1,3 +1,4 @@
+import {dimensionReferenceGuide} from './dimension-reference-guide.mjs';
 import {composeVectorRepair} from './dimension-vector-overlay.mjs';
 import {dimensionGeometryRule} from './dimension-geometry-guidance.mjs';
 import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
@@ -305,9 +306,12 @@ export class OpenAIImageAdapter {
     catch { throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:false}); }
     const providerInputs=carouselProviderInputs(request,source,references);
     if(selection)providerInputs.request={...providerInputs.request,batchDirection:{...providerInputs.request.batchDirection,primary:selection.primary,accents:selection.accents}};
-    const prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
+    let prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
     let reference = request.mode === 'creative' ? providerInputs.source : null;
-    const providerReferences=providerInputs.references;
+    const providerReferences=[...providerInputs.references];
+    if(reference){
+      try{const guide=await dimensionReferenceGuide(request,reference,providerReferences.length);if(guide){providerReferences.push(guide);prompt+='\nLAST INPUT IMAGE IS A MEASUREMENT GEOMETRY GUIDE OF THE EXACT SAME PRODUCT: use its named physical spans, both corners and arrow direction as the authority for the three axes. Do not use its white background, design, layout or raw pixel coordinates. Transfer each corresponding physical span to the final advertised view, preserving the original product and the requested main/inset layout. Do not swap width and depth.';}}catch{/* Keep the existing one-pass generation path when a guide cannot be built. */}
+    }
     if(request.proportionControl)reference={...source,bytes:await preparePlanarSource(source.bytes,requestPlanarRatio(request)),mime:'image/png'};
     const headers = { Authorization: `Bearer ${this.apiKey}`, 'X-Client-Request-Id': attemptId };
     let body;
