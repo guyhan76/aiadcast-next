@@ -314,3 +314,37 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
  expect(meanDifference(await fixed(a),await fixed(b))).toBeLessThan(3);
  expect(meanDifference(await moving(a),await moving(b))).toBeGreaterThan(5);
 });
+
+test('one-page feed continues with automatic composition when the text assistant is disabled',async({page})=>{
+ await protectedScreen(page,mockSession('feed-disabled-planner'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:false,reason:'ASSISTANT_DISABLED'},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
+ let analyses=0,posts=0,id='';
+ await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'ASSISTANT_DISABLED'}}});});
+ await page.route('**/api/videos',r=>{
+  if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
+  posts++;const b=r.request().postDataJSON();id=b.requestId;
+  expect(b.expectedCredits).toBe(20);expect(b.seconds).toBe(10);expect(b.references).toHaveLength(1);
+  expect(b.brief.description).toContain('30ml 29,000원');expect(b.shots.join(' ')).toContain('Water spray or dew droplets');
+  return r.fulfill({json:{id}});
+ });
+ await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
+ const mockMovie=await readFile(motionClip);
+ await page.route('**/api/videos/*/file',r=>{expect(r.request().url()).toContain(id);return r.fulfill({contentType:'video/mp4',body:mockMovie});});
+ await page.route('**/api/shortform/render',async r=>{const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70000});try{await r.fulfill({response});}finally{await response.dispose();}});
+ await page.goto('/#feed-motion');
+ await page.getByRole('textbox',{name:'제목',exact:true}).fill('피부에 수분을 채우는 데일리 세럼');
+ await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원');
+ await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
+ await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
+ await page.getByRole('button',{name:/AI 광고 만들기/}).click();
+ const dialog=page.getByRole('dialog',{name:'제작 전 확인'});await expect(dialog).toContainText('기본 자동 구성');
+ expect(posts).toBe(0);
+ await dialog.getByRole('button',{name:'제작 시작',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toBeVisible({timeout:70000});
+ expect(analyses).toBe(0);expect(posts).toBe(1);expect(bodies).toHaveLength(1);
+ expect(bodies[0]).toMatchObject({format:'4:5',motion:'still'});
+ await expect(page.locator('.fm-result').getByRole('button',{name:'저장',exact:true})).toBeEnabled();
+});

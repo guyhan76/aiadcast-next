@@ -1,4 +1,5 @@
-import {apiRequest} from './generation-client';
+import {apiRequest,ApiRequestFailure} from './generation-client';
+import {canUseFeedFallback,fallbackFeedPlan,type FeedVisualSample} from './feed-motion-fallback';
 import {storageNamespace} from './beta-session';
 import {videoDraft} from './VideoDurationEditor';
 import {promptBrief} from './video-prompt';
@@ -12,7 +13,7 @@ import {createShortformDraft,shortformLimits,type ShortformDraft} from './shortf
 import {feedMotionField,feedMotionSeconds,feedMotionBriefLimit,parseFeedMotionPlan,validFeedMotionPlan,feedMotionRatio,feedMotionSources,type FeedMotionPlan} from './feed-motion-plan';
 
 export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;plan?:FeedMotionPlan;submitted?:true;motionFile?:File;finished?:File};
-export type FeedAccess={assistant?:{available:boolean};videoTrial?:boolean;videoDurationPrices?:Record<number,number>;wallet?:{unlimited?:boolean;credits?:{available:number}}};
+export type FeedAccess={assistant?:{available:boolean;reason?:string};videoTrial?:boolean;videoDurationPrices?:Record<number,number>;wallet?:{unlimited?:boolean;credits?:{available:number}}};
 export const freshFeed=():FeedDraft=>({...createShortformDraft('4:5'),feedVersion:1,motion:'still',cta:[]});
 export function restoreFeed(raw:ShortformDraft|undefined):FeedDraft{
  if(!raw)return freshFeed();
@@ -50,11 +51,23 @@ async function seekSample(visual:HTMLVideoElement,target:number,signal:AbortSign
   if(signal.aborted){abort();return;}visual.currentTime=target;
  });
 }
-export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signal:AbortSignal):Promise<FeedMotionPlan>{
+function visualSample(scene:LoadedVideoScene):FeedVisualSample{
+ const visual=scene.visual,width=visual instanceof HTMLVideoElement?visual.videoWidth:visual.naturalWidth,height=visual instanceof HTMLVideoElement?visual.videoHeight:visual.naturalHeight;
+ const canvas=document.createElement('canvas');canvas.width=24;canvas.height=24;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('SHORTFORM_CANVAS');
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,24,24);ctx.drawImage(visual,0,0,24,24);
+ const pixels=ctx.getImageData(0,0,24,24).data;let sum=0;
+ for(let i=0;i<pixels.length;i+=4)sum+=(.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2])/255;
+ return {width,height,luminance:sum/(pixels.length/4)};
+}
+export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signal:AbortSignal,assistantAvailable=true):Promise<FeedMotionPlan>{
  const scenes:LoadedVideoScene[]=[],extras:LoadedVideoScene[]=[];
  try{
   for(const source of d.sources){identity(owner,signal);scenes.push(await loadVideoScene({kind:source.kind,name:source.name,media:source.file},signal));}
   const references=scenes.map(s=>referenceJpeg(s.visual,1024));
+  const samples=scenes.map(visualSample),requestId=crypto.randomUUID();
+  const local=()=>fallbackFeedPlan({title:d.title,details:d.highlights,samples,references,requestId});
+  if(!assistantAvailable){identity(owner,signal);return local();}
   // Inspect a second sampled frame of uploaded clips when there is room;
   // actual original clips are used in the final MP4, not sent as full videos.
   const maxExtras=10-scenes.length-(d.logo?1:0);
@@ -72,9 +85,15 @@ export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signa
   identity(owner,signal);
   const draft=videoDraft([],{kind:'product',style:'product',title:d.title.trim(),description:d.highlights.trim(),emphasis:'',contact:''});
   const brief={...promptBrief({...draft,ratio:'4:3',aiMusic:false,aiVoice:false},feedMotionSeconds),field:feedMotionField,highlight:'Source reference types in order: '+d.sources.map(s=>s.kind).join(',')+'. Extra sampled frames from source indices: '+sampleIndices.join(',')+'. '+(d.logo?'Last reference is the fixed company logo.':'No company logo attached.')};
-  const idea=await requestVideoPrompt(brief,[...scenes,...extras],language,signal);
-  identity(owner,signal);
-  return parseFeedMotionPlan(idea,d.highlights,references,crypto.randomUUID());
+  try{
+   const idea=await requestVideoPrompt(brief,[...scenes,...extras],language,signal);
+   identity(owner,signal);
+   return parseFeedMotionPlan(idea,d.highlights,references,requestId);
+  }catch(e){
+   identity(owner,signal);
+   if(e instanceof ApiRequestFailure&&e.status===503&&canUseFeedFallback(e.code)||e instanceof ApiRequestFailure&&e.status===429&&canUseFeedFallback(e.code)||e instanceof Error&&['FEED_PLAN_INVALID','INVALID_VIDEO_PROMPT'].includes(e.message))return local();
+   throw e;
+  }
  }finally{for(const scene of [...scenes,...extras])scene.dispose();}
 }
 export async function generateFeedMotion(d:FeedDraft,plan:FeedMotionPlan,credits:number,owner:string,signal:AbortSignal,progress:(value:string)=>void){

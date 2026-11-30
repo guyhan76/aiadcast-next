@@ -51,3 +51,34 @@ test('existing video assistant contract gains one-page layout planning only for 
  const old=videoPromptMessages(normalizeVideoPromptRequest({...raw,brief:{...brief,field:'화장품'}}));
  assert.doesNotMatch(old[0].content,/ONE-PAGE MOTION MODE/);
 });
+
+import {fallbackFeedPlan,canUseFeedFallback} from '../src/feed-motion-fallback.ts';
+import {seedancePayload} from '../server/seedance-video.mjs';
+import {imageRecipes} from '../src/image-skills.ts';
+
+test('disabled AI planner still prepares a 10s cosmetic video with genuine existing image recipes',()=>{
+ const title='피부에 수분을 채우는 데일리 세럼';
+ const details='가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원\n첨부한 이미지의 촉촉함을 강조해주세요.';
+ const p=fallbackFeedPlan({title,details,samples:[{width:900,height:1200,luminance:.7}],references:[jpeg],requestId:id});
+ assert.ok(validFeedMotionPlan(p));assert.equal(p.planningMode,'local');assert.equal(p.layout,'feed-side-light');
+ assert.equal(p.subtitle,'가볍고 촉촉한 수분 세럼');assert.deepEqual(p.references,[jpeg]);
+ assert.equal(new Set(imageRecipes.map(r=>r.id)).size,180);
+ for(const [shot,ids] of [[0,['studio-product','water-droplets']],[1,['macro','flowing-liquid','wet-glossy']],[2,['showcase','slow-motion']]])for(const skill of ids)assert.ok(p.shots[shot].includes(imageRecipes.find(r=>r.id===skill).instruction));
+ const body={brief:{kind:p.kind,style:'product',title,description:details,emphasis:''},seconds:10,ratio:feedMotionRatio(p.layout),shots:p.shots,promptMode:'auto',music:false,voice:false,musicStyle:'',voiceStyle:'',narration:'',references:p.references};
+ const provider=seedancePayload(body,'fixture');
+ assert.equal(provider.duration,10);assert.equal(provider.ratio,'9:16');assert.equal(provider.generate_audio,false);
+ assert.match(provider.content[0].text,/29,000원/);assert.match(provider.content[0].text,/히알루론산/);assert.match(provider.content[0].text,/moisture/);
+ assert.equal(provider.content.length,2);
+});
+test('fallback uses aspect ratio and palette, keeps general ads distinct, and respects water exclusion',()=>{
+ const mk=(title,details,samples)=>fallbackFeedPlan({title,details,samples,references:[jpeg],requestId:id});
+ const pc=mk('미니PC','컴퓨터 제품의 외관 유지',[{width:1200,height:800,luminance:.2}]);
+ assert.equal(pc.layout,'feed-center-dark');assert.doesNotMatch(pc.shots.join(' '),/Water spray or dew|Flowing liquid motion/);
+ const service=mk('상담 서비스','고객 상담 절차 소개',[{width:1200,height:800,luminance:.7}]);
+ assert.equal(service.kind,'service');
+ const noWater=mk('수분 세럼','물방울 금지',[{width:800,height:1200,luminance:.7}]);
+ assert.doesNotMatch(noWater.shots.join(' '),/Water spray or dew|Flowing liquid motion|Wet glossy surface/);
+ assert.throws(()=>fallbackFeedPlan({title:'세럼',details:'촉촉함',samples:[],references:[],requestId:id}),/FEED_PLAN_INVALID/);
+ for(const code of ['ASSISTANT_DISABLED','BUDGET_NOT_AVAILABLE','PROVIDER_NOT_CONFIGURED','PROVIDER_RATE_LIMITED','FEED_PLAN_INVALID','INVALID_VIDEO_PROMPT'])assert.equal(canUseFeedFallback(code),true);
+ for(const code of ['AUTH_REQUIRED','SESSION_CHANGED','PROVIDER_UNCERTAIN','ASSISTANT_ALREADY_RUNNING','API_UNAVAILABLE','VIDEO_PROVIDER_BALANCE'])assert.equal(canUseFeedFallback(code),false);
+});
