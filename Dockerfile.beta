@@ -7,8 +7,8 @@ RUN --mount=type=secret,id=proxy_ca \
     npm ci --strict-ssl=true --no-audit --no-fund
 COPY src ./src
 COPY server ./server
-COPY tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs ./tests-domain/
-RUN node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs
+COPY tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs ./tests-domain/
+RUN node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs
 COPY public ./public
 COPY scripts ./scripts
 COPY index.html tsconfig.json vite.config.ts ./
