@@ -9,6 +9,9 @@ RUN --mount=type=secret,id=proxy_ca \
 COPY src ./src
 COPY server ./server
 COPY tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs ./tests-domain/
+COPY tests/creation-home.spec.ts ./tests/
+COPY scripts/check-dimension-precision-lock.mjs scripts/check-dimension-precision-lock.test.mjs scripts/build-cloud-variants.mjs ./scripts/
+RUN node scripts/check-dimension-precision-lock.mjs && node --test scripts/check-dimension-precision-lock.test.mjs
 RUN node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs
 COPY public ./public
 COPY scripts ./scripts
