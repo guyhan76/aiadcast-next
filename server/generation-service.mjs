@@ -20,6 +20,7 @@ import {preparePlanarSource,requestPlanarRatio} from './planar-proportion.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, closeSync, writeFileSync, readFileSync, unlinkSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
+import {parseVectorRepairPrompt} from '../src/dimension-vector-request.mjs';
 import {validateCoordinateReview} from './coordinate-dimension-generation.mjs';
 import { BillingLedger } from './billing.mjs';
 import { GENERATION_SIZES, IMAGE_MODEL, IMAGE_REVISION, hashBytes, parseSourceAsset, ProviderFailure, generationFailureDiagnostic } from './openai-image-adapter.mjs';
@@ -637,7 +638,7 @@ export class GenerationService {
     if(!body||!identifier(body.requestId)||!identifier(body.projectId)||typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>2000||!body.creditQuote)fail('INVALID_EDIT_REQUEST');
     if(!/^[a-f0-9]{64}$/.test(body.sourceHash)||body.original?.sha256!==body.sourceHash)fail('INVALID_EDIT_SOURCE');
     let prepared;
-    try { prepared=await prepareSelectiveEdit(body.original,body.mask,interactive); } catch(error) { fail(error.message,400); }
+    try { const vector=body.mask?.mode==='scene'&&parseVectorRepairPrompt(body.prompt); prepared=await prepareSelectiveEdit(body.original,vector?{mode:'instruction'}:body.mask,vector?false:interactive); } catch(error) { fail(error.message,400); }
     const sourceId='upload-'+body.sourceHash;
     const source={sha256:prepared.source.sha256,width:prepared.source.width,height:prepared.source.height,purpose:'subject'};
     const region={...prepared,references:[],sourceJobId:sourceId,sourceProjectId:sourceId,sourceHash:body.sourceHash,prompt:body.prompt.trim()};

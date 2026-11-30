@@ -121,3 +121,76 @@ test('precision edit recognizes misplaced dimension arrows and protects other ar
   assert.equal(dimensionRepairMaskRule(text),'');
  }
 });
+
+import {buildVectorRepairPrompt,parseVectorRepairPrompt} from '../src/dimension-vector-request.mjs';
+import {normalizeVectorRepair,vectorDimensionPlan,vectorDimensionSvg,composeVectorRepair} from '../server/dimension-vector-overlay.mjs';
+import {approvedReferenceSpans} from '../src/reference-span-registration.mjs';
+import {markedSpans} from '../src/dimension-axis-binding.mjs';
+import {prepareSelectiveEdit,compositeSelectiveEdit} from '../server/selective-image-edit.mjs';
+
+const vectorPrompt=buildVectorRepairPrompt('ko',[{axis:'width',value:'206.3',unit:'mm'},{axis:'depth',value:'77.1',unit:'mm'},{axis:'height',value:'222.1',unit:'mm'}],true);
+const vectorContract=parseVectorRepairPrompt(vectorPrompt);
+// Manually selected approximate landmarks from the visible advertisement
+// in the 11/30 12:16 screenshot. This tests projected geometry, not live AI.
+function reportedVectorFixture(){
+ const p=([x,y])=>[Math.round(x/578*1000),Math.round(y/841*1000)];
+ const outline=[[250,187],[380,144],[500,153],[500,517],[380,525],[250,506]].map(p);
+ return {located:true,outline,edges:[{axis:'width',start:outline[5],end:outline[4]},{axis:'depth',start:outline[4],end:outline[3]},{axis:'height',start:outline[2],end:outline[3]}],erase:[[[240,70],[550,70],[550,130],[240,130]].map(p)],protected:[[15,90,215,515],[0,585,578,825]].map(([x,y,u,v])=>[...p([x,y]),...p([u,v])])};
+}
+test('reported MiniPC projected edges: shared real corner, distinct slopes, equal perpendicular gaps and exact labels',()=>{
+ const normalized=normalizeVectorRepair(reportedVectorFixture(),vectorContract);assert.ok(normalized);
+ const plan=vectorDimensionPlan(normalized.landmarks,vectorContract,578,841);assert.ok(plan);
+ const [w,d,h]=plan.planned;
+ assert.deepEqual(w.end,d.start);assert.deepEqual(d.end,h.end);
+ assert.ok(w.b[1]-w.a[1]>10);assert.ok(d.b[1]-d.a[1]<-5);
+ for(const e of plan.planned){
+  assert.ok(Math.abs(e.b[0]-e.a[0]-(e.end[0]-e.start[0]))<1e-7);
+  assert.ok(Math.abs(e.b[1]-e.a[1]-(e.end[1]-e.start[1]))<1e-7);
+  assert.ok(Math.abs(Math.hypot(e.a[0]-e.start[0],e.a[1]-e.start[1])-w.gap)<1e-7);
+  assert.ok(Math.abs(Math.hypot(e.b[0]-e.end[0],e.b[1]-e.end[1])-w.gap)<1e-7);
+ }
+ const svg=vectorDimensionSvg(plan);
+ for(const text of ['가로','206.3','세로','77.1','높이','222.1','mm'])assert.ok(svg.includes(text));
+ assert.equal(parseVectorRepairPrompt(vectorPrompt+'\n가격도 변경'),null);
+ const bad=reportedVectorFixture();bad.edges[1].start=bad.outline[2];assert.equal(normalizeVectorRepair(bad,vectorContract),null);
+});
+test('reference guide geometry is tied to exact reviewed photo and dimensions only',()=>{
+ const hash='36dbfc654f6b0e433074b0f473b9d6055b256db5a05c13059b0ec926f10105b1';
+ const spans=approvedReferenceSpans(hash,'rectangular',['206.3','77.1','222.1'],1858/1928);assert.ok(spans);
+ assert.equal(approvedReferenceSpans(hash,'rectangular',['77.1','206.3','222.1'],1858/1928),null);
+ assert.equal(approvedReferenceSpans('a'.repeat(64),'rectangular',['206.3','77.1','222.1'],1858/1928),null);
+ const w=713,h=740,pad=163,W=w+pad*2,H=h+pad*2,map=([x,y])=>[(x*w+pad)/W,(y*h+pad)/H];
+ const l={located:true,clean:true,outline:spans.outline.map(map),edges:spans.edges.map(e=>({...e,start:map(e.start),end:map(e.end)})),protectedText:[],inset:null};
+ assert.ok(vectorDimensionPlan(l,vectorContract,W,H));
+});
+test('position-only precision edit erases old marks with one mocked image edit and overlays computed arrows; outside pixels remain identical',async()=>{
+ const width=1024,height=1536,raw=reportedVectorFixture(),normalized=normalizeVectorRepair(raw,vectorContract);
+ const point=p=>p.map((v,i)=>v/1000*(i?height:width));
+ const polygon=raw.outline.map(p=>point(p).join(',')).join(' ');
+ const artwork=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><rect width="100%" height="100%" fill="#14304e"/><polygon points="'+polygon+'" fill="#1c2129"/><rect x="30" y="180" width="200" height="400" fill="#334f66"/><rect x="450" y="150" width="280" height="30" fill="white"/></svg>')).png().toBuffer();
+ const clean=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><rect width="100%" height="100%" fill="#14304e"/><polygon points="'+polygon+'" fill="#1c2129"/><rect x="30" y="180" width="200" height="400" fill="#334f66"/></svg>')).png().toBuffer();
+ const original={dataUrl:'data:image/png;base64,'+artwork.toString('base64'),sha256:createHash('sha256').update(artwork).digest('hex'),width,height};
+ const prepared=await prepareSelectiveEdit(original,{mode:'instruction'},false);
+ const calls=[];
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture-not-real',enableEdits:true,fetchImpl:async(url,opts)=>{
+  calls.push(url);
+  if(url.endsWith('/chat/completions')){
+   const p=JSON.parse(opts.body),name=p.response_format.json_schema.name;
+   const proposal=name==='dimension_position_plan'?raw:{certain:true,assignments:markedSpans(normalized.landmarks.edges).map(e=>({span:e.id,axis:e.axis}))};
+   return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:100,completion_tokens:100}});
+  }
+  assert.match(url,/images\/edits$/);assert.ok(opts.body.get('mask'));
+  assert.match(opts.body.get('prompt'),/Erase ONLY the old dimension annotations/);
+  return Response.json({data:[{b64_json:clean.toString('base64')}],usage:{input_tokens:1,output_tokens:1}});
+ }});
+ const generated=await adapter.editRegion({...prepared,prompt:vectorPrompt,attemptId:'vector-regression'});
+ const final=await compositeSelectiveEdit(prepared.source,prepared.mask,generated,original.sha256);
+ assert.equal(calls.filter(u=>u.endsWith('/images/edits')).length,1);
+ assert.equal(calls.filter(u=>u.endsWith('/chat/completions')).length,2);
+ assert.equal(final.preservation.changedOutsidePixels,0);assert.ok(final.preservation.changedSelectedPixels>0);
+ const old=await sharp(artwork).ensureAlpha().raw().toBuffer(),next=await sharp(final.bytes).ensureAlpha().raw().toBuffer();
+ const pixel=(b,x,y)=>b.subarray((y*width+x)*4,(y*width+x)*4+4);
+ assert.deepEqual(pixel(next,700,600),pixel(old,700,600)); // actual product
+ assert.deepEqual(pixel(next,100,350),pixel(old,100,350)); // protected advertising copy
+ assert.notDeepEqual(pixel(next,500,160),pixel(old,500,160)); // erased old mark
+});

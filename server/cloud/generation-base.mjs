@@ -14,6 +14,7 @@ import { readinessMeasure } from '../readiness-observation.mjs';
 import { generationMatchKey } from '../../src/generation-match.ts';
 import { supportsImageMedia, imageMediaType } from '../../src/image-media.ts';
 import { validAiDimensionReview } from '../../src/ai-dimension-display.ts';
+import { parseVectorRepairPrompt } from '../../src/dimension-vector-request.mjs';
 import { validateCoordinateReview } from '../coordinate-dimension-generation.mjs';
 import { preparePlanarSource, requestPlanarRatio } from '../planar-proportion.mjs';
 import { randomUUID } from 'node:crypto';
@@ -673,7 +674,8 @@ export class GenerationService {
             fail('INVALID_EDIT_SOURCE');
         let prepared;
         try {
-            prepared = await prepareSelectiveEdit(body.original, body.mask, interactive);
+            const vector = body.mask?.mode === 'scene' && parseVectorRepairPrompt(body.prompt);
+            prepared = await prepareSelectiveEdit(body.original, vector ? { mode: 'instruction' } : body.mask, vector ? false : interactive);
         }
         catch (error) {
             fail(error.message, 400);
