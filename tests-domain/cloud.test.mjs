@@ -7,6 +7,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {PGlite} from '@electric-sql/pglite';
 import sharp from 'sharp';
 import pg from 'pg';
@@ -65,6 +66,19 @@ function bucketFixture(){
  };
  return {objects,calls,fetchImpl};
 }
+// A fixture barrier must fail with a useful message if admission rejects or
+// the expected stage never starts. Always release gates before backend close.
+async function withinFixture(promise,label,ms=15000){
+ const timer=new AbortController();
+ try{return await Promise.race([promise,delay(ms,undefined,{signal:timer.signal}).then(()=>{throw Error('Fixture timed out: '+label);})]);}
+ finally{timer.abort();}
+}
+async function reachesFixtureStage(stage,request,label){
+ return withinFixture(Promise.race([stage,request.then(async response=>{
+  const detail=response instanceof Response?response.status+' '+await response.text():JSON.stringify(response);
+  throw Error('Request completed before '+label+': '+detail);
+ })]),label);
+}
 async function setup(t,{adapter,accounts,fault={}}={}){
  const folder=mkdtempSync(join(tmpdir(),'aiadcast-cloud-')),bucket=bucketFixture();let app,calls=0,customerGeneration=false;
  const defaultAdapter={generate:async()=>{calls++;return {bytes,mime:'image/png',width:8,height:8,sha256:hash,role:'background',usage,cost:imageUsageCost(usage),model:IMAGE_MODEL,revision:IMAGE_REVISION,providerRequestId:'fixture-provider'};}};
@@ -74,7 +88,7 @@ async function setup(t,{adapter,accounts,fault={}}={}){
  };
  await start();t.after(async()=>{if(app)await app.close();rmSync(folder,{recursive:true,force:true});});
  const call=async(path,{token,body,requestOrigin=origin}={})=>{
-  const r=await fetch('http://127.0.0.1:'+app.server.address().port+path,{method:body===undefined?'GET':'POST',headers:{Origin:requestOrigin,...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+  const r=await fetch('http://127.0.0.1:'+app.server.address().port+path,{signal:AbortSignal.timeout(30000),method:body===undefined?'GET':'POST',headers:{Origin:requestOrigin,...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
   return {status:r.status,data:await r.json()};
  };
  return {get app(){return app;},bucket,call,calls:()=>calls,async restart(enableCustomers=false){customerGeneration=enableCustomers;await app.close();app=null;return start();},async member(label='Tester',budgetMicros=0,credits=0){const i=await app.store.provision({label,budgetMicros,credits});const r=await call('/api/auth/login',{body:{invite:i.invite}});assert.equal(r.status,200,JSON.stringify(r.data));return r.data;}};
@@ -630,11 +644,15 @@ test('reference evaluation GET is read-only; duplicate submissions and restarts 
   const a=make(),b=make(),admin={id:'admin-one',role:'admin'},request={requestId:'request_reference_0001',source};
   await assert.rejects(a.status({role:'member'}),e=>e.code==='EVALUATION_ADMIN_ONLY');
   assert.equal((await a.status(admin)).available,true);assert.equal(a.capability(admin).available,false);
-  const first=a.analyze(request,admin);await started;
+  const first=a.analyze(request,admin);void first.catch(()=>{});
+  let result;
+  try{
+   await reachesFixtureStage(started,first,'reference analysis');
   const duplicate=await b.analyze(request,admin);assert.equal(duplicate.state,'pending');assert.equal(calls,1);
   const pending=await b.status(admin,request.requestId);assert.equal(pending.available,false);assert.equal(pending.budget.usedCalls,1);assert.equal(pending.budget.allowanceUsedMicros,30000);assert.equal(pending.budget.unresolvedCalls,1);
   assert.equal((await b.status({id:'admin-two',role:'admin'},request.requestId)).budget.request,null);
-  release();const result=await first;assert.equal(result.state,'ready');
+  }finally{release();}
+  result=await withinFixture(first,'reference analysis result');assert.equal(result.state,'ready');
   const restarted=make();assert.deepEqual(await restarted.analyze(request,admin),result);assert.equal(calls,1);
   const status=await restarted.status(admin,request.requestId);assert.deepEqual(status.budget.request,result);assert.equal(status.budget.knownCostMicros,1000);assert.equal(status.budget.unresolvedCalls,0);assert.equal(status.budget.usedCalls,1);
   const ledger=await new CloudVisionLedger().initialize(db),id=await ledger.reserve('22935.jpg',hash,{id:'uncertain_request_0002',actor:admin.id});await ledger.settle(id,null);await ledger.finish(admin.id,'uncertain_request_0002',{state:'failed'});
@@ -737,10 +755,14 @@ for(const admin of [false,true])test(`pending cloud generation survives a lost d
  const s=await setup(t,{fault,adapter:{generate:async()=>{calls++;await waiting;return {bytes,mime:'image/png',width:8,height:8,sha256:hash,role:'background',usage,cost:imageUsageCost(usage),model:IMAGE_MODEL,revision:IMAGE_REVISION};}}});
  const a=await s.member('Recovery',1_000_000,admin?0:3);let token=a.token;
  if(admin){await s.app.store.setRole(a.user.id,'admin');token=(await s.call('/api/auth/login',{body:{invite:(await s.app.store.issueInvite(a.user.id)).invite}})).data.token;}
- const body=generation(),created=await s.call('/api/generations',{token,body}),id=created.data.job.id;
- assert.equal(created.status,202);assert.equal((await s.call('/api/generations/'+id,{token})).data.job.state,'running');
- const duplicate=await s.call('/api/generations',{token,body:{...body,requestId:randomUUID()}});assert.equal(duplicate.data.job.id,id);
- release();let job;for(let i=0;i<100;i++){job=(await s.call('/api/generations/'+id,{token})).data.job;if(job.state!=='running')break;await new Promise(r=>setTimeout(r,5));}
+ const body=generation();let id;
+ try{
+  const created=await s.call('/api/generations',{token,body});
+  assert.equal(created.status,202,JSON.stringify(created.data));id=created.data.job.id;
+  assert.equal((await s.call('/api/generations/'+id,{token})).data.job.state,'running');
+  const duplicate=await s.call('/api/generations',{token,body:{...body,requestId:randomUUID()}});assert.equal(duplicate.data.job.id,id);
+ }finally{release();}
+ let job;for(let i=0;i<100;i++){job=(await s.call('/api/generations/'+id,{token})).data.job;if(job.state!=='running')break;await new Promise(r=>setTimeout(r,5));}
  assert.equal(fault.lost,true);assert.equal(job.state,'ready');assert.equal(job.artifact.dataUrl,source.data);assert.equal(calls,1);
  await s.restart();job=(await s.call('/api/generations/'+id,{token})).data.job;assert.equal(job.state,'ready');assert.equal(job.artifact.dataUrl,source.data);
  const status=(await s.call('/api/status',{token})).data;assert.equal(status.wallet.available,admin?0:2);assert.equal(status.wallet.reserved,admin?0:1);assert.equal(status.budget.spentMicros,imageUsageCost(usage).microUsd);
@@ -779,8 +801,11 @@ for(const failure of ['response-timeout','body-timeout','missing-usage'])test(`c
   return new Promise((_,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});});
  }});
  const s=await setup(t,{adapter}),a=await s.member('Transport fixture',1_000_000,3),body=generation();
- const made=await s.call('/api/generations',{token:a.token,body});assert.equal(made.status,202);const id=made.data.job.id;
- assert.equal((await s.call('/api/generations/'+id,{token:a.token})).data.job.state,'running');release();
+ let id;
+ try{
+  const made=await s.call('/api/generations',{token:a.token,body});assert.equal(made.status,202,JSON.stringify(made.data));id=made.data.job.id;
+  assert.equal((await s.call('/api/generations/'+id,{token:a.token})).data.job.state,'running');
+ }finally{release();}
  let job;for(let i=0;i<200;i++){job=(await s.call('/api/generations/'+id,{token:a.token})).data.job;if(job.state!=='running')break;await new Promise(r=>setTimeout(r,10));}
  assert.equal(job.state,'uncertain');assert.equal(job.errorCode,'PROVIDER_UNCERTAIN');assert.equal(job.artifact,null);assert.equal(calls,1);
  const diagnostic=logs.find(x=>x.jobId===id);assert.equal(diagnostic.code,{'response-timeout':'PROVIDER_TIMEOUT','body-timeout':'PROVIDER_BODY_TIMEOUT','missing-usage':'PROVIDER_USAGE_UNCERTAIN'}[failure]);assert.equal(diagnostic.stage,failure==='missing-usage'?'usage':'provider');
@@ -809,6 +834,10 @@ test('cloud request-key lookup is authenticated, tenant/project bound, restart d
 });
 test('cloud transport diagnosis: client abort during source persistence does not cancel or duplicate provider work',async t=>{
  const s=await setup(t),a=await s.member('Client disconnect',1_000_000,3),body=generation();
+ const readiness=await s.call('/api/status',{token:a.token});
+ assert.equal(readiness.status,200,JSON.stringify(readiness.data));
+ assert.equal(readiness.data.generation.enabled,true,JSON.stringify(readiness.data.generation));
+ body.creditQuote=readiness.data.generation.creditQuote;
  // Observe this HTTP connection directly. Production telemetry intentionally
  // samples at most 20 requests/minute and is not a reliable test barrier.
  let disconnected;
@@ -821,11 +850,17 @@ test('cloud transport diagnosis: client abort during source persistence does not
  s.app.storage.put=async(...args)=>{if(first){first=false;entered();await gate;}return put(...args);};
  const controller=new AbortController();
  const pending=fetch('http://127.0.0.1:'+s.app.server.address().port+'/api/generations',{method:'POST',signal:controller.signal,headers:{Origin:origin,Authorization:'Bearer '+a.token,'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'},body:JSON.stringify(body)});
- await waiting;const missing=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});assert.equal(missing.data.state,'not-recorded');assert.equal(s.calls(),0);controller.abort();await assert.rejects(pending,e=>e.name==='AbortError');let timer;
+ // Attach a rejection handler immediately; aborting on a failed assertion must
+ // not leave an unhandled rejection or a blocked storage callback.
+ void pending.catch(()=>{});
  try{
-  const connection=await Promise.race([closed,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('server did not observe disconnect')),5000);})]);
+  await reachesFixtureStage(waiting,pending,'source persistence');
+  const missing=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});
+  assert.equal(missing.status,200,JSON.stringify(missing.data));assert.equal(missing.data.state,'not-recorded');assert.equal(s.calls(),0);
+  controller.abort();await assert.rejects(pending,e=>e.name==='AbortError');
+  const connection=await withinFixture(closed,'server did not observe disconnect',5000);
   assert.equal(connection.finished,false);assert.equal(s.calls(),0,'source persistence is still gated');
- }finally{clearTimeout(timer);release();}
+ }finally{controller.abort();release();s.app.storage.put=put;}
  let job;for(let i=0;i<100;i++){job=(await s.call('/api/generations?projectId='+body.projectId,{token:a.token})).data.jobs[0];if(job?.state==='ready')break;await new Promise(r=>setTimeout(r,10));}
  assert.equal(job.state,'ready');assert.ok(job.artifactId);assert.equal(s.calls(),1);
  const retry=await s.call('/api/generations',{token:a.token,body});assert.equal(retry.data.job.id,job.id);assert.equal(s.calls(),1);
@@ -940,7 +975,7 @@ test('cloud returns durable request-key acceptance while the mock provider is st
  const a=await s.member('Durable acceptance',1_000_000,3),body=generation();let timer;
  try{
   const created=await Promise.race([s.call('/api/generations',{token:a.token,body}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('acceptance waited for provider result')),5000);})]);clearTimeout(timer);
-  assert.equal(created.status,202);assert.equal(created.data.job.state,'running');await started;
+  assert.equal(created.status,202,JSON.stringify(created.data));assert.equal(created.data.job.state,'running');await withinFixture(started,'mock provider started');
   const lookup=await s.call(`/api/generation-requests/${body.requestId}?projectId=${body.projectId}`,{token:a.token});assert.equal(lookup.data.state,'found');assert.equal(lookup.data.jobId,created.data.job.id);
   const duplicate=await s.call('/api/generations',{token:a.token,body});assert.equal(duplicate.data.job.id,created.data.job.id);assert.equal(calls,1);
  }finally{clearTimeout(timer);release();}
