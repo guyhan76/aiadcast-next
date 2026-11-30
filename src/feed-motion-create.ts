@@ -95,6 +95,7 @@ export async function composeFeed(d:FeedDraft,owner:string,signal:AbortSignal){
  identity(owner,signal);
  if(!validFeedMotionPlan(d.plan))throw Error('FEED_PLAN_INVALID');
  const generated=d.motionFile?await readShortformSource(d.motionFile,signal):undefined;
+ if(generated&&(generated.kind!=='video'||!generated.mediaDuration||Math.abs(generated.mediaDuration-feedMotionSeconds)>.6))throw Error('FEED_MOTION_DURATION');
  if(d.sources.some(s=>s.kind==='image')&&!generated)throw Error('FEED_MOTION_REQUIRED');
  const sources=feedMotionSources(d.sources,generated);
  if(!sources.length||sources.length>8||sources.some(s=>s.duration<1)||sources.reduce((n,s)=>n+s.file.size,0)>shortformLimits.totalBytes)throw Error('SHORTFORM_TOO_LARGE');
