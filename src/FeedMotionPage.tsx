@@ -40,7 +40,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    FEED_VIDEO_SPACE:['사진과 함께 사용할 영상은 합계 20MB 이하로 첨부해주세요.','Keep video attachments under 20MB when adding photos.'],
    FEED_PLAN_INVALID:['AI 구성안을 확인하지 못했습니다. 입력 내용을 유지했습니다.','The AI composition could not be verified. Your input is preserved.'],
    FEED_PRICE_CHANGED:['영상 이용권을 다시 확인해주세요.','Review your video credit quote again.'],
-   FEED_ACCESS:['현재 Google Veo 영상 제작을 사용할 수 없습니다.','Google Veo motion creation is currently unavailable.'],
+   FEED_ACCESS:['현재 Google 영상 제작을 사용할 수 없습니다.','Google motion creation is currently unavailable.'],
    FEED_RENDER:['현재 MP4 합성을 사용할 수 없습니다.','MP4 composition is currently unavailable.'],
    FEED_MOTION_DURATION:['생성된 영상 길이가 예상과 다릅니다. 원본 요청을 보관했습니다.','The generated clip has an unexpected duration. The original request is preserved.'],
    FEED_LOGO:['로고는 JPG, PNG 또는 WebP 이미지로 첨부해주세요.','Attach a JPG, PNG or WebP logo.'],
