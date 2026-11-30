@@ -120,11 +120,13 @@ test('stored v4 quotes reproduce their original opening and manual-format cues',
 });
 
 test('iced latte gets impact, swirl and a whole-glass finish in both the fallback and planner input',()=>{
-  const brief={kind:'product',style:'product',field:'식품',title:'아이스라떼',description:'에스프레소, 얼음과 우유',highlight:'강렬한 시작',seconds:10};
+  const brief={kind:'product',style:'product',field:'식품',title:'아이스라떼',description:'에스프레소를 얼음이 든 흰 우유에 붓는 장면',highlight:'강렬한 시작',seconds:10};
   const [opening,detail,closing]=basicVideoShots(brief,'ko');
   assert.match(opening,/흰 우유/);assert.match(detail,/갈색 무늬/);assert.match(closing,/라떼 전체/);
   const [instructions]=videoPromptMessages({brief,references:[],targetLocale:'ko'});
   assert.match(instructions.content,/still-white milk/);
+  const finished={...brief,description:'에스프레소, 얼음과 우유'};
+  assert.doesNotMatch(basicVideoShots(finished,'ko')[0],/첫 갈색 선|흰 우유/);
   const presenter={...brief,style:'presenter'};
   assert.ok(basicVideoShots(presenter,'ko')[0].trim());
   assert.doesNotMatch(videoPromptMessages({brief:presenter,references:[],targetLocale:'ko'})[0].content,/Subject-only framing throughout/);
