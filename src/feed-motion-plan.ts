@@ -23,7 +23,8 @@ export function parseFeedMotionPlan(idea:VideoPlanIdea,details:string,references
  const [,layout,kind]=found[0];
  const shots=idea.shots.map(s=>s.replace(marker,'').trim()) as VideoShots;
  if(shots.some(s=>!s||s.length>900))throw Error('FEED_PLAN_INVALID');
- return {version:1,requestId,layout:layoutMap[layout as keyof typeof layoutMap],kind:kind==='S'?'service':'product',shots,subtitle:feedMotionSubtitle(details,idea.audio?.narration),references};
+ const plan={version:1 as const,requestId,layout:layoutMap[layout as keyof typeof layoutMap],kind:kind==='S'?'service' as const:'product' as const,shots,subtitle:feedMotionSubtitle(details,idea.audio?.narration),references};
+ if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');return plan;
 }
 export function validFeedMotionPlan(plan:unknown):plan is FeedMotionPlan{
  const p=plan as FeedMotionPlan|undefined;
