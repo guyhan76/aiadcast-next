@@ -91,3 +91,33 @@ test('MiniPC named dimensions retain mm versus cm display; no silent unit reinte
  assert.match(a,/parallel to each actual projected edge/);
  assert.doesNotMatch(a,/MANUAL DIMENSION BASE:/);
 });
+
+test('projection contract is attached only to requested dimension arrows, without a second paid generation',async()=>{
+ for(const layout of ['main','inset','none']){
+  const r=normalizeGenerationRequest(buildGenerationRequest(project(layout))),p=promptFor(r);
+  assert.equal(p.includes('PROJECTED DIMENSION GEOMETRY'),layout!=='none');
+  if(layout!=='none'){
+   assert.match(p,/A \+ d\*n and B \+ d\*n/);
+   assert.match(p,/gap at both ends identical/);
+   assert.match(p,/same physical shared corner/);
+   assert.match(p,/sloping bottom edge gets a parallel sloping dimension arrow/);
+   assert.match(p,/not by the screen left\/right/);
+  }
+ }
+});
+test('precision edit recognizes misplaced dimension arrows and protects other artwork',async()=>{
+ const {dimensionGeometryRepairRequested,dimensionRepairMaskRule}=await import('../server/dimension-geometry-guidance.mjs');
+ const {selectiveEditPrompt}=await import('../server/selective-image-edit.mjs');
+ for(const text of ['가로, 세로의 화살표 끝지점 위치와 화살표의 기울기가 맞지 않아. 제품 모서리와 맞춰줘.','규격선 기울기와 끝점 수정','Align the dimension arrows with the actual product edges']){
+  assert.ok(dimensionGeometryRepairRequested(text));
+  assert.match(selectiveEditPrompt(text),/DIMENSION POSITION REPAIR/);
+  assert.match(selectiveEditPrompt(text),/Preserve all existing exact values, units and axis names/);
+  assert.match(dimensionRepairMaskRule(text),/narrow corridors/);
+  assert.match(dimensionRepairMaskRule(text),/protect the product silhouette/);
+ }
+ for(const text of ['가격을 39900원으로 수정','하늘을 화창하게 변경','규격선 위치는 그대로 유지하고 가격을 변경','Change the price but keep the dimension lines unchanged.']){
+  assert.equal(dimensionGeometryRepairRequested(text),false);
+  assert.doesNotMatch(selectiveEditPrompt(text),/DIMENSION POSITION REPAIR/);
+  assert.equal(dimensionRepairMaskRule(text),'');
+ }
+});

@@ -196,13 +196,15 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
   {!!chosen.length&&chosen.every(canReuse)&&<VideoDraftAction disabled={busy} project={project} getSources={()=>chosen.map(j=>({name:images[j.id].item.name,media:images[j.id].file,kind:'image'}))}/>}
   {!!chosen.length&&chosen.every(canReuse)&&<MixedCarouselAction disabled={busy} project={project} getFiles={()=>chosen.map(j=>images[j.id].file)}/>}
-  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{dimensionPending.length?<div className="coordinate-decisions">
-    <button type="button" className="coordinate-accept" disabled={busy||!canConfirmDimensions} onClick={()=>void confirmDimensionAds()}>{t('시안 확정','Accept design')}</button>
-    <button type="button" disabled={busy} onClick={()=>void rejectDimensionAds()}>{t('시안 반려','Reject design')}</button>
-    
-   </div>:pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 위치 수정','Adjust dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
-  {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate)&&<div className="gallery-options"><PrecisionEditAction disabled={busy} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
-  {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
+  {!!count&&<div className="batch-actions gallery-actions gallery-action-grid">
+   <span className="gallery-selection-count" aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>
+   {dimensionPending.length?<><button type="button" className="gallery-primary" disabled={busy||!canConfirmDimensions} onClick={()=>void confirmDimensionAds()}>{t('시안 확정','Accept design')}</button>
+    <button type="button" className="gallery-secondary" disabled={busy} onClick={()=>void rejectDimensionAds()}>{t('시안 반려','Reject design')}</button></>:pendingDimensions?<button className="gallery-primary gallery-full" disabled={busy} onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 위치 수정','Adjust dimensions')}</button>:<>
+    <button type="button" className="gallery-primary" disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button>
+    <button type="button" className="gallery-secondary" disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}
+   {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate||canReuse(chosen[0]))&&<div className="gallery-edit-cell"><PrecisionEditAction disabled={busy} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
+   {onNew&&<button type="button" className="gallery-secondary gallery-new" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
+  </div>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>setZoom(undefined)} aria-label={t('광고 미리보기','Ad preview')}>
    <button className="gallery-close" autoFocus onClick={()=>zoomDialog.current?.close()}>{t('닫기','Close')}</button>
    <img src={images[displayed.id].url} alt={t('광고 미리보기','Ad preview')}/>

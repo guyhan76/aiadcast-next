@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {normalizeGenerationRequest} from '../server/generation-service.mjs';
+import {generationMatchKey} from '../src/generation-match';
 import sharp from 'sharp';
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
@@ -208,4 +211,68 @@ test('a genuine concurrent generation 409 stays clear, with a single read-only r
   expect(state.posts).toBe(1);
   expect(state.reads).toBe(1);
   await expect(page).toHaveURL(/#create$/);
+});
+
+test('dimension result uses an aligned two-row action grid before and after ordinary acceptance',async({page})=>{
+ await protectedScreen(page,mockSession('dimension-action-grid','admin'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const png=await sharp({create:{width:320,height:400,channels:4,background:'#224466'}}).png().toBuffer();
+ const hash=createHash('sha256').update(png).digest('hex');
+ const wallet={available:0,reserved:0,credits:{available:100,reserved:0},unlimited:true};
+ let job:any,posts=0,accepts=0,analyses=0,batchId='';
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,aiDimensionDisplay:true,coordinateDimensionOverlay:false,model:'fixture',reason:null},wallet,budget:{limitMicros:1000000,spentMicros:0,heldMicros:0},assistant:{available:false}}}));
+ await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'DISABLED'}}});});
+ await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:job?[{...job,artifact:null}]:[]}}));
+ await page.route('**/api/generations/grid-dimension',r=>r.fulfill({json:{job}}));
+ await page.route('**/api/generations/grid-dimension/accept',r=>{
+  accepts++;const body=r.request().postDataJSON();
+  expect(body.dimensionReview).toEqual({inputHash:job.dimensionDisplay.inputHash,artifactHash:hash,values:true,axes:true,complete:true});
+  job={...job,state:'accepted',dimensionReview:body.dimensionReview};return r.fulfill({json:{job,wallet}});
+ });
+ await page.route('**/api/generations',r=>{
+  if(r.request().method()!=='POST')return r.fulfill({json:{jobs:[]}});
+  posts++;const b=r.request().postDataJSON(),request=normalizeGenerationRequest(b.request);
+  expect(request.dimensionDisplay.layout).toBe('main');expect(request.output.manualDimensionBase).toBeUndefined();
+  expect(request.specifications.map((v:any)=>v.value)).toEqual(['206.3','77.1','222.1']);
+  batchId=b.batch.id;
+  job={id:'grid-dimension',projectId:batchId+'-1',state:'ready',mode:'creative',sourceHash:request.source.sha256,requestFingerprint:createHash('sha256').update(generationMatchKey(request)).digest('hex'),artifactId:hash,composition:'complete-ad',compositionKey:request.output.compositionKey,dimensionDisplay:request.dimensionDisplay,model:'fixture',createdAt:'2026-11-30T00:00:00Z',creditUnit:'credit-v2',creditCost:0,creditCaptured:true,artifact:{id:hash,sha256:hash,width:320,height:400,role:'creative',dataUrl:'data:image/png;base64,'+png.toString('base64')}};
+  return r.fulfill({json:{id:batchId}});
+ });
+ await page.goto('/#create');
+ const form=page.locator('.consumer-create');
+ await form.getByRole('button',{name:'상품',exact:true}).click();
+ await form.getByLabel('분야',{exact:true}).selectOption('electronics');
+ await form.getByLabel('세부 업종',{exact:true}).selectOption('digital');
+ await form.getByLabel('상품명',{exact:true}).fill('미니PC 테스트');
+ await form.getByLabel('상세설명',{exact:true}).fill('참조 사진과 동일한 미니PC');
+ await form.getByLabel('참조사진 추가').setInputFiles({name:'test.png',mimeType:'image/png',buffer:png});
+ await form.getByRole('group',{name:'생성 장수',exact:true}).getByRole('button',{name:'1',exact:true}).click();
+ await form.getByRole('button',{name:'규격 넣기',exact:true}).click();
+ await form.getByLabel('규격 단위').selectOption('mm');
+ for(const [axis,value] of [['가로','206.3'],['세로','77.1'],['높이','222.1']])await form.getByLabel(axis+' mm',{exact:true}).fill(value);
+ await form.getByRole('radio',{name:'본제품에 직접 표시',exact:true}).check();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await page.getByRole('dialog',{name:'광고 생성 확인'}).getByRole('button',{name:'확인',exact:true}).click();
+ const grid=page.locator('.gallery-action-grid');
+ const accept=grid.getByRole('button',{name:'시안 확정',exact:true});
+ await expect(accept).toBeEnabled({timeout:20000});
+ const checkLayout=async(names:string[])=>{
+  const buttons=names.map(name=>grid.getByRole('button',{name,exact:true}));
+  for(const width of [320,360,390,768]){
+   await page.setViewportSize({width,height:900});
+   for(const b of buttons)await expect(b).toBeVisible();
+   const [a,b,c,d]=(await Promise.all(buttons.map(b=>b.boundingBox()))) as {x:number;y:number;width:number;height:number}[];
+   expect(Math.abs(a.width-b.width)).toBeLessThan(1.1);expect(Math.abs(a.width-c.width)).toBeLessThan(1.1);
+   expect(Math.abs(a.width-d.width)).toBeLessThan(1.1);expect(a.height).toBe(52);expect(b.height).toBe(52);expect(c.height).toBe(52);expect(d.height).toBe(52);
+   expect(Math.abs(a.y-b.y)).toBeLessThan(1);expect(Math.abs(c.y-d.y)).toBeLessThan(1);
+   expect(Math.abs(a.x-c.x)).toBeLessThan(1);expect(Math.abs(b.x-d.x)).toBeLessThan(1);expect(c.y-a.y-a.height).toBeGreaterThanOrEqual(9);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+ };
+ await checkLayout(['시안 확정','시안 반려','정밀 편집','새 광고']);
+ await expect(page.locator('.batch-results').getByRole('button',{name:'규격 확인',exact:true})).toHaveCount(0);
+ await accept.click();
+ await expect(grid.getByRole('button',{name:'선택 저장 (1)',exact:true})).toBeEnabled();
+ await checkLayout(['선택 저장 (1)','선택 공유 (1)','정밀 편집','새 광고']);
+ expect(posts).toBe(1);expect(accepts).toBe(1);expect(analyses).toBe(0);
 });
