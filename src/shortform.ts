@@ -66,6 +66,7 @@ export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(draft.highlights.length>240||shortformHighlightLines(draft).length>3)return '강조할 내용은 240자 이내, 최대 세 줄로 입력해 주세요.';
   if(!shortformLayouts.includes(draft.layout)||!['still','zoom','pan'].includes(draft.motion)||
     (draft.format!==undefined&&!shortformFormats.includes(draft.format))||(draft.showText!==undefined&&typeof draft.showText!=='boolean'))return '영상 구성과 움직임을 선택해 주세요.';
+  if(draft.layout.startsWith('feed-')&&(draft.format!=='4:5'||draft.motion!=='still'||draft.showText===false||draft.sources.some(s=>s.kind!=='video')||draft.cta.length))return '영상 구성과 움직임을 선택해 주세요.';
   if(draft.sources.some(s=>!Number.isFinite(s.duration)||s.duration<1||s.duration>30||!Number.isFinite(s.start)||s.start<0))return '장면 길이는 1~30초, 시작 시간은 0초 이상으로 입력해 주세요.';
   if(draft.sources.some(s=>s.kind==='video'&&(!Number.isFinite(s.mediaDuration)||s.mediaDuration!>=60||s.mediaDuration!<1||s.start+s.duration>s.mediaDuration!+.05)))return '1초 이상, 1분 미만 영상에서 재생할 구간을 선택해 주세요.';
   if(draft.sources.some(s=>s.kind==='image'&&s.start!==0))return '사진의 시작 시간은 0초로 설정해 주세요.';
