@@ -41,6 +41,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    FEED_ACCESS:['현재 AI 영상 제작을 사용할 수 없습니다.','AI video creation is currently unavailable.'],
    FEED_ASSISTANT:['현재 AI 구성 분석을 사용할 수 없습니다.','AI planning is currently unavailable.'],
    FEED_RENDER:['현재 MP4 합성을 사용할 수 없습니다.','MP4 composition is currently unavailable.'],
+   FEED_MOTION_DURATION:['생성된 영상 길이가 예상과 다릅니다. 원본 요청을 보관했습니다.','The generated clip has an unexpected duration. The original request is preserved.'],
    FEED_LOGO:['로고는 JPG, PNG 또는 WebP 이미지로 첨부해주세요.','Attach a JPG, PNG or WebP logo.'],
    VIDEO_WAIT:['AI 영상 요청이 아직 완료되지 않았습니다. 다시 확인하면 같은 요청을 이어갑니다.','The video request is not finished. Retry to check the same request.'],
    VIDEO_SUBMISSION_UNCERTAIN:['영상 접수를 확인하지 못했습니다. 기존 요청만 다시 확인합니다.','Could not confirm submission. Retry to check the same request.'],
@@ -85,6 +86,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  async function add(files:File[],logo=false){
   if(!files.length||!latest.current||task.current)return;
   const snapshot=latest.current;
+  if(snapshot.submitted&&!snapshot.finished&&!window.confirm(t('기존 영상 요청은 별도로 남습니다. 첨부 자료를 변경할까요?','The existing video request remains separate. Change attachments?')))return;
   if(logo&&(!/^image\/(png|jpeg|webp)$/.test(files[0].type)||files[0].size>5*1024*1024)){setError(message(Error('FEED_LOGO')));return;}
   if(!logo&&(snapshot.sources.length+files.length>8||files.some(f=>!f.size||f.size>20*1024*1024)||[...snapshot.sources.map(s=>s.file),...files].reduce((n,f)=>n+f.size,0)>40*1024*1024)){setError(t('사진·영상은 최대 8개, 전체 40MB까지 첨부해주세요.','Add up to eight files, 40MB in total.'));return;}
   const c=start(t('첨부 자료 확인 중','Checking media'));if(!c)return;
@@ -177,6 +179,6 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   {draft.finished&&<section className="fm-result"><h2>{t('완성된 광고 영상','Finished ad video')}</h2><Finished file={draft.finished}/><div className="fm-output-actions"><button className="fm-primary" type="button" disabled={busy} onClick={()=>void deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" disabled={busy} onClick={()=>void deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div></section>}
   {notice&&<p role="status" className="fm-hint">{notice}</p>}
   <p className="fm-hint" role="status">{saved?t('입력한 구성과 자료는 이 기기에 자동 보관됩니다.','Your composition and source files are kept on this device.'):t('이 기기에 구성을 보관하는 중…','Keeping this composition on your device…')}</p>
-  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2><p>{t('AI가 입력 내용과 자료를 분석해 레이아웃과 영상을 만듭니다.','AI analyzes your content and media to create the layout and motion.')}</p><strong>{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedMotionSeconds}초 · 첨부 영상은 원본 활용`,`${feedMotionSeconds}s AI-generated clip · uploaded video reused`)}</p>}<p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p><div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
+  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2><p>{t('AI가 입력 내용과 자료를 분석해 레이아웃과 영상을 만듭니다.','AI analyzes your content and media to create the layout and motion.')}</p><strong>{confirm.snapshot.submitted?t('추가 ','Additional '):''}{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedMotionSeconds}초 · 첨부 영상은 원본 활용`,`${feedMotionSeconds}s AI-generated clip · uploaded video reused`)}</p>}<p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p><div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
  </section>;
 }
