@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
-import {starterProject,prepareCampaign} from '../src/consumer-campaign.ts';
+import {starterProject,prepareCampaign,automaticDimensionDraft,creativeCampaignDraft} from '../src/consumer-campaign.ts';
 import {buildGenerationRequest,generationIssues} from '../src/generation.ts';
 import {generationInputs} from '../src/generation-input.ts';
 import {generatedCompatibilityKey,parseGenerated,projectWithGenerated} from '../src/generated.ts';
@@ -67,4 +67,27 @@ test('all ten product/reference images reach one mocked edit request in order',a
  const r=normalizeGenerationRequest(buildGenerationRequest(p)),input=generationInputs(p);assert.equal(input.references.length,9);assert.deepEqual(r.references.map(x=>x.sha256),refs.map(x=>x.sha256));let calls=0;
  const adapter=new OpenAIImageAdapter({apiKey:'fixture-not-a-real-key',fetchImpl:async(url,options)=>{calls++;assert.match(url,/images\/edits$/);const images=options.body.getAll('image[]');assert.equal(images.length,10);for(let i=0;i<images.length;i++){const value=Buffer.from(await images[i].arrayBuffer());assert.equal(createHash('sha256').update(value).digest('hex'),[photo,...refs][i].sha256);}assert.match(options.body.get('prompt'),/Inspect ALL supplied actual-product images/);return Response.json({data:[{b64_json:bytes.toString('base64')}],usage:{input_tokens:1,output_tokens:1}});}});
  await adapter.generate({request:r,source:{bytes,mime:'image/png'},references:refs.map(x=>({bytes:Buffer.from(x.data.split(',')[1],'base64'),mime:'image/png'})),attemptId:randomUUID()});assert.equal(calls,1);
+});
+
+test('new submission from an old coordinate pilot draft restores the same original one-pass AI path',()=>{
+ for(const layout of ['main','inset','none']){
+  const old=project(layout);old.dimensionAnnotation={method:'manual',mode:layout,snapshot:'old',...(layout==='none'?{}:{coordinate:true})};
+  const p=prepareCampaign(automaticDimensionDraft(old)),r=normalizeGenerationRequest(buildGenerationRequest(p));
+  assert.equal(p.dimensionAnnotation.method,'ai');assert.equal(p.dimensionAnnotation.coordinate,undefined);
+  assert.equal(old.dimensionAnnotation.method,'manual');
+  assert.equal(r.output.manualDimensionBase,undefined);assert.equal(r.output.coordinateDimensionLayout,undefined);
+  assert.equal(r.dimensionDisplay?.layout,layout==='none'?undefined:layout);
+  assert.equal(r.output.showDimensionLines,layout!=='none');
+  assert.equal(creativeCampaignDraft(old).dimensionAnnotation.method,'ai');
+ }
+});
+test('MiniPC named dimensions retain mm versus cm display; no silent unit reinterpretation',()=>{
+ const p=project('main');p.dimensions={...p.dimensions,width:'206.3',depth:'77.1',height:'222.1',displayUnit:'mm'};
+ const mm=normalizeGenerationRequest(buildGenerationRequest(p)),cm=normalizeGenerationRequest(buildGenerationRequest({...p,dimensions:{...p.dimensions,displayUnit:'cm'}}));
+ assert.deepEqual(mm.specifications,cm.specifications);
+ const a=promptFor(mm),b=promptFor(cm);
+ for(const v of ['206.3 mm','77.1 mm','222.1 mm'])assert.ok(a.includes(v));
+ for(const v of ['20.63 cm','7.71 cm','22.21 cm'])assert.ok(b.includes(v));
+ assert.match(a,/parallel to each actual projected edge/);
+ assert.doesNotMatch(a,/MANUAL DIMENSION BASE:/);
 });
