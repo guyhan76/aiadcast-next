@@ -1,3 +1,4 @@
+import {composeVectorRepair} from './dimension-vector-overlay.mjs';
 import {dimensionGeometryRule} from './dimension-geometry-guidance.mjs';
 import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
 import {withCarouselCopy} from './story-carousel.mjs';
@@ -248,11 +249,20 @@ export class OpenAIImageAdapter {
       if(providerInput)verifyPreparedSelectiveInput(providerInput,source,mask,IMAGE_MODEL,references);
       const located=await locateEditRegion({source,prompt,retryPoseReview,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,readResponse:responseJsonLimited});
       try{
-        const edit=await this.editRegion({source,mask:located.mask,prompt,attemptId,references,repairChecks,repairDifferences});
+        const edit=await this.editRegion({source,mask:located.mask,prompt:located.vector?'Erase ONLY the old dimension annotations selected in the mask: arrows, extension lines, numbers, labels and shadows. Restore the exact underlying continuous background. Do NOT draw any new dimension lines, arrows, numbers, labels or graphics. Preserve the physical product and every other part of the ad.':prompt,attemptId,references,repairChecks,repairDifferences});
         const microUsd=edit.cost?edit.cost.microUsd+located.microUsd:null;
-        return {...edit,checkPose:located.checkPose,locatedMask:located.mask,cost:microUsd===null?null:{...edit.cost,microUsd,usd:microUsd/1e6,localizationMicros:located.microUsd}};
+        let result=edit,locatedMask=located.mask;
+        if(located.vector){
+          try{
+            const corrected=await composeVectorRepair({source,cleaned:edit,eraseMask:located.mask,...located.vector});
+            const meta=await validateImage(corrected.bytes,'image/png',{maximumPixels:8294400,maximumBytes:MAX_GENERATED_IMAGE_BYTES});
+            locatedMask={...await validateImage(corrected.maskBytes,'image/png',{maximumPixels:8294400}),bytes:corrected.maskBytes,localized:true};
+            result={...edit,...meta,bytes:corrected.bytes};
+          }catch{throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:microUsd===null,knownCostMicros:microUsd});}
+        }
+        return {...result,checkPose:located.checkPose,locatedMask,cost:microUsd===null?null:{...edit.cost,microUsd,usd:microUsd/1e6,localizationMicros:located.microUsd}};
       }catch(error){
-        if(error instanceof ProviderFailure&&!error.uncertain)error.knownCostMicros=located.microUsd;
+        if(error instanceof ProviderFailure&&!error.uncertain&&error.knownCostMicros==null)error.knownCostMicros=located.microUsd;
         throw error;
       }
     }
