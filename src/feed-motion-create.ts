@@ -10,16 +10,16 @@ import {readShortformSource} from './shortform-media';
 import {renderShortform} from './shortform-render';
 import {createFeedMotionOverlay} from './feed-motion-overlay';
 import {createShortformDraft,shortformLimits,type ShortformDraft} from './shortform';
-import {feedMotionField,feedMotionSeconds,feedMotionBriefLimit,parseFeedMotionPlan,validFeedMotionPlan,feedMotionRatio,feedMotionSources,type FeedMotionPlan} from './feed-motion-plan';
+import {feedMotionField,feedMotionSeconds,legacyFeedMotionSeconds,feedMotionBriefLimit,parseFeedMotionPlan,validFeedMotionPlan,feedMotionRatio,feedMotionSources,type FeedMotionPlan} from './feed-motion-plan';
 
-export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;plan?:FeedMotionPlan;submitted?:true;motionFile?:File;finished?:File};
-export type FeedAccess={assistant?:{available:boolean;reason?:string};videoTrial?:boolean;videoDurationPrices?:Record<number,number>;wallet?:{unlimited?:boolean;credits?:{available:number}}};
+export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;plan?:FeedMotionPlan;submitted?:true;motionSeconds?:typeof feedMotionSeconds;motionFile?:File;finished?:File};
+export type FeedAccess={assistant?:{available:boolean;reason?:string};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
 export const freshFeed=():FeedDraft=>({...createShortformDraft('4:5'),feedVersion:1,motion:'still',cta:[]});
 export function restoreFeed(raw:ShortformDraft|undefined):FeedDraft{
  if(!raw)return freshFeed();
  const next=raw as FeedDraft;
  return {...freshFeed(),title:typeof raw.title==='string'?raw.title.slice(0,80):'',highlights:typeof raw.highlights==='string'?raw.highlights.slice(0,feedMotionBriefLimit):'',sources:Array.isArray(raw.sources)?raw.sources:[],
- ...(next.feedVersion===1?{logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,submitted:next.submitted===true&&validFeedMotionPlan(next.plan)?true:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
+ ...(next.feedVersion===1?{logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,submitted:next.submitted===true&&validFeedMotionPlan(next.plan)?true:undefined,motionSeconds:next.motionSeconds===feedMotionSeconds?feedMotionSeconds:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
 }
 export function feedIssue(d:FeedDraft){
  if(!d.title.trim())return 'FEED_TITLE_REQUIRED';
@@ -32,12 +32,13 @@ export function feedIssue(d:FeedDraft){
  return '';
 }
 export function feedNeedsMotion(d:FeedDraft){return d.sources.some(s=>s.kind==='image')&&!d.motionFile;}
+export function feedClipSeconds(d:FeedDraft){return d.submitted?d.motionSeconds??legacyFeedMotionSeconds:feedMotionSeconds;}
 export function feedQuote(d:FeedDraft,status:FeedAccess){
  if(!feedNeedsMotion(d)||d.submitted)return 0;
- if(!status.videoTrial)return undefined;
+ if(!status.feedMotionVideo?.available)return undefined;
  if(status.wallet?.unlimited)return 0;
- const price=status.videoDurationPrices?.[feedMotionSeconds];
- return Number.isSafeInteger(price)&&price!>=0?price:undefined;
+ const price=status.feedMotionVideo.credits;
+ return price!==undefined&&Number.isSafeInteger(price)&&price>0?price:undefined;
 }
 export async function feedAccess(signal:AbortSignal){return apiRequest<FeedAccess>('/api/status',undefined,signal);}
 function identity(owner:string,signal:AbortSignal){signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');}
@@ -84,7 +85,7 @@ export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signa
   if(d.logo)extras.push(await loadVideoScene({kind:'image',name:d.logo.name,media:d.logo},signal));
   identity(owner,signal);
   const draft=videoDraft([],{kind:'product',style:'product',title:d.title.trim(),description:d.highlights.trim(),emphasis:'',contact:''});
-  const brief={...promptBrief({...draft,ratio:'4:3',aiMusic:false,aiVoice:false},feedMotionSeconds),field:feedMotionField,highlight:'Source reference types in order: '+d.sources.map(s=>s.kind).join(',')+'. Extra sampled frames from source indices: '+sampleIndices.join(',')+'. '+(d.logo?'Last reference is the fixed company logo.':'No company logo attached.')};
+  const brief={...promptBrief({...draft,ratio:'16:9',aiMusic:false,aiVoice:false},feedMotionSeconds),field:feedMotionField,highlight:'Source reference types in order: '+d.sources.map(s=>s.kind).join(',')+'. Extra sampled frames from source indices: '+sampleIndices.join(',')+'. '+(d.logo?'Last reference is the fixed company logo.':'No company logo attached.')};
   try{
    const idea=await requestVideoPrompt(brief,[...scenes,...extras],language,signal);
    identity(owner,signal);
@@ -99,10 +100,13 @@ export async function planFeed(d:FeedDraft,language:'ko'|'en',owner:string,signa
 export async function generateFeedMotion(d:FeedDraft,plan:FeedMotionPlan,credits:number,owner:string,signal:AbortSignal,progress:(value:string)=>void){
  identity(owner,signal);
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
- const ratio=feedMotionRatio(plan.layout),sources=plan.references.map((media,i)=>({name:'reference-'+(i+1)+'.jpg',kind:'image' as const,media}));
+ const ratio=feedMotionRatio(plan.layout),seconds=feedClipSeconds(d);
+ const references=plan.references.map((media,i)=>({name:'reference-'+(i+1)+'.jpg',kind:'image' as const,media}));
+ // Give original photos priority over extracted frames when Veo selects its three references.
+ const sources=[...references.filter((_,i)=>d.sources[i]?.kind==='image'),...references.filter((_,i)=>d.sources[i]?.kind!=='image')];
  const base={...videoDraft(sources,{kind:plan.kind,style:plan.kind==='product'?'product':'service',title:d.title.trim(),description:d.highlights.trim(),emphasis:'',contact:''}),ratio,aiMusic:false,aiVoice:false};
- const draft={...base,review:{briefKey:JSON.stringify(promptBrief(base,feedMotionSeconds)),sources,shots:plan.shots,captions:['','',''] as [string,string,string],showCaptions:false,music:false,voice:false,musicMood:'',narration:'',contact:''}};
- const blob=await requestAiVideo(draft,feedMotionSeconds,signal,stage=>progress(stage),[],credits,undefined,plan.requestId,d.submitted===true);
+ const draft={...base,review:{briefKey:JSON.stringify(promptBrief(base,seconds)),sources,shots:plan.shots,captions:['','',''] as [string,string,string],showCaptions:false,music:false,voice:false,musicMood:'',narration:'',contact:''}};
+ const blob=await requestAiVideo(draft,seconds,signal,progress,[],credits,undefined,plan.requestId,d.submitted===true,'feed-motion');
  identity(owner,signal);
  return new File([blob],'aiadcast-motion-'+plan.requestId.slice(0,8)+'.mp4',{type:'video/mp4'});
 }
@@ -114,7 +118,7 @@ export async function composeFeed(d:FeedDraft,owner:string,signal:AbortSignal){
  identity(owner,signal);
  if(!validFeedMotionPlan(d.plan))throw Error('FEED_PLAN_INVALID');
  const generated=d.motionFile?await readShortformSource(d.motionFile,signal):undefined;
- if(generated&&(generated.kind!=='video'||!generated.mediaDuration||Math.abs(generated.mediaDuration-feedMotionSeconds)>.6))throw Error('FEED_MOTION_DURATION');
+ if(generated&&(generated.kind!=='video'||!generated.mediaDuration||Math.abs(generated.mediaDuration-feedClipSeconds(d))>.6))throw Error('FEED_MOTION_DURATION');
  if(d.sources.some(s=>s.kind==='image')&&!generated)throw Error('FEED_MOTION_REQUIRED');
  const sources=feedMotionSources(d.sources,generated);
  if(!sources.length||sources.length>8||sources.some(s=>s.duration<1)||sources.reduce((n,s)=>n+s.file.size,0)>shortformLimits.totalBytes)throw Error('SHORTFORM_TOO_LARGE');

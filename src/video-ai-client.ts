@@ -31,7 +31,7 @@ async function timedVideoRequest<T>(signal:AbortSignal,ms:number,work:(requestSi
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }
 
-export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini',fixedRequestId?:string,recoverOnly=false){
+export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini',fixedRequestId?:string,recoverOnly=false,purpose?:'feed-motion'){
   const session=betaSession();
   const references:string[]=[];let bytes=0;
   const opening=draft.promptMode!=='manual'&&draft.review?.openingStill?.active?draft.review.openingStill:undefined;
@@ -75,7 +75,7 @@ export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,sign
        musicStyle:review!.music?review!.musicMood:'',voiceStyle:review!.voice?draft.voiceStyle:'',
        narration:review!.voice?review!.narration:'',suggestedVoice:'',references};
   const ratio=draft.ratio??defaultVideoRatio;
-  const payload=pilot?{...creativePayload,pilot}:creativePayload;
+  const payload={...creativePayload,...(pilot?{pilot}:{}),...(purpose?{purpose}:{})};
   // Preserve the request key for vertical jobs already submitted by older clients.
   if(fixedRequestId!==undefined&&!/^[a-f0-9-]{36}$/.test(fixedRequestId))throw Error('VIDEO_TASK_MISMATCH');
   const id=fixedRequestId??await requestId(JSON.stringify(ratio===defaultVideoRatio?payload:{...payload,ratio}));

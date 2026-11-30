@@ -1,4 +1,5 @@
 import {geminiOmni,geminiScriptPlan} from './gemini-omni-video.mjs';
+import {veoVideo} from './veo-video.mjs';
 import {commercialDirection,excludesPour} from '../src/video-commercial-direction.ts';
 import {openingReference} from './video-photo-opening.mjs';
 import {framingRule,lattePreparation} from '../src/video-subject-framing.ts';
@@ -118,6 +119,7 @@ const reviewedOpeningWan = {
 };
 
 export function quotedVideoProvider(name, savedRevision){
+  if(name==='veo')return !savedRevision||savedRevision===veoVideo.revision?veoVideo:null;
   if(name==='gemini' && (!savedRevision || savedRevision===geminiOmni.revision)) return {...geminiOmni,preparePlan:(plan,body)=>body.sceneCues?geminiScriptPlan(plan,body):body.manualPrompt!==undefined?plan:commercialWan.preparePlan(plan,body)};
   if(name==='topview' && (!savedRevision || savedRevision===reviewedOpeningWan.revision)) return reviewedOpeningWan;
   if(name==='topview' && savedRevision===commercialWan.revision) return commercialWan;

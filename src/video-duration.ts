@@ -1,5 +1,7 @@
 import type {VideoBrief} from './video-brief';
 export const videoDurations = [10, 15, 20, 30] as const;
+export const feedMotionSeconds = 8;
+export const legacyFeedMotionSeconds = 10;
 export type VideoDuration = number;
 export function validVideoDuration(value:unknown):value is VideoDuration {
   return typeof value==='number' && Number.isInteger(value) && value>=10 && value<=30;

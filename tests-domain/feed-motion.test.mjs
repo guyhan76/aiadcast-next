@@ -10,7 +10,7 @@ const idea={shots:['광고 연출\n[PAGE:CD:P] 푸른 용기\n첫 장면','제�
 test('one-page AI marker selects a single fixed page and exact supplied caption',()=>{
  const plan=parseFeedMotionPlan(idea,details,[jpeg],id);
  assert.equal(plan.layout,'feed-center-dark');assert.equal(plan.kind,'product');assert.equal(plan.subtitle,'히알루론산 함유');
- assert.ok(validFeedMotionPlan(plan));assert.equal(feedMotionRatio(plan.layout),'4:3');
+ assert.ok(validFeedMotionPlan(plan));assert.equal(feedMotionRatio(plan.layout),'16:9');
  assert.ok(plan.shots.every(s=>!s.includes('[PAGE:')));
  assert.throws(()=>parseFeedMotionPlan({...idea,shots:['no layout','detail','closing']},details,[jpeg],id),/FEED_PLAN_INVALID/);
  assert.throws(()=>parseFeedMotionPlan({...idea,shots:['[PAGE:CL:P][PAGE:SD:S]','detail','closing']},details,[jpeg],id),/FEED_PLAN_INVALID/);
@@ -42,13 +42,14 @@ test('feed output contains actual motion only and retains 30 second original whe
  assert.ok(shortformIssue({...draft,sources:[still]}));assert.ok(shortformIssue({...draft,motion:'zoom'}));
 });
 test('existing video assistant contract gains one-page layout planning only for its explicit mode',()=>{
- const brief={kind:'product',style:'product',ratio:'4:3',seconds:10,music:false,voice:false,field:feedMotionField,industry:'',title:'세럼',description:details,highlight:'Last reference is the fixed company logo.',caption:'',contact:'',musicStyle:'',voiceStyle:'',narration:''};
+ const brief={kind:'product',style:'product',ratio:'16:9',seconds:8,music:false,voice:false,field:feedMotionField,industry:'',title:'세럼',description:details,highlight:'Last reference is the fixed company logo.',caption:'',contact:'',musicStyle:'',voiceStyle:'',narration:''};
  const raw={kind:'video-prompt',requestId:id,targetLocale:'ko',planVersion:4,checkOpeningState:true,brief,references:[jpeg]};
  const one=videoPromptMessages(normalizeVideoPromptRequest(raw));
  assert.match(one[0].content,/ONE-PAGE MOTION MODE/);assert.match(one[0].content,/\[PAGE:CL:P\]/);
  assert.match(one[0].content,/logo.*never the moving subject/);
  assert.equal(JSON.parse(one[1].content[0].text).brief.description,details);
- const old=videoPromptMessages(normalizeVideoPromptRequest({...raw,brief:{...brief,field:'화장품'}}));
+ assert.throws(()=>normalizeVideoPromptRequest({...raw,brief:{...brief,field:'화장품'}}),/INVALID_ASSISTANT_REQUEST/);
+ const old=videoPromptMessages(normalizeVideoPromptRequest({...raw,brief:{...brief,seconds:10,field:'화장품'}}));
  assert.doesNotMatch(old[0].content,/ONE-PAGE MOTION MODE/);
 });
 
@@ -56,7 +57,7 @@ import {fallbackFeedPlan,canUseFeedFallback} from '../src/feed-motion-fallback.t
 import {seedancePayload} from '../server/seedance-video.mjs';
 import {imageRecipes} from '../src/image-skills.ts';
 
-test('disabled AI planner still prepares a 10s cosmetic video with genuine existing image recipes',()=>{
+test('disabled AI planner still prepares an 8s Veo cosmetic video with existing image recipes',()=>{
  const title='피부에 수분을 채우는 데일리 세럼';
  const details='가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원\n첨부한 이미지의 촉촉함을 강조해주세요.';
  const p=fallbackFeedPlan({title,details,samples:[{width:900,height:1200,luminance:.7}],references:[jpeg],requestId:id});
@@ -64,9 +65,9 @@ test('disabled AI planner still prepares a 10s cosmetic video with genuine exist
  assert.equal(p.subtitle,'가볍고 촉촉한 수분 세럼');assert.deepEqual(p.references,[jpeg]);
  assert.equal(new Set(imageRecipes.map(r=>r.id)).size,180);
  for(const [shot,ids] of [[0,['studio-product','water-droplets']],[1,['macro','flowing-liquid','wet-glossy']],[2,['showcase','slow-motion']]])for(const skill of ids)assert.ok(p.shots[shot].includes(imageRecipes.find(r=>r.id===skill).instruction));
- const body={brief:{kind:p.kind,style:'product',title,description:details,emphasis:''},seconds:10,ratio:feedMotionRatio(p.layout),shots:p.shots,promptMode:'auto',music:false,voice:false,musicStyle:'',voiceStyle:'',narration:'',references:p.references};
+ const body={purpose:'feed-motion',brief:{kind:p.kind,style:'product',title,description:details,emphasis:''},seconds:8,ratio:feedMotionRatio(p.layout),shots:p.shots,promptMode:'auto',music:false,voice:false,musicStyle:'',voiceStyle:'',narration:'',references:p.references};
  const provider=seedancePayload(body,'fixture');
- assert.equal(provider.duration,10);assert.equal(provider.ratio,'9:16');assert.equal(provider.generate_audio,false);
+ assert.equal(provider.duration,8);assert.equal(provider.ratio,'9:16');assert.equal(provider.generate_audio,false);
  assert.match(provider.content[0].text,/29,000원/);assert.match(provider.content[0].text,/히알루론산/);assert.match(provider.content[0].text,/moisture/);
  assert.equal(provider.content.length,2);
 });

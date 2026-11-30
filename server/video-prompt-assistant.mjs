@@ -4,7 +4,7 @@ import {framingRule,lattePreparation} from '../src/video-subject-framing.ts';
 import {formatBeats} from '../src/video-format-direction.ts';
 import {videoVisualDirection} from './video-visual-direction.mjs';
 import {productDirection,visualBriefPriority} from '../src/video-product-direction.ts';
-import {validVideoDuration} from '../src/video-duration.ts';
+import {feedMotionSeconds,validVideoDuration} from '../src/video-duration.ts';
 import {getVideoFormat} from '../src/video-formats.ts';
 import {omniSceneTiming} from '../src/video-omni.ts';
 import {sceneStops} from '../src/video-style.ts';
@@ -12,9 +12,10 @@ import {sceneStops} from '../src/video-style.ts';
 export function normalizeVideoPromptRequest(raw){
   const {requestId,targetLocale,brief,references}=raw;
   const invalid=()=>{throw Error('INVALID_ASSISTANT_REQUEST');};
+  const feedDuration=brief?.field==='AIADCAST_ONE_PAGE_MOTION_V1'&&brief.seconds===feedMotionSeconds&&['16:9','9:16'].includes(brief.ratio);
   if(typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)||!['ko','en'].includes(targetLocale)||
      !brief||!['product','service'].includes(brief.kind)||!(brief.kind==='service'?['service','presenter']:['product','presenter','unboxing']).includes(brief.style)||
-     !validVideoDuration(brief.seconds)||getVideoFormat(brief.ratio).ratio!==brief.ratio||
+     (!validVideoDuration(brief.seconds)&&!feedDuration)||getVideoFormat(brief.ratio).ratio!==brief.ratio||
      typeof brief.music!=='boolean'||typeof brief.voice!=='boolean'||!Array.isArray(references)||references.length>10)invalid();
   const facts={kind:brief.kind,style:brief.style,ratio:brief.ratio,seconds:brief.seconds,music:brief.music,voice:brief.voice};
   for(const [key,limit] of Object.entries({field:120,industry:160,title:100,description:2000,highlight:600,caption:1000,contact:340,musicStyle:140,voiceStyle:140,narration:600})){

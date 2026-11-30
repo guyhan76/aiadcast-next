@@ -1,6 +1,7 @@
 // DO NOT regenerate these hashes to make a failing build pass.
 // Owner-approved functional baseline: 2026-11-30, 13:40 KST.
 // Git blob IDs are pinned to the exact verified live source revision.
+// Owner-approved Veo video channel update changes only the two generation service entries.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -12,7 +13,7 @@ export const approvedFiles=Object.freeze({
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "e751a5d8107d9c3d31bf1f980b11d714fb68ad87",
   "server/cloud/beta.mjs": "4a6be9276be2f3c18345ec44a8a90b03888b7862",
-  "server/cloud/generation-base.mjs": "c2338222f292a3cc3d2ef70c4a0804fe43b85965",
+  "server/cloud/generation-base.mjs": "7433abb1da2291e772818bfd4b26f63ab6ff15e2",
   "server/cloud/http-base.mjs": "13c21305a919567a5eda9fd26fba86699341eade",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -22,7 +23,7 @@ export const approvedFiles=Object.freeze({
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "3adf41ff6d43fb093b3e90821aca77a450ef09a0",
-  "server/generation-service.mjs": "f18dbb2e544eb0f84edac9cd7185c6d053579d70",
+  "server/generation-service.mjs": "4cb55f15288f26b582da531d463586075694689e",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "49bc65b7054090b7bca33317210ac19450b84ac8",
   "server/selective-image-edit.mjs": "d0e569cbd7aea8aed3d16be7775067b6b22b50bf",

@@ -27,7 +27,7 @@ test.beforeAll(async()=>{
   photo=join(directory,'red-product.png');clip=join(directory,'moving-product.mp4');motionClip=join(directory,'generated-motion.mp4');sixtySeconds=join(directory,'exactly-sixty-seconds.mp4');
   await sharp({create:{width:320,height:240,channels:3,background:'#c42b21'}}).png().toFile(photo);
   await ffmpeg(['-f','lavfi','-i','testsrc2=size=320x240:rate=24:duration=4','-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=4','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-c:a','aac','-shortest','-movflags','+faststart',clip]);
-  await ffmpeg(['-f','lavfi','-i','testsrc2=size=320x240:rate=24:duration=10','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',motionClip]);
+  await ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=8','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',motionClip]);
   await ffmpeg(['-f','lavfi','-i','color=c=blue:s=64x64:r=2:d=60','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',sixtySeconds]);
   bridge=createServer(async(req,res)=>{
     if(req.method!=='POST'||req.url!=='/render'){res.writeHead(404);res.end();return;}
@@ -246,7 +246,7 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
 test('one-page feed: AI chooses composition, real moving footage is rendered with fixed logo and copy, retry never resubmits paid motion',async({page},testInfo)=>{
  await protectedScreen(page,mockSession('feed-ai-motion'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},feedMotionVideo:{available:true,credits:20},videoTrial:false}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const plans:any[]=[],submissions:any[]=[];
  let jobId='',renders=0;
@@ -260,7 +260,7 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
  await page.route('**/api/videos',r=>{
   if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
   const b=r.request().postDataJSON();submissions.push(b);jobId=b.requestId;
-  expect(b.seconds).toBe(10);expect(b.expectedCredits).toBe(20);expect(b.ratio).toBe('4:3');expect(b.references).toHaveLength(2);
+  expect(b.purpose).toBe('feed-motion');expect(b.seconds).toBe(8);expect(b.expectedCredits).toBe(20);expect(b.ratio).toBe('16:9');expect(b.references).toHaveLength(2);
   expect(b.shots.join(' ')).not.toContain('[PAGE:');expect(b.voice).toBe(false);expect(b.music).toBe(false);
   // Simulate a lost acknowledgement. The same job is recovered by GET below.
   return r.fulfill({status:503,json:{error:{code:'API_UNAVAILABLE'}}});
@@ -307,7 +307,7 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
  const meta=JSON.parse((await command('ffprobe',['-v','error','-show_streams','-show_format','-of','json',out])).stdout);
  const video=meta.streams.find((v:any)=>v.codec_type==='video');
  expect(video.width).toBe(720);expect(video.height).toBe(900);expect(video.codec_name).toBe('h264');
- expect(Math.abs(Number(meta.format.duration)-14)).toBeLessThan(.2);
+ expect(Math.abs(Number(meta.format.duration)-12)).toBeLessThan(.2);
  const a=await frameAt(out,.3),b=await frameAt(out,1.7);
  const fixed=async(f:Buffer)=>sharp(f).extract({left:20,top:20,width:680,height:195}).removeAlpha().raw().toBuffer();
  const moving=async(f:Buffer)=>sharp(f).extract({left:90,top:290,width:540,height:360}).removeAlpha().raw().toBuffer();
@@ -318,14 +318,14 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
 test('one-page feed continues with automatic composition when the text assistant is disabled',async({page})=>{
  await protectedScreen(page,mockSession('feed-disabled-planner'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:false,reason:'ASSISTANT_DISABLED'},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:false,reason:'ASSISTANT_DISABLED'},feedMotionVideo:{available:true,credits:20}}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  let analyses=0,posts=0,id='';
  await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'ASSISTANT_DISABLED'}}});});
  await page.route('**/api/videos',r=>{
   if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
   posts++;const b=r.request().postDataJSON();id=b.requestId;
-  expect(b.expectedCredits).toBe(20);expect(b.seconds).toBe(10);expect(b.references).toHaveLength(1);
+  expect(b.purpose).toBe('feed-motion');expect(b.expectedCredits).toBe(20);expect(b.seconds).toBe(8);expect(b.references).toHaveLength(1);
   expect(b.brief.description).toContain('30ml 29,000원');expect(b.shots.join(' ')).toContain('Water spray or dew droplets');
   return r.fulfill({json:{id}});
  });
@@ -347,4 +347,21 @@ test('one-page feed continues with automatic composition when the text assistant
  expect(analyses).toBe(0);expect(posts).toBe(1);expect(bodies).toHaveLength(1);
  expect(bodies[0]).toMatchObject({format:'4:5',motion:'still'});
  await expect(page.locator('.fm-result').getByRole('button',{name:'저장',exact:true})).toBeEnabled();
+});
+
+test('one-page feed does not offer TOPVIEW when Veo is unavailable',async({page})=>{
+ await protectedScreen(page,mockSession('feed-veo-unavailable'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},feedMotionVideo:{available:false},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
+ const posts:string[]=[];
+ page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/videos')posts.push(r.url());});
+ await page.goto('/#feed-motion');
+ await page.getByRole('textbox',{name:'제목',exact:true}).fill('세럼');
+ await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
+ await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:/AI 광고 만들기/}).click();
+ await expect(page.getByRole('alert')).toHaveText('현재 Google Veo 영상 제작을 사용할 수 없습니다.');
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ expect(posts).toEqual([]);
 });

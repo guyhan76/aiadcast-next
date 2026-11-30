@@ -13,7 +13,10 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('피드 전용 보습 크림');
   const photo=await sharp({create:{width:320,height:240,channels:3,background:'#619ea1'}}).png().toBuffer();
   await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles({name:'cosmetic.png',mimeType:'image/png',buffer:photo});
+  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('cosmetic.png');
+  await expect(page.getByLabel('회사 로고 첨부',{exact:true})).toBeEnabled();
   await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles({name:'brand.png',mimeType:'image/png',buffer:photo});
+  await expect(page.locator('.fm-logo')).toContainText('brand.png');
   const details=page.getByRole('textbox',{name:'강조할 내용',exact:true});
   await expect(details).toHaveAttribute('maxlength','2000');
   await details.fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n산뜻한 사용감\n30ml\n29,000원');

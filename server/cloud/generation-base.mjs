@@ -14,7 +14,6 @@ import { readinessMeasure } from '../readiness-observation.mjs';
 import { generationMatchKey } from '../../src/generation-match.ts';
 import { supportsImageMedia, imageMediaType } from '../../src/image-media.ts';
 import { validAiDimensionReview } from '../../src/ai-dimension-display.ts';
-import { parseVectorRepairPrompt } from '../../src/dimension-vector-request.mjs';
 import { validateCoordinateReview } from '../coordinate-dimension-generation.mjs';
 import { preparePlanarSource, requestPlanarRatio } from '../planar-proportion.mjs';
 import { randomUUID } from 'node:crypto';
@@ -121,7 +120,8 @@ export class GenerationService {
     async videoQuote(body) {
         if (this.adminTestUnlimited)
             return { credits: 1, creditExempt: true };
-        const credits = videoDurationPrices()[body.seconds];
+        const prices = videoDurationPrices();
+        const credits = body.purpose === 'feed-motion' ? quotedVideoProvider('veo').credits(prices) : prices[body.seconds];
         if (!this.sharedWalletReady || !this.enabled || !Number.isSafeInteger(credits) || credits <= 0)
             fail('VIDEO_TRIAL_UNAVAILABLE', 403);
         if (body.expectedCredits !== credits)
@@ -198,13 +198,24 @@ export class GenerationService {
         const saved = await this.db.prepare('SELECT v.*,j.model_revision FROM higgsfield_video_jobs v JOIN jobs j ON v.id=j.id WHERE v.id=?').get(body.requestId);
         const legacy = await this.db.prepare('SELECT j.model_revision FROM video_trials v JOIN jobs j ON j.id=v.id WHERE v.id=?').get(body.requestId);
         const pilot = body.pilot === 'gemini';
+        const feedMotion = body.purpose === 'feed-motion';
+        if (body.purpose !== undefined && (!feedMotion || body.pilot !== undefined || !quotedVideoProvider('veo').accepts(body)))
+            fail('INVALID_VIDEO');
         if (body.pilot !== undefined && (!pilot || !this.adminTestUnlimited))
             fail('VIDEO_TRIAL_UNAVAILABLE', 403);
         if (pilot && !quotedVideoProvider('gemini').accepts(body))
             fail('INVALID_VIDEO');
-        if ((saved && saved.model_revision.startsWith('gemini/') !== pilot) || (pilot && legacy))
+        if ((saved && (saved.model_revision.startsWith('gemini/') !== pilot || saved.model_revision.startsWith('veo/') !== feedMotion)) || ((pilot || feedMotion) && legacy))
             fail('IDEMPOTENCY_CONFLICT', 409);
+        if (feedMotion) {
+            const veo = quotedVideoProvider('veo', saved?.model_revision);
+            if (!veo)
+                fail('VIDEO_TRIAL_UNAVAILABLE', 403);
+            return this.startQuotedVideo(body, saved, veo);
+        }
         const provider = quotedVideoProvider(saved ? saved.model_revision.split('/')[0] : pilot ? 'gemini' : activeVideoProvider(), saved?.model_revision);
+        if (provider === quotedVideoProvider('veo'))
+            fail('VIDEO_TRIAL_UNAVAILABLE', 403);
         if (!legacy && provider)
             return this.startQuotedVideo(body, saved, provider);
         const config = seedanceConfig();
@@ -490,7 +501,7 @@ export class GenerationService {
         const wallet = await readinessMeasure('wallet', async () => await this.wallet());
         const reason = !this.enabled ? 'GENERATION_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : !customer && ((cumulative?.limitMicros ?? limit) < MODEL_COST_HOLD_MICROS || available < MODEL_COST_HOLD_MICROS) ? 'BUDGET_NOT_AVAILABLE' : !this.adminTestUnlimited && wallet.available < 1 && wallet.credits.available < imageCredits ? 'NO_TEST_CREDITS' : null;
         const assistantReason = customer || !this.assistantEnabled || (this.ledger.sharedBudget && !this.adminTestUnlimited) ? 'ASSISTANT_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : (cumulative?.availableMicros ?? (this.budgetMicros - (budget?.spent_micros ?? 0) - (budget?.held_micros ?? 0))) < TEXT_MAX_HOLD_MICROS ? 'BUDGET_NOT_AVAILABLE' : null;
-        return { mode: 'local-development', commercialReady: false, omniPilot: this.adminTestUnlimited && !!quotedVideoProvider('gemini').key(), videoTrial: (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Object.keys(videoDurationPrices()).length > 0)) && (activeVideoProvider() === 'byteplus' ? !!seedanceConfig() : !!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider: activeVideoProvider(), videoDurationPrices: videoDurationPrices(), generation: { batchVersion: 1, selectiveEditProofVersion: 1, selectiveEdit: this.selectiveEditingEnabled === true && this.adapter?.selectiveEditReady === true, creditQuote: await this.creditQuote(wallet), enabled: reason === null, exactAdText: false, plannedAdText: false, manualDimensionOverlay: true, coordinateDimensionOverlay: false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer ? { scope: 'customer-entitlement', limitMicros: 0, spentMicros: 0, heldMicros: 0 } : { currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative ? { scope: cumulative.scope, historyMode: cumulative.historyMode, activatedAt: cumulative.activatedAt, limitMicros: cumulative.limitMicros, spentMicros: cumulative.spentMicros, heldMicros: cumulative.heldMicros, availableMicros: cumulative.availableMicros } : {}) }, limitations: ['local-single-user', 'no-live-payment', 'no-automatic-quality-approval', 'no-background-removal', 'no-region-edit', 'no-production-auth'] };
+        return { mode: 'local-development', commercialReady: false, omniPilot: this.adminTestUnlimited && !!quotedVideoProvider('gemini').key(), videoTrial: (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Object.keys(videoDurationPrices()).length > 0)) && (activeVideoProvider() === 'byteplus' ? !!seedanceConfig() : !!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider: activeVideoProvider(), videoDurationPrices: videoDurationPrices(), feedMotionVideo: { available: Boolean(quotedVideoProvider('veo').key()) && (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Boolean(quotedVideoProvider('veo').credits(videoDurationPrices())))), credits: quotedVideoProvider('veo').credits(videoDurationPrices()) }, generation: { batchVersion: 1, selectiveEditProofVersion: 1, selectiveEdit: this.selectiveEditingEnabled === true && this.adapter?.selectiveEditReady === true, creditQuote: await this.creditQuote(wallet), enabled: reason === null, exactAdText: false, plannedAdText: false, manualDimensionOverlay: true, coordinateDimensionOverlay: false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer ? { scope: 'customer-entitlement', limitMicros: 0, spentMicros: 0, heldMicros: 0 } : { currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative ? { scope: cumulative.scope, historyMode: cumulative.historyMode, activatedAt: cumulative.activatedAt, limitMicros: cumulative.limitMicros, spentMicros: cumulative.spentMicros, heldMicros: cumulative.heldMicros, availableMicros: cumulative.availableMicros } : {}) }, limitations: ['local-single-user', 'no-live-payment', 'no-automatic-quality-approval', 'no-background-removal', 'no-region-edit', 'no-production-auth'] };
     }
     async storeAsset(asset) {
         await this.db.prepare('INSERT INTO generation_assets VALUES (?,?,?,?,?) ON CONFLICT(hash) DO NOTHING').run(asset.sha256, asset.mime, asset.width, asset.height, asset.bytes);
