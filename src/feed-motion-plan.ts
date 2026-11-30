@@ -31,7 +31,19 @@ export function validFeedMotionPlan(plan:unknown):plan is FeedMotionPlan{
 }
 export function feedMotionRatio(layout:FeedMotionLayout){return layout.startsWith('feed-side-')?'9:16' as const:'4:3' as const;}
 export function feedMotionSources(original:ShortformSource[],generated?:ShortformSource){
- const clips=original.filter(s=>s.kind==='video').map(s=>({...s,start:0,duration:Math.min(6,Math.floor((s.mediaDuration??s.duration)*24)/24)}));
- if(generated)clips.unshift({...generated,start:0,duration:Math.min(10,Math.floor((generated.mediaDuration??generated.duration)*24)/24)});
+ const generatedFrames=generated?Math.min(240,Math.floor((generated.mediaDuration??generated.duration)*24)):0;
+ const originals=original.filter(s=>s.kind==='video'),caps=originals.map(s=>Math.min(720,Math.floor((s.mediaDuration??s.duration)*24)));
+ // Preserve a single uploaded 30-second reference. Share the remaining 60s
+ // output budget evenly across multiple sources without truncating facts or
+ // inserting an artificial still-frame movement.
+ let remaining=1440-generatedFrames;
+ const assigned=caps.map(()=>0);
+ while(remaining>0){
+  const open=caps.map((cap,i)=>cap>assigned[i]?i:-1).filter(i=>i>=0);if(!open.length)break;
+  const share=Math.max(1,Math.floor(remaining/open.length));
+  for(const i of open){const add=Math.min(remaining,share,caps[i]-assigned[i]);assigned[i]+=add;remaining-=add;}
+ }
+ const clips=originals.map((s,i)=>({...s,start:0,duration:assigned[i]/24}));
+ if(generated)clips.unshift({...generated,start:0,duration:generatedFrames/24});
  return clips;
 }
