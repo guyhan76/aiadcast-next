@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {dimensionRepairMaskRule} from './dimension-geometry-guidance.mjs';
 import {editPreview,editVisionSession} from './edit-vision.mjs';
 import {ProviderFailure,validateImage} from './openai-image-adapter.mjs';
 
@@ -170,7 +171,7 @@ export async function locateEditRegion(options){
     if(!(error instanceof ProviderFailure)||error.code!=='EDIT_TARGET_UNCLEAR'||!error.diagnosticCode)throw error;
    }
   }
-  const plan=await vision.ask('ad_edit_region',instruction,editPlanSchema,[preview],4200);
+  const plan=await vision.ask('ad_edit_region',instruction+dimensionRepairMaskRule(prompt),editPlanSchema,[preview],4200);
   let mask=await outline(plan);
   const checkPose=plan?.changesPose===true||poseRequested(prompt);
   if(checkPose){
