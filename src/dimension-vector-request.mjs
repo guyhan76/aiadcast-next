@@ -1,6 +1,7 @@
 // The ordinary precision editor offers this editable, position-only instruction.
 const names={ko:{width:'가로',depth:'세로',height:'높이',diameter:'지름'},en:{width:'Width',depth:'Depth',height:'Height',diameter:'Diameter'}};
-const intro={ko:'규격선 위치만 수정해주세요. 제품 모서리 양 끝과 평행하게 배치하고 상품과 나머지 광고는 그대로 유지해주세요.',en:'Correct dimension positions only. Align the full arrows with the actual product edges and preserve the product and all other artwork.'};
+const legacyIntro={ko:'규격선 위치만 수정해주세요. 제품 모서리 양 끝과 평행하게 배치하고 상품과 나머지 광고는 그대로 유지해주세요.',en:'Correct dimension positions only. Align the full arrows with the actual product edges and preserve the product and all other artwork.'};
+const intro={ko:'규격을 수정해주세요. 상품과 나머지 광고는 그대로 유지해주세요.',en:'Correct the dimensions. Preserve the product and all other artwork.'};
 const labelIntro={ko:'규격 숫자만 변경해주세요. 기존 화살표와 제품 및 나머지 광고는 그대로 유지해주세요.',en:'Change the dimension values only. Keep the existing arrows, product and all other artwork unchanged.'};
 const oldPrefix={ko:'기존 규격: ',en:'Original dimensions: '};
 const hint={ko:'가로는 긴 측면 전체, 세로는 단자가 있는 좁은 전면 전체입니다.',en:'Width is the full long side; depth is the full narrow front face with the ports.'};
@@ -12,7 +13,7 @@ export function buildVectorRepairPrompt(locale,measurements,knownView=false){
 }
 function parsePositionPrompt(prompt){
  if(typeof prompt!=='string'||prompt.length>1000)return null;
- const lines=prompt.trim().split('\n'),locale=Object.keys(intro).find(l=>lines[0]===intro[l]);
+ const lines=prompt.trim().split('\n'),locale=Object.keys(intro).find(l=>lines[0]===intro[l]||lines[0]===legacyIntro[l]);
  if(!locale||![2,3].includes(lines.length)||lines.length===3&&lines[2]!==hint[locale])return null;
  const prefix=locale==='ko'?'규격: ':'Dimensions: ';
  if(!lines[1].startsWith(prefix))return null;
@@ -67,5 +68,7 @@ function simpleValues(prompt,before){
 }
 export function resolveDimensionEditPrompt(initialPrompt,prompt){
  const before=parsePositionPrompt(initialPrompt),after=parsePositionPrompt(prompt)??simpleValues(prompt,before);
- return labelPrompt(before,after)||prompt;
+ const numeric=labelPrompt(before,after);if(numeric)return numeric;
+ if(before&&typeof prompt==='string'&&/^(?:규격선|치수선|규격|치수)\s*(?:의\s*)?위치(?:를|만)?\s*(?:제품\s*)?(?:모서리(?:에|와)\s*)?(?:맞춰줘|맞춰주세요|수정해줘|수정해주세요|보정해줘|보정해주세요)[.!]?$/u.test(prompt.trim()))return buildVectorRepairPrompt(before.locale,before.measurements,before.knownView);
+ return prompt;
 }
