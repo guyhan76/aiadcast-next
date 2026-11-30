@@ -174,7 +174,7 @@ export async function locateEditRegion(options){
    const axes=vector.measurements.map(m=>m.axis==='diameter'?'width':m.axis);
    const shape=axes.length===3?'rectangular':axes.includes('height')?'cylindrical':'flat';
    const jpg='data:image/jpeg;base64,'+(await sharp(source.bytes).resize({width:960,height:960,fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer()).toString('base64');
-   const marked=Buffer.from((await markAxisSpans(jpg,landmarks.edges)).split(',')[1],'base64');
+   const marked=await sharp(Buffer.from((await markAxisSpans(jpg,landmarks.edges)).split(',')[1],'base64')).png().toBuffer();
    const ids=['A','B','C'].slice(0,axes.length);
    const assignment={type:'object',additionalProperties:false,required:['certain','assignments'],properties:{certain:{type:'boolean'},assignments:{type:'array',maxItems:3,items:{type:'object',additionalProperties:false,required:['span','axis'],properties:{span:{type:'string',enum:ids},axis:{type:'string',enum:axes}}}}}};
    const audit=await vision.ask('dimension_position_audit','Independently match marked full physical spans A/B/C to the requested named measurements and any user-supplied physical face description. The old printed arrows and labels may be wrong; do not use them as evidence of axis identity. Identify actual measured body, not the platform. Width means diameter for a cylindrical profile. If any mapping is uncertain, return certain=false and empty assignments.',assignment,[marked],1000);
