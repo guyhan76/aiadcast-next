@@ -220,9 +220,15 @@ test('dimension result uses an aligned two-row action grid before and after ordi
  const hash=createHash('sha256').update(png).digest('hex');
  const wallet={available:0,reserved:0,credits:{available:100,reserved:0},unlimited:true};
  let job:any,posts=0,accepts=0,analyses=0,batchId='';
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,aiDimensionDisplay:true,coordinateDimensionOverlay:false,model:'fixture',reason:null},wallet,budget:{limitMicros:1000000,spentMicros:0,heldMicros:0},assistant:{available:false}}}));
+ const editPrompts:string[]=[];
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,aiDimensionDisplay:true,coordinateDimensionOverlay:false,selectiveEdit:true,creditQuote:{unit:'credit-v2',amount:0,policy:'delivered-2026-10-18'},model:'fixture',reason:null},wallet,budget:{limitMicros:1000000,spentMicros:0,heldMicros:0},assistant:{available:false}}}));
  await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'DISABLED'}}});});
  await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:job?[{...job,artifact:null}]:[]}}));
+ await page.route('**/api/selective-edits/upload',r=>{
+  const body=r.request().postDataJSON();editPrompts.push(body.prompt);
+  const id='upload-'+body.sourceHash;
+  return r.fulfill({json:{job:{id:'precision-fixture-'+editPrompts.length,projectId:body.projectId,requestId:body.requestId,state:'failed',errorCode:'EDIT_TARGET_UNCLEAR',selectiveEdit:{sourceJobId:id,sourceProjectId:id,sourceHash:body.sourceHash,maskHash:'a'.repeat(64),prompt:body.prompt}}}});
+ });
  await page.route('**/api/generations/grid-dimension',r=>r.fulfill({json:{job}}));
  await page.route('**/api/generations/grid-dimension/accept',r=>{
   accepts++;const body=r.request().postDataJSON();
@@ -274,5 +280,23 @@ test('dimension result uses an aligned two-row action grid before and after ordi
  await accept.click();
  await expect(grid.getByRole('button',{name:'선택 저장 (1)',exact:true})).toBeEnabled();
  await checkLayout(['선택 저장 (1)','선택 공유 (1)','정밀 편집','새 광고']);
+ const editor=page.getByRole('dialog',{name:'정밀 편집',exact:true});
+ const field=editor.getByRole('textbox',{name:'무엇을 바꿀까요?',exact:true});
+ for(const [i,request] of ['가격을 599,000원으로 변경','상세 문구 수정','무료배송 삭제','가로 400mm로 변경'].entries()){
+  await grid.getByRole('button',{name:'정밀 편집',exact:true}).click();
+  await expect(field).toBeVisible();await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('placeholder',/가격.*상세.*무료배송.*가로 400mm/);
+  const submit=editor.getByRole('button',{name:/수정하기/});
+  await expect(submit).toBeDisabled();
+  await field.fill(request);await expect(submit).toBeEnabled();
+  page.once('dialog',d=>d.accept());await submit.click();
+  await expect.poll(()=>editPrompts.length).toBe(i+1);
+  await expect(editor.getByText('수정 대상을 구분하지 못했습니다.',{exact:false})).toBeVisible();
+  await expect(field).toHaveValue(request);
+  await editor.getByRole('button',{name:'닫기',exact:true}).click();
+ }
+ expect(editPrompts.slice(0,3)).toEqual(['가격을 599,000원으로 변경','상세 문구 수정','무료배송 삭제']);
+ expect(editPrompts[3]).toContain('규격: 가로 400 mm / 세로 77.1 mm / 높이 222.1 mm');
+ expect(editPrompts[3]).toContain('기존 규격: 가로 206.3 mm / 세로 77.1 mm / 높이 222.1 mm');
  expect(posts).toBe(1);expect(accepts).toBe(1);expect(analyses).toBe(0);
 });
