@@ -26,7 +26,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  const [draft,setDraft]=useState<FeedDraft>(),latest=useRef<FeedDraft|undefined>(undefined);
  const [access,setAccess]=useState<FeedAccess>(),[capability,setCapability]=useState<boolean>(),[busy,setBusy]=useState(false),[saved,setSaved]=useState(true);
  const [stage,setStage]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
- const [confirm,setConfirm]=useState<{credits:number;snapshot:FeedDraft}>();
+ const [confirm,setConfirm]=useState<{credits:number;snapshot:FeedDraft;assistantAvailable:boolean}>();
  const alive=useRef(true),task=useRef<AbortController|null>(null),sequence=useRef<Promise<void>>(Promise.resolve()),version=useRef(0),handled=useRef<File|undefined>(undefined);
  const logoInput=useRef<HTMLInputElement>(null),mediaInput=useRef<HTMLInputElement>(null),dialog=useRef<HTMLDialogElement>(null);
  const current=(signal?:AbortSignal)=>{signal?.throwIfAborted();if(!alive.current||storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
@@ -39,7 +39,6 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    FEED_PLAN_INVALID:['AI 구성안을 확인하지 못했습니다. 입력 내용을 유지했습니다.','The AI composition could not be verified. Your input is preserved.'],
    FEED_PRICE_CHANGED:['영상 이용권을 다시 확인해주세요.','Review your video credit quote again.'],
    FEED_ACCESS:['현재 AI 영상 제작을 사용할 수 없습니다.','AI video creation is currently unavailable.'],
-   FEED_ASSISTANT:['현재 AI 구성 분석을 사용할 수 없습니다.','AI planning is currently unavailable.'],
    FEED_RENDER:['현재 MP4 합성을 사용할 수 없습니다.','MP4 composition is currently unavailable.'],
    FEED_MOTION_DURATION:['생성된 영상 길이가 예상과 다릅니다. 원본 요청을 보관했습니다.','The generated clip has an unexpected duration. The original request is preserved.'],
    FEED_LOGO:['로고는 JPG, PNG 또는 WebP 이미지로 첨부해주세요.','Attach a JPG, PNG or WebP logo.'],
@@ -114,21 +113,20 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   try{
    const status=await feedAccess(c.signal);current(c.signal);setAccess(status);
    if(!(await shortformCapability(c.signal)).available)throw Error('FEED_RENDER');
-   if(!snapshot.plan&&!status.assistant?.available)throw Error('FEED_ASSISTANT');
    const credits=feedQuote(snapshot,status);
    if(credits===undefined)throw Error('FEED_ACCESS');
    if(credits>0&&(status.wallet?.credits?.available??0)<credits)throw Error('FEED_PRICE_CHANGED');
-   current(c.signal);setConfirm({credits,snapshot});
+   current(c.signal);setConfirm({credits,snapshot,assistantAvailable:status.assistant?.available===true});
   }catch(e){if(!c.signal.aborted&&alive.current)setError(message(e));}
   finally{finish(c);}
  }
- async function create(selection:{credits:number;snapshot:FeedDraft}){
+ async function create(selection:{credits:number;snapshot:FeedDraft;assistantAvailable:boolean}){
   setConfirm(undefined);
   if(task.current||latest.current!==selection.snapshot)return;
-  const c=start(t('AI가 광고 구성을 분석하고 있습니다.','AI is analyzing the ad composition.'));if(!c)return;
+  const c=start(selection.assistantAvailable?t('AI가 광고 구성을 분석하고 있습니다.','AI is analyzing the ad composition.'):t('첨부 자료에 맞춰 광고 구성을 준비하고 있습니다.','Preparing the composition from your media.'));if(!c)return;
   try{
    let next=selection.snapshot;
-   if(!next.plan){const plan=await planFeed(next,language,owner,c.signal);current(c.signal);next={...next,plan};await persist(next);}
+   if(!next.plan){const plan=await planFeed(next,language,owner,c.signal,selection.assistantAvailable);current(c.signal);next={...next,plan};await persist(next);}
    await checkFeedOverlay(next,c.signal);current(c.signal);
    if(feedNeedsMotion(next)){
     const status=await feedAccess(c.signal),credits=feedQuote(next,status);current(c.signal);setAccess(status);
@@ -177,8 +175,9 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   {error&&<p className="fm-error" role="alert">{error}</p>}
   {busy?<div className="fm-progress" role="status">{stage}<button type="button" onClick={()=>task.current?.abort()}>{t('취소','Cancel')}</button></div>:!draft.finished&&<button className="fm-primary" type="button" disabled={!saved||capability===undefined} onClick={()=>void prepare()}><Sparkles size={19}/>{draft.plan?t('제작 이어서 진행','Continue creation'):t('AI 광고 만들기','Create AI ad')}{quote!==undefined?' · '+quote+t('크레딧',' credits'):''}</button>}
   {draft.finished&&<section className="fm-result"><h2>{t('완성된 광고 영상','Finished ad video')}</h2><Finished file={draft.finished}/><div className="fm-output-actions"><button className="fm-primary" type="button" disabled={busy} onClick={()=>void deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" disabled={busy} onClick={()=>void deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div></section>}
+  {draft.plan?.planningMode==='local'&&<p className="fm-hint">{t('기본 자동 구성 적용 · AI 영상 제작은 별도로 진행됩니다.','Automatic layout applied; AI video creation is separate.')}</p>}
   {notice&&<p role="status" className="fm-hint">{notice}</p>}
   <p className="fm-hint" role="status">{saved?t('입력한 구성과 자료는 이 기기에 자동 보관됩니다.','Your composition and source files are kept on this device.'):t('이 기기에 구성을 보관하는 중…','Keeping this composition on your device…')}</p>
-  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2><p>{t('AI가 입력 내용과 자료를 분석해 레이아웃과 영상을 만듭니다.','AI analyzes your content and media to create the layout and motion.')}</p><strong>{confirm.snapshot.submitted?t('추가 ','Additional '):''}{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedMotionSeconds}초 · 첨부 영상은 원본 활용`,`${feedMotionSeconds}s AI-generated clip · uploaded video reused`)}</p>}<p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p><div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
+  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2><p>{confirm.snapshot.plan?.planningMode==='local'||!confirm.snapshot.plan&&!confirm.assistantAvailable?t('AI 구성 분석을 사용할 수 없어 기본 자동 구성을 적용합니다. 영상 제작은 그대로 진행합니다.','AI planning is unavailable. Automatic layout will be used; video creation continues.'):t('AI가 입력 내용과 자료를 분석해 레이아웃과 영상을 만듭니다.','AI analyzes your content and media to create the layout and motion.')}</p><strong>{confirm.snapshot.submitted?t('추가 ','Additional '):''}{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedMotionSeconds}초 · 첨부 영상은 원본 활용`,`${feedMotionSeconds}s AI-generated clip · uploaded video reused`)}</p>}<p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p><div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
  </section>;
 }
