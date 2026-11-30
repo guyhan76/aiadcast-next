@@ -98,6 +98,7 @@ export function validateShortformRequest(body){
   if(!keysWithin(body,['version','layout','motion','sound','sources','overlays','format','showText'])||body.version!==1||!shortformLayouts.includes(body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean'||
     (body.format!==undefined&&!shortformFormats.includes(body.format))||(body.showText!==undefined&&typeof body.showText!=='boolean'))invalid();
   if(!Array.isArray(body.sources)||body.sources.length<1||body.sources.length>8||!Array.isArray(body.overlays)||body.overlays.length!==body.sources.length)invalid();
+  if(body.layout.startsWith('feed-')&&(body.format!=='4:5'||body.motion!=='still'||body.showText===false||body.sources.some(s=>s?.kind!=='video')))invalid();
   let totalBytes=0,totalDuration=0;
   const validatedSources=body.sources.map(source=>{
     if(!keysWithin(source,['kind','dataUrl','start','duration'])||!['image','video'].includes(source.kind)||!Number.isFinite(source.start)||source.start<0||!Number.isFinite(source.duration)||source.duration<1||source.duration>30)invalid();
