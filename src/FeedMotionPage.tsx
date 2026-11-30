@@ -7,7 +7,7 @@ import {readShortformSource} from './shortform-media';
 import {shortformCapability,shortformError} from './shortform-render';
 import {exportBatch} from './batch-export';
 import {feedMotionBriefLimit,feedMotionSeconds} from './feed-motion-plan';
-import {freshFeed,restoreFeed,feedIssue,feedQuote,feedNeedsMotion,feedAccess,planFeed,generateFeedMotion,composeFeed,type FeedDraft,type FeedAccess} from './feed-motion-create';
+import {freshFeed,restoreFeed,feedIssue,feedQuote,feedNeedsMotion,feedAccess,planFeed,generateFeedMotion,composeFeed,checkFeedOverlay,type FeedDraft,type FeedAccess} from './feed-motion-create';
 import './feed-motion.css';
 
 const accept='image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm';
@@ -44,7 +44,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    FEED_LOGO:['로고는 JPG, PNG 또는 WebP 이미지로 첨부해주세요.','Attach a JPG, PNG or WebP logo.'],
    VIDEO_WAIT:['AI 영상 요청이 아직 완료되지 않았습니다. 다시 확인하면 같은 요청을 이어갑니다.','The video request is not finished. Retry to check the same request.'],
    VIDEO_SUBMISSION_UNCERTAIN:['영상 접수를 확인하지 못했습니다. 기존 요청만 다시 확인합니다.','Could not confirm submission. Retry to check the same request.'],
-   VIDEO_FAILED:['AI 영상 제작이 실패했습니다. 같은 요청은 다시 결제하지 않습니다.','AI video creation failed. The same request is not charged again.'],
+   VIDEO_FAILED:['AI 영상 제작이 실패했습니다. 같은 요청을 재접수하지 않습니다.','AI video creation failed. The same request is not charged again.'],
    SHORTFORM_TEXT_OVERFLOW:['제목을 조금 줄여주세요.','Shorten the title to fit the page.'],
    SESSION_CHANGED:['계정이 변경되었습니다. 다시 열어주세요.','The account changed. Reopen this page.'],
   };
@@ -127,6 +127,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   try{
    let next=selection.snapshot;
    if(!next.plan){const plan=await planFeed(next,language,owner,c.signal);current(c.signal);next={...next,plan};await persist(next);}
+   await checkFeedOverlay(next,c.signal);current(c.signal);
    if(feedNeedsMotion(next)){
     const status=await feedAccess(c.signal),credits=feedQuote(next,status);current(c.signal);setAccess(status);
     if(credits!==selection.credits||credits===undefined||credits>0&&(status.wallet?.credits?.available??0)<credits)throw Error('FEED_PRICE_CHANGED');
