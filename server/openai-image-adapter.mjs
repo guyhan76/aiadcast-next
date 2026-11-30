@@ -1,3 +1,4 @@
+import {dimensionGeometryRule} from './dimension-geometry-guidance.mjs';
 import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
 import {withCarouselCopy} from './story-carousel.mjs';
 import {reviewPoseResult,editCorrectionPrompt} from './edit-vision.mjs';
@@ -401,7 +402,7 @@ export function promptFor(request){
   : request.output.showDimensionLines===false
   ? 'NO DIMENSION ARROWS: Do not draw measurement arrows, dimension lines or a measured product inset anywhere. Numeric specification text is allowed only when showDimensions is true.'
   : '';
- return rule?prompt+'\nCUSTOMER DIMENSION PLACEMENT — HIGHEST LAYOUT PRIORITY: '+rule+' This explicit selection overrides any conflicting style reference, recipe, brief or generic composition suggestion. Keep the other advertising style and supplied facts unchanged. Placement instructions do not certify physical proportions or measurement accuracy.'+referenceSpanPrompt(request):prompt;
+ return rule?prompt+'\nCUSTOMER DIMENSION PLACEMENT — HIGHEST LAYOUT PRIORITY: '+rule+' This explicit selection overrides any conflicting style reference, recipe, brief or generic composition suggestion. Keep the other advertising style and supplied facts unchanged. Placement instructions do not certify physical proportions or measurement accuracy.'+referenceSpanPrompt(request)+(layout?'\n'+dimensionGeometryRule:''):prompt;
 }
 
 // Only fixed enums and bounded identifiers enter operational diagnostics. Never error messages/bodies.
