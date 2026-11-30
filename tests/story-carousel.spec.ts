@@ -314,7 +314,7 @@ test('seasonal composition preserves edited supporting copy and final CTA in the
   expect(submissions[0].batch.storyPlan.cards[3]).toMatchObject({purpose:'cta',caption:'상품을 자세히 살펴보세요'});
 });
 
-test('generated images open as source-only mixed cards and retain their AI-video return path after reload',async({page})=>{
+test('still image results require saving before separate motion creation and retain the carousel AI-video return path',async({page},testInfo)=>{
   const {plans,submissions}=await carouselFixture(page);
   const form=await openCarousel(page);
   await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('2');
@@ -323,15 +323,47 @@ test('generated images open as source-only mixed cards and retain their AI-video
   const results=page.locator('.batch-results');
   await expect(results.locator('.batch-grid img')).toHaveCount(2);
   await results.getByLabel('전체 선택',{exact:true}).check();
-  await results.getByRole('button',{name:'이미지·영상으로 편집',exact:true}).click();
-  await expect(page).toHaveURL(/#carousel-media$/);
+  await expect(results.getByRole('button',{name:'영상으로 만들기',exact:true})).toHaveCount(0);
+  await expect(results.getByRole('button',{name:'이미지·영상으로 편집',exact:true})).toHaveCount(0);
+  const savedPaths:string[]=[];
+  await results.getByLabel('전체 선택',{exact:true}).uncheck();
+  for(const index of [1,2]){
+    await results.getByLabel(`광고 ${index}`,{exact:true}).check();
+    await expect(results.getByRole('button',{name:'정밀 편집',exact:true})).toBeVisible();
+    await expect(results.getByRole('button',{name:'선택 공유 (1)',exact:true})).toBeEnabled();
+    const download=page.waitForEvent('download');
+    await results.getByRole('button',{name:'선택 저장 (1)',exact:true}).click();
+    const file=await download;
+    const path=testInfo.outputPath(`saved-card-${index}.png`);
+    await file.saveAs(path);savedPaths.push(path);
+    await expect(results.getByRole('button',{name:'영상으로 만들기',exact:true})).toHaveCount(0);
+    await expect(results.getByRole('button',{name:'이미지·영상으로 편집',exact:true})).toHaveCount(0);
+    await results.getByLabel(`광고 ${index}`,{exact:true}).uncheck();
+  }
+  await page.goto('/#projects');
+  const saved=page.locator('.ad-card').filter({has:page.locator('.project-tile-caption strong',{hasText:/피자 이야기.* · 2$/})});
+  await expect(saved.getByRole('button',{name:'영상으로 만들기',exact:true})).toBeEnabled();
+  await saved.getByRole('button',{name:'영상으로 만들기',exact:true}).click();
+  await expect(page).toHaveURL(/#video$/);
+  await page.goto('/#feed-motion');
+  await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
+  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(savedPaths);
+  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('saved-card-1.png');
+  await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toContainText('saved-card-2.png');
+  await expect(page.getByRole('img',{name:'피드 모션 미리보기',exact:true})).toBeVisible();
+  await expect(page.getByText('입력한 구성과 자료는 이 기기에 자동 보관됩니다.',{exact:true})).toBeVisible();
+  // The separate mixed-card workflow remains available through its own page.
+  await page.goto('/#carousel-media');
   await expect(page.getByRole('heading',{name:'사진·영상 캐러셀 만들기',exact:true})).toBeVisible();
+  await page.getByLabel('캐러셀 사진·영상 첨부',{exact:true}).setInputFiles(savedPaths);
   await expect(page.getByRole('button',{name:/^\d+번 카드 선택$/})).toHaveCount(2);
-  await expect(page.getByRole('checkbox',{name:'문구 표시',exact:true})).not.toBeChecked();
+  await expect(page.locator('.mc-source-name')).toContainText('saved-card-1.png');
+  await page.getByRole('checkbox',{name:'문구 표시',exact:true}).uncheck();
   await expect(page.getByRole('textbox',{name:'카드 제목',exact:true})).toHaveCount(0);
-  await expect(page.locator('.mc-save-status')).toContainText('보관했습니다.');
   await page.getByRole('button',{name:'2번 카드 선택',exact:true}).click();
-  await expect(page.getByRole('checkbox',{name:'문구 표시',exact:true})).not.toBeChecked();
+  await expect(page.locator('.mc-source-name')).toContainText('saved-card-2.png');
+  await page.getByRole('checkbox',{name:'문구 표시',exact:true}).uncheck();
+  await expect(page.locator('.mc-save-status')).toContainText('보관했습니다.');
   await page.getByRole('button',{name:'이 카드에 AI 움직임 만들기',exact:true}).click();
   await expect(page).toHaveURL(/#video$/);
   await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveAttribute('href','#carousel-media');
