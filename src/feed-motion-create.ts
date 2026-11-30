@@ -102,7 +102,7 @@ export async function generateFeedMotion(d:FeedDraft,plan:FeedMotionPlan,credits
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
  const ratio=feedMotionRatio(plan.layout),seconds=feedClipSeconds(d);
  const references=plan.references.map((media,i)=>({name:'reference-'+(i+1)+'.jpg',kind:'image' as const,media}));
- // Give original photos priority over extracted frames when Veo selects its three references.
+ // Give original photos priority over extracted frames when Gemini selects its three references.
  const sources=[...references.filter((_,i)=>d.sources[i]?.kind==='image'),...references.filter((_,i)=>d.sources[i]?.kind!=='image')];
  const base={...videoDraft(sources,{kind:plan.kind,style:plan.kind==='product'?'product':'service',title:d.title.trim(),description:d.highlights.trim(),emphasis:'',contact:''}),ratio,aiMusic:false,aiVoice:false};
  const draft={...base,review:{briefKey:JSON.stringify(promptBrief(base,seconds)),sources,shots:plan.shots,captions:['','',''] as [string,string,string],showCaptions:false,music:false,voice:false,musicMood:'',narration:'',contact:''}};
