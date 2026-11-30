@@ -32,11 +32,9 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  const [selected,setSelected]=useState<string[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
  const [detail,setDetail]=useState<Project>(),[busy,setBusy]=useState(false),lock=useRef(false),lifetime=useRef(new AbortController());
  const source=useRef(project),cache=useRef<Record<string,Preview>>({}),confirmed=useRef(new Map<string,GenerationJob>()),autoSelected=useRef(false),owner=useRef(storageNamespace());
- const [reviews,setReviews]=useState<Record<string,NonNullable<GenerationJob['dimensionReview']>>>({});
- const [reviewItem,setReviewItem]=useState<string>();
  const [carouselReview,setCarouselReview]=useState<CarouselBatchReview>();
  const [zoom,setZoom]=useState<string>(),zoomDialog=useRef<HTMLDialogElement>(null);
- useEffect(()=>{if(zoom||reviewItem)zoomDialog.current?.showModal();},[zoom,reviewItem]);
+ useEffect(()=>{if(zoom)zoomDialog.current?.showModal();},[zoom]);
  useEffect(()=>{
   const session=new AbortController();lifetime.current=session;
   const route=location.hash,cancel=()=>session.abort();
@@ -83,7 +81,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  },[batch.id,batch.count,retry,detail]);
  const eligible=jobs.filter(j=>images[j.id]&&['accepted','ready'].includes(j.state)&&images[j.id].artifact===j.artifactId);
  const chosen=eligible.filter(j=>selected.includes(j.id));
- const displayed=eligible.find(j=>j.id===(reviewItem??zoom));
+ const displayed=eligible.find(j=>j.id===zoom);
  async function applyDimensions(id:string, item:Project){
   const old=cache.current[id];if(!old||manualIncomplete(item)||lock.current||item.generated?.asset.sha256!==old.artifact)return;
   lock.current=true;setBusy(true);
@@ -100,19 +98,20 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   return !manualIncomplete(images[j.id].item)&&(!images[j.id].item.dimensionAnnotation?.coordinate||j.state==='accepted'||confirmed.current.has(j.id))&&(!j.dimensionDisplay||validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!))
    &&(j.creditUnit!=='legacy-ticket'||!j.creditCost||j.state==='accepted'||confirmed.current.has(j.id));
  }
- const coordinatePending=chosen.filter(j=>images[j.id].item.dimensionAnnotation?.coordinate&&j.state==='ready'&&!confirmed.current.has(j.id));
- const canConfirmCoordinates=coordinatePending.length>0&&coordinatePending.every(j=>!manualIncomplete(coordinatePreview(images[j.id].item)));
+ const dimensionPending=chosen.filter(j=>(j.dimensionDisplay||images[j.id].item.dimensionAnnotation?.coordinate)&&j.state==='ready'&&!confirmed.current.has(j.id));
+ const canConfirmDimensions=dimensionPending.length>0&&dimensionPending.every(j=>!manualIncomplete(coordinatePreview(images[j.id].item)));
  const canEditPreview=displayed&&canReuse(displayed);
- async function confirmCoordinateAds(){
-  if(lock.current||!canConfirmCoordinates)return;
-  const signal=lifetime.current.signal,targets=coordinatePending.map(j=>({job:j,image:images[j.id]}));
+ async function confirmDimensionAds(){
+  if(lock.current||!canConfirmDimensions)return;
+  const signal=lifetime.current.signal,targets=dimensionPending.map(j=>({job:j,image:images[j.id]}));
   lock.current=true;setBusy(true);setError('');setNotice('');
   try{
    for(const {job,image} of targets){
     signal.throwIfAborted();
     if(owner.current!==storageNamespace()||cache.current[job.id]!==image)throw Error('STALE_REVIEW');
     // This explicit click is the human approval of the displayed, valid geometry.
-    const item=coordinatePreview(image.item),review=coordinateReview(item);
+    const item=coordinatePreview(image.item);
+    const review=coordinateReview(item)??(job.dimensionDisplay&&job.artifactId===image.artifact?{inputHash:job.dimensionDisplay.inputHash,artifactHash:image.artifact,values:true as const,axes:true as const,complete:true as const}:undefined);
     if(!review||manualIncomplete(item))throw Error('DIMENSION_PLACEMENT_REVIEW_REQUIRED');
     const canvas=document.createElement('canvas'),issues=await render(canvas,item);
     if(issues.length)throw Error('RENDER_FAILED');
@@ -120,12 +119,12 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
     signal.throwIfAborted();
     if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
     const {job:receipt}=await apiRequest<{job:GenerationJob}>('/api/generations/'+job.id+'/accept',{artifactId:image.artifact,dimensionReview:review},signal);
-    if(receipt?.id!==job.id||receipt.projectId!==job.projectId||receipt.state!=='accepted'||receipt.artifactId!==image.artifact||receipt.coordinateReview?.artifactHash!==image.artifact)throw Error('INVALID_RECEIPT');
+    if(receipt?.id!==job.id||receipt.projectId!==job.projectId||receipt.state!=='accepted'||receipt.artifactId!==image.artifact||item.dimensionAnnotation?.coordinate&&receipt.coordinateReview?.artifactHash!==image.artifact||job.dimensionDisplay&&!validAiDimensionReview(receipt.dimensionReview,job.dimensionDisplay,image.artifact))throw Error('INVALID_RECEIPT');
     signal.throwIfAborted();
     if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
     confirmed.current.set(job.id,receipt);
     URL.revokeObjectURL(image.url);
-    const acceptedItem={...item,generated:{...item.generated!,acceptedAt:new Date().toISOString()}};
+    const acceptedItem={...item,generated:{...item.generated!,acceptedAt:new Date().toISOString(),...(receipt.dimensionReview?{dimensionReview:receipt.dimensionReview}:{})}};
     cache.current[job.id]={...image,accepted:true,item:acceptedItem,file:new File([png],image.file.name,{type:'image/png'}),url:URL.createObjectURL(png)};
     setImages({...cache.current});setJobs(js=>js.map(j=>j.id===job.id?receipt:j));
    }
@@ -133,9 +132,9 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   }catch{if(!signal.aborted)setError(t('시안을 확정하지 못했습니다. 기존 결과를 다시 확인해주세요.','Could not accept the design. Check the existing result again.'));}
   finally{lock.current=false;if(!signal.aborted)setBusy(false);}
  }
- async function rejectCoordinateAds(){
-  if(lock.current||!coordinatePending.length)return;
-  const signal=lifetime.current.signal,targets=[...coordinatePending];
+ async function rejectDimensionAds(){
+  if(lock.current||!dimensionPending.length)return;
+  const signal=lifetime.current.signal,targets=[...dimensionPending];
   lock.current=true;setBusy(true);setError('');setNotice('');
   try{
    for(const job of targets){
@@ -151,10 +150,9 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
  }
  const blockedPlacement=displayed?.dimensionLandmarks?.status==='review-required'&&!displayed.dimensionLandmarks.manualAllowed&&!displayed.dimensionLandmarks.landmarks;
  async function deliver(mode:'save'|'share'){
-  if(lock.current||!chosen.length||coordinatePending.length)return;
+  if(lock.current||!chosen.length||dimensionPending.length)return;
   const missing=chosen.find(j=>manualIncomplete(images[j.id].item));if(missing){setPlacement(images[missing.id].item);setZoom(missing.id);return;}
-  const unchecked=chosen.find(j=>j.dimensionDisplay&&!validAiDimensionReview(reviews[j.id]??j.dimensionReview,j.dimensionDisplay,j.artifactId!));
-  if(unchecked){setReviewItem(unchecked.id);return;}
+  if(chosen.some(j=>j.dimensionDisplay&&!validAiDimensionReview(confirmed.current.get(j.id)?.dimensionReview??j.dimensionReview,j.dimensionDisplay,j.artifactId!)))return;
   const tickets=chosen.reduce((total,j)=>total+(j.creditUnit==='legacy-ticket'&&j.state==='ready'&&!confirmed.current.has(j.id)?j.creditCost??0:0),0);
   if(tickets&&!window.confirm(t(`선택한 광고에 이용권 ${tickets}장이 사용됩니다. 계속할까요?`,`Use ${tickets} tickets for the selected ads?`)))return;
   lock.current=true;setBusy(true);setError('');setNotice('');
@@ -165,7 +163,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
     const image=images[j.id];
     let receipt=confirmed.current.get(j.id)??j;
     if(receipt.state==='ready'&&(mode==='save'||j.dimensionDisplay||image.item.dimensionAnnotation?.coordinate||j.creditUnit==='legacy-ticket'&&j.creditCost)){
-     const review=coordinateReview(image.item)??reviews[j.id]??j.dimensionReview;
+     const review=coordinateReview(image.item)??j.dimensionReview;
      const response=await apiRequest<{job:GenerationJob}>('/api/generations/'+j.id+'/accept',{artifactId:j.artifactId,...(review?{dimensionReview:review}:{})},signal);
      receipt=response.job;
      if(receipt?.id!==j.id||receipt.projectId!==j.projectId||receipt.artifactId!==image.artifact||receipt.state!=='accepted'||image.item.dimensionAnnotation?.coordinate&&receipt.coordinateReview?.artifactHash!==image.artifact||j.dimensionDisplay&&!validAiDimensionReview(receipt.dimensionReview,j.dimensionDisplay,image.artifact))throw Error('INVALID_RECEIPT');
@@ -198,20 +196,19 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
   {!!chosen.length&&chosen.every(canReuse)&&<VideoDraftAction disabled={busy} project={project} getSources={()=>chosen.map(j=>({name:images[j.id].item.name,media:images[j.id].file,kind:'image'}))}/>}
   {!!chosen.length&&chosen.every(canReuse)&&<MixedCarouselAction disabled={busy} project={project} getFiles={()=>chosen.map(j=>images[j.id].file)}/>}
-  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{coordinatePending.length?<div className="coordinate-decisions">
-    <button type="button" className="coordinate-accept" disabled={busy||!canConfirmCoordinates} onClick={()=>void confirmCoordinateAds()}>{t('시안 확정','Accept design')}</button>
-    <button type="button" disabled={busy} onClick={()=>void rejectCoordinateAds()}>{t('시안 반려','Reject design')}</button>
-    {!canConfirmCoordinates&&pendingDimensions&&<button type="button" className="coordinate-adjust" disabled={busy} onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 위치 수정','Adjust dimensions')}</button>}
+  {!!count&&<div className="batch-actions gallery-actions"><span aria-live="polite">{t(`${chosen.length}장 선택`,`${chosen.length} selected`)}</span>{dimensionPending.length?<div className="coordinate-decisions">
+    <button type="button" className="coordinate-accept" disabled={busy||!canConfirmDimensions} onClick={()=>void confirmDimensionAds()}>{t('시안 확정','Accept design')}</button>
+    <button type="button" disabled={busy} onClick={()=>void rejectDimensionAds()}>{t('시안 반려','Reject design')}</button>
+    
    </div>:pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 확인','Review dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
+  {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate)&&<div className="gallery-options"><PrecisionEditAction disabled={busy} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
   {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
-  {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>{setZoom(undefined);setReviewItem(undefined);}} aria-label={reviewItem?t('규격 확인','Check dimensions'):t('광고 미리보기','Ad preview')}>
+  {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>setZoom(undefined)} aria-label={t('광고 미리보기','Ad preview')}>
    <button className="gallery-close" autoFocus onClick={()=>zoomDialog.current?.close()}>{t('닫기','Close')}</button>
    <img src={images[displayed.id].url} alt={t('광고 미리보기','Ad preview')}/>
    {blockedPlacement&&<p role="alert">{t('규격을 검증하지 못했습니다. 이 원본은 미리보기만 가능합니다.','Dimension verification failed. This base image is preview-only.')}</p>}
-   {manualRequested(images[displayed.id].item)&&!blockedPlacement&&!(images[displayed.id].item.dimensionAnnotation?.coordinate&&(displayed.state==='accepted'||confirmed.current.has(displayed.id)))&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
-   {reviewItem&&displayed.dimensionDisplay?<button onClick={()=>{
-    setReviews(r=>({...r,[displayed.id]:{inputHash:displayed.dimensionDisplay!.inputHash,artifactHash:displayed.artifactId!,values:true,axes:true,complete:true}}));zoomDialog.current?.close();
-   }}>{t('규격의 수치·단위·축·누락 확인 완료','Confirm values, units, axes and completeness')}</button>:<div className="gallery-options">{canEditPreview&&!manualRequested(images[displayed.id].item)&&<PrecisionEditAction getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>}
+   {manualRequested(images[displayed.id].item)&&!images[displayed.id].item.dimensionAnnotation?.coordinate&&!blockedPlacement&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
+   <div className="gallery-options">{(canEditPreview||!!displayed.dimensionDisplay||!!images[displayed.id].item.dimensionAnnotation?.coordinate)&&<PrecisionEditAction getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>
   </dialog>}
  </section>;
 }
