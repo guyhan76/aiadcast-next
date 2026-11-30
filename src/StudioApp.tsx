@@ -282,7 +282,8 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    {page==='admin'&&<div className="app-page"><AdminPage/></div>}
    {page==='credits'&&<div className="app-page"><CreditsPage returnPage={creditsBack.current}/></div>}
    {(page==='checkout'||page==='plans')&&<div className="app-page"><CheckoutPage key={page} preserve={preserve} returnPage={videoCheckout.current?'video':returnPage}/></div>}
-   {simpleStudio?<div className="app-page"><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin())} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
+   {/* Still-image results end with review, precision editing and export. Video starts from saved projects or the separate motion workspace. */}
+   {simpleStudio?<div className="app-page"><OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin())} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider></div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
 
    {page==='portfolio'&&<AppFooter/>}
   </div>
