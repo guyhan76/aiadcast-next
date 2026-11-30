@@ -3,6 +3,7 @@ import {MixedCarouselAction} from './MixedCarouselAction';
 import {Check, Download, Share2} from 'lucide-react';
 import {saveProjectSet} from './storage';
 import {PrecisionEditAction} from './PrecisionEditAction';
+import {dimensionVectorPrompt} from './dimension-vector-prompt';
 import {useEffect,useRef,useState} from 'react';
 import type {Project} from './model';
 import type {AdBatch} from './batch-price';
@@ -202,7 +203,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
     <button type="button" className="gallery-secondary" disabled={busy} onClick={()=>void rejectDimensionAds()}>{t('시안 반려','Reject design')}</button></>:pendingDimensions?<button className="gallery-primary gallery-full" disabled={busy} onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 위치 수정','Adjust dimensions')}</button>:<>
     <button type="button" className="gallery-primary" disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button>
     <button type="button" className="gallery-secondary" disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}
-   {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate||canReuse(chosen[0]))&&<div className="gallery-edit-cell"><PrecisionEditAction disabled={busy} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
+   {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate||canReuse(chosen[0]))&&<div className="gallery-edit-cell"><PrecisionEditAction disabled={busy} initialPrompt={dimensionVectorPrompt(images[chosen[0].id].item)} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
    {onNew&&<button type="button" className="gallery-secondary gallery-new" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
   </div>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>setZoom(undefined)} aria-label={t('광고 미리보기','Ad preview')}>
@@ -210,7 +211,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
    <img src={images[displayed.id].url} alt={t('광고 미리보기','Ad preview')}/>
    {blockedPlacement&&<p role="alert">{t('규격을 검증하지 못했습니다. 이 원본은 미리보기만 가능합니다.','Dimension verification failed. This base image is preview-only.')}</p>}
    {manualRequested(images[displayed.id].item)&&!images[displayed.id].item.dimensionAnnotation?.coordinate&&!blockedPlacement&&<><ManualDimensionPanel key={displayed.id} project={placement?.id===images[displayed.id].item.id?placement:images[displayed.id].item} change={fn=>setPlacement(p=>fn(p?.id===images[displayed.id].item.id?p:images[displayed.id].item))}/><button disabled={busy||!placement||placement.id!==images[displayed.id].item.id||!!manualIncomplete(placement)} onClick={()=>{if(placement)void applyDimensions(displayed.id,placement).catch(()=>setError(t('규격 합성을 확인해주세요.','Check dimension placement.')));}}>{t('규격 적용','Apply dimensions')}</button></>}
-   <div className="gallery-options">{(canEditPreview||!!displayed.dimensionDisplay||!!images[displayed.id].item.dimensionAnnotation?.coordinate)&&<PrecisionEditAction getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>
+   <div className="gallery-options">{(canEditPreview||!!displayed.dimensionDisplay||!!images[displayed.id].item.dimensionAnnotation?.coordinate)&&<PrecisionEditAction initialPrompt={dimensionVectorPrompt(images[displayed.id].item)} getInput={()=>({file:images[displayed.id].file,name:project.name})}/>}<button onClick={()=>{setZoom(undefined);setDetail(confirmed.current.has(displayed.id)||images[displayed.id].accepted?{...images[displayed.id].item,generated:{...images[displayed.id].item.generated!,acceptedAt:displayed.createdAt}}:{...project,id:displayed.projectId,adBatch:undefined,generated:undefined});}}>{t('광고 상세','Ad details')}</button></div>
   </dialog>}
  </section>;
 }
