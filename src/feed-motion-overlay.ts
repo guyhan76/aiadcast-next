@@ -44,7 +44,7 @@ export async function createFeedMotionOverlay({layout,title,subtitle,logo,signal
    ctx.fillStyle=accent;ctx.fillRect(34,494,44,4);
    write(ctx,subtitle,{x:34,y:526,w:224,h:288},28,18,secondary,500);
   }else{
-   write(ctx,title,{x:34,y:logo?104:48,w:652,h:logo?108:164},52,25,ink,700);
+   write(ctx,title,{x:34,y:logo?104:48,w:652,h:logo?108:164},52,19,ink,700);
    ctx.fillStyle=accent;ctx.fillRect(34,751,50,4);
    write(ctx,subtitle,{x:34,y:772,w:652,h:106},32,18,secondary,500);
   }
