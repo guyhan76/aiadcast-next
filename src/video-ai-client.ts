@@ -31,7 +31,7 @@ async function timedVideoRequest<T>(signal:AbortSignal,ms:number,work:(requestSi
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }
 
-export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini',fixedRequestId?:string){
+export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,signal:AbortSignal,onState:(s:VideoRequestStage)=>void,scenes:LoadedVideoScene[],expectedCredits?:number,pilot?:'gemini',fixedRequestId?:string,recoverOnly=false){
   const session=betaSession();
   const references:string[]=[];let bytes=0;
   const opening=draft.promptMode!=='manual'&&draft.review?.openingStill?.active?draft.review.openingStill:undefined;
@@ -83,7 +83,8 @@ export async function requestAiVideo(draft:VideoDraft,seconds:VideoDuration,sign
   const path='/api/videos/'+encodeURIComponent(id);
   onState('submit');
   let acknowledged=false;
-  try{
+  if(recoverOnly&&!fixedRequestId)throw Error('VIDEO_TASK_MISMATCH');
+  if(!recoverOnly)try{
     const submitted=await timedVideoRequest(signal,120_000,s=>apiRequest<{id:string}>('/api/videos',{...payload,ratio,promptMode,requestId:id,expectedCredits},s));
     if(submitted.id!==id)throw Error('VIDEO_TASK_MISMATCH');
     acknowledged=true;
