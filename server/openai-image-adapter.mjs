@@ -1,4 +1,5 @@
 import {dimensionReferenceGuide} from './dimension-reference-guide.mjs';
+import {composeDimensionLabels} from './dimension-label-repair.mjs';
 import {composeVectorRepair} from './dimension-vector-overlay.mjs';
 import {dimensionGeometryRule} from './dimension-geometry-guidance.mjs';
 import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
@@ -250,9 +251,16 @@ export class OpenAIImageAdapter {
       if(providerInput)verifyPreparedSelectiveInput(providerInput,source,mask,IMAGE_MODEL,references);
       const located=await locateEditRegion({source,prompt,retryPoseReview,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,readResponse:responseJsonLimited});
       try{
-        const edit=await this.editRegion({source,mask:located.mask,prompt:located.vector?'Erase ONLY the old dimension annotations selected in the mask: arrows, extension lines, numbers, labels and shadows. Restore the exact underlying continuous background. Do NOT draw any new dimension lines, arrows, numbers, labels or graphics. Preserve the physical product and every other part of the ad.':prompt,attemptId,references,repairChecks,repairDifferences});
+        const edit=await this.editRegion({source,mask:located.mask,prompt:located.labels?'Erase ONLY the dimension text inside the small selected rectangles. Restore the continuous underlying background. Do not draw replacement numbers or any new text. Preserve every arrow, arrowhead, line, product and all other artwork.':located.vector?'Erase ONLY the old dimension annotations selected in the mask: arrows, extension lines, numbers, labels and shadows. Restore the exact underlying continuous background. Do NOT draw any new dimension lines, arrows, numbers, labels or graphics. Preserve the physical product and every other part of the ad.':prompt,attemptId,references,repairChecks,repairDifferences});
         const microUsd=edit.cost?edit.cost.microUsd+located.microUsd:null;
         let result=edit,locatedMask=located.mask;
+        if(located.labels){
+          try{
+            const bytes=await composeDimensionLabels({source,cleaned:edit,mask:located.mask,plan:located.labels});
+            const meta=await validateImage(bytes,'image/png',{maximumPixels:8294400,maximumBytes:MAX_GENERATED_IMAGE_BYTES});
+            result={...edit,...meta,bytes};
+          }catch{throw new ProviderFailure('DIMENSION_LABEL_UNCLEAR',{uncertain:microUsd===null,knownCostMicros:microUsd,diagnosticCode:'DIMENSION_LABEL_COMPOSITION'});}
+        }
         if(located.vector){
           try{
             const corrected=await composeVectorRepair({source,cleaned:edit,eraseMask:located.mask,...located.vector});
@@ -422,7 +430,7 @@ export function promptFor(request){
 // Only fixed enums and bounded identifiers enter operational diagnostics. Never error messages/bodies.
 export function generationFailureDiagnostic({jobId,stage,error}) {
  const stages=['reserve','provider','edit-finalize','persist-image','persist-metadata','usage','settle','ready'];
- const codes=['PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID'];
+ const codes=['PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','DIMENSION_LABEL_UNCLEAR','DIMENSION_LABEL_PLAN_INVALID','DIMENSION_LABEL_MASK_INVALID','DIMENSION_LABEL_COMPOSITION','DIMENSION_VECTOR_LANDMARKS','DIMENSION_VECTOR_AXIS_AUDIT','DIMENSION_VECTOR_PLACEMENT','DIMENSION_VECTOR_MASK','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID'];
  const d=error?.transportDiagnostic??{},safeNumber=n=>Number.isSafeInteger(n)&&n>=0&&n<=3600000?n:null;
  const transport={elapsedMs:safeNumber(d.elapsedMs),timeoutMs:safeNumber(d.timeoutMs),endpoint:['edits','generations'].includes(d.endpoint)?d.endpoint:null,providerRequestId:typeof d.providerRequestId==='string'&&/^req_[A-Za-z0-9_-]{1,160}$/.test(d.providerRequestId)?d.providerRequestId:null};
  const proposed=error instanceof ProviderFailure?(error.diagnosticCode??error.code):error?.code;
