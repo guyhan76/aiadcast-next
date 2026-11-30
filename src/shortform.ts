@@ -1,5 +1,5 @@
 import {shortformFrameCounts,shortformFps} from './shortform-timing.ts';
-export const shortformLayouts = ['sequence','poster','editorial','immersive'] as const;
+export const shortformLayouts = ['sequence','poster','editorial','immersive','feed-center-light','feed-center-dark','feed-side-light','feed-side-dark'] as const;
 export type ShortformLayout = typeof shortformLayouts[number];
 export const shortformFormats = ['9:16','4:5','1:1'] as const;
 export type ShortformFormat = typeof shortformFormats[number];
@@ -21,7 +21,7 @@ export function shortformOutputSize(format:ShortformFormat='9:16') {
   return {width:720,height:format==='1:1'?720:format==='4:5'?900:1280,fps:24};
 }
 export function shortformBackground(layout:ShortformLayout,showText=true) {
-  return showText&&layout==='immersive'?'#111318':'#ffffff';
+  return showText&&layout.startsWith('feed-')?(layout.endsWith('-dark')?'#11151d':'#faf8f4'):showText&&layout==='immersive'?'#111318':'#ffffff';
 }
 export function createShortformDraft(format?:ShortformFormat):ShortformDraft {
   return {version:1,title:'',highlights:'',layout:'poster',motion:'zoom',sound:true,sources:[],cta:[],...(format?{format}:{})};
@@ -51,6 +51,10 @@ export function shortformMediaRect(layout:ShortformLayout,format:ShortformFormat
   if(!shortformLayouts.includes(layout))throw Error('SHORTFORM_INVALID');
   const {width,height}=shortformOutputSize(format);
   if(!showText||layout==='immersive')return {x:0,y:0,width,height};
+  if(layout.startsWith('feed-')){
+    if(format!=='4:5')throw Error('SHORTFORM_INVALID');
+    return layout.startsWith('feed-side-')?{x:288,y:82,width:400,height:736}:{x:32,y:230,width:656,height:492};
+  }
   if(layout==='editorial')return {x:336,y:0,width:384,height};
   const ratio=height/1280;
   return layout==='poster'?{x:40,y:Math.round(236*ratio),width:640,height:Math.round(600*ratio)}:{x:0,y:Math.round(160*ratio),width:720,height:Math.round(760*ratio)};
