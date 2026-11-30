@@ -43,7 +43,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    FEED_RENDER:['현재 MP4 합성을 사용할 수 없습니다.','MP4 composition is currently unavailable.'],
    FEED_LOGO:['로고는 JPG, PNG 또는 WebP 이미지로 첨부해주세요.','Attach a JPG, PNG or WebP logo.'],
    VIDEO_WAIT:['AI 영상 요청이 아직 완료되지 않았습니다. 다시 확인하면 같은 요청을 이어갑니다.','The video request is not finished. Retry to check the same request.'],
-   VIDEO_SUBMISSION_UNCERTAIN:['영상 접수를 확인하지 못했습니다. 같은 요청을 다시 확인할 수 있습니다.','Could not confirm submission. Retry to check the same request.'],
+   VIDEO_SUBMISSION_UNCERTAIN:['영상 접수를 확인하지 못했습니다. 기존 요청만 다시 확인합니다.','Could not confirm submission. Retry to check the same request.'],
    VIDEO_FAILED:['AI 영상 제작이 실패했습니다. 같은 요청은 다시 결제하지 않습니다.','AI video creation failed. The same request is not charged again.'],
    SHORTFORM_TEXT_OVERFLOW:['제목을 조금 줄여주세요.','Shorten the title to fit the page.'],
    SESSION_CHANGED:['계정이 변경되었습니다. 다시 열어주세요.','The account changed. Reopen this page.'],
@@ -57,8 +57,8 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   catch(e){if(alive.current&&version.current===id)setError(t('이 기기에 작업을 보관하지 못했습니다. 저장 공간을 확인해주세요.','Could not keep this work on the device. Check available storage.'));throw e;}
  }
  function edit(patch:Partial<FeedDraft>){
-  if(task.current||!latest.current)return;setError('');setNotice('');
-  void persist({...latest.current,...patch,plan:undefined,motionFile:undefined,finished:undefined}).catch(()=>{});
+  if(task.current||!latest.current)return;if(latest.current.submitted&&!latest.current.finished&&!window.confirm(t('진행 중인 영상 작업은 별도 요청으로 남습니다. 입력 내용을 변경할까요?','The existing video request remains separate. Change these inputs?')))return;setError('');setNotice('');
+  void persist({...latest.current,...patch,plan:undefined,submitted:undefined,motionFile:undefined,finished:undefined}).catch(()=>{});
  }
  useEffect(()=>{
   alive.current=true;
@@ -91,7 +91,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   try{
    const sources=[];for(const file of files){current(c.signal);sources.push(await readShortformSource(file,c.signal));}
    current(c.signal);
-   await persist({...snapshot,...(logo?{logo:files[0]}:{sources:[...snapshot.sources,...sources]}),plan:undefined,motionFile:undefined,finished:undefined});
+   await persist({...snapshot,...(logo?{logo:files[0]}:{sources:[...snapshot.sources,...sources]}),plan:undefined,submitted:undefined,motionFile:undefined,finished:undefined});
   }catch(e){if(!c.signal.aborted&&alive.current)setError(message(e));}
   finally{finish(c);}
  }
@@ -131,7 +131,10 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
     const status=await feedAccess(c.signal),credits=feedQuote(next,status);current(c.signal);setAccess(status);
     if(credits!==selection.credits||credits===undefined||credits>0&&(status.wallet?.credits?.available??0)<credits)throw Error('FEED_PRICE_CHANGED');
     setStage(t('AI 움직임 영상 제작 중','Creating AI motion'));
-    const motionFile=await generateFeedMotion(next,next.plan!,credits,owner,c.signal,()=>{});current(c.signal);
+    const requestSnapshot=next;
+    if(!next.submitted){next={...next,submitted:true};await persist(next);}
+    // A resumed request performs GET only. A lost response cannot trigger a second paid POST.
+    const motionFile=await generateFeedMotion(requestSnapshot,next.plan!,credits,owner,c.signal,()=>{});current(c.signal);
     // Persist the paid original before composition; subsequent retries do not submit a new video.
     next={...next,motionFile};await persist(next);
    }
