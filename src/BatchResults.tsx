@@ -109,7 +109,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
    for(const {job,image} of targets){
     signal.throwIfAborted();
     if(owner.current!==storageNamespace()||cache.current[job.id]!==image)throw Error('STALE_REVIEW');
-    // This explicit click is the human approval of the displayed, valid geometry.
+    // This explicit click records the user's approval of the displayed ad, not automated accuracy certification.
     const item=coordinatePreview(image.item);
     const review=coordinateReview(item)??(job.dimensionDisplay&&job.artifactId===image.artifact?{inputHash:job.dimensionDisplay.inputHash,artifactHash:image.artifact,values:true as const,axes:true as const,complete:true as const}:undefined);
     if(!review||manualIncomplete(item))throw Error('DIMENSION_PLACEMENT_REVIEW_REQUIRED');
@@ -140,7 +140,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
    for(const job of targets){
     signal.throwIfAborted();if(owner.current!==storageNamespace())throw Error('OWNER_CHANGED');
     const {job:receipt}=await apiRequest<{job:GenerationJob}>('/api/generations/'+job.id+'/reject',{},signal);
-    if(receipt?.id!==job.id||receipt.state!=='rejected')throw Error('INVALID_RECEIPT');
+    if(receipt?.id!==job.id||receipt.projectId!==job.projectId||receipt.state!=='rejected')throw Error('INVALID_RECEIPT');
     signal.throwIfAborted();const old=cache.current[job.id];if(old)URL.revokeObjectURL(old.url);delete cache.current[job.id];
     setImages({...cache.current});setJobs(js=>js.map(j=>j.id===job.id?receipt:j));setSelected(ids=>ids.filter(id=>id!==job.id));
    }
@@ -200,7 +200,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
     <button type="button" className="coordinate-accept" disabled={busy||!canConfirmDimensions} onClick={()=>void confirmDimensionAds()}>{t('시안 확정','Accept design')}</button>
     <button type="button" disabled={busy} onClick={()=>void rejectDimensionAds()}>{t('시안 반려','Reject design')}</button>
     
-   </div>:pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('규격 확인','Review dimensions')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
+   </div>:pendingDimensions?<button disabled={busy} className="primary-action" onClick={()=>{setPlacement(images[pendingDimensions.id].item);setZoom(pendingDimensions.id);}}>{t('정밀 편집','Precision edit')}</button>:<><button disabled={busy||!chosen.length} aria-label={t(`선택 저장 (${chosen.length})`,`Save selected (${chosen.length})`)} onClick={()=>void deliver('save')}><Download size={17}/>{t('저장','Save')}</button><button disabled={busy||!chosen.length} aria-label={t(`선택 공유 (${chosen.length})`,`Share selected (${chosen.length})`)} onClick={()=>void deliver('share')}><Share2 size={17}/>{t('공유','Share')}</button></>}</div>}
   {chosen.length===1&&(!!chosen[0].dimensionDisplay||!!images[chosen[0].id].item.dimensionAnnotation?.coordinate)&&<div className="gallery-options"><PrecisionEditAction disabled={busy} getInput={()=>({file:images[chosen[0].id].file,name:project.name})}/></div>}
   {!!count&&onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}
   {displayed&&<dialog className="gallery-preview" ref={zoomDialog} onClose={()=>setZoom(undefined)} aria-label={t('광고 미리보기','Ad preview')}>
