@@ -61,7 +61,7 @@ export async function renderShortform(draft:ShortformDraft,signal:AbortSignal,on
     for(const source of draft.sources){
       sources.push({kind:source.kind,dataUrl:await dataUrl(source.file,controller.signal),start:source.start,duration:source.duration});
     }
-    if(fixedOverlay&&(draft.format!=='4:5'||!draft.layout.startsWith('feed-')||fixedOverlay.width!==720||fixedOverlay.height!==900))throw Error('SHORTFORM_INVALID');
+    if(draft.layout.startsWith('feed-')&&!fixedOverlay||fixedOverlay&&(draft.format!=='4:5'||!draft.layout.startsWith('feed-')||fixedOverlay.width!==720||fixedOverlay.height!==900))throw Error('SHORTFORM_INVALID');
     const overlays=draft.sources.map((_,index)=>(fixedOverlay??createShortformOverlay(draft,index)).toDataURL('image/png'));
     controller.signal.throwIfAborted();onState?.('render');
     const response=await fetch(url,{method:'POST',credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio',...(session?{Authorization:'Bearer '+session.token}:{})},
