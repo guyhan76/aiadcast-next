@@ -9,6 +9,10 @@ const calibration={
 export function approvedReference(hash,specType,values,ratio){
  return calibration.hashes.includes(hash)&&specType==='rectangular'&&Array.isArray(values)&&values.length===3&&values.every((v,i)=>Number(v)===Number(calibration.values[i]))&&Math.abs(ratio/calibration.ratio-1)<.015;
 }
+export function approvedReferenceSpans(hash,specType,values,ratio){
+ if(!approvedReference(hash,specType,values,ratio))return null;
+ return {outline:calibration.outline.map(p=>[...p]),edges:calibration.edges.map(e=>({axis:e.axis,start:[...e.start],end:[...e.end]}))};
+}
 function patch(src,rect,cols,rows){
  const [x,y,w,h]=rect,points=[];let sum=0,sq=0;
  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
