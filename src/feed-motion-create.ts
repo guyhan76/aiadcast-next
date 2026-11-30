@@ -11,14 +11,14 @@ import {createFeedMotionOverlay} from './feed-motion-overlay';
 import {createShortformDraft,shortformLimits,type ShortformDraft} from './shortform';
 import {feedMotionField,feedMotionSeconds,feedMotionBriefLimit,parseFeedMotionPlan,validFeedMotionPlan,feedMotionRatio,feedMotionSources,type FeedMotionPlan} from './feed-motion-plan';
 
-export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;plan?:FeedMotionPlan;motionFile?:File;finished?:File};
+export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;plan?:FeedMotionPlan;submitted?:true;motionFile?:File;finished?:File};
 export type FeedAccess={assistant?:{available:boolean};videoTrial?:boolean;videoDurationPrices?:Record<number,number>;wallet?:{unlimited?:boolean;credits?:{available:number}}};
 export const freshFeed=():FeedDraft=>({...createShortformDraft('4:5'),feedVersion:1,motion:'still',cta:[]});
 export function restoreFeed(raw:ShortformDraft|undefined):FeedDraft{
  if(!raw)return freshFeed();
  const next=raw as FeedDraft;
  return {...freshFeed(),title:typeof raw.title==='string'?raw.title.slice(0,80):'',highlights:typeof raw.highlights==='string'?raw.highlights.slice(0,feedMotionBriefLimit):'',sources:Array.isArray(raw.sources)?raw.sources:[],
- ...(next.feedVersion===1?{logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
+ ...(next.feedVersion===1?{logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,submitted:next.submitted===true&&validFeedMotionPlan(next.plan)?true:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
 }
 export function feedIssue(d:FeedDraft){
  if(!d.title.trim())return 'FEED_TITLE_REQUIRED';
@@ -32,7 +32,7 @@ export function feedIssue(d:FeedDraft){
 }
 export function feedNeedsMotion(d:FeedDraft){return d.sources.some(s=>s.kind==='image')&&!d.motionFile;}
 export function feedQuote(d:FeedDraft,status:FeedAccess){
- if(!feedNeedsMotion(d))return 0;
+ if(!feedNeedsMotion(d)||d.submitted)return 0;
  if(!status.videoTrial)return undefined;
  if(status.wallet?.unlimited)return 0;
  const price=status.videoDurationPrices?.[feedMotionSeconds];
@@ -83,7 +83,7 @@ export async function generateFeedMotion(d:FeedDraft,plan:FeedMotionPlan,credits
  const ratio=feedMotionRatio(plan.layout),sources=plan.references.map((media,i)=>({name:'reference-'+(i+1)+'.jpg',kind:'image' as const,media}));
  const base={...videoDraft(sources,{kind:plan.kind,style:plan.kind==='product'?'product':'service',title:d.title.trim(),description:d.highlights.trim(),emphasis:'',contact:''}),ratio,aiMusic:false,aiVoice:false};
  const draft={...base,review:{briefKey:JSON.stringify(promptBrief(base,feedMotionSeconds)),sources,shots:plan.shots,captions:['','',''] as [string,string,string],showCaptions:false,music:false,voice:false,musicMood:'',narration:'',contact:''}};
- const blob=await requestAiVideo(draft,feedMotionSeconds,signal,stage=>progress(stage),[],credits,undefined,plan.requestId);
+ const blob=await requestAiVideo(draft,feedMotionSeconds,signal,stage=>progress(stage),[],credits,undefined,plan.requestId,d.submitted===true);
  identity(owner,signal);
  return new File([blob],'aiadcast-motion-'+plan.requestId.slice(0,8)+'.mp4',{type:'video/mp4'});
 }
