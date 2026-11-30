@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {dimensionLabelSchema,dimensionLabelRules,planDimensionLabels} from './dimension-label-repair.mjs';
 import {parseVectorRepairPrompt} from '../src/dimension-vector-request.mjs';
 import {vectorRepairSchema,vectorRepairRules,normalizeVectorRepair,vectorDimensionPlan} from './dimension-vector-overlay.mjs';
 import {markAxisSpans,matchesIndependentAxes} from './dimension-axis-audit.mjs';
@@ -164,10 +165,19 @@ export async function locateEditRegion(options){
   const view=sharp(source.bytes);
   const preview=await editPreview(source.bytes);
   const vector=parseVectorRepairPrompt(prompt);
+  if(vector?.mode==='labels'){
+   const failed=phase=>new ProviderFailure('DIMENSION_LABEL_UNCLEAR',{uncertain:false,diagnosticCode:phase});
+   const raw=await vision.ask('dimension_label_plan',dimensionLabelRules,dimensionLabelSchema(vector),[preview],2400);
+   const plan=planDimensionLabels(raw,vector,source.width,source.height);
+   if(!plan)throw failed('DIMENSION_LABEL_PLAN_INVALID');
+   const mask=await outline({located:true,edit:plan.edit,protect:[]});
+   if(!mask)throw failed('DIMENSION_LABEL_MASK_INVALID');
+   return {mask:{...mask,wholeScene:true},checkPose:false,microUsd:vision.costMicros,labels:plan};
+  }
   if(vector){
    const raw=await vision.ask('dimension_position_plan',vectorRepairRules,vectorRepairSchema(vector),[preview],3200);
    const normalized=normalizeVectorRepair(raw,vector);
-   if(!normalized)throw unclear();
+   if(!normalized)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,diagnosticCode:'DIMENSION_VECTOR_LANDMARKS'});
    const {landmarks,erase}=normalized;
    // Independent axis assignment from a marker-only view. Do not disclose
    // the first model's width/depth mapping. The user-supplied named spans win.
@@ -178,13 +188,13 @@ export async function locateEditRegion(options){
    const ids=['A','B','C'].slice(0,axes.length);
    const assignment={type:'object',additionalProperties:false,required:['certain','assignments'],properties:{certain:{type:'boolean'},assignments:{type:'array',maxItems:3,items:{type:'object',additionalProperties:false,required:['span','axis'],properties:{span:{type:'string',enum:ids},axis:{type:'string',enum:axes}}}}}};
    const audit=await vision.ask('dimension_position_audit','Independently match marked full physical spans A/B/C to the requested named measurements and any user-supplied physical face description. The old printed arrows and labels may be wrong; do not use them as evidence of axis identity. Identify actual measured body, not the platform. Width means diameter for a cylindrical profile. If any mapping is uncertain, return certain=false and empty assignments.',assignment,[marked],1000);
-   if(!matchesIndependentAxes(landmarks.edges,audit,shape))throw unclear();
+   if(!matchesIndependentAxes(landmarks.edges,audit,shape))throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,diagnosticCode:'DIMENSION_VECTOR_AXIS_AUDIT'});
    const plan=vectorDimensionPlan(landmarks,vector,source.width,source.height);
-   if(!plan)throw unclear();
+   if(!plan)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,diagnosticCode:'DIMENSION_VECTOR_PLACEMENT'});
    const pixelPoint=p=>p.map(v=>Math.round(v*1000));
    const protect=[landmarks.outline.map(pixelPoint),...landmarks.protectedText.map(([x,y,w,h])=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(pixelPoint))];
    const mask=await outline({located:true,edit:erase,protect},null,32);
-   if(!mask)throw unclear();
+   if(!mask)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,diagnosticCode:'DIMENSION_VECTOR_MASK'});
    return {mask:{...mask,wholeScene:true},checkPose:false,microUsd:vision.costMicros,vector:{landmarks,plan}};
   }
   const combinedScene=targetsPersonAndSky(prompt);
