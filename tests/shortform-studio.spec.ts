@@ -243,10 +243,12 @@ test('preview plays and pauses, while cancelling an in-flight export leaves no s
   expect(bodies).toHaveLength(0);expect(paidRequests).toEqual([]);
 });
 
+const feedStatus={generation:{enabled:true},wallet:{available:0,reserved:0,credits:{available:100}},budget:{limitMicros:0}};
+
 test('one-page feed: AI chooses composition, real moving footage is rendered with fixed logo and copy, retry never resubmits paid motion',async({page},testInfo)=>{
  await protectedScreen(page,mockSession('feed-ai-motion'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},feedMotionVideo:{available:true,credits:20},videoTrial:false}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:true},feedMotionVideo:{available:true,credits:20},videoTrial:false}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const plans:any[]=[],submissions:any[]=[];
  let jobId='',renders=0;
@@ -318,7 +320,7 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
 test('one-page feed continues with automatic composition when the text assistant is disabled',async({page})=>{
  await protectedScreen(page,mockSession('feed-disabled-planner'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:false,reason:'ASSISTANT_DISABLED'},feedMotionVideo:{available:true,credits:20}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:false,reason:'ASSISTANT_DISABLED'},feedMotionVideo:{available:true,credits:20}}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  let analyses=0,posts=0,id='';
  await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'ASSISTANT_DISABLED'}}});});
@@ -352,7 +354,7 @@ test('one-page feed continues with automatic composition when the text assistant
 test('one-page feed does not offer TOPVIEW when Veo is unavailable',async({page})=>{
  await protectedScreen(page,mockSession('feed-veo-unavailable'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{credits:{available:100}},assistant:{available:true},feedMotionVideo:{available:false},videoTrial:true,videoDurationPrices:{10:20}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:true},feedMotionVideo:{available:false},videoTrial:true,videoDurationPrices:{10:20}}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const posts:string[]=[];
  page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/videos')posts.push(r.url());});
