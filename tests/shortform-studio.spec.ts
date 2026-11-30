@@ -351,7 +351,7 @@ test('one-page feed continues with automatic composition when the text assistant
  await expect(page.locator('.fm-result').getByRole('button',{name:'저장',exact:true})).toBeEnabled();
 });
 
-test('one-page feed does not offer TOPVIEW when Veo is unavailable',async({page})=>{
+test('one-page feed does not offer TOPVIEW when Gemini is unavailable',async({page})=>{
  await protectedScreen(page,mockSession('feed-veo-unavailable'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:true},feedMotionVideo:{available:false},videoTrial:true,videoDurationPrices:{10:20}}}));
@@ -363,7 +363,7 @@ test('one-page feed does not offer TOPVIEW when Veo is unavailable',async({page}
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();
  await page.getByRole('button',{name:/AI 광고 만들기/}).click();
- await expect(page.getByRole('alert')).toHaveText('현재 Google Veo 영상 제작을 사용할 수 없습니다.');
+ await expect(page.getByRole('alert')).toHaveText('현재 Google 영상 제작을 사용할 수 없습니다.');
  await expect(page.getByRole('dialog')).toHaveCount(0);
  expect(posts).toEqual([]);
 });
