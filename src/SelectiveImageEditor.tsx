@@ -15,7 +15,7 @@ import {resolveDimensionEditPrompt} from './dimension-vector-request.mjs';
 import {cameraViews,replaceCameraView,selectedCameraView} from './edit-camera';
 import './selective-image-editor.css';
 type Pending={requestId:string;projectId:string;sourceHash:string;maskHash?:string;jobId?:string};
-export function SelectiveImageEditor({source,project,quote,onClose,uploaded,initialPrompt='',onUseImage}:{initialPrompt?:string;onUseImage?:(asset:Asset)=>void;source:Pick<GenerationJob,'id'|'artifactId'|'artifact'|'projectId'>;project:Project;quote:CreditQuote;onClose:()=>void;uploaded?:Asset}){
+export function SelectiveImageEditor({source,project,quote,onClose,uploaded,initialPrompt='',dimensionContext='',onUseImage}:{initialPrompt?:string;dimensionContext?:string;onUseImage?:(asset:Asset)=>void;source:Pick<GenerationJob,'id'|'artifactId'|'artifact'|'projectId'>;project:Project;quote:CreditQuote;onClose:()=>void;uploaded?:Asset}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [preservation,setPreservation]=useState<SelectivePreservation|null>(null),inspection=useRef(0);
  useEffect(()=>{dialog.current?.showModal();return()=>dialog.current?.close();},[]);
@@ -40,7 +40,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
   setJob(next);setMessage('');
   if(['failed','rejected','expired','refunded'].includes(next.state)){
    setPreservation(null);setResult('');remember(null);
-   setPrompt(current=>current||next.selectiveEdit?.prompt||'');
+   // Preserve the user's current input; never expose a server-expanded dimension instruction.
    if(next.errorCode==='EDIT_NOT_DELIVERED'){
     setMessage(t('수정본을 저장하지 못해 요청이 종료됐습니다. 크레딧은 차감되지 않았습니다. 같은 내용으로 다시 수정할 수 있습니다.','This edit ended without a saved result. No credits were charged. You can retry the same instructions.'));
     return;
@@ -109,7 +109,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    if(!valid()||document.visibilityState!=='visible')return;
    const mask={mode:'scene'};
    const p={requestId:crypto.randomUUID(),projectId:crypto.randomUUID(),sourceHash:source.artifactId!};
-   remember(p);const r=await apiRequest<{job:GenerationJob}>(uploaded?'/api/selective-edits/upload':'/api/selective-edits',{...(uploaded?{original:{width:uploaded.width,height:uploaded.height,sha256:uploaded.sha256,dataUrl:uploaded.data}}:{}),requestId:p.requestId,projectId:p.projectId,sourceHash:p.sourceHash,sourceJobId:source.id,prompt:resolveDimensionEditPrompt(initialPrompt,prompt.trim()),mask,creditQuote:quote},controller.current.signal);if(valid()){if(r.job.selectiveEdit?.sourceJobId!==source.id||r.job.selectiveEdit?.sourceHash!==source.artifactId)throw Error('SOURCE_MISMATCH');remember({...p,projectId:r.job.projectId,jobId:r.job.id});await show(r.job);}}catch(error){if(valid()&&error instanceof ApiRequestFailure&&['UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','INVALID_EDIT_REQUEST','INVALID_EDIT_SOURCE','INVALID_IMAGE','GENERATION_ALREADY_RUNNING','STORAGE_LIMIT','CREDIT_RESERVATION_FAILED','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','CREDIT_QUOTE_CHANGED'].includes(error.code))remember(null);if(valid()&&pending.current)setManualCheck(true);if(valid())setMessage(error instanceof ApiRequestFailure&&error.code==='UNSUPPORTED_EDIT_SIZE'?t('이 이미지의 크기를 처리할 수 없습니다.','This image size could not be processed.'):pending.current?t('접수 결과를 확인해주세요. 자동으로 다시 요청하지 않습니다.','Check submission status. No automatic resubmission.'):error instanceof ApiRequestFailure&&error.code==='CREDIT_QUOTE_CHANGED'?t('차감액이 변경됐습니다. 편집을 다시 열어 금액을 확인해 주세요.','The price changed. Reopen the editor for a new quote.'):t('요청을 보내지 못했습니다. 다시 시도해 주세요.','Could not send the request. Please retry.'));}finally{lock.current=false;if(valid())setBusy(false);}}
+   remember(p);const r=await apiRequest<{job:GenerationJob}>(uploaded?'/api/selective-edits/upload':'/api/selective-edits',{...(uploaded?{original:{width:uploaded.width,height:uploaded.height,sha256:uploaded.sha256,dataUrl:uploaded.data}}:{}),requestId:p.requestId,projectId:p.projectId,sourceHash:p.sourceHash,sourceJobId:source.id,prompt:resolveDimensionEditPrompt(dimensionContext||initialPrompt,prompt.trim()),mask,creditQuote:quote},controller.current.signal);if(valid()){if(r.job.selectiveEdit?.sourceJobId!==source.id||r.job.selectiveEdit?.sourceHash!==source.artifactId)throw Error('SOURCE_MISMATCH');remember({...p,projectId:r.job.projectId,jobId:r.job.id});await show(r.job);}}catch(error){if(valid()&&error instanceof ApiRequestFailure&&['UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','INVALID_EDIT_REQUEST','INVALID_EDIT_SOURCE','INVALID_IMAGE','GENERATION_ALREADY_RUNNING','STORAGE_LIMIT','CREDIT_RESERVATION_FAILED','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','CREDIT_QUOTE_CHANGED'].includes(error.code))remember(null);if(valid()&&pending.current)setManualCheck(true);if(valid())setMessage(error instanceof ApiRequestFailure&&error.code==='UNSUPPORTED_EDIT_SIZE'?t('이 이미지의 크기를 처리할 수 없습니다.','This image size could not be processed.'):pending.current?t('접수 결과를 확인해주세요. 자동으로 다시 요청하지 않습니다.','Check submission status. No automatic resubmission.'):error instanceof ApiRequestFailure&&error.code==='CREDIT_QUOTE_CHANGED'?t('차감액이 변경됐습니다. 편집을 다시 열어 금액을 확인해 주세요.','The price changed. Reopen the editor for a new quote.'):t('요청을 보내지 못했습니다. 다시 시도해 주세요.','Could not send the request. Please retry.'));}finally{lock.current=false;if(valid())setBusy(false);}}
  async function download(){
   const signal=controller.current.signal;
   const blob=await verifiedOriginalBlob(job!);
@@ -141,7 +141,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    original&&!(job?.state==='failed'&&job.editReview)&&<img className="edit-original" src={original} alt={t('원본 광고','Original ad')}/>}
   {!result&&!working&&<>
 
-   <label>{t('무엇을 바꿀까요?','What would you like to change?')}<textarea maxLength={2000} value={prompt} disabled={busy} onChange={e=>setPrompt(e.target.value)} placeholder={t('예: 가격을 599,000원으로 바꾸고 하늘을 화창하게 해주세요.','For example, change the price to $599 and make the sky sunny.')}/></label>
+   <label>{t('무엇을 바꿀까요?','What would you like to change?')}<textarea maxLength={2000} value={prompt} disabled={busy} onChange={e=>setPrompt(e.target.value)} placeholder={t('예: 가격을 599,000원으로 변경, 상세 문구 수정, 무료배송 삭제, 가로 400mm로 변경','Examples: Change the price to $599, edit the description, remove free shipping, change width to 400 mm.')}/></label>
    <label>{t('카메라 앵글','Camera angle')}<select value={selectedCameraView(prompt)?.id??''} disabled={busy} onChange={e=>{
     const view=cameraViews.find(item=>item.id===e.target.value);
     const next=replaceCameraView(prompt,view?t(view.koText,view.enText):'');

@@ -266,3 +266,16 @@ test('unlocated numeric text stops before paid image editing with a dimension-sp
  await assert.rejects(adapter.editRegion({...prepared,prompt:tomatoPrompt,attemptId:'tomato-label-unlocated'}),e=>e.code==='DIMENSION_LABEL_UNCLEAR'&&!e.uncertain&&e.knownCostMicros>0);
  assert.equal(imageCalls,0);
 });
+
+test('hidden dimension context does not override independently typed precision edits',()=>{
+ const context=buildVectorRepairPrompt('ko',[{axis:'width',value:'206.3',unit:'mm'},{axis:'depth',value:'77.1',unit:'mm'},{axis:'height',value:'222.1',unit:'mm'}],true);
+ for(const input of ['', '가격을 599,000원으로 변경', '상세 문구 수정', '무료배송 삭제', '가로 400mm로 변경하고 가격도 바꿔줘']){
+  assert.equal(resolveDimensionEditPrompt(context,input),input);
+ }
+ const change=parseVectorRepairPrompt(resolveDimensionEditPrompt(context,'가로 400mm로 변경'));
+ assert.equal(change.mode,'labels');
+ assert.deepEqual(change.measurements.map(m=>m.value),['400','77.1','222.1']);
+ assert.deepEqual(change.previous.map(m=>m.value),['206.3','77.1','222.1']);
+ const position=parseVectorRepairPrompt(resolveDimensionEditPrompt(context,'규격선 위치를 제품 모서리에 맞춰줘'));
+ assert.equal(position.knownView,true);assert.deepEqual(position.measurements.map(m=>m.value),['206.3','77.1','222.1']);
+});
