@@ -39,9 +39,20 @@ for(const locale of ['ko','en'])for(const mode of ['main','inset','none'])test(`
  if(mode==='none'){assert.equal(r.dimensionDisplay,undefined);assert.match(prompt,/Do NOT add numeric dimensions/);}
  else {assert.equal(r.dimensionDisplay.layout,mode);assert.match(prompt,/MEASUREMENT SPAN PRIORITY/);assert.match(prompt,/BOTH physical endpoints/);assert.match(prompt,mode==='main'?/DIRECT layout/:/INSET layout/);}
 });
-test('opening a legacy manual draft preserves confirmed positions and result bytes',async()=>{
+test('new creation draft migrates legacy manual annotation without mutating stored positions or result bytes',async()=>{
  const {automaticDimensionDraft}=await import('../src/consumer-campaign.ts');
+ const {photoGenerationDraft}=await import('../src/generation.ts');
  const p=project();p.dimensionAnnotation.manual={confirmed:true,clearBase:true,marker:'retained'};p.generated={asset:{data:'unchanged original'},marker:'existing result'};
- const before=JSON.stringify(p);assert.equal(automaticDimensionDraft(p),p);assert.equal(JSON.stringify(p),before);
- const submitted=prepareCampaign(p);assert.deepEqual(submitted.generated,p.generated);assert.equal(JSON.stringify(p),before);
+ const before=JSON.stringify(p);
+ // PR #161 restored one-pass AI for creation. This is the actual creation
+ // screen's draft pipeline, not a rewrite of the saved project's evidence.
+ const draft=automaticDimensionDraft(photoGenerationDraft(p));
+ assert.notEqual(draft,p);assert.equal(draft.dimensionAnnotation.method,'ai');
+ assert.equal(draft.dimensionAnnotation.mode,p.dimensionAnnotation.mode);
+ assert.deepEqual(draft.dimensions,p.dimensions);
+ assert.deepEqual(draft.generated,p.generated);
+ assert.equal(p.dimensionAnnotation.manual.marker,'retained');
+ assert.equal(JSON.stringify(p),before);
+ const submitted=prepareCampaign(draft);assert.deepEqual(submitted.generated,p.generated);
+ assert.equal(JSON.stringify(p),before);
 });
