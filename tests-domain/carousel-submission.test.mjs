@@ -15,10 +15,12 @@ for(const name of ['generation','generation-input','generation-match','ai-dimens
 }
 source=source
   .replace("import {preflightProportions} from './proportion-browser';","const preflightProportions=async()=>null;")
-  .replace("import {apiRequest,ApiRequestFailure} from './generation-client';","class ApiRequestFailure extends Error { constructor(code,status){super(code);this.code=code;this.status=status;} }; const apiRequest=async(path,body)=>{globalThis.carouselSubmission.requests.push({path,body});return {id:body.batch.id};};")
+  .replace("import {apiRequest,ApiRequestFailure,type ApiStatus} from './generation-client';","class ApiRequestFailure extends Error { constructor(code,status){super(code);this.code=code;this.status=status;} }; const apiRequest=async(path,body)=>{globalThis.carouselSubmission.requests.push({path,body});return {id:body.batch.id};};")
   .replace("import {storageNamespace} from './beta-session';","const storageNamespace=()=>globalThis.carouselSubmission.owner;")
   .replace("import {betaSession} from './beta-session';","const betaSession=()=>({token:globalThis.carouselSubmission.owner});")
   .replace("import {saveProject} from './storage';","const saveProject=async(project,owner)=>{globalThis.carouselSubmission.saved.push({project,owner});};");
+// Catch fixture drift before executing the data URL or making any network request.
+assert.doesNotMatch(source,/from ['"]\.\//);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {submitAdBatch}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const plan=count=>({continuity:'Same cafe, white cup, soft morning light.',cards:Array.from({length:count},(_,i)=>({scene:`Moment ${i+1}: the same white cup in the cafe.`,caption:`Coffee moment ${i+1}`}))});
