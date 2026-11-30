@@ -6,7 +6,7 @@ export const feedMotionLayouts=['feed-center-light','feed-center-dark','feed-sid
 export type FeedMotionLayout=typeof feedMotionLayouts[number];
 export const feedMotionSeconds=10;
 export const feedMotionBriefLimit=2000;
-export type FeedMotionPlan={version:1;requestId:string;layout:FeedMotionLayout;kind:'product'|'service';shots:VideoShots;subtitle:string;references:string[]};
+export type FeedMotionPlan={version:1;requestId:string;layout:FeedMotionLayout;kind:'product'|'service';shots:VideoShots;subtitle:string;references:string[];planningMode?:'ai'|'local'};
 const layoutMap={CL:'feed-center-light',CD:'feed-center-dark',SL:'feed-side-light',SD:'feed-side-dark'} as const;
 const marker=/\[PAGE:(CL|CD|SL|SD):(P|S)\]/g;
 const normalize=(s:string)=>s.replace(/\s+/g,' ').trim();
@@ -23,12 +23,12 @@ export function parseFeedMotionPlan(idea:VideoPlanIdea,details:string,references
  const [,layout,kind]=found[0];
  const shots=idea.shots.map(s=>s.replace(marker,'').trim()) as VideoShots;
  if(shots.some(s=>!s||s.length>900))throw Error('FEED_PLAN_INVALID');
- const plan={version:1 as const,requestId,layout:layoutMap[layout as keyof typeof layoutMap],kind:kind==='S'?'service' as const:'product' as const,shots,subtitle:feedMotionSubtitle(details,idea.audio?.narration),references};
+ const plan={version:1 as const,requestId,layout:layoutMap[layout as keyof typeof layoutMap],kind:kind==='S'?'service' as const:'product' as const,shots,subtitle:feedMotionSubtitle(details,idea.audio?.narration),references,planningMode:'ai' as const};
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');return plan;
 }
 export function validFeedMotionPlan(plan:unknown):plan is FeedMotionPlan{
  const p=plan as FeedMotionPlan|undefined;
- return !!p&&p.version===1&&typeof p.requestId==='string'&&/^[a-f0-9-]{36}$/.test(p.requestId)&&feedMotionLayouts.includes(p.layout)&&['product','service'].includes(p.kind)&&Array.isArray(p.shots)&&p.shots.length===3&&p.shots.every(s=>typeof s==='string'&&s.trim()&&s.length<=900)&&typeof p.subtitle==='string'&&p.subtitle.length<=100&&Array.isArray(p.references)&&p.references.length>=1&&p.references.length<=8&&p.references.every(s=>typeof s==='string'&&s.length<=1_200_000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s));
+ return !!p&&p.version===1&&(p.planningMode===undefined||p.planningMode==='ai'||p.planningMode==='local')&&typeof p.requestId==='string'&&/^[a-f0-9-]{36}$/.test(p.requestId)&&feedMotionLayouts.includes(p.layout)&&['product','service'].includes(p.kind)&&Array.isArray(p.shots)&&p.shots.length===3&&p.shots.every(s=>typeof s==='string'&&s.trim()&&s.length<=900)&&typeof p.subtitle==='string'&&p.subtitle.length<=100&&Array.isArray(p.references)&&p.references.length>=1&&p.references.length<=8&&p.references.every(s=>typeof s==='string'&&s.length<=1_200_000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s));
 }
 export function feedMotionRatio(layout:FeedMotionLayout){return layout.startsWith('feed-side-')?'9:16' as const:'4:3' as const;}
 export function feedMotionSources(original:ShortformSource[],generated?:ShortformSource){
