@@ -16,7 +16,8 @@ playwright-report
 docs
 artifacts
 native
-tests
+tests/*
+!tests/creation-home.spec.ts
 tests-domain/*
 !tests-domain/dimension-landmarks.test.mjs
 !tests-domain/dimension-axis-binding.test.mjs
