@@ -87,6 +87,10 @@ export async function generateFeedMotion(d:FeedDraft,plan:FeedMotionPlan,credits
  identity(owner,signal);
  return new File([blob],'aiadcast-motion-'+plan.requestId.slice(0,8)+'.mp4',{type:'video/mp4'});
 }
+export async function checkFeedOverlay(d:FeedDraft,signal:AbortSignal){
+ if(!validFeedMotionPlan(d.plan))throw Error('FEED_PLAN_INVALID');
+ return createFeedMotionOverlay({layout:d.plan.layout,title:d.title.trim(),subtitle:d.plan.subtitle,logo:d.logo,signal});
+}
 export async function composeFeed(d:FeedDraft,owner:string,signal:AbortSignal){
  identity(owner,signal);
  if(!validFeedMotionPlan(d.plan))throw Error('FEED_PLAN_INVALID');
@@ -94,7 +98,7 @@ export async function composeFeed(d:FeedDraft,owner:string,signal:AbortSignal){
  if(d.sources.some(s=>s.kind==='image')&&!generated)throw Error('FEED_MOTION_REQUIRED');
  const sources=feedMotionSources(d.sources,generated);
  if(!sources.length||sources.length>8||sources.some(s=>s.duration<1)||sources.reduce((n,s)=>n+s.file.size,0)>shortformLimits.totalBytes)throw Error('SHORTFORM_TOO_LARGE');
- const overlay=await createFeedMotionOverlay({layout:d.plan.layout,title:d.title.trim(),subtitle:d.plan.subtitle,logo:d.logo,signal});
+ const overlay=await checkFeedOverlay(d,signal);
  const draft:ShortformDraft={...createShortformDraft('4:5'),title:d.title.trim(),highlights:d.plan.subtitle,layout:d.plan.layout,motion:'still',sound:true,sources,cta:[]};
  const file=await renderShortform(draft,signal,undefined,overlay);
  identity(owner,signal);return file;
