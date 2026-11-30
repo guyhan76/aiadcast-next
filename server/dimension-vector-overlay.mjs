@@ -87,8 +87,8 @@ export async function composeVectorRepair({source,cleaned,eraseMask,landmarks,pl
  const merged=Buffer.from(a),union=Buffer.alloc(a.length,255);
  let selected=0,erased=0,painted=0;
  for(let i=0;i<a.length;i+=4){
+  const erase=m[i+3]===0,alpha=v[i+3];if(!erase&&!alpha)continue;
   const p=[(i/4%width+.5)/width,(Math.floor(i/4/width)+.5)/height],protectedPixel=pointInOutline(p,landmarks.outline)||landmarks.protectedText.some(([x,y,w,h])=>p[0]>=x&&p[0]<=x+w&&p[1]>=y&&p[1]<=y+h);
-  const erase=m[i+3]===0,alpha=v[i+3];
   if((erase||alpha)&&protectedPixel)continue;
   if(erase){b.copy(merged,i,i,i+4);erased++;}
   if(alpha){const k=alpha/255;for(let c=0;c<3;c++)merged[i+c]=Math.round(v[i+c]*k+merged[i+c]*(1-k));merged[i+3]=Math.max(merged[i+3],alpha);painted++;}
