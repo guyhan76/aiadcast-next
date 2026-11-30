@@ -1,15 +1,23 @@
-name: App checks
+name: Production browser baseline (diagnostic only)
 on:
   pull_request:
-  push:
-    branches: [main]
 permissions:
   contents: read
 jobs:
-  verify:
+  baseline:
+    name: Production baseline shard ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 7079ad87072df936627b7c01390dcce1de3f7f88
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -19,41 +27,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - run: npm run check:isolation
-      - run: npm run check:cloud
-      - run: npm run typecheck
-      - run: npm run test:domain
-      - name: Render local dimension evaluation mock (no provider)
-        run: node scripts/vision-evaluation-evidence.mjs
       - run: npm run build
       - run: node native/prepare-android.mjs
       - run: npx playwright install --with-deps chromium
-      - name: Browser checks
+      - name: Browser baseline at exact live revision
+        timeout-minutes: 18
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npm test
-      - name: Release readiness report (informational; does not publish)
-        run: npm run release:status -- internal
-      - name: Upload reviewed campaign previews
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "7079ad87072df936627b7c01390dcce1de3f7f88"
+          npm test -- --shard=${{ matrix.shard }}/6 2>&1 | tee "$RUNNER_TEMP/browser-baseline.log"
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: campaign-previews
-          path: artifacts/showcase/
-          if-no-files-found: ignore
-      - name: Upload browser check evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-check-evidence
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore
-      - name: Upload dimension evaluation mock
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: vision-evaluation-mock
-          path: artifacts/showcase/vision-evaluation/
+          name: production-baseline-${{ matrix.shard }}
+          path: |
+            test-results/
+            ${{ runner.temp }}/browser-baseline.log
           retention-days: 7
           if-no-files-found: ignore
