@@ -23,11 +23,11 @@ function Finished({file}:{file:File}){
 }
 export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:()=>void}){
  const {language,t}=useUiLanguage(),[owner]=useState(storageNamespace),scope=owner+'::feed-motion';
- const [draft,setDraft]=useState<FeedDraft>(),latest=useRef<FeedDraft>();
+ const [draft,setDraft]=useState<FeedDraft>(),latest=useRef<FeedDraft|undefined>(undefined);
  const [access,setAccess]=useState<FeedAccess>(),[capability,setCapability]=useState<boolean>(),[busy,setBusy]=useState(false),[saved,setSaved]=useState(true);
  const [stage,setStage]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
  const [confirm,setConfirm]=useState<{credits:number;snapshot:FeedDraft}>();
- const alive=useRef(true),task=useRef<AbortController|null>(null),sequence=useRef<Promise<void>>(Promise.resolve()),version=useRef(0),handled=useRef<File>();
+ const alive=useRef(true),task=useRef<AbortController|null>(null),sequence=useRef<Promise<void>>(Promise.resolve()),version=useRef(0),handled=useRef<File|undefined>(undefined);
  const logoInput=useRef<HTMLInputElement>(null),mediaInput=useRef<HTMLInputElement>(null),dialog=useRef<HTMLDialogElement>(null);
  const current=(signal?:AbortSignal)=>{signal?.throwIfAborted();if(!alive.current||storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
  function message(cause:unknown){
@@ -169,7 +169,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    </section>
   </fieldset>
   {error&&<p className="fm-error" role="alert">{error}</p>}
-  {busy?<div className="fm-progress" role="status">{stage}<button type="button" onClick={()=>task.current?.abort()}>{t('취소','Cancel')}</button></div>:!draft.finished&&<button className="fm-primary" type="button" disabled={!saved||capability===false} onClick={()=>void prepare()}><Sparkles size={19}/>{draft.plan?t('제작 이어서 진행','Continue creation'):t('AI 광고 만들기','Create AI ad')}{quote!==undefined?' · '+quote+t('크레딧',' credits'):''}</button>}
+  {busy?<div className="fm-progress" role="status">{stage}<button type="button" onClick={()=>task.current?.abort()}>{t('취소','Cancel')}</button></div>:!draft.finished&&<button className="fm-primary" type="button" disabled={!saved||capability===undefined} onClick={()=>void prepare()}><Sparkles size={19}/>{draft.plan?t('제작 이어서 진행','Continue creation'):t('AI 광고 만들기','Create AI ad')}{quote!==undefined?' · '+quote+t('크레딧',' credits'):''}</button>}
   {draft.finished&&<section className="fm-result"><h2>{t('완성된 광고 영상','Finished ad video')}</h2><Finished file={draft.finished}/><div className="fm-output-actions"><button className="fm-primary" type="button" disabled={busy} onClick={()=>void deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" disabled={busy} onClick={()=>void deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div></section>}
   {notice&&<p role="status" className="fm-hint">{notice}</p>}
   <p className="fm-hint" role="status">{saved?t('입력한 구성과 자료는 이 기기에 자동 보관됩니다.','Your composition and source files are kept on this device.'):t('이 기기에 구성을 보관하는 중…','Keeping this composition on your device…')}</p>
