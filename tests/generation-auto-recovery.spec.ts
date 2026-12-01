@@ -1,3 +1,4 @@
+import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {createHash} from 'node:crypto';
@@ -162,9 +163,41 @@ test('switching projects leaves the earlier request intact and displays only the
  const saved=await page.evaluate(({owner,first,second})=>[first,second].map(id=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!).requestId),{owner:s.owner,first:s.p.id,second:second.id});expect(saved).toEqual([s.pending.requestId,pending.requestId]);
 });
 
-test('fresh form submission sends one request without another result-page click',async({page})=>{
- const s=await setup(page);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await expect.poll(()=>s.state.historyReads).toBeGreaterThanOrEqual(1);expect(s.state.posted).toHaveLength(0);
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).evaluate((button:HTMLButtonElement)=>{button.click();button.click();});await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);
+function batchStatus(available=30){
+ return {generation:{enabled:true,batchVersion:1,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available,reserved:0}},budget:{limitMicros:5000000}};
+}
+test('one explicit confirmation submits a fresh batch once and restores the same result',async({page})=>{
+ const s=await setup(page);
+ s.state.historyJobs=[];
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ await page.route('**/api/status',r=>r.fulfill({json:batchStatus()}));
+ let batchId='',posts=0;
+ let ready=s.state.job;
+ await page.route('**/api/generations',r=>{
+  if(r.request().method()!=='POST')return r.fallback();
+  const body=r.request().postDataJSON();
+  posts++;
+  batchId=body.batch.id;
+  expect(body.requestId).toBe(batchId);
+  expect(body.batch.quote.creditsUsed).toBe(5);
+  ready={...s.state.job,projectId:batchId+'-1',requestId:batchId,compositionKey:body.request.output.compositionKey,requestFingerprint:createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex')};
+  return r.fulfill({status:202,json:{id:batchId}});
+ });
+ await page.route('**/api/ad-batches/*',r=>{
+  expect(new URL(r.request().url()).pathname).toBe('/api/ad-batches/'+batchId);
+  return r.fulfill({json:{id:batchId,jobs:[{...ready,artifact:null}]}});
+ });
+ await page.route('**/api/generations/existing-job',r=>r.fulfill({json:{job:ready}}));
+ await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
+ const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
+ await expect(consent.locator('dd')).toHaveText(['30','5','25']);
+ expect(posts).toBe(0);
+ await consent.getByRole('button',{name:'확인',exact:true}).evaluate((button:HTMLButtonElement)=>{button.click();button.click();});
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ await page.reload();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ expect(posts).toBe(1);
 });
 test('leaving while explicit form intent waits for lookup cancels it across back navigation',async({page})=>{
  const s=await setup(page);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBe(1);
@@ -372,12 +405,23 @@ test('automatic readiness retry stops after two retries and later status-only ch
  await expect(page.getByRole('button',{name:'상태만 다시 확인',exact:true})).toBeVisible();await page.clock.fastForward(60000);expect(s.state.statusReads).toBe(before+3);expect(s.state.posted).toHaveLength(0);
  s.state.statusFailure=0;await page.getByRole('button',{name:'상태만 다시 확인',exact:true}).click();await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);
 });
-for(const gate of ['budget','auth','credits'] as const)test(`automatic readiness cannot bypass ${gate} gate`,async({page})=>{
- const s=await setup(page,'ko',true);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- if(gate==='budget')s.state.generationEnabled=false;if(gate==='auth')s.state.statusFailure=401;if(gate==='credits')s.state.creditV2=true;
+for(const gate of ['budget','auth','credits'] as const)test(`current form cannot bypass ${gate} gate`,async({page})=>{
+ const s=await setup(page);s.state.historyJobs=[];
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ await page.route('**/api/status',r=>{
+  if(gate==='auth')return r.fulfill({status:401,json:{error:{code:'AUTH_REQUIRED'}}});
+  const status=batchStatus(gate==='credits'?4:30);
+  return r.fulfill({json:gate==='budget'?{...status,generation:{...status.generation,enabled:false,reason:'BUDGET_NOT_AVAILABLE'}}:status});
+ });
  await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
- if(gate==='budget')await expect(page.getByText('생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.',{exact:true})).toBeVisible();
+ if(gate==='budget')await expect(page.getByRole('alert')).toContainText('생성 예산이 부족합니다');
  if(gate==='auth')await expect(page).toHaveURL(/#login$/);
- if(gate==='credits'){await expect(page.getByRole('checkbox',{name:'이번 생성 10크레딧 차감을 확인했습니다.',exact:true})).not.toBeChecked();await expect(page.locator('.generate-button')).toBeDisabled();}
- await page.waitForTimeout(200);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
+ if(gate==='credits'){
+  const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});
+  await expect(dialog.getByRole('button',{name:'확인',exact:true})).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'크레딧 구매하기'})).toBeVisible();
+ }
+ expect(s.state.posted).toHaveLength(0);
+ expect(s.state.writes).toBe(0);
 });
