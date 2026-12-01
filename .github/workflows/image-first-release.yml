@@ -13,6 +13,7 @@ on:
       - 'src/AccountPages.tsx'
       - 'src/account-pages.css'
       - 'tests/image-first-release.spec.ts'
+      - 'tests/manual-dimensions.spec.ts'
       - 'src/HomeShowcase.tsx'
       - 'tests/lookbook-rotation.spec.ts'
       - '.github/workflows/image-first-release.yml'
@@ -57,6 +58,10 @@ jobs:
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
           npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts tests/lookbook-rotation.spec.ts --project=desktop --project=mobile
+      - name: Verify manual dimension review and exports
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/manual-dimensions.spec.ts --project=desktop --project=mobile --output=test-results/manual-dimensions
       - uses: actions/upload-artifact@v4
         if: always()
         with:

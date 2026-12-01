@@ -11,7 +11,7 @@ async function downloadJSON(page:Page,name='프로젝트 백업'){if(name==='광
  const event=page.waitForEvent('download');await page.getByRole('button',{name,exact:true}).click();return JSON.parse(await readFile((await (await event).path())!,'utf8'));
 }
 async function request(page:Page,text:string){const panel=director(page);await panel.getByLabel('원하는 광고 또는 수정 요청').fill(text);await panel.getByRole('button',{name:'요청 남기기',exact:true}).click();}
-test.beforeEach(async({page})=>{await page.goto('/#editor');await page.locator('.editor-details > summary').click();await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles(photo);await expect(page.locator('.editor-container .reference-item')).toHaveCount(1);await page.locator('#creative-tools > summary').click();});
+test.beforeEach(async({page})=>{await page.goto('/?lang=ko#editor');await page.locator('.editor-details > summary').click();await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles(photo);await expect(page.locator('.editor-container .reference-item')).toHaveCount(1);await page.locator('#creative-tools > summary').click();});
 test('a conversation proposal applies only after review, preserves photo and supports undo',async({page})=>{
  const original=await downloadJSON(page);await director(page).scrollIntoViewIfNeeded();await page.locator('#publishing-tools>summary').click();await expect(page).toHaveURL(/#editor$/);
  await request(page,'배경을 검정색으로 바꿔줘');const panel=director(page);await expect(panel.getByText('빠른 편집 제안 · AI 미사용',{exact:true})).toBeVisible();
