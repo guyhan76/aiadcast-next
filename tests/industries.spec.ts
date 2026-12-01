@@ -32,7 +32,7 @@ test('service industries can submit a brief without attaching a photo', async ({
   await page.goto('/#create');
   const wizard = page.locator('.create-page');
   await selectCreationIndustry(wizard,category);
-  await expect(wizard.getByText('공간이나 서비스 사진을 추가하세요. (선택)', {exact:true})).toBeVisible();
+  await expect(wizard.getByRole('heading', {name:/사진 첨부.*선택/})).toBeVisible();
   await expect(wizard.getByLabel('규격 형식')).toHaveCount(0);
   await wizard.getByLabel('서비스명', {exact:true}).fill(category+' 안내');
   await wizard.getByRole('textbox', {name:'상세설명', exact:true}).fill(category+' 서비스 안내');
@@ -61,7 +61,7 @@ test('legacy fortune JSON and device projects keep their source and copy with mi
  const migrated=await backup(page);expect(migrated.productProfile).toEqual({...legacy.productProfile,category:'sinjeom'});expect(migrated.copy).toEqual(legacy.copy);expect(migrated.product).toEqual(legacy.product);expect(migrated.dimensions).toEqual(legacy.dimensions);
  const picker=page.locator('.editor-container:visible').getByRole('group',{name:'업종 선택',exact:true});
  await picker.getByRole('button',{name:/업종 변경/}).click();await expect(picker.getByRole('button',{name:'서비스',exact:true})).toHaveAttribute('aria-pressed','true');
- await picker.getByRole('button',{name:'실물·규격 상품',exact:true}).click();await picker.getByRole('button',{name:'포장재 업종 그룹',exact:true}).click();
+ await picker.getByRole('button',{name:'상품',exact:true}).click();await picker.getByRole('button',{name:'포장재 업종 그룹',exact:true}).click();
  const browsing=await backup(page);expect(browsing.productProfile).toEqual(migrated.productProfile);expect(browsing.copy).toEqual(migrated.copy);expect(browsing.product).toEqual(migrated.product);expect(browsing.dimensions).toEqual(migrated.dimensions);
  await selectIndustry(page,'corporate');
  const options=page.locator('.editor-container:visible .creative-options-compact');await options.locator(':scope > summary').click();

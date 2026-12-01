@@ -21,7 +21,7 @@ export async function selectIndustry(page:Page,category:string,container?:Locato
  const toggle=picker.getByRole('button',{name:/업종 변경/});
  if(await toggle.count()&&await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
  const kind=industryKindFor(category as ProductCategory);
- const branch=picker.getByRole('button',{name:kind==='product'?'실물·규격 상품':'서비스',exact:true});
+ const branch=picker.getByRole('button',{name:kind==='product'?'상품':'서비스',exact:true});
  if(await branch.getAttribute('aria-pressed')!=='true')await branch.click();
  await picker.getByRole('searchbox',{name:'업종 찾기',exact:true}).fill(label);
  await picker.getByRole('button',{name:label,exact:true}).click();
