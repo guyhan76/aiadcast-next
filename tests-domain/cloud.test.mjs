@@ -1388,3 +1388,45 @@ test('refund history keeps each submitted account and the verified transfer rece
  assert.equal((await read(admin,caseId,one)).status,404);await s.app.store.membership.sweep();
  assert.equal(await db.prepare('SELECT 1 FROM complaint_events WHERE request_id=?').get(one),undefined);
 });
+
+test('admin portrait precision price edit admits a zero-credit request and safely recovers the same job',async t=>{
+ const prompt='가격을 159,000원으로 변경해주세요.';
+ const portrait=await sharp({create:{width:864,height:1536,channels:4,background:'#f3d199'}}).png().toBuffer(),sourceHash=hashBytes(portrait);
+ const calls=[];
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture',enableEdits:true,fetchImpl:async(url,options)=>{
+  if(url.endsWith('/images/edits')){
+   calls.push('image');assert.ok(options.body.get('prompt').includes(prompt));
+   assert.equal(options.body.has('mask'),false);
+   const size=options.body.get('size');const [width,height]=size.split('x').map(Number);
+   const edited=await sharp({create:{width,height,channels:4,background:'#f3e199'}}).png().toBuffer();
+   return Response.json({data:[{b64_json:edited.toString('base64')}],usage:{input_tokens:2,input_tokens_details:{text_tokens:1,image_tokens:1},output_tokens:1}});
+  }
+  const stage=JSON.parse(options.body).response_format.json_schema.name;calls.push(stage);
+  assert.equal(stage,'review_full_scene');
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({camera:{requested:'keep',observed:'front',matches:true},requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy:[{source:'149,000원',replacement:'159,000원',observed:'159,000원'}],protectedObjects:[]})}}],usage:{prompt_tokens:100,completion_tokens:60}});
+ }});
+ const s=await setup(t,{adapter}),admin=await s.member('Portrait precision administrator',1_000_000,0);
+ await s.app.store.setRole(admin.user.id,'admin');
+ const login=await s.call('/api/auth/login',{body:{invite:(await s.app.store.issueInvite(admin.user.id)).invite}});
+ const token=login.data.token;assert.equal(login.status,200);
+ const status=await s.call('/api/status',{token});assert.equal(status.status,200);
+ assert.equal(status.data.generation.selectiveEdit,true);assert.equal(status.data.generation.enabled,true);
+ const quote=status.data.generation.creditQuote;assert.equal(quote.amount,0);
+ const requestId=randomUUID(),projectId=randomUUID(),sourceId='upload-'+sourceHash;
+ const lookup='/api/selective-edits/requests/'+requestId+'?sourceJobId='+sourceId;
+ assert.deepEqual((await s.call(lookup,{token})).data,{state:'not-recorded',jobId:null});
+ const body={original:{width:864,height:1536,sha256:sourceHash,dataUrl:'data:image/png;base64,'+portrait.toString('base64')},sourceHash,sourceJobId:sourceId,prompt,mask:{mode:'scene'},requestId,projectId,creditQuote:quote};
+ const admitted=await s.call('/api/selective-edits/upload',{token,body});
+ assert.equal(admitted.status,202,JSON.stringify(admitted.data));assert.equal(admitted.data.job.projectId,projectId);
+ const id=admitted.data.job.id;
+ assert.deepEqual((await s.call(lookup,{token})).data,{state:'found',jobId:id,projectId});
+ await s.app.store.membership.jobs.get(admin.user.id).waitForIdle();
+ const response=await s.call('/api/generations/'+id,{token});assert.equal(response.status,200);
+ const job=response.data.job;assert.equal(job.state,'ready',JSON.stringify({state:job.state,errorCode:job.errorCode}));
+ assert.equal(job.artifact.width,864);assert.equal(job.artifact.height,1536);
+ assert.equal(job.preservation.changedOutsidePixels,0);assert.ok(job.preservation.changedSelectedPixels>0);
+ const replay=await s.call('/api/selective-edits/upload',{token,body});assert.equal(replay.status,202,JSON.stringify(replay.data));assert.equal(replay.data.job.id,id);
+ const conflict=await s.call('/api/selective-edits/upload',{token,body:{...body,prompt:'가격을 179,000원으로 변경해주세요.'}});
+ assert.equal(conflict.status,409);assert.equal(conflict.data.error.code,'IDEMPOTENCY_CONFLICT');
+ assert.equal(calls.filter(x=>x==='image').length,1);assert.equal((await s.call('/api/status',{token})).data.generation.creditQuote.amount,0);
+});

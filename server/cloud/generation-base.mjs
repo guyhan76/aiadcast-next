@@ -9,6 +9,7 @@ import { carouselBatchReview } from '../carousel-review.mjs';
 import { verifiedPreservation } from '../../src/selective-preservation.ts';
 import { batchPrice, validBatch } from '../../src/batch-price.ts';
 import { prepareSelectiveEdit, finalizeSelectiveEdit } from '../selective-image-edit.mjs';
+import { parseVectorRepairPrompt } from '../../src/dimension-vector-request.mjs';
 import { submissionStage } from '../submission-observation.mjs';
 import { readinessMeasure } from '../readiness-observation.mjs';
 import { generationMatchKey } from '../../src/generation-match.ts';
