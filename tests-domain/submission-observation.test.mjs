@@ -62,3 +62,16 @@ test('real disconnected socket retains correlation through delayed acceptance wi
  await started;client.destroy();await gone;release();await done;
  assert.equal(calls,1);assert.deepEqual(logs.map(x=>x.outcome),['entered','disconnected','handler_completed_after_disconnect']);assert.equal(new Set(logs.map(x=>x.correlationId)).size,1);assert.equal(logs.at(-1).stage,'response');assert.equal(logs.at(-1).handlerStatus,202);
 });
+
+test('precision upload and existing-source requests record safe admission failures without content',()=>{
+ const logs=[],observe=createSubmissionObserver({write:s=>logs.push(JSON.parse(s))});
+ for(const url of ['/api/selective-edits/upload?private=SECRET_FIXTURE','/api/selective-edits']){
+  const req={method:'POST',url,get body(){throw Error('do not read');},get headers(){throw Error('do not read');}};
+  const res=response();
+  observe(req,res,()=>{submissionStage('input_validation');submissionError('INVALID_EDIT_SOURCE');finish(res,400);});
+ }
+ assert.equal(logs.length,4);
+ assert.ok(logs.every(l=>l.event==='precision_edit_submission'));
+ assert.ok(logs.filter(l=>l.outcome==='error').every(l=>l.errorCode==='INVALID_EDIT_SOURCE'&&l.httpStatus===400));
+ assert.doesNotMatch(JSON.stringify(logs),/SECRET_FIXTURE|private|headers|body"/);
+});
