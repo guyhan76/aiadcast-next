@@ -1,0 +1,44 @@
+name: Precision edit admission regression
+on:
+  pull_request:
+    paths:
+      - 'src/SelectiveImageEditor.tsx'
+      - 'server/submission-observation.mjs'
+      - 'tests-domain/cloud.test.mjs'
+      - 'tests-domain/submission-observation.test.mjs'
+      - 'tests/precision-request-recovery.spec.ts'
+      - '.github/workflows/precision-admission.yml'
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Actual local HTTP and PostgreSQL admission with a mock provider
+        run: node --experimental-strip-types --test --test-name-pattern="admin portrait precision price edit|cloud upload reviews the composited pose" tests-domain/cloud.test.mjs
+      - name: Privacy-safe admission telemetry
+        run: node --test tests-domain/submission-observation.test.mjs
+      - name: Preserve existing dimension logic
+        run: node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: PC and mobile precision recovery
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/precision-request-recovery.spec.ts --project=desktop --project=mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: precision-admission-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
