@@ -62,3 +62,15 @@ test('real disconnected socket retains correlation through delayed acceptance wi
  await started;client.destroy();await gone;release();await done;
  assert.equal(calls,1);assert.deepEqual(logs.map(x=>x.outcome),['entered','disconnected','handler_completed_after_disconnect']);assert.equal(new Set(logs.map(x=>x.correlationId)).size,1);assert.equal(logs.at(-1).stage,'response');assert.equal(logs.at(-1).handlerStatus,202);
 });
+
+test('precision edit POST routes report only safe admission status and never inspect the image or instructions',()=>{
+ const logs=[],observe=createSubmissionObserver({write:s=>logs.push(JSON.parse(s))});
+ for(const path of ['/api/selective-edits','/api/selective-edits/upload']){
+  const req={method:'POST',url:path+'?private=SECRET',get body(){throw Error('must not read image');},get headers(){throw Error('must not read auth');}};
+  const res=response();observe(req,res,()=>{submissionStage('input_validation');submissionError('INVALID_EDIT_SOURCE');finish(res,400);});
+ }
+ assert.equal(logs.length,4);
+ assert.ok(logs.every(x=>x.event==='precision_edit_submission'));
+ assert.equal(logs[1].errorCode,'INVALID_EDIT_SOURCE');assert.equal(logs[1].httpStatus,400);
+ assert.equal(logs[3].errorCode,'INVALID_EDIT_SOURCE');assert.doesNotMatch(JSON.stringify(logs),/SECRET|must not read/);
+});
