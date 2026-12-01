@@ -1,0 +1,44 @@
+name: Independent one-page motion V2
+on:
+  pull_request:
+    paths:
+      - 'src/FeedMotionV2Page.tsx'
+      - 'src/feed-motion-v2*'
+      - 'src/StudioApp.tsx'
+      - 'tests-motion-v2/**'
+      - 'playwright.motion-v2.config.ts'
+      - '.github/workflows/motion-v2.yml'
+permissions:
+  contents: read
+jobs:
+  motion-v2:
+    if: github.head_ref == 'feat/independent-feed-motion-v2-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_AIADCAST_FEED_MOTION_V2: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/check-dimension-precision-lock.mjs
+      - run: npm run check:cloud
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Real MP4 rendering with mocked Gemini generation and recovery
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test --config=playwright.motion-v2.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-v2-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
