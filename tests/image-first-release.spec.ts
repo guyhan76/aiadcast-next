@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {mockSession,protectedScreen} from './helpers/authenticated-session';
+import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {generationMatchKey} from '../src/generation-match';
@@ -32,7 +33,13 @@ test('image launch uses the unchanged batch endpoint, exact quote and verified i
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const png=await sharp({create:{width:864,height:1536,channels:4,background:'#527b80'}}).png().toBuffer();
  const hash=createHash('sha256').update(png).digest('hex');
- let posts=0,id='',job:any;
+ let posts=0,accepts=0,id='',job:any;
+ await page.route('**/api/generations/image-launch-job/accept',r=>{
+  expect(r.request().method()).toBe('POST');
+  expect(r.request().postDataJSON().artifactId).toBe(hash);
+  accepts++;job={...job,state:'accepted'};
+  return r.fulfill({json:{job}});
+ });
  await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,selectiveEdit:true,selectiveEditProofVersion:1,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:30,reserved:0}},budget:{limitMicros:8000000}}}));
  await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id,jobs:[{...job,artifact:null}]}}));
  await page.route('**/api/generations/image-launch-job',r=>r.fulfill({json:{job}}));
@@ -54,6 +61,31 @@ test('image launch uses the unchanged batch endpoint, exact quote and verified i
  await form.getByRole('button',{name:'1',exact:true}).click();
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});await expect(dialog.locator('dd')).toHaveText(['30','5','25']);expect(posts).toBe(0);
+ await dialog.getByRole('button',{name:'취소',exact:true}).click();
+ await expect(dialog).toBeHidden();
+ expect(posts).toBe(0);
+ await expect(form.getByLabel('서비스명',{exact:true})).toHaveValue('지역 택배');
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await expect(dialog.locator('dd')).toHaveText(['30','5','25']);
  await dialog.getByRole('button',{name:'확인',exact:true}).click();
- await expect(page.locator('.batch-grid img')).toHaveCount(1);expect(posts).toBe(1);
+ const preview=page.locator('.batch-grid img');
+ await expect(preview).toBeVisible();
+ await page.reload();
+ await expect(preview).toBeVisible();
+ const previewHash=await preview.evaluate(async (image:HTMLImageElement)=>{
+  const bytes=await (await fetch(image.src)).arrayBuffer();
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+ });
+ const downloaded=page.waitForEvent('download');
+ await page.getByRole('button',{name:'선택 저장 (1)',exact:true}).click();
+ const file=await downloaded;
+ expect(file.suggestedFilename()).toMatch(/\.png$/);
+ const bytes=await readFile((await file.path())!);
+ expect(createHash('sha256').update(bytes).digest('hex')).toBe(previewHash);
+ const metadata=await sharp(bytes).metadata();
+ expect(metadata.format).toBe('png');
+ expect(metadata.width!*16).toBe(metadata.height!*9);
+ expect(posts).toBe(1);
+ expect(accepts).toBe(1);
 });
