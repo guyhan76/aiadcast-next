@@ -14,8 +14,8 @@ async function setup(page:Page,{signed=false,enabled=true}={}){
   return r.fulfill({json:{generation:{enabled:false},wallet:{available:0,reserved:0},budget:{limitMicros:0}}});
  });return {starts:()=>starts,finishes:()=>finishes};
 }
-test('guest launch and deep links show only Google sign-in; missing setup fails closed; private recovery stays accessible',async({page},info)=>{
- await setup(page,{enabled:false});await page.goto('/#create');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.locator('.create-page')).toHaveCount(0);await expect(page.getByRole('textbox')).toHaveCount(0);await expect(page.getByRole('link')).toHaveCount(0);
+test('guest launch and deep links expose only sign-in and the public privacy policy; private recovery stays accessible',async({page},info)=>{
+ await setup(page,{enabled:false});await page.goto('/#create');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.locator('.create-page')).toHaveCount(0);await expect(page.getByRole('textbox')).toHaveCount(0);await expect(page.getByRole('link')).toHaveCount(1);await expect(page.getByRole('link',{name:'개인정보처리방침',exact:true})).toHaveAttribute('href','https://www.selluplabs.com/privacy/');
  await page.screenshot({path:info.outputPath('google-login-unconfigured.png')});await page.goto('/#account-recovery');await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeVisible();await page.getByRole('button',{name:'기존 비밀번호로 로그인'}).click();await expect(page.getByRole('button',{name:'관리자 로그인'})).toBeVisible();
 });
 test('Google button coalesces clicks, retains browser-bound proof and asks Google for account selection',async({page},info)=>{
@@ -26,11 +26,11 @@ async function seedCallback(page:Page,state='s'.repeat(43)){
  await page.addInitScript(({state})=>sessionStorage.setItem('aiadcast.google-flow',JSON.stringify({state,proof:'p'.repeat(43),expires:Date.now()+600000})),{state});
 }
 test('verified callback enters home; logout and a fresh Google sign-in return to the same account',async({page})=>{
- const state=await setup(page);await seedCallback(page);await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=mock-code');await expect(page.getByRole('link',{name:'광고 이미지 만들기',exact:true})).toBeVisible();expect(state.finishes()).toBe(1);await expect(page).toHaveURL(/#home$/);
+ const state=await setup(page);await seedCallback(page);await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=mock-code');await expect(page.getByRole('link',{name:'피드 광고 만들기',exact:true})).toBeVisible();expect(state.finishes()).toBe(1);await expect(page).toHaveURL(/#home$/);
  page.on('dialog',d=>d.accept());await openWorkspaceMenu(page);await page.getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeVisible();expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.beta-session'))).toBeNull();
  await page.reload();
  await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toHaveAccessibleDescription('최근 로그인');
- await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=fresh-code');await expect(page.getByRole('link',{name:'광고 이미지 만들기',exact:true})).toBeVisible();expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.beta-session')!).user.id)).toBe(account.user.id);
+ await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=fresh-code');await expect(page.getByRole('link',{name:'피드 광고 만들기',exact:true})).toBeVisible();expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.beta-session')!).user.id)).toBe(account.user.id);
 });
 test('valid existing session opens home; mismatched callback never calls token exchange',async({page})=>{
  const state=await setup(page,{signed:true});await page.goto('/');await expect(page.locator('.home-page')).toBeVisible();expect(state.starts()).toBe(0);

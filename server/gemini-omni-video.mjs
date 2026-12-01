@@ -1,4 +1,6 @@
 import {omniTurns,omniBudget,omniSceneTiming} from '../src/video-omni.ts';
+import {feedMotionSeconds,legacyFeedMotionSeconds} from '../src/video-duration.ts';
+import {validVideoShots} from '../src/video-prompt.ts';
 
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
 const model='gemini-omni-1.2-flash';
@@ -167,3 +169,60 @@ async function readVideo(key,id,download=false,expectedSeconds){
     return {state:'ready',actualMicros,...(download?{file}:{})};
 }
 
+
+// The dedicated one-page channel uses a single Gemini interaction, not the
+// administrator's comparison pilot or a billable video extension.
+const feedIdPrefix='omni-feed:';
+export async function geminiFeedConnection(){
+  const key=geminiOmni.key();
+  if(!key)return {state:'missing_credentials',model};
+  try{
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model,{
+      method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),headers:{'x-goog-api-key':key}
+    });
+    if(!response.ok){await response.body?.cancel();return {state:'unverified',model,httpStatus:response.status};}
+    const metadata=await response.json();
+    return {state:metadata.name==='models/'+model?'model_available':'unverified',model,httpStatus:200};
+  }catch{return {state:'unverified',model,httpStatus:null};}
+}
+
+export const geminiFeedVideo={
+  model,
+  // "veo/" is the pre-existing, persisted one-page-only dispatch namespace.
+  // The model and revision suffix identify the actual Gemini API provider.
+  revision:'veo/'+model+'/feed-motion-v2',
+  singleSubmit:true,
+  key:geminiOmni.key,
+  credits:prices=>prices[legacyFeedMotionSeconds],
+  accepts:body=>body.seconds===feedMotionSeconds&&['16:9','9:16'].includes(body.ratio)&&body.promptMode==='auto'&&
+    validVideoShots(body.shots)&&body.manualPrompt===undefined&&body.music===false&&body.voice===false&&
+    Array.isArray(body.references)&&body.references.length>=1&&body.references.length<=8,
+  upload:async()=>[],
+  async estimate(_key,input){
+    const connection=await geminiFeedConnection();
+    if(connection.state!=='model_available'){
+      const code={401:'VIDEO_PROVIDER_AUTH',403:'VIDEO_PROVIDER_PERMISSION',404:'VIDEO_PROVIDER_MODEL',429:'VIDEO_PROVIDER_LIMIT'}[connection.httpStatus]??'VIDEO_QUOTE_UNAVAILABLE';
+      throw Object.assign(Error('GEMINI_FEED_PREFLIGHT'),{videoPreflightCode:code});
+    }
+    // Reserve the established Omni allowance of $0.10 per second including input overhead.
+    return parseInt(input.response_format.duration,10)*100000;
+  },
+  input(plan){
+    if(plan.duration!==feedMotionSeconds||!['16:9','9:16'].includes(plan.ratio))throw Error('INVALID_VIDEO_DURATION');
+    const [direction,...references]=plan.content;
+    const images=references.slice(0,3).map(({image_url:{url}})=>{
+      const match=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(url);
+      if(!match)throw Error('INVALID_VIDEO_REFERENCE');
+      return {type:'image',mime_type:match[1],data:match[2]};
+    });
+    if(!images.length)throw Error('INVALID_VIDEO_REFERENCE');
+    const text=direction.text+'\nFilm only the moving scene for a single fixed-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
+    return {model,background:true,store:true,input:[...images,{type:'text',text}],
+      response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
+  },
+  async submit(key,input){return feedIdPrefix+await submitInteraction(key,input);},
+  async poll(key,id,download=false){
+    if(typeof id!=='string'||!id.startsWith(feedIdPrefix)||!/^[A-Za-z0-9._~=-]{1,1024}$/.test(id.slice(feedIdPrefix.length)))throw Error('GEMINI_INVALID_FEED_ID');
+    return readVideo(key,id.slice(feedIdPrefix.length),download,feedMotionSeconds);
+  }
+};

@@ -116,9 +116,10 @@ test('unavailable AI permits plan review but never offers a slideshow',async({pa
   await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
   const posts:string[]=[];
   page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))posts.push(r.url());});
-  await page.goto('/#home');
-  await page.getByRole('link',{name:'숏폼 영상 만들기',exact:true}).click();
+  await page.goto('/#shortform');
+  await expect(page.getByRole('heading',{name:'릴스·숏츠 광고 만들기',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'AI로 새 움직임 만들기',exact:true}).click();
+  await expect(page).toHaveURL(/#video$/);
   const editor=page.getByRole('region',{name:'광고 영상 편집'});
   await editor.getByLabel('사진·영상 파일').setInputFiles('src/assets/premium-beauty-generated.png');
   await editor.getByRole('button',{name:'영상 프롬프트 만들기'}).click();

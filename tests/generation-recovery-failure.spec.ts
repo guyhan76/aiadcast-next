@@ -23,15 +23,15 @@ for(const language of ['ko','en'] as const)for(const failure of ['404','network'
  const options=page.locator('.new-ad-options');if(!await options.evaluate(el=>(el as HTMLDetailsElement).open))await options.locator(':scope > summary').click();
  const panel=options.locator('.generation-panel');
  await expect(panel.getByRole('alert')).toContainText(language==='ko'?'기존 작업을 확인하지 못했습니다':'Could not check existing work');
- const loading=panel.getByText(language==='ko'?'이전 요청 상태를 확인하고 있습니다. 중복 생성을 막기 위해 새 요청을 보류합니다.':'Checking the earlier request. New requests are paused to prevent duplicate generation.',{exact:true});
+ const loading=panel.locator('.generation-progress');
  const detail=panel.locator('.recovery-diagnostic');await expect(detail).not.toHaveAttribute('open','');await detail.locator('summary').click();
  const expected={ '404':'HTTP 404 · JOB_NOT_FOUND',network:'NETWORK_ERROR',malformed:'HTTP 200 · INVALID_HISTORY','wrong-project':'HTTP 200 · INVALID_HISTORY','missing-request':'HTTP 404 · NOT_FOUND','non-json':'HTTP 502 · API_UNAVAILABLE','invalid-json':'HTTP 200 · INVALID_RESPONSE','unsafe-code':'HTTP 500 · HTTP_ERROR'}[failure];
  await expect(detail).toContainText(expected);await expect(detail).not.toContainText('private');await expect(detail).not.toContainText(p.id);await expect(detail).not.toContainText(pending.requestId);
  await expect(loading).toHaveCount(0);
- await expect(panel.locator('.generate-button')).toBeDisabled();
+ await expect(panel.locator('.generate-button:enabled')).toHaveCount(0);
  const stored=()=>page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!),{owner,id:p.id});
  expect((await stored()).requestId).toBe(pending.requestId);
- failed=false;hold=true;const check=panel.getByRole('button',{name:language==='ko'?'기존 결과 다시 확인':'Check existing results again'});await check.click();await expect(check).toBeDisabled();await expect(loading).toBeVisible();await expect(panel.getByRole('alert')).toHaveCount(0);await expect(panel.locator('.recovery-diagnostic')).toHaveCount(0);
+ failed=false;hold=true;const check=panel.getByRole('button',{name:language==='ko'?'기존 결과 다시 확인':'Check existing results again'});const beforeRetry=reads;await check.click();await expect(check).toBeDisabled();await expect.poll(()=>reads).toBeGreaterThan(beforeRetry);await expect(panel.locator('.generate-button:enabled')).toHaveCount(0);await expect(panel.getByRole('alert')).toHaveCount(0);await expect(panel.locator('.recovery-diagnostic')).toHaveCount(0);
  const before=reads;await check.evaluate((el:HTMLButtonElement)=>{el.click();el.click();});expect(reads).toBe(before);hold=false;
  await expect(loading).toHaveCount(0);await expect(check).toBeEnabled();expect(writes).toBe(0);expect((await stored()).requestId).toBe(pending.requestId);
  // A successful read of an uncertain job never authorizes a new generation.

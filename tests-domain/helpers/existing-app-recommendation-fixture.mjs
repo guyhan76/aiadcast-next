@@ -53,7 +53,17 @@ export async function setup(t,{adapter,accounts,fault={},recommendationPolicy,re
   const r=await fetch('http://127.0.0.1:'+app.server.address().port+path,{method:body===undefined?'GET':'POST',headers:{Origin:requestOrigin,...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json','X-Aiadcast-Client':'local-studio'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
   return {status:r.status,data:await r.json()};
  };
- return {get app(){return app;},bucket,call,calls:()=>calls,async restart(){await app.close();app=null;return start();},async member(label='Tester',budgetMicros=0,credits=0){const i=await app.store.provision({label,budgetMicros,credits});const r=await call('/api/auth/login',{body:{invite:i.invite}});assert.equal(r.status,200,JSON.stringify(r.data));return r.data;}};
+ return {get app(){return app;},bucket,call,calls:()=>calls,async restart(){await app.close();app=null;return start();},async member(label='Tester',budgetMicros=0,credits=0){const i=await app.store.provision({label,budgetMicros,credits});const r=await call('/api/auth/login',{body:{invite:i.invite}});assert.equal(r.status,200,JSON.stringify(r.data));
+  // The current beta cutover clears initial invitation balances. Historical
+  // ticket-based tests explicitly fund their isolated ledger AFTER cutover.
+  if(credits>0){
+   const status=await call('/api/status',{token:r.data.token});assert.equal(status.status,200,JSON.stringify(status.data));
+   assert.equal(status.data.wallet.available,0);
+   const service=app.store.membership.jobs.get(r.data.user.id);
+   await service.recordTestPurchase({purchaseId:'fixture-legacy-'+r.data.user.id,credits,unit:'legacy-ticket'});
+   assert.equal((await service.wallet()).available,credits);
+  }
+  return r.data;}};
 }
 
 export {generation};

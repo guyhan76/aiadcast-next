@@ -9,7 +9,7 @@ import {createBetaServer} from '../server/beta-server.mjs';
 import {ApiFailure} from '../server/generation-service.mjs';
 test('real HTTP admission logs routing auth body and service failures without payloads or changed responses',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'submission-http-')),store=new BetaStore(dir,{monthlyBudgetMicros:1000000});const logs=[],original=console.info;
- let calls=0,mode='ok';const service={create:async()=>{calls++;if(mode==='reject')throw new ApiFailure('CREDIT_RESERVATION_FAILED',409);return {job:{id:'mock-job'}};},close(){}};
+ let calls=0,mode='ok';const service={initializeSharedWallet(){},applySubscriptionCredits(){},create:async()=>{calls++;if(mode==='reject')throw new ApiFailure('CREDIT_RESERVATION_FAILED',409);return {job:{id:'mock-job'}};},close(){}};
  const app=createBetaServer({store,publicUrl:'https://beta.example.com',serviceFactory:()=>{if(mode==='initialize-fail')throw Error('PRIVATE_DATABASE_ERROR');return service;}});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));
  const account=store.provision({label:'PRIVATE_NAME',budgetMicros:500000,credits:3}),session=store.login(account.invite),base='http://127.0.0.1:'+app.server.address().port;
  console.info=line=>{try{const value=JSON.parse(line);if(value.event==='generation_submission')logs.push(value);}catch{}};

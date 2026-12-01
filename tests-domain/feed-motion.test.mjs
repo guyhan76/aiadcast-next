@@ -57,7 +57,7 @@ import {fallbackFeedPlan,canUseFeedFallback} from '../src/feed-motion-fallback.t
 import {seedancePayload} from '../server/seedance-video.mjs';
 import {imageRecipes} from '../src/image-skills.ts';
 
-test('disabled AI planner still prepares an 8s Veo cosmetic video with existing image recipes',()=>{
+test('disabled AI planner still prepares an 8s Gemini cosmetic video with existing image recipes',()=>{
  const title='피부에 수분을 채우는 데일리 세럼';
  const details='가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원\n첨부한 이미지의 촉촉함을 강조해주세요.';
  const p=fallbackFeedPlan({title,details,samples:[{width:900,height:1200,luminance:.7}],references:[jpeg],requestId:id});

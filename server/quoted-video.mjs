@@ -1,4 +1,4 @@
-import {geminiOmni,geminiScriptPlan} from './gemini-omni-video.mjs';
+import {geminiOmni,geminiScriptPlan,geminiFeedVideo} from './gemini-omni-video.mjs';
 import {veoVideo} from './veo-video.mjs';
 import {commercialDirection,excludesPour} from '../src/video-commercial-direction.ts';
 import {openingReference} from './video-photo-opening.mjs';
@@ -118,8 +118,25 @@ const reviewedOpeningWan = {
   }
 };
 
+// Keep the protected admission and recovery contract's historical "veo" slot
+// exclusively for feed motion. New jobs are Gemini API jobs. Legacy Vertex
+// operation IDs can only be read with their original credential and may never
+// trigger another Vertex submission or fall back to TOPVIEW.
+const legacyFeedReadOnly={...veoVideo,async submit(){throw Object.assign(Error('LEGACY_VEO_DISABLED'),{providerStatus:403});}};
+const feedMotionVideo={...geminiFeedVideo,async poll(key,id,download,replace){
+  if(typeof id==='string'&&id.startsWith('omni-feed:'))return geminiFeedVideo.poll(key,id,download,replace);
+  if(typeof id==='string'&&id.startsWith('projects/')){
+    const account=veoVideo.key();
+    if(!account)throw Error('LEGACY_VEO_CREDENTIALS_UNAVAILABLE');
+    return veoVideo.poll(account,id,download);
+  }
+  throw Error('INVALID_FEED_PROVIDER_ID');
+}};
 export function quotedVideoProvider(name, savedRevision){
-  if(name==='veo')return !savedRevision||savedRevision===veoVideo.revision?veoVideo:null;
+  if(name==='veo'){
+    if(!savedRevision||savedRevision===feedMotionVideo.revision)return feedMotionVideo;
+    return savedRevision===veoVideo.revision?legacyFeedReadOnly:null;
+  }
   if(name==='gemini' && (!savedRevision || savedRevision===geminiOmni.revision)) return {...geminiOmni,preparePlan:(plan,body)=>body.sceneCues?geminiScriptPlan(plan,body):body.manualPrompt!==undefined?plan:commercialWan.preparePlan(plan,body)};
   if(name==='topview' && (!savedRevision || savedRevision===reviewedOpeningWan.revision)) return reviewedOpeningWan;
   if(name==='topview' && savedRevision===commercialWan.revision) return commercialWan;

@@ -1,6 +1,6 @@
 import {createServer} from 'node:http';
 import {createCloudBackend} from './beta.mjs';
-import {veoConnection} from '../veo-video.mjs';
+import {geminiFeedConnection} from '../gemini-omni-video.mjs';
 const listen=(server,port)=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'0.0.0.0',()=>{server.removeListener('error',reject);resolve();});});
 const close=server=>new Promise(resolve=>server.close(resolve));
 export async function startCloudServer(config,env=process.env,options={}){
@@ -19,7 +19,7 @@ export async function startCloudServer(config,env=process.env,options={}){
   }});
   if(standby){await close(standby);standby=null;}
   try{await listen(app.server,config.port);}catch(e){await app.close();throw e;}
-  void veoConnection().then(result=>console.info('Veo one-page connection:',JSON.stringify(result)));
+  void geminiFeedConnection().then(result=>console.info('Gemini one-page connection:',JSON.stringify(result)));
   return app;
  }catch(e){if(standby)await close(standby);throw e;}
 }
