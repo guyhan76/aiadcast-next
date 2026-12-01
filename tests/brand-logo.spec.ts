@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
 test('supplied wordmark outlines and orange fills survive protected and standalone routes; guest login uses aiadcast',async({page},info)=>{
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  await page.route('**/api/**',r=>r.fulfill({json:{google:{enabled:false},email:{enabled:false},checkout:{enabled:false}}}));
  await page.goto('/#login');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();
  const source=await readFile('src/assets/aiadcast-wordmark.svg','utf8');

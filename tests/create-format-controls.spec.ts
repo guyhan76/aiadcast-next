@@ -11,7 +11,7 @@ for(const lang of ['ko','en'] as const)test('direct ratio and copy-language choi
  expect(await ratio.locator('option').evaluateAll(xs=>xs.map(x=>(x as HTMLOptionElement).value))).toEqual(['1:1','4:5','3:4','9:16','2:3','16:9','1.91:1']);
  await expect(form.locator('.ratio-options,[data-order="8"] details')).toHaveCount(0);
  await expect(language).toHaveValue(lang);await expect(note).toHaveValue('');
- await expect(note).toHaveAttribute('placeholder',lang==='ko'?/브랜드와 가격을 강조/:/Highlight the brand and price/);
+ await expect(note).toHaveAttribute('placeholder',lang==='ko'?'예: 세 제품을 나란히 보여주고, 29,800원과 당일로켓배송이 한눈에 보이게 해주세요.':'Example: Show the three products side by side. Make the KRW 29,800 price and same-day Rocket delivery easy to spot.');
  await ratio.selectOption('16:9');await language.selectOption('ko');await note.fill('Keep my own instructions.');
  await page.goto('/#projects');await expect(page.locator('.projects-page')).toBeVisible();await page.goto('/#create');
  await expect(ratio).toHaveValue('16:9');await expect(language).toHaveValue('ko');await expect(note).toHaveValue('Keep my own instructions.');

@@ -3,6 +3,7 @@ import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 import {readFile} from 'node:fs/promises';
 import sharp from 'sharp';
+test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 const photo=await sharp({create:{width:400,height:300,channels:4,background:'#dddddd'}}).png().toBuffer();
 test('unit conversion preserves canonical size, selected unit and display option through a saved project',async({page})=>{
  await protectedScreen(page,mockSession('simple-units-user'));

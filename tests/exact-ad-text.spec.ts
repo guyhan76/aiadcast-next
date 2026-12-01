@@ -12,7 +12,7 @@ async function fixture(page:Page,language:'ko'|'en',format:'9:16'|'1:1'|'16:9',f
  await restoreOwnedWorkspace(page,p,owner);return {p,owner,posts:()=>posts,expected:req.output.exactText!};
 }
 for(const language of ['ko','en'] as const)for(const format of ['9:16','1:1','16:9'] as const)test(`exact supplied copy composes once and export/reopen/native pixels agree (${language}, ${format})`,async({page})=>{
- const s=await fixture(page,language,format);const result=page.locator('.accepted-ad'),button=result.locator('> .primary-action');await expect(button).toBeEnabled();
+ const s=await fixture(page,language,format);const result=page.locator('.accepted-ad'),button=result.locator('> .result-actions > button.primary-action');await expect(button).toBeEnabled();
  const drawn=await page.evaluate(()=>(window as any).typeset.join(''));for(const text of [s.expected.company,s.expected.product,...s.expected.offers])expect(drawn).toContain(text);
  await expect(page.locator('.text-layer-section,.text-edit-controls')).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual((await page.viewportSize())!.width);
  const preview=await result.locator('canvas').evaluate((c:HTMLCanvasElement)=>c.toDataURL('image/png'));const event=page.waitForEvent('download');await button.click();const download=await event;const bytes=await readFile((await download.path())!);expect(bytes).toEqual(Buffer.from(preview.split(',')[1],'base64'));
@@ -21,10 +21,10 @@ for(const language of ['ko','en'] as const)for(const format of ['9:16','1:1','16
  await page.evaluate(()=>{(window as any).exports=[];(window as any).AiadcastNative={postMessage(s:string){(window as any).exports.push(JSON.parse(s));}};});await page.addScriptTag({content:await readFile('native/android-download-bridge.js','utf8')});await button.click();await expect.poll(()=>page.evaluate(()=>(window as any).exports.filter((e:any)=>e.type==='export').length)).toBe(1);expect(await page.evaluate(()=>(window as any).exports.find((e:any)=>e.type==='export').base64)).toBe(preview.split(',')[1]);expect(s.posts()).toBe(0);
  await page.screenshot({path:`/tmp/exact-copy-${language}-${format.replace(':','x')}-${test.info().project.name}.png`,fullPage:true});
 });
-test('font failure never enables a successful export or sends a new paid request',async({page})=>{const s=await fixture(page,'ko','9:16',true);await expect(page.getByRole('alert').filter({hasText:'정확한 문구'})).toBeVisible();await expect(page.locator('.accepted-ad > .primary-action')).toBeDisabled();expect(s.posts()).toBe(0);});
+test('font failure never enables a successful export or sends a new paid request',async({page})=>{const s=await fixture(page,'ko','9:16',true);await expect(page.getByRole('alert').filter({hasText:'정확한 문구'})).toBeVisible();await expect(page.locator('.accepted-ad > .result-actions > button.primary-action')).toBeDisabled();expect(s.posts()).toBe(0);});
 test('long mixed Korean and English names wrap without truncation or manual controls',async({page})=>{
  const s=await fixture(page,'ko','1:1');s.p.productName='셀업랩스 노트북 '.repeat(9).trim();s.p.copy.ko.company='Sellup Labs '.repeat(8).trim();s.p.generated!.compositionKey=buildGenerationRequest(s.p).output.compositionKey;
- await restoreOwnedWorkspace(page,s.p,s.owner);await expect(page.locator('.accepted-ad > .primary-action')).toBeEnabled();const drawn=await page.evaluate(()=>(window as any).typeset.join(''));expect(drawn).toContain(s.p.productName);expect(drawn).toContain(s.p.copy.ko.company);expect(s.posts()).toBe(0);
+ await restoreOwnedWorkspace(page,s.p,s.owner);await expect(page.locator('.accepted-ad > .result-actions > button.primary-action')).toBeEnabled();const drawn=await page.evaluate(()=>(window as any).typeset.join(''));expect(drawn).toContain(s.p.productName);expect(drawn).toContain(s.p.copy.ko.company);expect(s.posts()).toBe(0);
 });
 test('uncomposed ready artifact is not presented as a completed preview on font failure',async({page})=>{
  const s=await fixture(page,'ko','9:16',true),g=s.p.generated!;delete s.p.generated;
