@@ -21,10 +21,50 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
+      - name: Verify exact owner-approved cloud parser import transition (PR 174 only)
+        if: github.event.pull_request.number == 174
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$BASE_SHA" = "72ebb4a7c91b2c492043d9f9e2cae7a47f7ded4b"
+          git diff --exit-code "$BASE_SHA" HEAD -- scripts/check-dimension-precision-lock.test.mjs .github/workflows/dimension-precision-lock.yml .github/CODEOWNERS Dockerfile.beta .dockerignore
+          git show "$BASE_SHA:scripts/check-dimension-precision-lock.mjs" > "$RUNNER_TEMP/previous-precision-lock.mjs"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import {resolve} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const prior=resolve(process.env.RUNNER_TEMP,'previous-precision-lock.mjs');
+          const current=resolve('scripts/check-dimension-precision-lock.mjs');
+          const before=await import(pathToFileURL(prior).href);
+          const after=await import(pathToFileURL(current).href);
+          const updates=[{"path":"scripts/build-cloud-variants.mjs","old":"b9668f4fd700d97976fc7d72229bf1dc75003641","next":"720454ea4c466588768a7d9ff0d9cfd9dd3b7cac","added":"import {parseVectorRepairPrompt} from '../../src/dimension-vector-request.mjs';"},{"path":"server/cloud/generation-base.mjs","old":"7433abb1da2291e772818bfd4b26f63ab6ff15e2","next":"1fdd1a1148d3120526e8358bc661c8007803ae87","added":"import { parseVectorRepairPrompt } from '../../src/dimension-vector-request.mjs';\n"}];
+          let expectedText=readFileSync(prior,'utf8');
+          const expected={...before.approvedFiles};
+          assert.equal(Object.keys(expected).length,73);
+          for(const x of updates){
+            assert.equal(expected[x.path],x.old);
+            const oldSource=execFileSync('git',['show',process.env.BASE_SHA+':'+x.path],{encoding:'utf8'});
+            const newSource=readFileSync(x.path,'utf8');
+            assert.equal(newSource.replace(x.added,''),oldSource);
+            expected[x.path]=x.next;
+            expectedText=expectedText.replace('"'+x.path+'": "'+x.old+'"','"'+x.path+'": "'+x.next+'"');
+          }
+          assert.equal(readFileSync(current,'utf8'),expectedText);
+          assert.deepEqual(after.approvedFiles,expected);
+          assert.equal(after.approvedCommit,before.approvedCommit);
+          assert.deepEqual(before.verifyProtectedFiles(process.cwd(),expected),[]);
+          assert.deepEqual(after.verifyProtectedFiles(process.cwd()),[]);
+          console.log('Exact authorized import-only transition verified: 2 files; other 71 protected blobs unchanged.');
+          JS
+          node --test scripts/check-dimension-precision-lock.test.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm run check:cloud
       - name: Actual local HTTP and PostgreSQL admission with a mock provider
