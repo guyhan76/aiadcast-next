@@ -14,14 +14,7 @@ import {useUiLanguage} from './ui-language';
 import {resolveDimensionEditPrompt} from './dimension-vector-request.mjs';
 import {cameraViews,replaceCameraView,selectedCameraView} from './edit-camera';
 import './selective-image-editor.css';
-type Pending={requestId:string;projectId:string;sourceHash:string;maskHash?:string;jobId?:string;prompt?:string};
-type EditIssue={code:string;status:number|null};
-const editIssueCodes=new Set(['PROJECT_EXPIRED','IDEMPOTENCY_CONFLICT','REQUEST_PROJECT_MISMATCH','CREDIT_QUOTE_CHANGED','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','GENERATION_ALREADY_RUNNING','INVALID_IMAGE','INVALID_EDIT_SOURCE','INVALID_EDIT_REQUEST','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','STORAGE_LIMIT','STORAGE_CAPACITY_UNAVAILABLE','STORAGE_CONTENT_CONFLICT','STORAGE_CONTENT_MISMATCH','SUPABASE_UPLOAD_FAILED','SUPABASE_CONNECTION_FAILED','STORAGE_NOT_FOUND','STORAGE_OWNER_MISMATCH','REQUEST_TOO_LARGE','SERVER_BUSY','RATE_LIMITED','ORIGIN_REQUIRED','ORIGIN_NOT_ALLOWED','CLIENT_HEADER_REQUIRED','AUTH_REQUIRED','FORBIDDEN','INVALID_JSON','JSON_REQUIRED','GENERATION_DISABLED','PROVIDER_NOT_CONFIGURED','CREDIT_RESERVATION_FAILED','REVIEW_REQUIRED_AFTER_REJECTIONS','CLOUD_ACTIVATING','INTERNAL_ERROR','SOURCE_MISMATCH','API_UNAVAILABLE']);
-function safeEditIssue(error:unknown,httpStatus:number|null,timeout:boolean):EditIssue{
- const status=error instanceof ApiRequestFailure?error.status:httpStatus;
- const raw=error instanceof ApiRequestFailure?error.code:error instanceof Error?error.message:'';
- return {code:timeout?'LOOKUP_TIMEOUT':editIssueCodes.has(raw)?raw:status?'HTTP_ERROR':'NETWORK_ERROR',status:Number.isInteger(status)&&status!>=100&&status!<=599?status:null};
-}
+type Pending={requestId:string;projectId:string;sourceHash:string;maskHash?:string;jobId?:string};
 const requestIdentifier=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-9_-]{8,100}$/.test(value);
 // apiRequest's supplied signal replaces its default timeout. Bound this dialog's
 // network requests without losing its existing account, route and unmount aborts.
@@ -33,7 +26,7 @@ function editDeadline(parent:AbortSignal,ms:number){
  return {signal:controller.signal,dispose:()=>{window.clearTimeout(timer);parent.removeEventListener('abort',abort);}};
 }
 function samePending(a:Pending,b:Pending){
- return a.requestId===b.requestId&&a.projectId===b.projectId&&a.sourceHash===b.sourceHash&&a.jobId===b.jobId&&a.maskHash===b.maskHash&&a.prompt===b.prompt;
+ return a.requestId===b.requestId&&a.projectId===b.projectId&&a.sourceHash===b.sourceHash&&a.jobId===b.jobId&&a.maskHash===b.maskHash;
 }
 export function SelectiveImageEditor({source,project,quote,onClose,uploaded,initialPrompt='',dimensionContext='',onUseImage}:{initialPrompt?:string;dimensionContext?:string;onUseImage?:(asset:Asset)=>void;source:Pick<GenerationJob,'id'|'artifactId'|'artifact'|'projectId'>;project:Project;quote:CreditQuote;onClose:()=>void;uploaded?:Asset}){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -44,10 +37,9 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
  const key=owner.current+':selective-edit:'+source.id;
  const pending=useRef<Pending|null>(null),[job,setJob]=useState<GenerationJob|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[prompt,setPrompt]=useState(initialPrompt),[ready,setReady]=useState(false),[original,setOriginal]=useState(''),[result,setResult]=useState(''),[saved,setSaved]=useState(false);
  const [replayAllowed,setReplayAllowed]=useState(false),pausedRecovery=useRef(false);
- const [submissionIssue,setSubmissionIssue]=useState<EditIssue|null>(null);
  const valid=()=>alive.current&&owner.current===storageNamespace()&&snapshot.current===latest.current&&initialSource.current===latestSource.current;
  const remember=(v:Pending|null)=>{pending.current=v;if(v)localStorage.setItem(key,JSON.stringify(v));else localStorage.removeItem(key);};
- useEffect(()=>{alive.current=true;controller.current=new AbortController();let cancelled=false;void verifiedArtifact(source).then(a=>{if(!cancelled){setOriginal(a.data);setReady(true);}}).catch(()=>setMessage(t('원본을 확인하지 못했습니다.','Cannot verify original.')));try{const p=JSON.parse(localStorage.getItem(key)??'null');if(p?.sourceHash===source.artifactId&&requestIdentifier(p.requestId)&&requestIdentifier(p.projectId)&&(!p.jobId||requestIdentifier(p.jobId))){pending.current=p;if(typeof p.prompt==='string'&&p.prompt.length<=2000)setPrompt(p.prompt);void recover();}else if(p){setMessage(t('이전 수정 기록을 확인할 수 없습니다. 원본은 유지됩니다.','Cannot verify the earlier edit record. Original preserved.'));}}catch{}const exit=()=>{alive.current=false;controller.current.abort();onClose();};window.addEventListener('aiadcast-session-change',exit);window.addEventListener('hashchange',exit);return()=>{cancelled=true;alive.current=false;controller.current.abort();window.removeEventListener('aiadcast-session-change',exit);window.removeEventListener('hashchange',exit);};},[]);
+ useEffect(()=>{alive.current=true;controller.current=new AbortController();let cancelled=false;void verifiedArtifact(source).then(a=>{if(!cancelled){setOriginal(a.data);setReady(true);}}).catch(()=>setMessage(t('원본을 확인하지 못했습니다.','Cannot verify original.')));try{const p=JSON.parse(localStorage.getItem(key)??'null');if(p?.sourceHash===source.artifactId&&requestIdentifier(p.requestId)&&requestIdentifier(p.projectId)&&(!p.jobId||requestIdentifier(p.jobId))){pending.current=p;void recover();}else if(p){setMessage(t('이전 수정 기록을 확인할 수 없습니다. 원본은 유지됩니다.','Cannot verify the earlier edit record. Original preserved.'));}}catch{}const exit=()=>{alive.current=false;controller.current.abort();onClose();};window.addEventListener('aiadcast-session-change',exit);window.addEventListener('hashchange',exit);return()=>{cancelled=true;alive.current=false;controller.current.abort();window.removeEventListener('aiadcast-session-change',exit);window.removeEventListener('hashchange',exit);};},[]);
  function matches(next:GenerationJob){return !!pending.current&&next.projectId===pending.current.projectId&&(!pending.current.jobId||next.id===pending.current.jobId)&&(next.requestId===pending.current.requestId||next.requestIds?.includes(pending.current.requestId))&&next.selectiveEdit?.sourceProjectId===source.projectId&&next.selectiveEdit?.sourceJobId===source.id&&next.selectiveEdit?.sourceHash===source.artifactId&&(!pending.current.maskHash||pending.current.maskHash===next.selectiveEdit?.maskHash);}
  function inspect(next:GenerationJob){return next.artifact&&next.selectiveEdit?verifiedPreservation(next.preservation,{sourceHash:source.artifactId!,maskHash:next.selectiveEdit.maskHash,resultHash:next.artifactId!,width:source.artifact!.width,height:source.artifact!.height}):null;}
  async function show(next:GenerationJob){
@@ -58,7 +50,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    return;
   }
   const epoch=++inspection.current;
-  pausedRecovery.current=false;setReplayAllowed(false);setSubmissionIssue(null);setJob(next);setMessage('');
+  pausedRecovery.current=false;setReplayAllowed(false);setJob(next);setMessage('');
   if(['failed','rejected','expired','refunded'].includes(next.state)){
    setPreservation(null);setResult('');remember(null);
    // Preserve the user's current input; never expose a server-expanded dimension instruction.
@@ -85,7 +77,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
  }
  async function recover(){
   if(lock.current||!pending.current||!valid())return;
-  const active=pending.current,parent=controller.current.signal,deadline=editDeadline(parent,45_000);
+  const active=pending.current,parent=controller.current.signal,deadline=editDeadline(parent,20_000);
   lock.current=true;setBusy(true);setReplayAllowed(false);
   try{
    let id=active.jobId;
@@ -141,14 +133,13 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
   if(!window.confirm(prior?t('기존 요청 번호로만 다시 접수합니다. 기존 결과가 있으면 확인해 주세요. ','Retry with the original request ID only. If a result already exists, check it. ')+chargeConfirmation:chargeConfirmation))return;
   if(!valid()||!storageMatches()){stale();return;}
   const parent=controller.current.signal,deadline=editDeadline(parent,90_000);
-  let responseStatus:number|null=null,reconcile=false;
-  lock.current=true;setBusy(true);pausedRecovery.current=false;setReplayAllowed(false);setSubmissionIssue(null);setJob(null);setMessage('');
+  lock.current=true;setBusy(true);pausedRecovery.current=false;setReplayAllowed(false);setJob(null);setMessage('');
   try{
    if(!valid()||document.visibilityState!=='visible')return;
    const mask={mode:'scene'};
-   const p={...(prior??{requestId:crypto.randomUUID(),projectId:crypto.randomUUID(),sourceHash:source.artifactId!}),prompt:prompt.trim()};
+   const p=prior??{requestId:crypto.randomUUID(),projectId:crypto.randomUUID(),sourceHash:source.artifactId!};
    remember(p);
-   const r=await apiRequest<{job:GenerationJob}>(uploaded?'/api/selective-edits/upload':'/api/selective-edits',{...(uploaded?{original:{width:uploaded.width,height:uploaded.height,sha256:uploaded.sha256,dataUrl:uploaded.data}}:{}),requestId:p.requestId,projectId:p.projectId,sourceHash:p.sourceHash,sourceJobId:source.id,prompt:resolveDimensionEditPrompt(dimensionContext||initialPrompt,prompt.trim()),mask,creditQuote:quote},deadline.signal,status=>{responseStatus=status;});
+   const r=await apiRequest<{job:GenerationJob}>(uploaded?'/api/selective-edits/upload':'/api/selective-edits',{...(uploaded?{original:{width:uploaded.width,height:uploaded.height,sha256:uploaded.sha256,dataUrl:uploaded.data}}:{}),requestId:p.requestId,projectId:p.projectId,sourceHash:p.sourceHash,sourceJobId:source.id,prompt:resolveDimensionEditPrompt(dimensionContext||initialPrompt,prompt.trim()),mask,creditQuote:quote},deadline.signal);
    if(valid()&&!parent.aborted){
     if(r.job.selectiveEdit?.sourceJobId!==source.id||r.job.selectiveEdit?.sourceHash!==source.artifactId)throw Error('SOURCE_MISMATCH');
     remember({...p,projectId:r.job.projectId,jobId:r.job.id});await show(r.job);
@@ -157,19 +148,11 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    if(valid()&&!parent.aborted){
     // A rejection of the retry does not establish that an earlier submission
     // using that key was rejected. Keep it recoverable in every retry error.
-    const issue=safeEditIssue(error,responseStatus,deadline.signal.aborted);setSubmissionIssue(issue);
-    // A 410 PROJECT_EXPIRED is the cloud server's explicit tombstone, not a missing receipt.
-    // The old job has been retired. Only an explicit later click may create a new request.
-    const expired=error instanceof ApiRequestFailure&&error.status===410&&error.code==='PROJECT_EXPIRED'&&!pending.current?.jobId;
-    const refused=!prior&&error instanceof ApiRequestFailure&&['UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','INVALID_EDIT_REQUEST','INVALID_EDIT_SOURCE','INVALID_IMAGE','GENERATION_ALREADY_RUNNING','STORAGE_LIMIT','STORAGE_CAPACITY_UNAVAILABLE','CREDIT_RESERVATION_FAILED','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','CREDIT_QUOTE_CHANGED'].includes(error.code);
-    if(expired||refused)remember(null);
-    if(pending.current){pausedRecovery.current=true;reconcile=true;}
-    setMessage(expired?t('이전 요청이 만료됐습니다. 수정 내용을 확인한 뒤 다시 요청하세요.','The earlier request expired. Review your instructions and submit again.'):pending.current?t('접수 상태를 확인합니다. 새 요청을 자동으로 보내지 않습니다.','Checking receipt status. No new request is sent automatically.'):t('수정 요청을 접수하지 못했습니다. 아래 사유를 확인해 주세요.','The edit was not admitted. Check the reason below.'));
+    if(!prior&&error instanceof ApiRequestFailure&&['UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','INVALID_EDIT_REQUEST','INVALID_EDIT_SOURCE','INVALID_IMAGE','GENERATION_ALREADY_RUNNING','STORAGE_LIMIT','CREDIT_RESERVATION_FAILED','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','CREDIT_QUOTE_CHANGED'].includes(error.code))remember(null);
+    if(pending.current)pausedRecovery.current=true;
+    setMessage(error instanceof ApiRequestFailure&&error.code==='UNSUPPORTED_EDIT_SIZE'?t('이 이미지의 크기를 처리할 수 없습니다.','This image size could not be processed.'):pending.current?t('접수 결과를 확인해 주세요. 자동으로 다시 요청하지 않습니다.','Check submission status. No automatic resubmission.'):error instanceof ApiRequestFailure&&error.code==='CREDIT_QUOTE_CHANGED'?t('차감액이 변경됐습니다. 편집을 다시 열어 금액을 확인해 주세요.','The price changed. Reopen the editor for a new quote.'):t('요청을 보내지 못했습니다. 다시 시도해 주세요.','Could not send the request. Please retry.'));
    }
   }finally{deadline.dispose();lock.current=false;if(valid())setBusy(false);}
-  // A read-only reconciliation is safe after a lost response, even when the
-  // first request is still being admitted. Never make a second POST here.
-  if(reconcile&&valid()&&pending.current)void recover();
  }
  async function download(){
   const signal=controller.current.signal;
@@ -185,7 +168,6 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
   quote.unit==='credit-v2'?t('수정본이 제공되면 '+charge+'이 차감됩니다. 수정을 시작할까요?','Start editing? '+charge+' will be charged on delivery.'):
   t('사용 확정 시 이용권 '+quote.amount+'장이 차감됩니다. 수정을 시작할까요?','Start editing? '+charge+' will be charged on acceptance.');
  const working=!!pending.current&&!result;
- const issueMessages:Record<string,string>={PROJECT_EXPIRED:t('이전 요청이 만료됐습니다.','The earlier request expired.'),IDEMPOTENCY_CONFLICT:t('기존 요청과 수정 내용이 다릅니다. 기존 결과를 확인합니다.','The earlier request has different instructions. Checking its result.'),CREDIT_QUOTE_CHANGED:t('차감 조건이 변경됐습니다. 편집 창을 다시 열어주세요.','The credit quote changed. Reopen the editor.'),BUDGET_NOT_AVAILABLE:t('이미지 생성 공급사 예산을 확인해 주세요.','Check the image provider budget.'),NO_TEST_CREDITS:t('편집에 사용할 크레딧이 부족합니다.','Not enough edit credits.'),GENERATION_ALREADY_RUNNING:t('다른 이미지 제작 요청이 처리 중입니다.','Another image request is being processed.'),STORAGE_CAPACITY_UNAVAILABLE:t('서버 저장 공간이 부족합니다.','Server storage capacity is insufficient.'),INVALID_IMAGE:t('원본 이미지 파일을 처리하지 못했습니다.','The source image could not be processed.'),INVALID_EDIT_SOURCE:t('수정할 원본 이미지를 확인하지 못했습니다.','The source image could not be verified.'),UNSUPPORTED_EDIT_SIZE:t('지원하지 않는 이미지 크기입니다.','This image size is unsupported.'),REGION_EDIT_NOT_AVAILABLE:t('정밀편집 서버 연결을 확인해 주세요.','Check the precision edit connection.'),SUPABASE_CONNECTION_FAILED:t('저장 서버 연결에 실패했습니다.','The storage connection failed.'),LOOKUP_TIMEOUT:t('서버 응답 시간이 초과됐습니다.','The server response timed out.'),CLOUD_ACTIVATING:t('서버가 시작 중입니다.','The server is starting.'),NETWORK_ERROR:t('서버 응답을 받지 못했습니다.','No server response was received.')};
  return createPortal(<dialog ref={dialog} className="selective-editor" onCancel={e=>{e.preventDefault();onClose();}} aria-label={t('정밀 편집','Precision edit')}>
   <header><h2>{t('정밀 편집','Precision edit')}</h2><button type="button" aria-label={t('닫기','Close')} onClick={onClose}>×</button></header>
   {job?.state==='failed'&&job.editReview&&original&&<div role="status">
@@ -222,6 +204,5 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    {!preservation?.changedSelectedPixels&&<p role="alert">{t('수정 결과를 확인하지 못했습니다.','Could not verify the edit.')} <button onClick={()=>void recover()}>{t('다시 확인','Retry')}</button></p>}
   </div>}
   {message&&<p role="status">{message}</p>}
-  {submissionIssue&&<div role="alert"><p>{issueMessages[submissionIssue.code]??t('수정 요청 오류가 발생했습니다.','An edit request error occurred.')}</p><small>{submissionIssue.status?'HTTP '+submissionIssue.status+' · ':''}{submissionIssue.code}</small></div>}
  </dialog>,document.body);
 }
