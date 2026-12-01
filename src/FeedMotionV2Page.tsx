@@ -87,8 +87,14 @@ export function FeedMotionV2Page(){
   });
  }
  async function reset(){
+  if(!record)return;
+  const expectedId=record.id;
   await work(t('새 광고 준비 중','Starting a new ad'),async signal=>{
-   await clearMotion(owner);if(active(signal)){setRecord(undefined);setInput(emptyMotionInput());}
+   const latest=await clearMotion(owner,expectedId);
+   if(!active(signal))return;
+   setRecord(latest);
+   setInput(latest?.input??emptyMotionInput());
+   if(latest)setNotice(t('다른 탭에서 작업한 최신 광고를 열었습니다.','Opened the latest ad from your other tab.'));
   });
  }
  async function deliver(mode:'save'|'share'){

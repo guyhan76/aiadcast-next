@@ -50,10 +50,13 @@ export async function claimMotion(owner:string,input:MotionInput,credits:number)
  if(!validMotionRecord(record,owner))throw Error('MOTION_INPUT');
  return transaction(owner,(prior,store)=>{if(prior)throw Error('MOTION_ACTIVE');store.add(record,owner);return record;},true);
 }
-export async function clearMotion(owner:string){
+export async function clearMotion(owner:string,expectedId:string){
  return transaction(owner,(record,store)=>{
-  if(record&&record.phase!=='ready'&&record.phase!=='failed')throw Error('MOTION_ACTIVE');
+  if(!record)return undefined;
+  if(record.id!==expectedId)return record;
+  if(record.phase!=='ready'&&record.phase!=='failed')throw Error('MOTION_ACTIVE');
   store.delete(owner);
+  return undefined;
  },true);
 }
 async function transition(previous:MotionRecord,next:MotionRecord){

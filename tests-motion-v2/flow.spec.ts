@@ -30,7 +30,7 @@ test.beforeAll(async()=>{
 });
 test.afterAll(async()=>{if(bridge){bridge.closeAllConnections();await new Promise<void>(r=>bridge.close(()=>r()));}if(directory)await rm(directory,{recursive:true,force:true});});
 
-async function fixture(page:Page,available=30){
+async function fixture(page:Page,available=30,fillForm=true){
  const state={posts:0,reads:0,downloads:0,renders:0,id:'',quote:20,available,failRender:false,loseReceipt:false};
  await protectedScreen(page,mockSession('motion-v2-fixture'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
@@ -55,6 +55,7 @@ async function fixture(page:Page,available=30){
  await page.goto('/#feed-motion');
  const section=page.getByRole('region',{name:'원페이지 모션 독립 개발판'});
  await expect(section).toBeVisible();
+ if(!fillForm)return {state,section};
  await section.getByLabel('제목',{exact:true}).fill('피부 수분 세럼');
  await section.getByLabel('광고 문구',{exact:true}).fill('30ml · 29,000원');
  await section.getByLabel('움직임 요청 (선택)',{exact:true}).fill('제품 형태를 유지하고 촉촉하게');
@@ -101,4 +102,30 @@ test('lost submission and failed composition resume the same request across relo
  expect(meta.streams.find((s:any)=>s.codec_type==='video')).toMatchObject({width:720,height:900,codec_name:'h264'});
  expect(Math.abs(Number(meta.format.duration)-8)).toBeLessThan(.25);
  await page.reload();await expect(section.getByRole('heading',{name:'완성 영상'})).toBeVisible();expect(state.posts).toBe(1);
+});
+
+test('a stale tab opens the newer completed ad when starting over',async({page,context})=>{
+ const first=await fixture(page);
+ const start=async()=>{
+  await first.section.getByRole('button',{name:'AI 광고 만들기',exact:true}).click();
+  await page.getByRole('dialog',{name:'제작 전 확인'}).getByRole('button',{name:'제작 시작',exact:true}).click();
+  await expect(first.section.getByRole('heading',{name:'완성 영상',exact:true})).toBeVisible({timeout:70000});
+ };
+ await start();
+ const other=await context.newPage();
+ const stale=await fixture(other,30,false);
+ await expect(stale.section.getByRole('heading',{name:'완성 영상',exact:true})).toBeVisible();
+ await first.section.getByRole('button',{name:'새로 만들기',exact:true}).click();
+ await first.section.getByLabel('제목',{exact:true}).fill('두 번째 수분 세럼');
+ await first.section.getByLabel('참조 사진 (최대 3장)',{exact:true}).setInputFiles({name:'second.png',mimeType:'image/png',buffer:photo});
+ await start();
+ await stale.section.getByRole('button',{name:'새로 만들기',exact:true}).click();
+ await expect(stale.section.getByRole('status')).toContainText('최신 광고를 열었습니다');
+ await expect(stale.section.getByLabel('제목',{exact:true})).toHaveValue('두 번째 수분 세럼');
+ await other.reload();
+ await expect(stale.section.getByRole('heading',{name:'완성 영상',exact:true})).toBeVisible();
+ await expect(stale.section.getByLabel('제목',{exact:true})).toHaveValue('두 번째 수분 세럼');
+ expect(first.state.posts).toBe(2);
+ expect(stale.state.posts).toBe(0);
+ expect(stale.state.renders).toBe(0);
 });
