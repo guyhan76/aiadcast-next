@@ -9,11 +9,11 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "b9668f4fd700d97976fc7d72229bf1dc75003641",
+  "scripts/build-cloud-variants.mjs": "08f7209527ad8bb2f03131fd5a150066095b0f98",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "e751a5d8107d9c3d31bf1f980b11d714fb68ad87",
   "server/cloud/beta.mjs": "4a6be9276be2f3c18345ec44a8a90b03888b7862",
-  "server/cloud/generation-base.mjs": "7433abb1da2291e772818bfd4b26f63ab6ff15e2",
+  "server/cloud/generation-base.mjs": "24a7538154d4d62f883fa3669f1410cd8c5137bc",
   "server/cloud/http-base.mjs": "13c21305a919567a5eda9fd26fba86699341eade",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -36,7 +36,7 @@ export const approvedFiles=Object.freeze({
   "src/ManualDimensionPanel.tsx": "e220cba85f81e8769bbaf646c5abda946e535882",
   "src/PrecisionEditAction.tsx": "ab904f0628c53de9dfad41dfe2718dd131e2bdd9",
   "src/SelectiveComparison.tsx": "ed78a788fd62dad976bd759726800300885a87fc",
-  "src/SelectiveImageEditor.tsx": "b8245433bbd02ec602047ca8e82664a09db4f145",
+  "src/SelectiveImageEditor.tsx": "b3507fd9104d1c7f27506d25583cea022b9a6a7a",
   "src/SimpleAdResult.tsx": "06e6796390a24e99023e24eac47e6a881ae3372b",
   "src/ad-batch.css": "ac4286579ebf257f444884e50a9792658f59f775",
   "src/ai-dimension-display.ts": "0e63278d87b3c804a8e4b5efc1d0fe9f398e6e2d",

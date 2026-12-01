@@ -37,6 +37,38 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
  const key=owner.current+':selective-edit:'+source.id;
  const pending=useRef<Pending|null>(null),[job,setJob]=useState<GenerationJob|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[prompt,setPrompt]=useState(initialPrompt),[ready,setReady]=useState(false),[original,setOriginal]=useState(''),[result,setResult]=useState(''),[saved,setSaved]=useState(false);
  const [replayAllowed,setReplayAllowed]=useState(false),pausedRecovery=useRef(false);
+ const [retryConfirmation,setRetryConfirmation]=useState(false),[submissionFailure,setSubmissionFailure]=useState('');
+ function submissionProblem(error:unknown){
+  const messages:Record<string,[string,string]>={
+   CREDIT_QUOTE_CHANGED:['차감액이 변경되었습니다. 편집창을 다시 열어 확인해 주세요.','The price changed. Reopen the editor.'],
+   BUDGET_NOT_AVAILABLE:['AI 생성 예산이 부족합니다. 관리자에게 확인해 주세요.','The AI budget is unavailable. Check with the administrator.'],
+   NO_TEST_CREDITS:['편집 크레딧이 부족합니다.','Insufficient edit credits.'],
+   GENERATION_ALREADY_RUNNING:['다른 광고를 제작 중입니다. 완료 후 다시 확인해 주세요.','Another ad is being generated. Check again after completion.'],
+   STORAGE_CAPACITY_UNAVAILABLE:['서버 저장 공간을 확인해 주세요.','Check server storage capacity.'],
+   STORAGE_LIMIT:['서버 저장 한도에 도달했습니다.','Server storage limit reached.'],
+   UNSUPPORTED_EDIT_SIZE:['이 이미지의 크기를 처리할 수 없습니다.','This image size could not be processed.'],
+   INVALID_EDIT_SOURCE:['편집할 원본을 확인하지 못했습니다.','Could not verify the edit source.'],
+   INVALID_EDIT_MASK:['수정 영역을 준비하지 못했습니다.','Could not prepare the edit area.'],
+   INVALID_EDIT_REQUEST:['수정 요청을 확인해 주세요.','Check the edit request.'],
+   INVALID_IMAGE:['이미지 파일을 확인해 주세요.','Check the image file.'],
+   SOURCE_MISMATCH:['원본 이미지 확인에 실패했습니다.','Source image verification failed.'],
+   REGION_EDIT_NOT_AVAILABLE:['정밀편집 서버가 준비되지 않았습니다.','Precision editing is unavailable.'],
+   PROVIDER_NOT_CONFIGURED:['AI 편집 연결을 확인해 주세요.','Check the AI editing connection.'],
+   CREDIT_RESERVATION_FAILED:['크레딧 예약을 확인하지 못했습니다.','Could not reserve credits.'],
+   IDEMPOTENCY_CONFLICT:['이전 요청의 접수 내용을 확인해 주세요.','Check the earlier submission.'],
+   PROJECT_EXPIRED:['이전 요청의 보관 기간이 만료되었습니다. 관리자에게 확인해 주세요.','The earlier request expired. Contact the administrator.'],
+   REQUEST_TOO_LARGE:['이미지 요청 용량이 너무 큽니다.','The image request is too large.'],
+   RATE_LIMITED:['요청이 많습니다. 다시 결과를 확인해 주세요.','Too many requests. Check the result again.'],
+   TOO_MANY_REQUESTS:['요청이 많습니다. 다시 결과를 확인해 주세요.','Too many requests. Check the result again.'],
+   SERVER_BUSY:['서버가 바쁩니다. 결과를 확인해 주세요.','Server busy. Check the result.'],
+   AUTH_REQUIRED:['로그인을 다시 확인해 주세요.','Check your sign-in again.']
+  };
+  if(error instanceof ApiRequestFailure){
+   const known=Object.hasOwn(messages,error.code),message=known?t(...messages[error.code]):t('서버에서 수정 요청을 접수하지 못했습니다.','The server did not accept the edit request.');
+   return message+' (HTTP '+error.status+(known?' · '+error.code:'')+')';
+  }
+  return error instanceof DOMException&&error.name==='TimeoutError'?t('수정 접수가 지연됐습니다. 기존 요청을 확인해 주세요.','Edit submission timed out. Check the same request.'):t('수정 접수 응답을 확인하지 못했습니다.','Could not verify the edit submission response.');
+ }
  const valid=()=>alive.current&&owner.current===storageNamespace()&&snapshot.current===latest.current&&initialSource.current===latestSource.current;
  const remember=(v:Pending|null)=>{pending.current=v;if(v)localStorage.setItem(key,JSON.stringify(v));else localStorage.removeItem(key);};
  useEffect(()=>{alive.current=true;controller.current=new AbortController();let cancelled=false;void verifiedArtifact(source).then(a=>{if(!cancelled){setOriginal(a.data);setReady(true);}}).catch(()=>setMessage(t('원본을 확인하지 못했습니다.','Cannot verify original.')));try{const p=JSON.parse(localStorage.getItem(key)??'null');if(p?.sourceHash===source.artifactId&&requestIdentifier(p.requestId)&&requestIdentifier(p.projectId)&&(!p.jobId||requestIdentifier(p.jobId))){pending.current=p;void recover();}else if(p){setMessage(t('이전 수정 기록을 확인할 수 없습니다. 원본은 유지됩니다.','Cannot verify the earlier edit record. Original preserved.'));}}catch{}const exit=()=>{alive.current=false;controller.current.abort();onClose();};window.addEventListener('aiadcast-session-change',exit);window.addEventListener('hashchange',exit);return()=>{cancelled=true;alive.current=false;controller.current.abort();window.removeEventListener('aiadcast-session-change',exit);window.removeEventListener('hashchange',exit);};},[]);
@@ -50,7 +82,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    return;
   }
   const epoch=++inspection.current;
-  pausedRecovery.current=false;setReplayAllowed(false);setJob(next);setMessage('');
+  pausedRecovery.current=false;setReplayAllowed(false);setRetryConfirmation(false);setSubmissionFailure('');setJob(next);setMessage('');
   if(['failed','rejected','expired','refunded'].includes(next.state)){
    setPreservation(null);setResult('');remember(null);
    // Preserve the user's current input; never expose a server-expanded dimension instruction.
@@ -78,7 +110,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
  async function recover(){
   if(lock.current||!pending.current||!valid())return;
   const active=pending.current,parent=controller.current.signal,deadline=editDeadline(parent,20_000);
-  lock.current=true;setBusy(true);setReplayAllowed(false);
+  lock.current=true;setBusy(true);setReplayAllowed(false);setRetryConfirmation(false);
   try{
    let id=active.jobId;
    if(!id){
@@ -119,7 +151,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    window.removeEventListener('online',refresh);document.removeEventListener('visibilitychange',refresh);
   };
  },[pendingId,job?.id,job?.state]);
- async function submit(){
+ async function submit(confirmedRetry=false){
   if(saved||lock.current||!ready||!prompt.trim()||!valid())return;
   const prior=pending.current;
   if(prior&&(!replayAllowed||prior.jobId))return;
@@ -130,10 +162,15 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
   };
   const stale=()=>setMessage(t('이전 수정 상태가 변경됐습니다. 편집을 다시 열어 확인해 주세요.','The previous edit status changed. Reopen the editor to check it.'));
   if(!storageMatches()){stale();return;}
-  if(!window.confirm(prior?t('기존 요청 번호로만 다시 접수합니다. 기존 결과가 있으면 확인해 주세요. ','Retry with the original request ID only. If a result already exists, check it. ')+chargeConfirmation:chargeConfirmation))return;
-  if(!valid()||!storageMatches()){stale();return;}
+  // A recovery confirmation must work even in a WebView or browser that
+  // suppresses native confirm dialogs. Keep the initial submission contract.
+  if(prior&&!confirmedRetry){setRetryConfirmation(true);return;}
+  if(confirmedRetry&&!prior){setRetryConfirmation(false);stale();return;}
+  if(!prior&&!window.confirm(chargeConfirmation))return;
+  if(!valid()||!storageMatches()){setRetryConfirmation(false);stale();return;}
+  if(document.visibilityState!=='visible'){setMessage(t('정밀편집 화면을 연 상태에서 다시 요청해 주세요.','Keep the edit screen visible and retry.'));return;}
   const parent=controller.current.signal,deadline=editDeadline(parent,90_000);
-  lock.current=true;setBusy(true);pausedRecovery.current=false;setReplayAllowed(false);setJob(null);setMessage('');
+  lock.current=true;setBusy(true);setRetryConfirmation(false);pausedRecovery.current=false;setReplayAllowed(false);setSubmissionFailure('');setJob(null);setMessage(t('수정 요청 접수 중…','Submitting edit…'));
   try{
    if(!valid()||document.visibilityState!=='visible')return;
    const mask={mode:'scene'};
@@ -150,6 +187,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
     // using that key was rejected. Keep it recoverable in every retry error.
     if(!prior&&error instanceof ApiRequestFailure&&['UNSUPPORTED_EDIT_SIZE','UNSUPPORTED_EDIT_MODEL','REGION_EDIT_NOT_AVAILABLE','INVALID_EDIT_REQUEST','INVALID_EDIT_SOURCE','INVALID_IMAGE','GENERATION_ALREADY_RUNNING','STORAGE_LIMIT','CREDIT_RESERVATION_FAILED','INVALID_EDIT_MASK','EMPTY_EDIT_MASK','BUDGET_NOT_AVAILABLE','NO_TEST_CREDITS','CREDIT_QUOTE_CHANGED'].includes(error.code))remember(null);
     if(pending.current)pausedRecovery.current=true;
+    setSubmissionFailure(submissionProblem(deadline.signal.aborted?deadline.signal.reason:error));
     setMessage(error instanceof ApiRequestFailure&&error.code==='UNSUPPORTED_EDIT_SIZE'?t('이 이미지의 크기를 처리할 수 없습니다.','This image size could not be processed.'):pending.current?t('접수 결과를 확인해 주세요. 자동으로 다시 요청하지 않습니다.','Check submission status. No automatic resubmission.'):error instanceof ApiRequestFailure&&error.code==='CREDIT_QUOTE_CHANGED'?t('차감액이 변경됐습니다. 편집을 다시 열어 금액을 확인해 주세요.','The price changed. Reopen the editor for a new quote.'):t('요청을 보내지 못했습니다. 다시 시도해 주세요.','Could not send the request. Please retry.'));
    }
   }finally{deadline.dispose();lock.current=false;if(valid())setBusy(false);}
@@ -195,7 +233,10 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
     <option value="">{t('수정 내용에 따름','Follow edit instructions')}</option>
     {cameraViews.map(view=><option key={view.id} value={view.id}>{t(view.ko,view.en)}</option>)}
    </select></label>
-   <button className="primary-action" disabled={!ready||busy||!prompt.trim()||(working&&!replayAllowed)} onClick={()=>void submit()}>{working&&replayAllowed?t('수정 다시 요청','Retry edit'):t('수정하기','Edit')} · {charge}</button>
+   <button className="primary-action" disabled={!ready||busy||retryConfirmation||!prompt.trim()||(working&&!replayAllowed)} onClick={()=>void submit()}>{working&&replayAllowed?t('수정 다시 요청','Retry edit'):t('수정하기','Edit')} · {charge}</button>
+   {retryConfirmation&&working&&replayAllowed&&<div className="edit-decisions" role="group" aria-label={t('수정 재요청 확인','Confirm edit retry')}>
+    <p>{chargeConfirmation}</p><button className="primary-action" disabled={busy||!ready||!prompt.trim()} onClick={()=>void submit(true)}>{t('수정 요청 확인','Confirm edit request')}</button><button disabled={busy} onClick={()=>setRetryConfirmation(false)}>{t('취소','Cancel')}</button>
+   </div>}
   </>}
   {working&&<div role="status"><p>{replayAllowed?t('이전 접수 기록 없음','No earlier receipt'):job?jobStatus[job.state]:busy?t('수정 요청 확인 중…','Checking your edit…'):t('이전 수정 요청 확인 필요','Check the earlier edit')}</p><button disabled={busy} onClick={()=>void recover()}>{t('결과 확인','Check result')}</button></div>}
   {result&&<div className="edit-decisions">
@@ -203,6 +244,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    {job?.state==='ready'&&<button disabled={busy} onClick={()=>void reject()}>{t('원본 유지','Keep original')}</button>}
    {!preservation?.changedSelectedPixels&&<p role="alert">{t('수정 결과를 확인하지 못했습니다.','Could not verify the edit.')} <button onClick={()=>void recover()}>{t('다시 확인','Retry')}</button></p>}
   </div>}
+  {submissionFailure&&<p role="alert">{submissionFailure}</p>}
   {message&&<p role="status">{message}</p>}
  </dialog>,document.body);
 }
