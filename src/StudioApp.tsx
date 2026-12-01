@@ -1,3 +1,4 @@
+import {imageFirstRelease,releaseRoute} from './release-channel';
 import {VideoAdPage} from './VideoAdPage';
 import {ShortformPage} from './ShortformPage';
 import {FeedMotionPage} from './FeedMotionPage';
@@ -57,7 +58,7 @@ const carouselReturnKey='aiadcast.carousel-video-return';
 function readCarouselReturn():string|undefined {
  try {const value=JSON.parse(sessionStorage.getItem(carouselReturnKey)??'null');return value?.owner===storageNamespace()&&typeof value.cardId==='string'&&value.cardId.length>0&&value.cardId.length<=100?value.cardId:undefined;}catch{return undefined;}
 }
-function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=location.hash.slice(1).split('?')[0];return ['feed-motion','shortform','carousel','carousel-media','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
+function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=releaseRoute(location.hash.slice(1).split('?')[0]);return ['feed-motion','shortform','carousel','carousel-media','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
 export default function StudioApp(){
  useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));window.addEventListener('aiadcast-session-change',publish);return()=>window.removeEventListener('aiadcast-session-change',publish);},[]);
  return <KakaoBoundary><GoogleGate><AuthenticatedStudioApp/></GoogleGate></KakaoBoundary>;
@@ -115,6 +116,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   setVideoKey(key=>key+1);go('video');
  }
  function beginVideo(){
+  if(imageFirstRelease){void begin();return;}
   rememberCarouselTarget();
   setVideoReturnPage('shortform');
   setVideo(videoDraft());
@@ -159,7 +161,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   refresh();window.addEventListener('aiadcast-project-copy-saved',refresh);document.addEventListener('visibilitychange',resume);
   return()=>{alive=false;window.removeEventListener('aiadcast-project-copy-saved',refresh);document.removeEventListener('visibilitychange',resume);};
  },[page]);
- function go(next:Page){location.hash=next;setPage(next);window.scrollTo(0,0);}
+ function go(next:Page){const target=releaseRoute(next) as Page;location.hash=target;setPage(target);window.scrollTo(0,0);}
  useEffect(()=>{
   const back=(event:Event)=>{
    if(event.defaultPrevented)return;
@@ -231,7 +233,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   (current.generated||!items.some(p=>p.id===current.id&&p.generated));
  const libraryItems=showWorkspace?[current,...items.filter(p=>p.id!==current.id)]:items;
 
- return <OpenMixedCarousel.Provider value={input=>{setCarouselImport(undefined);rememberCarouselTarget();setCarouselImageImport(input);go('carousel-media');}}><OpenVideoDraft.Provider value={(sources,brief)=>{rememberCarouselTarget();setVideo(videoDraft(sources,brief));go('video');}}><div className={`studio-shell ${(page==='editor'||page==='studio'&&!simpleStudio)?'editor-route':''}`}>
+ return <OpenMixedCarousel.Provider value={imageFirstRelease?null:input=>{setCarouselImport(undefined);rememberCarouselTarget();setCarouselImageImport(input);go('carousel-media');}}><OpenVideoDraft.Provider value={imageFirstRelease?null:(sources,brief)=>{rememberCarouselTarget();setVideo(videoDraft(sources,brief));go('video');}}><div className={`studio-shell ${(page==='editor'||page==='studio'&&!simpleStudio)?'editor-route':''}`}>
   <aside className="app-sidebar"><a href="#home" onClick={homeNavigation} className="app-brand" aria-label={text("aiadcast 홈")}><Brand/><small>{language==='ko'?'내 브랜드의 광고 제작 파트너':'YOUR CREATIVE PARTNER'}</small></a><nav aria-label={text("주 메뉴")}>{navigation.filter(([id])=>id!=='plans').map(([id,label,Icon])=><a href={'#'+id} onClick={id==='home'?homeNavigation:undefined} key={id} aria-current={(page===id)?'page':undefined}><Icon size={19}/><span>{text(label)}</span></a>)}</nav><div className="sidebar-bottom"><div className="studio-mark"><ShieldCheck size={20}/><span>{text("당신의 상품.")}<br/><strong>{text("당신의 브랜드.")}</strong></span></div><span>aiadcast Studio<br/>by selluplabs</span></div></aside>
   <div className="app-content"><WorkspaceHeader onHome={homeNavigation} preserve={async()=>{await preserve();await saveProject(current);}} history={screenHistory}/><DemoNotice/>{page==='guide'&&new URLSearchParams(location.search).get('support')==='1'&&<details className="account-drawer"><summary>{language==='ko'?'테스트 계정 · 서버 연결':'Test account & connection'}</summary><OfflineDemoControls preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>{!offlineDemo()&&<TestConnection preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>}{!offlineDemo()&&<BetaAccount current={current} onOpen={p=>open(p,true)}/>}</details>}
 
@@ -247,12 +249,12 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
      <a href="#create" onClick={openImageForm} aria-labelledby="home-image-title" aria-describedby="home-image-detail">
       <div className="creation-choice-copy">
        <MediaImage className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-image-title">{t('피드 광고 만들기','Create a feed ad')}</strong>
-       <span id="home-image-detail">{t('정지 이미지 · 원페이지 모션','Static image · One-page motion')}</span>
+       <strong id="home-image-title">{imageFirstRelease?t('광고 이미지 만들기','Create an ad image'):t('피드 광고 만들기','Create a feed ad')}</strong>
+       <span id="home-image-detail">{imageFirstRelease?t('사진과 정보로 만드는 광고','Ads from your photos and details'):t('정지 이미지 · 원페이지 모션','Static image · One-page motion')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeImageCover} alt=""/></div>
      </a>
-     <a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
+     {!imageFirstRelease&&<><a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
       <div className="creation-choice-copy">
        <Layers className="creation-choice-icon" size={22} aria-hidden="true"/>
        <strong id="home-carousel-title">{t('캐러셀 광고 만들기','Create a carousel ad')}</strong>
@@ -267,10 +269,10 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
        <span id="home-video-detail">{t('원페이지 · 장면 전환','One-page · Scene sequence')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
-     </a>
+     </a></>}
     </nav>
    </main>}
-   {(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
+   {!imageFirstRelease&&(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
     {page==='feed-motion'&&<div className="app-page sf-page feed-motion-page"><FeedMotionPage key={'feed-'+shortformScope} imported={videoReturnPage==='feed-motion'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
     {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
    {(page==='carousel'||page==='carousel-media')&&<nav className="carousel-media-tabs" aria-label={t('캐러셀 제작 방식','Carousel creation mode')}><a href="#carousel" aria-current={page==='carousel'?'page':undefined}>{t('정지 이미지 여러 장','Still image cards')}</a><a href="#carousel-media" aria-current={page==='carousel-media'?'page':undefined}>{t('이미지·모션 카드','Images and motion cards')}</a></nav>}
