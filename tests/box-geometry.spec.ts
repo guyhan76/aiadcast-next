@@ -4,7 +4,7 @@ import {protectedScreen,mockSession} from './helpers/authenticated-session';
 test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('protected-box-geometry'));});
 import {mkdir} from 'node:fs/promises';
 test('box shape follows dimensions and remains explicitly unverified',async({page},testInfo)=>{
- await page.goto('/#editor');await page.locator('.editor-details > summary').click();
+ await page.goto('/?lang=ko#editor');await page.locator('.editor-details > summary').click();
  await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();
  for(const [axis,value] of [['가로','340'],['세로','250'],['높이','210']])await page.getByLabel(`${axis} mm`,{exact:true}).fill(value);
  await page.getByRole('region',{name:'이미지 편집 도구',exact:true}).locator('.box-geometry > summary').click();

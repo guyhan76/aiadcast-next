@@ -16,7 +16,7 @@ for(const language of ['ko','en'])for(const width of [320,390,768,1440])test(`co
  await openWorkspaceMenu(page);await menu.getByRole('button',{name:language==='ko'?'이용 요금':'Pricing',exact:true}).click();await expect(page.locator('.pricing-dialog')).toBeVisible();await page.evaluate(()=>window.dispatchEvent(new Event('aiadcast-native-back',{cancelable:true})));await expect(page.locator('.pricing-dialog')).not.toBeVisible();await expect(menu).toBeVisible();await page.keyboard.press('Escape');await expect(menu).not.toBeVisible();
  await openWorkspaceMenu(page);await page.mouse.click(2,800);await expect(menu).not.toBeVisible();await expect(trigger).toBeFocused();
  await page.reload();await expect(page.getByLabel(language==='ko'?'상품명':'Product name',{exact:true})).toHaveValue('Private draft');expect(posts).toBe(0);
- await page.screenshot({path:`/tmp/header-${language}-${width}-${test.info().project.name}.png`});
+ await page.screenshot({path:test.info().outputPath('compact-header.png')});
 });
 test('English default, Korean remembered and member cannot see admin menu',async({page})=>{
  await protectedScreen(page,mockSession('header-member'));await page.goto('/#create');await expect(page.locator('.create-heading h1')).toHaveText('Create an ad image');await openWorkspaceMenu(page);await expect(page.locator('#workspace-menu').getByRole('link',{name:'Admin',exact:true})).toHaveCount(0);await page.getByRole('combobox',{name:'App language'}).selectOption('ko');await page.keyboard.press('Escape');await page.reload();await expect(page.locator('.create-heading h1')).toHaveText('광고 이미지 만들기');

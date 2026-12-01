@@ -174,6 +174,7 @@ for(const imageCount of [1,2,10])test('web and native clients submit identical b
       await form.getByLabel('서비스명',{exact:true}).fill('공연 티켓');
       await form.getByLabel('상세설명',{exact:true}).fill('공연 입장권, 1인 19,800원');
       await form.getByLabel('추가 요청',{exact:true}).fill('공연명과 가격을 강조해주세요');
+      await form.getByRole('combobox',{name:'출력 비율',exact:true}).selectOption('9:16');
       await form.getByRole('button',{name:String(imageCount),exact:true}).click();
       await form.getByRole('button',{name:'광고 생성',exact:true}).click();
       await page.getByRole('dialog').getByRole('button',{name:'확인',exact:true}).click();
