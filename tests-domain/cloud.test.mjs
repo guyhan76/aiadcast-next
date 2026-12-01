@@ -1388,3 +1388,39 @@ test('refund history keeps each submitted account and the verified transfer rece
  assert.equal((await read(admin,caseId,one)).status,404);await s.app.store.membership.sweep();
  assert.equal(await db.prepare('SELECT 1 FROM complaint_events WHERE request_id=?').get(one),undefined);
 });
+
+test('precision admission: actual portrait size, owner zero-credit quote, missing receipt and same-key price retry',async t=>{
+ const prompt='가격을 179,000원으로 변경해주세요.';
+ const w=864,h=1536;
+ const original=await sharp({create:{width:w,height:h,channels:4,background:'#426438'}}).png().toBuffer();
+ const originalHash=hashBytes(original),sourceJobId='upload-'+originalHash;
+ let imageCalls=0,reviewCalls=0;
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture',enableEdits:true,fetchImpl:async(url,options)=>{
+  if(url.endsWith('/images/edits')){
+   imageCalls++;assert.ok(options.body.get('prompt').includes(prompt));assert.equal(options.body.has('mask'),false);
+   const dimensions=await sharp(Buffer.from(await options.body.get('image').arrayBuffer())).metadata();
+   const edited=await sharp({create:{width:dimensions.width,height:dimensions.height,channels:4,background:'#e2812d'}}).png().toBuffer();
+   return Response.json({data:[{b64_json:edited.toString('base64')}],usage:{input_tokens:2,input_tokens_details:{text_tokens:1,image_tokens:1},output_tokens:1}});
+  }
+  reviewCalls++;assert.equal(JSON.parse(options.body).response_format.json_schema.name,'review_full_scene');
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({camera:{requested:'keep',observed:'front',matches:true},requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy:[{source:'149,000원',replacement:'179,000원',observed:'179,000원'}],protectedObjects:[]})}}],usage:{prompt_tokens:100,completion_tokens:60}});
+ }});
+ const s=await setup(t,{adapter}),admin=await s.member('Portrait precision admin',1_000_000,0);
+ await s.app.store.setRole(admin.user.id,'admin');
+ const token=(await s.call('/api/auth/login',{body:{invite:(await s.app.store.issueInvite(admin.user.id)).invite}})).data.token;
+ const status=await s.call('/api/status',{token});assert.equal(status.status,200);assert.equal(status.data.generation.enabled,true);assert.equal(status.data.generation.creditQuote.amount,0);
+ const body={original:{width:w,height:h,sha256:originalHash,dataUrl:'data:image/png;base64,'+original.toString('base64')},sourceHash:originalHash,sourceJobId,prompt,mask:{mode:'scene'},requestId:randomUUID(),projectId:randomUUID(),creditQuote:status.data.generation.creditQuote};
+ const lookup='/api/selective-edits/requests/'+body.requestId+'?sourceJobId='+sourceJobId;
+ const absent=await s.call(lookup,{token});assert.equal(absent.status,200);assert.deepEqual(absent.data,{state:'not-recorded',jobId:null});assert.equal(imageCalls,0);
+ const admitted=await s.call('/api/selective-edits/upload',{token,body});assert.equal(admitted.status,202,JSON.stringify(admitted.data));
+ const jobId=admitted.data.job.id;await s.app.store.membership.jobs.get(admin.user.id).waitForIdle();
+ const got=await s.call('/api/generations/'+jobId,{token});assert.equal(got.status,200);
+ const job=got.data.job;assert.equal(job.state,'ready',JSON.stringify({state:job.state,error:job.errorCode}));
+ assert.equal(job.creditCost,0);assert.equal(job.artifact.width,w);assert.equal(job.artifact.height,h);
+ assert.equal(job.preservation.changedOutsidePixels,0);assert.ok(job.preservation.changedSelectedPixels>0);
+ assert.equal((await s.call(lookup,{token})).data.jobId,jobId);
+ assert.equal((await s.call('/api/selective-edits/upload',{token,body})).data.job.id,jobId);
+ const conflicting=await s.call('/api/selective-edits/upload',{token,body:{...body,prompt:'가격을 189,000원으로 변경'}});
+ assert.equal(conflicting.status,409);assert.equal(conflicting.data.error.code,'IDEMPOTENCY_CONFLICT');
+ assert.equal(imageCalls,1);assert.equal(reviewCalls,1);
+});
