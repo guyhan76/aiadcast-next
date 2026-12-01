@@ -24,7 +24,7 @@ for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${fa
  if(failure==='timeout')await page.clock.fastForward(11000);
  await expect(page.getByRole('button',{name:'결제 연결 다시 확인',exact:true})).toBeEnabled();await expect(page.locator('#checkout-availability')).toContainText('결제 연결을 확인할 수 없습니다');
  recovered=true;release();await page.getByRole('button',{name:'결제 연결 다시 확인',exact:true}).click();
- await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:/이용권 수량/}).check();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeEnabled();await expect(page.locator('#checkout-availability')).toContainText('테스트 결제 · 실제 청구 없음');
+ await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeEnabled();await expect(page.locator('#checkout-availability')).toContainText('테스트 결제 · 실제 청구 없음');
  await expect(page.getByRole('radio',{name:/비즈니스/})).toBeChecked();expect(posts).toBe(0);
 });
 
@@ -34,9 +34,9 @@ test('checkout displays the full payment and keeps detailed refund terms availab
  await expect(total).toContainText('₩33,900');
  await expect(total).toContainText('부가세 포함 · 자동결제 없음');
  const refund=page.locator('.checkout-refund');
- await expect(refund.locator('p')).toBeHidden();
+ await expect(refund.locator('dl')).toBeHidden();
  await refund.locator('summary').click();
- await expect(refund.locator('p')).toContainText('생성 실패·중복 결제');
+ await expect(refund.locator('dl')).toContainText('생성 실패·중복 결제');
  await page.getByRole('button',{name:'연간',exact:true}).click();
  await expect(total).toContainText('₩310,800');
  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();

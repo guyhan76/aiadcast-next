@@ -2,12 +2,12 @@ import {openWorkspaceMenu,waitForSavedDraft} from './helpers/workspace-menu';
 import {authenticatedSession} from './helpers/authenticated-session';
 import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
+test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 const session={token:'a'.repeat(43),expires:Date.now()+86400000,user:{id:'checkout-user-123',label:'Mock member'}};
 const order={id:'order-return-123',pack:'trial',credits:3,amount:6900,currency:'KRW',state:'paid',created:Date.now(),test:true,receipt:{verified:true,grantedCredits:3,balance:5}};
 async function mocks(page:Page){const calls:string[]=[];await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;calls.push(path);const reply=(data:unknown,status=200)=>route.fulfill({contentType:'application/json',status,body:JSON.stringify(data)});if(path==='/api/account/capabilities')return reply({email:{enabled:true},checkout:{enabled:true,test:true,currency:'KRW'}});if(path==='/api/status')return reply({mode:'invite-beta',commercialReady:false,generation:{enabled:false,reason:'BUDGET_NOT_AVAILABLE'},wallet:{available:5,reserved:0},budget:{limitMicros:0}});if(path==='/api/checkout/orders/'+order.id)return reply(order);if(path==='/api/projects')return reply({projects:[]});return reply({error:{code:'NOT_FOUND'}},404);});await authenticatedSession(page,session,{seed:false});return calls;}
 async function context(page:Page,userId=session.user.id,age=0,route='create'){await page.evaluate(({userId,age,route,orderId})=>localStorage.setItem('aiadcast.checkout-continuation',JSON.stringify({userId,orderId,origin:location.origin,created:Date.now()-age,route})),{userId,age,route,orderId:order.id});}
 test('native return verifies paid ledger, refreshes credits and resumes original photo/description/dimensions without generating',async({page},info)=>{
- await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const calls=await mocks(page);await page.addInitScript(s=>sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(s)),session);await page.goto('/#create');
  const form=page.locator('.create-page');await form.getByRole('button',{name:'상품',exact:true}).click();await form.getByLabel('상품명',{exact:true}).fill('복귀 검증 박스');
  const photo=await sharp({create:{width:200,height:300,channels:4,background:'#ddd'}}).png().toBuffer();await form.getByLabel('참조사진 추가').setInputFiles({name:'mock-box.png',mimeType:'image/png',buffer:photo});
