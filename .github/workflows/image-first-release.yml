@@ -1,0 +1,49 @@
+name: Image-first launch verification
+on:
+  pull_request:
+    branches: ['feat/patent-product-generation-20261011']
+    paths:
+      - 'src/release-channel.ts'
+      - 'src/StudioApp.tsx'
+      - 'src/LibraryGuide.tsx'
+      - 'src/PricingDialog.tsx'
+      - 'src/CreditOffers.tsx'
+      - 'tests/image-first-release.spec.ts'
+      - '.github/workflows/image-first-release.yml'
+permissions:
+  contents: read
+jobs:
+  launch:
+    if: github.head_ref == 'release/image-first-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ['full', 'image-first']
+    env:
+      VITE_AIADCAST_RELEASE_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/check-dimension-precision-lock.mjs
+      - run: npm run check:cloud
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify image admission and precision recovery on PC and mobile
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts --project=desktop --project=mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-launch-evidence-${{ matrix.channel }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
