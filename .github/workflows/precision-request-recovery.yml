@@ -91,7 +91,8 @@ jobs:
         run: node --test tests-domain/submission-observation.test.mjs
       - name: Test real HTTP/Postgres portrait-edit admission without paid provider
         timeout-minutes: 4
-        run: node --experimental-strip-types --test --test-name-pattern='precision admission: actual portrait size' tests-domain/cloud.test.mjs
+        run: |
+          node --experimental-strip-types --test --test-name-pattern='precision admission: actual portrait size' tests-domain/cloud.test.mjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Run all precision recovery scenarios with mocked requests
