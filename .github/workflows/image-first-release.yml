@@ -12,6 +12,8 @@ on:
       - 'src/AccountPages.tsx'
       - 'src/account-pages.css'
       - 'tests/image-first-release.spec.ts'
+      - 'src/HomeShowcase.tsx'
+      - 'tests/lookbook-rotation.spec.ts'
       - '.github/workflows/image-first-release.yml'
 permissions:
   contents: read
@@ -53,7 +55,7 @@ jobs:
       - name: Verify image admission and precision recovery on PC and mobile
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts --project=desktop --project=mobile
+          npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts tests/lookbook-rotation.spec.ts --project=desktop --project=mobile
       - uses: actions/upload-artifact@v4
         if: always()
         with:

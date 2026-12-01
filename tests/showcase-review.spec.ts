@@ -1,10 +1,16 @@
-import {test,expect} from '@playwright/test';
+import {openWorkspaceMenu} from './helpers/workspace-menu';
+import {test,expect,type Page} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
-test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('protected-showcase-review'));});
+test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));await protectedScreen(page,mockSession('protected-showcase-review'));});
 import {mkdir,readFile} from 'node:fs/promises';
 import campaigns from '../src/assets/lookbook-campaigns.json' with {type:'json'};
 
+async function chooseLanguage(page:Page,language:'ko'|'en'){
+ await openWorkspaceMenu(page);
+ await page.getByRole('combobox',{name:/^(앱 언어|App language)$/}).selectOption(language);
+ await page.getByRole('button',{name:/^(메뉴 닫기|Close menu)$/}).click();
+}
 test('single-file preview embeds all ten campaign photos',async({page})=>{
  const html=await readFile('release/aiadcast-studio.html','utf8');
  await page.route('**/standalone.html',route=>route.fulfill({contentType:'text/html',body:html}));
@@ -21,13 +27,13 @@ test('single-file preview embeds all ten campaign photos',async({page})=>{
 
 test('ten unbranded campaigns keep readable exact copy in both languages and export review previews',async({page},testInfo)=>{
  test.setTimeout(90000);
- await page.goto('/');await page.evaluate(()=>document.fonts.ready);
+ await page.goto('/#home');await page.evaluate(()=>document.fonts.ready);
  const gallery=page.locator('.home-showcase');
  await expect(gallery.getByRole('tab')).toHaveCount(10);
  await expect(gallery.locator('.campaign-category-group').nth(0).getByRole('tab')).toHaveCount(5);
  await expect(gallery.locator('.campaign-category-group').nth(1).getByRole('tab')).toHaveCount(5);
  for(const locale of ['ko','en'] as const){
-  await page.getByRole('combobox',{name:/^(앱 언어|App language)$/}).selectOption(locale);
+  await chooseLanguage(page,locale);
   await page.evaluate(()=>document.fonts.ready);
   const dir=`artifacts/showcase/${testInfo.project.name}-${locale}`;await mkdir(dir,{recursive:true});
   for(const campaign of campaigns){
@@ -44,7 +50,7 @@ test('ten unbranded campaigns keep readable exact copy in both languages and exp
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  }
- await page.getByRole('combobox',{name:/^(앱 언어|App language)$/}).selectOption('ko');
+ await chooseLanguage(page,'ko');
  await gallery.getByRole('tab',{name:'화장품',exact:true}).click();
  await page.screenshot({path:`artifacts/showcase/${testInfo.project.name}-home.png`,fullPage:true});
 });
@@ -69,7 +75,7 @@ test('export complete Korean posters for enlarged review',async({browser},testIn
  test.skip(testInfo.project.name!=='desktop','Export once at desktop resolution');test.setTimeout(90000);
  const context=await browser.newContext({viewport:{width:1440,height:1100},deviceScaleFactor:2,locale:'ko-KR',reducedMotion:'reduce'});
  try{
-  const page=await context.newPage();await protectedScreen(page,mockSession('showcase-export-user'));await page.goto('http://127.0.0.1:4180/');await page.evaluate(()=>document.fonts.ready);
+  const page=await context.newPage();await protectedScreen(page,mockSession('showcase-export-user'));await page.goto('http://127.0.0.1:4180/?lang=ko#home');await page.evaluate(()=>document.fonts.ready);
   const gallery=page.locator('.home-showcase');await mkdir('artifacts/showcase/posters',{recursive:true});
   for(const campaign of campaigns){
    await gallery.getByRole('tab',{name:campaign.label[0],exact:true}).click();

@@ -9,6 +9,7 @@ import {carouselCount} from './story-carousel';
 import {videoDraft} from './VideoDurationEditor';
 import {OpenVideoDraft} from './VideoDraftAction';
 import './creation-home.css';
+import {HomeShowcase} from './HomeShowcase';
 import homeImageCover from './assets/home-lipstick-palette.jpg';
 import homeVideoCover from './assets/showcase-travel.webp';
 import type {BatchPrice} from './batch-price';
@@ -91,6 +92,8 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  const {language,text,t}=useUiLanguage();
  const priorPage=useRef<Page>(currentPage()),creditsBack=useRef<Page>('home'),videoCheckout=useRef(false);
  const [page,setPage]=useState<Page>(currentPage),[seed,setSeed]=useState<Project>(()=>restored?.editor??({...newProject(),locale:language})),[current,setCurrent]=useState<Project>(seed),[editorKey,setEditorKey]=useState(0);
+ const [visitedHome,setVisitedHome]=useState(page==='home');
+ useEffect(()=>{if(page==='home')setVisitedHome(true);},[page]);
  const creating=page==='create'||page==='carousel';
  const [video,setVideo]=useState(()=>videoDraft());
  const [videoKey,setVideoKey]=useState(0);
@@ -272,6 +275,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
      </a></>}
     </nav>
    </main>}
+   {(visitedHome||page==='home')&&<div className="app-page" hidden={page!=='home'}><HomeShowcase enabled={page==='home'}/></div>}
    {!imageFirstRelease&&(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
     {page==='feed-motion'&&<div className="app-page sf-page feed-motion-page"><FeedMotionPage key={'feed-'+shortformScope} imported={videoReturnPage==='feed-motion'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
     {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
