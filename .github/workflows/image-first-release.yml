@@ -4,6 +4,7 @@ on:
     branches: ['feat/patent-product-generation-20261011']
     paths:
       - 'Dockerfile.beta'
+      - 'vite.config.ts'
       - 'src/release-channel.ts'
       - 'src/StudioApp.tsx'
       - 'src/LibraryGuide.tsx'
