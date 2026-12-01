@@ -2,6 +2,9 @@ name: Precision edit admission regression
 on:
   pull_request:
     paths:
+      - 'scripts/build-cloud-variants.mjs'
+      - 'server/cloud/generation-base.mjs'
+      - 'scripts/check-dimension-precision-lock.mjs'
       - 'src/SelectiveImageEditor.tsx'
       - 'server/submission-observation.mjs'
       - 'tests-domain/cloud.test.mjs'
@@ -23,6 +26,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - run: npm run check:cloud
       - name: Actual local HTTP and PostgreSQL admission with a mock provider
         run: node --experimental-strip-types --test --test-name-pattern="admin portrait precision price edit|cloud upload reviews the composited pose" tests-domain/cloud.test.mjs
       - name: Privacy-safe admission telemetry
