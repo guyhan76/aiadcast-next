@@ -11,7 +11,12 @@ import {reloadDraft} from './helpers/workspace';
 const bytes=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="1000" fill="#f6f0e8"/><text x="60" y="95" font-size="30">MOCK AD · MANUAL POSITIONS · NO AI ANALYSIS</text><path d="M250 600 L700 600 L800 350 L350 350Z" fill="#c8a179"/><path d="M250 600 L700 600 L700 650 L250 650Z" fill="#a27e58"/></svg>')).png().toBuffer(),hash=createHash('sha256').update(bytes).digest('hex');
 async function setup(page:Page,language:'ko'|'en',mode:'main'|'inset',supported=true,lost=false){
  const owner='manual-dimension-owner';await protectedScreen(page,mockSession(owner));await page.addInitScript(l=>localStorage.setItem('aiadcast.ui-language',l),language);
- let p=starterProject('boxes');p.locale=language;p.format='1:1';p.productName='Manual dimension fixture';p.productProfile={...p.productProfile,specType:'rectangular',material:'Source product'};p.dimensions={...p.dimensions,width:'364',depth:'266',height:'30.23',visible:true,displayUnit:'mm'};p.product={name:'reference.png',data:'data:image/png;base64,'+bytes.toString('base64'),width:1000,height:1000,sha256:hash};p=prepareCampaign(p);p.dimensionAnnotation={method:'manual',mode,snapshot:''};
+ let p=starterProject('boxes');p.locale=language;p.format='1:1';p.productName='Manual dimension fixture';p.productProfile={...p.productProfile,specType:'rectangular',material:'Source product'};p.dimensions={...p.dimensions,width:'364',depth:'266',height:'30.23',visible:true,displayUnit:'mm'};p.product={name:'reference.png',data:'data:image/png;base64,'+bytes.toString('base64'),width:1000,height:1000,sha256:hash};
+ const annotation={method:'manual' as const,mode,snapshot:''};
+ // Prepare the selected layout, then restore the saved manual annotation method.
+ p=prepareCampaign({...p,dimensionAnnotation:annotation});
+ p.dimensionAnnotation=annotation;
+ expect(p.dimensions.visible).toBe(true);
  const state={posts:0,accepts:0,analysis:0,job:null as any,request:null as any,requests:[] as any[],jobs:[] as any[],reads:0};const wallet={available:5,reserved:0,kind:'test'};
  await page.route('**/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname;if(path==='/api/auth/session')return route.fallback();
  if(path==='/api/status')return route.fulfill({json:{generation:{enabled:true,manualDimensionOverlay:supported,photoPurposes:true,aiDimensionDisplay:true},wallet,budget:{limitMicros:5000000,spentMicros:0,heldMicros:0}}});
