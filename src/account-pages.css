@@ -122,6 +122,7 @@
  margin:12px 0 18px;
 }
 .checkout-creator-actions .wallet-button {padding-inline:6px}
+.checkout-creator-actions .wallet-button:only-child {grid-column:1 / -1}
 
 .studio-shell .wallet-button.annual-switch-cancel {
  width:100%;

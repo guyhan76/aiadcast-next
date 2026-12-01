@@ -8,6 +8,8 @@ on:
       - 'src/LibraryGuide.tsx'
       - 'src/PricingDialog.tsx'
       - 'src/CreditOffers.tsx'
+      - 'src/AccountPages.tsx'
+      - 'src/account-pages.css'
       - 'tests/image-first-release.spec.ts'
       - '.github/workflows/image-first-release.yml'
 permissions:

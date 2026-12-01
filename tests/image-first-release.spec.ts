@@ -25,6 +25,14 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  await page.goto('/#projects');
  await expect(page.getByRole('heading',{name:'내 프로젝트',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'영상',exact:true})).toHaveCount(imageFirst?0:1);
+ for(const route of ['checkout','plans']){
+  await page.goto('/#'+route);
+  const actions=page.locator('.checkout-creator-actions');
+  await expect(actions.getByRole('link',{name:'광고 이미지 만들기',exact:true})).toHaveAttribute('href','#create');
+  const videoLink=actions.getByRole('link',{name:'광고 영상 만들기',exact:true});
+  if(imageFirst)await expect(videoLink).toHaveCount(0);
+  else await expect(videoLink).toHaveAttribute('href','#video');
+ }
  expect(writes).toEqual([]);
 });
 
