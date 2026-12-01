@@ -50,7 +50,7 @@ test('image launch uses the unchanged batch endpoint, exact quote and verified i
  await form.getByLabel('세부 업종',{exact:true}).selectOption('parcel');
  await form.getByLabel('서비스명',{exact:true}).fill('지역 택배');
  await form.getByLabel('상세설명',{exact:true}).fill('지역 배송 서비스');
- await form.getByLabel('출력 비율',{exact:true}).selectOption('9:16');
+ const ratio=form.locator('[data-order="8"] select').first();await expect(ratio.locator('..')).toContainText('출력 비율');await ratio.selectOption('9:16');await expect(ratio).toHaveValue('9:16');
  await form.getByRole('button',{name:'1',exact:true}).click();
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});await expect(dialog.locator('dd')).toHaveText(['30','5','25']);expect(posts).toBe(0);
