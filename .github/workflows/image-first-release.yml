@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: ['feat/patent-product-generation-20261011']
     paths:
+      - 'Dockerfile.beta'
       - 'src/release-channel.ts'
       - 'src/StudioApp.tsx'
       - 'src/LibraryGuide.tsx'
@@ -18,7 +19,7 @@ jobs:
   launch:
     if: github.head_ref == 'release/image-first-20261202'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +37,18 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node scripts/check-dimension-precision-lock.mjs
       - run: npm run check:cloud
-      - run: npm run build
+      - name: Build full channel
+        if: matrix.channel == 'full'
+        run: npm run build
+      - name: Build image-first assets with the production Dockerfile
+        if: matrix.channel == 'image-first'
+        run: |
+          docker build --target build --build-arg RENDER_GIT_COMMIT="$(git rev-parse HEAD)" -f Dockerfile.beta -t image-first-build .
+          container=$(docker create image-first-build)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir -p dist
+          docker cp "$container:/app/dist/." dist/
+          RENDER_GIT_COMMIT="$(git rev-parse HEAD)" node scripts/check-web-build.mjs --require-commit
       - run: npx playwright install --with-deps chromium
       - name: Verify image admission and precision recovery on PC and mobile
         run: |
