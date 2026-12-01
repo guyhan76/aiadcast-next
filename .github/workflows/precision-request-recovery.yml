@@ -63,30 +63,44 @@ jobs:
           test "$BASE_SHA" = "72ebb4a7c91b2c492043d9f9e2cae7a47f7ded4b"
           git diff --exit-code "$BASE_SHA" HEAD -- scripts/check-dimension-precision-lock.test.mjs .github/workflows/dimension-precision-lock.yml .github/CODEOWNERS Dockerfile.beta .dockerignore
           git show "$BASE_SHA:scripts/check-dimension-precision-lock.mjs" > "$RUNNER_TEMP/previous-precision-lock.mjs"
+          git show "$BASE_SHA:scripts/build-cloud-variants.mjs" > "$RUNNER_TEMP/previous-cloud-generator.mjs"
+          git show "$BASE_SHA:server/cloud/generation-base.mjs" > "$RUNNER_TEMP/previous-cloud-generation.mjs"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {readFileSync} from 'node:fs';
           import {resolve} from 'node:path';
           import {pathToFileURL} from 'node:url';
+          const read=name=>readFileSync(resolve(process.env.RUNNER_TEMP,name),'utf8');
           const prior=resolve(process.env.RUNNER_TEMP,'previous-precision-lock.mjs');
           const current=resolve('scripts/check-dimension-precision-lock.mjs');
           const before=await import(pathToFileURL(prior).href);
           const after=await import(pathToFileURL(current).href);
-          const editor='src/SelectiveImageEditor.tsx',oldHash='b8245433bbd02ec602047ca8e82664a09db4f145',newHash='b3507fd9104d1c7f27506d25583cea022b9a6a7a';
-          assert.equal(before.approvedFiles[editor],oldHash);
+          const pins=[{"path":"src/SelectiveImageEditor.tsx","old":"b8245433bbd02ec602047ca8e82664a09db4f145","new":"b3507fd9104d1c7f27506d25583cea022b9a6a7a"},{"path":"scripts/build-cloud-variants.mjs","old":"b9668f4fd700d97976fc7d72229bf1dc75003641","new":"08f7209527ad8bb2f03131fd5a150066095b0f98"},{"path":"server/cloud/generation-base.mjs","old":"7433abb1da2291e772818bfd4b26f63ab6ff15e2","new":"24a7538154d4d62f883fa3669f1410cd8c5137bc"}];
           assert.equal(Object.keys(before.approvedFiles).length,73);
-          const expected={...before.approvedFiles,[editor]:newHash};
-          assert.equal(readFileSync(current,'utf8'),readFileSync(prior,'utf8').replace('"'+editor+'": "'+oldHash+'"','"'+editor+'": "'+newHash+'"'));
+          let expectedSource=readFileSync(prior,'utf8');
+          const expected={...before.approvedFiles};
+          for(const pin of pins){
+           assert.equal(before.approvedFiles[pin.path],pin.old);
+           expectedSource=expectedSource.replace('"'+pin.path+'": "'+pin.old+'"','"'+pin.path+'": "'+pin.new+'"');
+           expected[pin.path]=pin.new;
+          }
+          assert.equal(readFileSync(current,'utf8'),expectedSource);
           assert.deepEqual(after.approvedFiles,expected);
           assert.equal(after.approvedCommit,before.approvedCommit);
           assert.deepEqual(before.verifyProtectedFiles(process.cwd(),expected),[]);
           assert.deepEqual(after.verifyProtectedFiles(process.cwd()),[]);
-          console.log('Approved transition verified: one exact editor blob changed; other 72 protected blobs unchanged.');
+          const generatorAnchor="import {validateCoordinateReview} from '../coordinate-dimension-generation.mjs';";
+          const cloudAnchor="import { validateCoordinateReview } from '../coordinate-dimension-generation.mjs';";
+          assert.equal(readFileSync('scripts/build-cloud-variants.mjs','utf8'),read('previous-cloud-generator.mjs').replace(generatorAnchor,"import {parseVectorRepairPrompt} from '../../src/dimension-vector-request.mjs';"+generatorAnchor));
+          assert.equal(readFileSync('server/cloud/generation-base.mjs','utf8'),read('previous-cloud-generation.mjs').replace(cloudAnchor,"import { parseVectorRepairPrompt } from '../../src/dimension-vector-request.mjs';\n"+cloudAnchor));
+          console.log('Exact transition: editor recovery and two one-import fixes; all other 70 protected blobs unchanged.');
           JS
           node --test scripts/check-dimension-precision-lock.test.mjs
       - run: npm ci --no-audit --no-fund
       - name: Re-run existing dimension and coordinate preservation tests
         run: node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs
+      - name: Check regenerated PostgreSQL variants
+        run: npm run check:cloud
       - name: Run privacy-safe edit admission logging tests
         run: node --test tests-domain/submission-observation.test.mjs
       - name: Test real HTTP/Postgres portrait-edit admission without paid provider
