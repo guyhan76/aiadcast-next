@@ -1,10 +1,10 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import {createWebBuild} from './scripts/web-build-info.mjs';
 import {writeWebReleaseManifest} from './scripts/web-release-manifest.mjs';
 const webBuild=createWebBuild();
 // The production Docker build supplies the source commit. Other builds keep their requested channel.
-const renderReleaseChannel = process.env.RENDER_GIT_COMMIT && !process.env.VITE_AIADCAST_RELEASE_CHANNEL
+const renderReleaseChannel = webBuild.commitSource === 'render' && !loadEnv('production', '.', 'VITE_').VITE_AIADCAST_RELEASE_CHANNEL
  ? {'import.meta.env.VITE_AIADCAST_RELEASE_CHANNEL': JSON.stringify('image-first')}
  : {};
 const apiProxy={target:'http://127.0.0.1:8787',changeOrigin:true,configure(proxy:any){
