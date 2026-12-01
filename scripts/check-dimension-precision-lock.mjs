@@ -36,7 +36,7 @@ export const approvedFiles=Object.freeze({
   "src/ManualDimensionPanel.tsx": "e220cba85f81e8769bbaf646c5abda946e535882",
   "src/PrecisionEditAction.tsx": "ab904f0628c53de9dfad41dfe2718dd131e2bdd9",
   "src/SelectiveComparison.tsx": "ed78a788fd62dad976bd759726800300885a87fc",
-  "src/SelectiveImageEditor.tsx": "b8245433bbd02ec602047ca8e82664a09db4f145",
+  "src/SelectiveImageEditor.tsx": "b3507fd9104d1c7f27506d25583cea022b9a6a7a",
   "src/SimpleAdResult.tsx": "06e6796390a24e99023e24eac47e6a881ae3372b",
   "src/ad-batch.css": "ac4286579ebf257f444884e50a9792658f59f775",
   "src/ai-dimension-display.ts": "0e63278d87b3c804a8e4b5efc1d0fe9f398e6e2d",
