@@ -1,0 +1,59 @@
+import {test,expect} from '@playwright/test';
+import {mockSession,protectedScreen} from './helpers/authenticated-session';
+import {createHash} from 'node:crypto';
+import sharp from 'sharp';
+import {generationMatchKey} from '../src/generation-match';
+import {normalizeGenerationRequest} from '../server/generation-service.mjs';
+
+const imageFirst=process.env.VITE_AIADCAST_RELEASE_CHANNEL==='image-first';
+test('launch channel keeps image routes and deliberately defers unreleased creation modes',async({page})=>{
+ await protectedScreen(page,mockSession('image-launch-routes'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const writes:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))writes.push(r.url());});
+ await page.goto('/#home');const choices=page.locator('.creation-choices');
+ await expect(choices.getByRole('link')).toHaveCount(imageFirst?1:3);
+ await choices.getByRole('link',{name:imageFirst?'광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
+ if(imageFirst){
+  for(const route of ['feed-motion','shortform','carousel','carousel-media','video']){
+   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(1);
+   await expect(page.locator('.feed-motion,.sf-page,.vd-page')).toHaveCount(0);
+  }
+ }
+ await page.goto('/#projects');
+ await expect(page.getByRole('heading',{name:'내 프로젝트',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'영상',exact:true})).toHaveCount(imageFirst?0:1);
+ expect(writes).toEqual([]);
+});
+
+test('image launch uses the unchanged batch endpoint, exact quote and verified image receipt',async({page})=>{
+ await protectedScreen(page,mockSession('image-launch-generation'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const png=await sharp({create:{width:864,height:1536,channels:4,background:'#527b80'}}).png().toBuffer();
+ const hash=createHash('sha256').update(png).digest('hex');
+ let posts=0,id='',job:any;
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,selectiveEdit:true,selectiveEditProofVersion:1,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:30,reserved:0}},budget:{limitMicros:8000000}}}));
+ await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id,jobs:[{...job,artifact:null}]}}));
+ await page.route('**/api/generations/image-launch-job',r=>r.fulfill({json:{job}}));
+ await page.route('**/api/generations',r=>{
+  if(r.request().method()!=='POST')return r.fulfill({json:{jobs:[]}});
+  posts++;const b=r.request().postDataJSON();id=b.batch.id;
+  expect(b.batch.count).toBe(1);expect(b.batch.quote.creditsUsed).toBe(5);expect(b.requestId).toBe(id);expect(b.projectId).toBe(id);expect(b.request.output.format).toBe('9:16');
+  const fingerprint=createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(b.request))).digest('hex');
+  job={id:'image-launch-job',projectId:id+'-1',mode:'creative',state:'ready',sourceHash:null,requestFingerprint:fingerprint,artifactId:hash,composition:'complete-ad',compositionKey:b.request.output.compositionKey,model:'fixture',createdAt:new Date().toISOString(),creditUnit:'credit-v2',artifact:{id:hash,sha256:hash,width:864,height:1536,role:'creative',dataUrl:'data:image/png;base64,'+png.toString('base64')}};
+  return r.fulfill({json:{id}});
+ });
+ await page.goto('/#create');const form=page.locator('.consumer-create');
+ await form.getByRole('button',{name:'서비스',exact:true}).click();
+ await form.getByLabel('분야',{exact:true}).selectOption('logistics');
+ await form.getByLabel('세부 업종',{exact:true}).selectOption('parcel');
+ await form.getByLabel('서비스명',{exact:true}).fill('지역 택배');
+ await form.getByLabel('상세설명',{exact:true}).fill('지역 배송 서비스');
+ await form.getByLabel('출력 비율',{exact:true}).selectOption('9:16');
+ await form.getByRole('button',{name:'1',exact:true}).click();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});await expect(dialog.locator('dd')).toHaveText(['30','5','25']);expect(posts).toBe(0);
+ await dialog.getByRole('button',{name:'확인',exact:true}).click();
+ await expect(page.locator('.batch-grid img')).toHaveCount(1);expect(posts).toBe(1);
+});
