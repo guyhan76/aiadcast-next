@@ -17,7 +17,7 @@ export function FeedMotionV2Page(){
  const [input,setInput]=useState<MotionInput>(emptyMotionInput),[record,setRecord]=useState<MotionRecord>(),[loaded,setLoaded]=useState(false);
  const [busy,setBusy]=useState(false),[stage,setStage]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [approval,setApproval]=useState<{input:MotionInput;credits:number}>(),dialog=useRef<HTMLDialogElement>(null);
- const alive=useRef(true),task=useRef<AbortController>();
+ const alive=useRef(true),task=useRef<AbortController|undefined>(undefined);
  useEffect(()=>{
   alive.current=true;
   const stop=()=>{task.current?.abort();alive.current=false;};
