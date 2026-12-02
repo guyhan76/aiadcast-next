@@ -49,8 +49,24 @@ test('Google gate, existing-account recovery and order review never pretend to a
  await page.getByLabel('이메일',{exact:true}).fill('test@example.com');await expect(page.locator('.account-page').getByRole('alert')).toHaveCount(0);await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeEnabled();expect(writes).toEqual([]);
  await page.goto('/?lang=ko#login');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.getByRole('textbox')).toHaveCount(0);
  await protectedScreen(page,mockSession('simple-checkout-user'));await page.route('**/api/account/capabilities',r=>r.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}}));await page.goto('/?lang=ko&fixture=authenticated#checkout');
- const checkout=page.locator('.checkout-page');await checkout.getByRole('radio',{name:/묶음형/}).check();await expect(checkout.getByRole('region',{name:'결제 확인'})).toContainText('48,900');
- await checkout.getByLabel('표시 통화').selectOption('USD');await expect(checkout.getByRole('region',{name:'결제 확인'})).toContainText('$35.99');await expect(checkout.getByRole('region',{name:'결제 확인'})).toContainText('현지 세금 별도');
- await expect(checkout.getByRole('button',{name:'결제 상태 확인 실패',exact:true})).toBeDisabled();await expect(checkout.getByRole('button',{name:'결제 연결 다시 확인',exact:true})).toBeVisible();expect(writes).toEqual([]);
+ const checkout=page.locator('.checkout-page');
+ const review=checkout.getByRole('region',{name:'결제 확인'});
+ await checkout.getByRole('button',{name:'크레딧 추가',exact:true}).click();
+ await checkout.getByRole('radio',{name:/250크레딧/}).check();
+ await expect(review.locator('.checkout-total')).toContainText('250크레딧 충전');
+ await expect(review.locator('.checkout-total strong')).toHaveText('₩79,900');
+ await expect(review).toContainText('부가세 포함');
+ // Accounts can reopen an older saved USD preference. Only the approved KRW quote is payable.
+ await page.evaluate(()=>sessionStorage.setItem('aiadcast.checkout-choice',JSON.stringify({selected:'credits-v3-250',currency:'USD'})));
+ await page.reload();
+ await expect(checkout.getByRole('radio',{name:/250크레딧/})).toBeChecked();
+ await expect(review.locator('.checkout-total strong')).toHaveText('₩79,900');
+ await expect(review).toContainText('부가세 포함');
+ await expect(review).not.toContainText('USD');
+ await expect(checkout.locator('#checkout-availability')).toHaveText('결제 연결을 확인할 수 없습니다.');
+ await expect(checkout.getByRole('button',{name:'결제',exact:true})).toHaveCount(0);
+ await checkout.getByRole('button',{name:'결제 연결 다시 확인',exact:true}).click();
+ await expect(checkout.locator('#checkout-availability')).toHaveText('결제 연결을 확인할 수 없습니다.');
+ expect(writes).toEqual([]);
  for(const route of ['checkout']){await page.goto('/?lang=ko#'+route);for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}}
 });

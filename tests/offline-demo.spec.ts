@@ -1,7 +1,13 @@
 import {test,expect,type Page} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
-test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('protected-offline-demo'));});import sharp from 'sharp';import fs from 'node:fs/promises';
+import sharp from 'sharp';
+import fs from 'node:fs/promises';
+
+test.beforeEach(async({page})=>{
+ await protectedScreen(page,mockSession('protected-offline-demo'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+});
 const photo=await sharp({create:{width:300,height:300,channels:4,background:'#ffffff'}}).composite([{input:await sharp({create:{width:180,height:120,channels:4,background:'#284b77'}}).png().toBuffer(),left:60,top:80}]).png().toBuffer();
 async function start(page:Page){await page.goto('/?support=1#guide');await page.locator('.account-drawer>summary').click();await page.getByRole('button',{name:'서버 없는 체험 시작',exact:true}).click();await expect(page.getByRole('heading',{name:'회원가입',exact:true})).toBeVisible();await page.locator('#account-email').fill('demo@example.com');await page.getByRole('button',{name:'체험 계정 만들기',exact:true}).click();await page.getByRole('button',{name:'체험 인증 완료하기',exact:true}).click();await expect(page.getByRole('button',{name:'체험 인증 완료하기',exact:true})).toHaveCount(0);await page.goto('/#checkout');}
 test('without a server: signup, failed/canceled/successful checkout, review, rejection, PNG export and re-login',async({page})=>{
