@@ -2,14 +2,14 @@ import {useEffect,useRef,type ReactNode} from 'react';
 import type {BatchPrice} from './batch-price';
 import {useUiLanguage} from './ui-language';
 
-export function BatchConfirmation({price,busy,pending=false,onConfirm,onClose,children,carousel=false,canConfirm=true}:{children?:ReactNode;carousel?:boolean;canConfirm?:boolean;price:BatchPrice;busy:boolean;pending?:boolean;onConfirm:()=>void;onClose:()=>void}){
+export function BatchConfirmation({price,busy,pending=false,onConfirm,onClose,children,carousel=false,format,canConfirm=true}:{children?:ReactNode;carousel?:boolean;format?:string;canConfirm?:boolean;price:BatchPrice;busy:boolean;pending?:boolean;onConfirm:()=>void;onClose:()=>void}){
  const insufficientCredits=price.creditsAfter<0;
  const isCarousel=carousel||!!children;
  const dialog=useRef<HTMLDialogElement>(null),{t}=useUiLanguage();
  useEffect(()=>{const el=dialog.current!;el.showModal();return()=>el.close();},[]);
  return <dialog className={'batch-confirm'+(isCarousel?' carousel-confirm':'')} aria-labelledby="batch-confirm-title" ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
   <h2 id="batch-confirm-title">{isCarousel?t('캐러셀 구성 확인','Review carousel'):t('광고 생성 확인','Confirm generation')}</h2>
-  <p className="batch-summary">{isCarousel?<><span>{t(`인스타 피드 · 4:5 · ${price.count}장`,`Instagram feed · 4:5 · ${price.count} cards`)}</span><strong>{price.admin?t('차감 없음','No charge'):t(`${price.creditsUsed}크레딧`,`${price.creditsUsed} credits`)}</strong></>:t(`광고 이미지 ${price.count}장을 생성합니다.`,`Generate ${price.count} ad image(s).`)}</p>
+  <p className="batch-summary">{isCarousel?<><span>{format?t(`${format} · ${price.count}장`,`${format} · ${price.count} cards`):t(`인스타 피드 · 4:5 · ${price.count}장`,`Instagram feed · 4:5 · ${price.count} cards`)}</span><strong>{price.admin?t('차감 없음','No charge'):t(`${price.creditsUsed}크레딧`,`${price.creditsUsed} credits`)}</strong></>:t(`광고 이미지 ${price.count}장을 생성합니다.`,`Generate ${price.count} ad image(s).`)}</p>
   <div className="batch-confirm-body">
   <dl>
    <dt>{t('현재 크레딧','Current credits')}</dt><dd>{price.credits.toLocaleString()}</dd>

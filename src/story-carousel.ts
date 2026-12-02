@@ -31,6 +31,10 @@ export type CarouselCount = typeof carouselCounts[number];
 // Keep four cards as the initial choice and the legacy request default.
 export const carouselCount = 4;
 export const carouselFormat = '4:5';
+export const carouselFormats = ['1:1', carouselFormat, '9:16'] as const;
+export function isCarouselFormat(value:unknown):value is typeof carouselFormats[number] {
+  return carouselFormats.some(format=>format===value);
+}
 
 export function isCarouselCount(value:unknown):value is CarouselCount {
   return typeof value==='number' && carouselCounts.some(count=>count===value);
@@ -89,12 +93,13 @@ export function carouselPlanWarnings(plan:StoryPlan):string[] {
   return warnings;
 }
 
-export function validStoryPlan(value:unknown,expectedCount?:number,expectedStyle?:CarouselStyle):value is StoryPlan {
+export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expectedStyle?:CarouselStyle):value is StoryPlan {
   if(!value || typeof value!=='object' || Array.isArray(value) ||
     (expectedStyle!==undefined&&!isCarouselStyle(expectedStyle))) return false;
   const plan=value as StoryPlan;
   const style=(value as {style?:unknown}).style;
   const v3=plan.version===3,richer=plan.version===2||v3,validCount=richer?isCarouselPlanCount:isCarouselCount;
+  if(expectedCount==='auto'&&v3)expectedCount=undefined;
   if((expectedCount!==undefined&&!validCount(expectedCount)) ||
     !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy']:richer?['version','style','continuity','cards']:['continuity','cards']) ||
     (expectedStyle!==undefined&&(!richer||(expectedStyle!=='auto'&&plan.style!==expectedStyle))) ||

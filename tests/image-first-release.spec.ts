@@ -12,13 +12,13 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const writes:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))writes.push(r.url());});
  await page.goto('/#home');const choices=page.locator('.creation-choices');
- await expect(choices.getByRole('link')).toHaveCount(imageFirst?1:3);
+ await expect(choices.getByRole('link')).toHaveCount(imageFirst?2:3);
  await choices.getByRole('link',{name:imageFirst?'광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
  if(imageFirst){
-  for(const route of ['feed-motion','shortform','carousel','carousel-media','video']){
-   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(1);
+  for(const route of ['feed-motion','shortform','carousel-media','video']){
+   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(2);
    await expect(page.locator('.feed-motion,.sf-page,.vd-page')).toHaveCount(0);
   }
  }

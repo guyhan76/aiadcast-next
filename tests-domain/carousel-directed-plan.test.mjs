@@ -182,3 +182,22 @@ test('four-card product planning and generation preserve the approved order and 
   assert.deepEqual(rendered.map(card=>card.copy.title),captions);
   assert.deepEqual(rendered.map(card=>card.creativeDirection.ctaPolicy),['omit','omit','omit','customer-requested']);
 });
+
+test('automatic image count is decided by the plan and all three output ratios retain reference and copy checks',async()=>{
+  const {carouselQuantity}=await import('../src/carousel-quantity.ts');
+  for(const note of ['자연스럽게 소개해주세요','사진 3장 첨부','4~6장','최대 다섯 장 이내'])assert.equal(carouselQuantity(note),'auto');
+  for(const [note,n] of [['캐러셀을 5장으로 만들어줘',5],['일곱 장 부탁해요',7],['Use six slides',6],['사진 3장 첨부, 8장으로 제작',8]])assert.equal(carouselQuantity(note),n);
+  assert.throws(()=>carouselQuantity('11장으로 만들어주세요'));
+  for(const format of ['1:1','4:5','9:16']){
+    const req=normalizeCarouselPlanning({...raw,count:'auto',format});
+    const payload=carouselPlanningPayload(req),cards=payload.response_format.json_schema.schema.properties.cards;
+    assert.equal(cards.minItems,2);assert.equal(cards.maxItems,10);
+    assert.ok(payload.messages[0].content.includes(format));
+    assert.equal(cards.items.properties.primarySkill.enum.length,180);
+    assert.equal(validStoryPlan(plan(7),'auto','auto'),true);
+    assert.equal(validStoryPlan(plan(7),5,'auto'),false);
+    assert.equal(validCarouselBatch(plan(7),{...generation,output:{format}},7),true);
+  }
+  assert.throws(()=>normalizeCarouselPlanning({...raw,count:'auto',format:'16:9'}));
+  assert.equal(validCarouselBatch(plan(7),{...generation,output:{format:'2:3'}},7),false);
+});

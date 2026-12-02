@@ -26,7 +26,7 @@ async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
   await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:credits,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
   await page.route('**/api/assistant',r=>{
     const body=r.request().postDataJSON();plans.push(body);
-    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count,body.style,body.references)}});
+    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count==='auto'?6:body.count,body.style,body.references)}});
   });
   await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:jobs.map(job=>({...job,artifact:null}))}}));
   await page.route('**/api/generations/carousel-card-*',r=>r.fulfill({json:{job:jobs.find(job=>r.request().url().endsWith(job.id))}}));
@@ -446,3 +446,33 @@ test('precision edit uses only the selected carousel card and saves a separate v
   await page.goto('/#projects');
   await expect(page.locator('.project-tile-caption strong').filter({hasText:'수정 사본'}).first()).toBeVisible();
 });
+
+for (const [format,note,count] of [['1:1','상담 예약으로 마무리해주세요.',6],['4:5','다섯 장으로 만들어주세요.',5],['9:16','7장으로 소개해주세요.',7]] as const){
+ test(`image carousel uses the approved ${format} format and quotes the planned ${count} cards`,async({page})=>{
+  const {plans,submissions}=await carouselFixture(page);
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create');
+  await expect(form.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
+  await expect(form.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
+  const ratio=form.getByLabel('출력 비율',{exact:true});
+  await expect(ratio).toHaveValue('4:5');
+  expect(await ratio.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value).sort())).toEqual(['1:1','4:5','9:16']);
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  await form.getByLabel('상세설명',{exact:true}).fill('동네 식당의 점심 메뉴를 소개합니다.');
+  await form.getByLabel('추가 요청',{exact:true}).fill(note);
+  await ratio.selectOption(format);
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(count);
+  await expect(dialog.locator('.batch-summary')).toContainText(`${format} · ${count}장`);
+  expect(plans[0]).toMatchObject({count:format==='1:1'?'auto':count,format});
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole('button',{name:`캐러셀 ${count}장 생성`}).click();
+  await expect.poll(()=>submissions.length).toBe(1);
+  expect(submissions[0].batch.quote).toMatchObject({count,creditsUsed:5*count});
+  expect(submissions[0].request.output.format).toBe(format);
+ });
+}
