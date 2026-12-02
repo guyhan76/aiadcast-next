@@ -37,6 +37,7 @@ async function mocks(page:Page,{auth=false,enabled=true,admin=false,v2=false,unc
 }
 async function imageBatch(page:Page,enabled=true,admin=false){
  const state=await mocks(page,{admin});
+ const batches=new Map<string,any>();
  const cost=admin?0:5;
  const wallet={available:0,reserved:0,unlimited:admin,credits:{available:admin?0:30,reserved:0},kind:'test'};
  await page.route('**/api/status',r=>r.fulfill({json:{
@@ -53,15 +54,17 @@ async function imageBatch(page:Page,enabled=true,admin=false){
   state.body=body;
   wallet.credits.available-=body.batch.quote.creditsUsed;
   const normalized=normalizeGenerationRequest(body.request);
-  state.job={creditUnit:'credit-v2',creditCost:cost,creditCaptured:!admin,id:'consumer_fixture_1',projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
+  state.job={creditUnit:'credit-v2',creditCost:cost,creditCaptured:!admin,id:'consumer_fixture_'+state.posts,projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
    requestFingerprint:createHash('sha256').update(generationMatchKey(normalized)).digest('hex'),dimensionDisplay:normalized.dimensionDisplay,sourceHash:body.source?.sha256??null,model:'fixture',createdAt:'2026-12-02T00:00:00Z',artifactId:hash,
    artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+ad.toString('base64'),width:864,height:1536,role:'creative'}};
-  state.jobs.push(state.job);
+  state.jobs.push(state.job);batches.set(body.batch.id,state.job);
   return r.fulfill({status:202,json:{id:body.batch.id}});
  });
  await page.route('**/api/ad-batches/*',r=>{
-  expect(new URL(r.request().url()).pathname).toBe('/api/ad-batches/'+state.body.batch.id);
-  return r.fulfill({json:{id:state.body.batch.id,jobs:[{...state.job,artifact:null}]}});
+  const id=new URL(r.request().url()).pathname.split('/').at(-1)!;
+  const result=batches.get(id);
+  if(!result)return r.fulfill({status:404,json:{error:{code:'BATCH_NOT_FOUND'}}});
+  return r.fulfill({json:{id,jobs:[{...result,artifact:null}]}});
  });
  await page.route('**/api/account/credits',r=>r.fulfill({json:{wallet,sales:[],orders:[],grants:[]}}));
  return state;
@@ -353,48 +356,94 @@ test('English photo creation reviews and saves a complete ad without duplicate r
  expect(state.posts).toBe(1);
 });
 
+async function editBatchInputs(page:Page){
+ const result=page.locator('.batch-results');
+ await expect(result.locator('.batch-grid img')).toBeVisible();
+ // The unaccepted review remains intact; navigate back to the saved input form.
+ const back=page.getByRole('button',{name:'뒤로',exact:true});await expect(back).toBeEnabled();
+ await back.click();
+ await expect(page).toHaveURL(/#create$/);
+ const form=page.locator('.consumer-create');
+ await expect(form.locator('.reference-item')).toHaveCount(1);
+ await expect(form.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue(/19,800원/);
+ return form;
+}
+async function submitEditedQuote(page:Page,state:Awaited<ReturnType<typeof imageBatch>>,admin:boolean,previous:number,double=false){
+ const dialog=page.getByRole('dialog',{name:'광고 생성 확인',exact:true});
+ const amount=admin?['0','0','0']:[String(30-5*previous),'5',String(25-5*previous)];
+ await expect(dialog.locator('dd')).toHaveText(amount);expect(state.posts).toBe(previous);
+ const confirm=dialog.getByRole('button',{name:'확인',exact:true});
+ if(double)await confirm.evaluate((b:HTMLButtonElement)=>{b.click();b.click();});
+ else await confirm.click();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ expect(state.posts).toBe(previous+1);
+}
 for(const admin of [true,false])test(`edited unaccepted result generates a fresh request for ${admin?'admin':'member'}`,async({page})=>{
- const state=await mocks(page,{admin}),form=await details(page,false);
+ const state=await imageBatch(page,true,admin),form=await details(page,false);
  await form.getByLabel('참조사진 추가').setInputFiles({name:'actual.png',mimeType:'image/png',buffer:first});
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- const result=page.locator('.simple-ad-result');await expect(result.locator('.generation-ad-preview')).toBeVisible();
+ await submitEditedQuote(page,state,admin,0);
  const firstBody=structuredClone(state.body),firstJob=structuredClone(state.job);
- await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- await page.getByRole('button',{name:'저장하지 않고 나가기',exact:true}).click();
- await expect(form.locator('.reference-item')).toHaveCount(1);
+ await editBatchInputs(page);
  await form.getByRole('textbox',{name:'상세설명',exact:true}).fill('수정한 상품 정보, 20개 29,800원');
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- await expect.poll(()=>state.posts,{timeout:5000}).toBe(2);
- await expect(result.locator('.generation-ad-preview')).toBeVisible();
+ await submitEditedQuote(page,state,admin,1);
  expect(state.body.requestId).not.toBe(firstBody.requestId);expect(state.body.source).toEqual(firstBody.source);
  expect(state.body.request.output.compositionKey).not.toBe(firstBody.request.output.compositionKey);
  expect(state.jobs).toHaveLength(2);expect(state.jobs[0]).toEqual(firstJob);expect(state.jobs[1].id).not.toBe(firstJob.id);expect(state.accepts).toBe(0);
 });
 
-for(const prior of ['ready','running','uncertain'])test(`edit resubmission does not duplicate ${prior==='ready'?'unchanged ready':prior} work`,async({page})=>{
- const state=await mocks(page,{admin:true}),form=await details(page,false);
- await form.getByLabel('참조사진 추가').setInputFiles({name:'actual.png',mimeType:'image/png',buffer:first});
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();const result=page.locator('.simple-ad-result');await expect(result.locator('.generation-ad-preview')).toBeVisible();
- await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.getByRole('button',{name:'저장하지 않고 나가기',exact:true}).click();
- state.job.state=prior;if(prior!=='ready')await form.getByRole('textbox',{name:'상세설명',exact:true}).fill('수정한 요청');
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- if(prior==='ready'||prior==='uncertain')await expect(result.locator('.generate-button')).toHaveCount(0);else await expect(result.locator('.generate-button')).toBeDisabled();await expect(result.locator('.generation-result')).toBeVisible();
- expect(state.posts).toBe(1);expect(state.accepts).toBe(0);
+async function legacyConsumer(page:Page,admin:boolean,uncertain=false){
+ const state=await mocks(page,{admin,uncertain});
+ const owner=admin?'admin-budget-test':'consumer-user-123';
+ const draft=starterProject('boxes');draft.name='이전 상품 광고';draft.productName='상자';
+ draft.productProfile.material='크라프트 상자, 10개 19,800원';
+ draft.product={name:'actual.png',data:'data:image/png;base64,'+first.toString('base64'),sha256:createHash('sha256').update(first).digest('hex'),width:340,height:250};
+ const project=prepareCampaign(draft);
+ await restoreOwnedWorkspace(page,project,owner,'studio');
+ const start=page.locator('.generation-panel .generate-button');await expect(start).toBeEnabled();await start.click();
+ await expect.poll(()=>state.posts).toBe(1);
+ return {state,owner,project};
+}
+async function editLegacyFacts(page:Page,replacement?:string){
+ await page.evaluate(()=>{location.hash='editor';});
+ const editor=page.locator('.editor-container');
+ await editor.locator('.editor-details > summary').click();
+ const facts=editor.getByRole('textbox',{name:'상품 상세설명',exact:true});
+ await expect(facts).toBeEditable();
+ if(replacement)await facts.fill(replacement);
+ return editor;
+}
+for(const prior of ['ready','running','uncertain'])test(`legacy edit resubmission does not duplicate ${prior==='ready'?'unchanged ready':prior} work`,async({page})=>{
+ const {state}=await legacyConsumer(page,true);
+ await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ const original=state.job.id;
+ state.job.state=prior;
+ const editor=await editLegacyFacts(page,prior==='ready'?undefined:'수정한 요청');
+ const panel=editor.locator('.generation-panel');
+ const status=prior==='ready'?'결과를 확인해주세요':prior==='running'?'시안 제작 중':'결과 미확인 · 이용권 변동 없음';
+ await expect(panel.getByText(status,{exact:true})).toBeVisible();
+ await expect(panel.locator('.generate-button')).toBeDisabled();
+ await panel.locator('.generate-button').evaluate((button:HTMLButtonElement)=>button.click());
+ if(prior==='ready')await expect(panel.locator('.generation-ad-preview')).toBeVisible();
+ else await expect(panel.locator('.generation-ad-preview')).toHaveCount(0);
+ expect(state.job.id).toBe(original);expect(state.posts).toBe(1);expect(state.accepts).toBe(0);
 });
 
 test('edited delivered credit result requires new charge consent and coalesces duplicate clicks',async({page})=>{
- const state=await mocks(page,{v2:true}),form=await details(page,false);
+ const state=await imageBatch(page),form=await details(page,false);
  await form.getByLabel('참조사진 추가').setInputFiles({name:'actual.png',mimeType:'image/png',buffer:first});
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();const result=page.locator('.simple-ad-result');
- const consent=result.getByRole('checkbox',{name:'이번 생성 10크레딧 차감을 확인했습니다.',exact:true});
- await consent.check();await result.locator('.generate-button').click();await expect(result.locator('.generation-ad-preview')).toBeVisible();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await submitEditedQuote(page,state,false,0);
  const original=structuredClone(state.job);
- await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.getByRole('button',{name:'저장하지 않고 나가기',exact:true}).click();
- await form.getByRole('textbox',{name:'상세설명',exact:true}).fill('수정한 광고 내용');await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- await expect(consent).not.toBeChecked();await expect(result.locator('.generate-button')).toBeDisabled();expect(state.posts).toBe(1);
- await consent.check();await result.locator('.generate-button').evaluate((b:HTMLButtonElement)=>{b.click();b.click();});
- await expect.poll(()=>state.posts).toBe(2);await expect(result.locator('.generation-ad-preview')).toBeVisible();
- expect(state.jobs[0]).toEqual(original);expect(state.accepts).toBe(0);expect(state.body.creditQuote.amount).toBe(10);
+ await editBatchInputs(page);
+ await form.getByRole('textbox',{name:'상세설명',exact:true}).fill('수정한 광고 내용');
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'광고 생성 확인'}).locator('dd')).toHaveText(['25','5','20']);
+ expect(state.posts).toBe(1);
+ await submitEditedQuote(page,state,false,1,true);
+ expect(state.jobs[0]).toEqual(original);expect(state.accepts).toBe(0);
+ expect(state.body.batch.quote.creditsUsed).toBe(5);
 });
 
 for(const adLocale of ['ko','en'] as const)for(const ui of ['ko','en'] as const)test(`result analysis UI ${ui} with ad ${adLocale} is collapsed, localized and read-only`,async({page})=>{
@@ -456,12 +505,23 @@ for(const language of ['ko','en'] as const)test(`photo guidance and visible crea
  expect(state.accepts).toBe(0);expect(state.posts).toBe(1);
 });
 for(const admin of [false,true])test(`persisted uncertain result never redispatches after edit or reload (${admin?'admin':'member'})`,async({page})=>{
- const state=await mocks(page,{admin,uncertain:true}),form=await details(page,false);await form.getByLabel('참조사진 추가').setInputFiles({name:'product.png',mimeType:'image/png',buffer:first});
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.getByText(admin?'결과 미확인 · 이용권 변동 없음':'결과 미확인 · 이용권 복원',{exact:true})).toBeVisible();
- await expect(page.locator('.generate-button')).toHaveCount(0);await expect(page.locator('.generation-ad-preview')).toHaveCount(0);expect(state.posts).toBe(1);
- await reloadDraft(page);await expect(page.getByText(admin?'결과 미확인 · 이용권 변동 없음':'결과 미확인 · 이용권 복원',{exact:true})).toBeVisible();expect(state.posts).toBe(1);
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await form.getByRole('textbox',{name:'상세설명',exact:true}).fill('Changed product facts');await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- await expect(page.getByText(admin?'결과 미확인 · 이용권 변동 없음':'결과 미확인 · 이용권 복원',{exact:true})).toBeVisible();expect(state.posts).toBe(1);expect(state.accepts).toBe(0);
+ const {state,project,owner}=await legacyConsumer(page,admin,true);
+ const message=admin?'결과 미확인 · 이용권 변동 없음':'결과 미확인 · 이용권 복원';
+ await expect(page.getByText(message,{exact:true})).toBeVisible();
+ await expect(page.locator('.generate-button')).toHaveCount(0);
+ await expect(page.locator('.generation-ad-preview')).toHaveCount(0);expect(state.posts).toBe(1);
+ const original=state.body.requestId;
+ await reloadDraft(page);
+ await expect(page.getByText(message,{exact:true})).toBeVisible();
+ const editor=await editLegacyFacts(page,'Changed product facts');
+ await expect(editor.getByText(message,{exact:true})).toBeVisible();
+ await expect(editor.locator('.generate-button')).toBeDisabled();
+ await editor.locator('.generate-button').evaluate((button:HTMLButtonElement)=>button.click());
+ await page.evaluate(()=>{location.hash='studio';});
+ await expect(page.getByText(message,{exact:true})).toBeVisible();
+ const saved=await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!),{owner,id:project.id});
+ expect(saved.requestId).toBe(original);expect(saved.jobId).toBe(state.job.id);
+ expect(state.posts).toBe(1);expect(state.accepts).toBe(0);
 });
 
 for(const language of ['ko','en'] as const)test(`storage preflight rejection is explicit and does not leave an uncertain request (${language})`,async({page})=>{
