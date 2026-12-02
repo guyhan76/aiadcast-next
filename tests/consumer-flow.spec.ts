@@ -7,6 +7,7 @@ import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {createHash} from 'node:crypto';
 import {reloadDraft} from './helpers/workspace';
+import {generationMatchKey} from '../src/generation-match';
 import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 const first=await sharp({create:{width:340,height:250,channels:4,background:'#bc8552'}}).png().toBuffer();
 const second=await sharp({create:{width:250,height:210,channels:4,background:'#bd8653'}}).png().toBuffer();
@@ -27,6 +28,43 @@ async function mocks(page:Page,{auth=false,enabled=true,admin=false,v2=false,unc
  if(path==='/api/generations')return send({jobs:state.jobs.filter(j=>j.projectId===new URL(request.url()).searchParams.get('projectId'))});
  return send({error:{code:'TEST_ROUTE_UNAVAILABLE'}},404);
  });await authenticatedSession(page,mockSession(admin?'admin-budget-test':'consumer-user-123',admin?'admin':'member'),{seed:!auth});return state;
+}
+async function imageBatch(page:Page,enabled=true){
+ const state=await mocks(page);
+ const wallet={available:0,reserved:0,credits:{available:30,reserved:0},kind:'test'};
+ await page.route('**/api/status',r=>r.fulfill({json:{
+  generation:{enabled,reason:enabled?null:'BUDGET_NOT_AVAILABLE',batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},
+  wallet,budget:{limitMicros:1000000,spentMicros:0,heldMicros:0}
+ }}));
+ await page.route('**/api/generations',async r=>{
+  if(r.request().method()!=='POST')return r.fallback();
+  const body=r.request().postDataJSON();
+  expect(body.batch.count).toBe(1);
+  expect(body.batch.quote.creditsUsed).toBe(5);
+  expect(body.requestId).toBe(body.batch.id);
+  state.posts++;
+  state.body=body;
+  wallet.credits.available-=body.batch.quote.creditsUsed;
+  state.job={creditUnit:'credit-v2',creditCost:5,creditCaptured:true,id:'consumer_fixture_1',projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
+   requestFingerprint:createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex'),sourceHash:body.source?.sha256??null,model:'fixture',createdAt:'2026-12-02T00:00:00Z',artifactId:hash,
+   artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+ad.toString('base64'),width:864,height:1536,role:'creative'}};
+  state.jobs.push(state.job);
+  return r.fulfill({status:202,json:{id:body.batch.id}});
+ });
+ await page.route('**/api/ad-batches/*',r=>{
+  expect(new URL(r.request().url()).pathname).toBe('/api/ad-batches/'+state.body.batch.id);
+  return r.fulfill({json:{id:state.body.batch.id,jobs:[{...state.job,artifact:null}]}});
+ });
+ await page.route('**/api/account/credits',r=>r.fulfill({json:{wallet,sales:[],orders:[],grants:[]}}));
+ return state;
+}
+async function confirmImage(page:Page,state:Awaited<ReturnType<typeof imageBatch>>,resultTimeout=5000){
+ const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
+ await expect(consent.locator('dd')).toHaveText(['30','5','25']);
+ expect(state.posts).toBe(0);
+ await consent.getByRole('button',{name:'확인',exact:true}).click();
+ await expect(page.locator('.batch-grid img')).toBeVisible({timeout:resultTimeout});
+ expect(state.posts).toBe(1);
 }
 async function details(page:Page,service=true){await page.goto('/#create');const form=page.locator('.consumer-create');await selectCreationIndustry(form,service?'lodging':'boxes');await form.getByLabel(service?'서비스명':'상품명',{exact:true}).fill(service?'숲속 숙소':'우체국3호박스');await form.getByRole('textbox',{name:'상세설명',exact:true}).fill(service?'숲 전망의 객실, 1박 120,000원':'B골, 크라프트재질, 튼튼하고 습기에 강하다. 빠른배송. 10개 19,800원');return form;}
 
@@ -49,12 +87,12 @@ test('eight inputs submit actual generation request once and a complete accepted
  await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await expect(form.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('보내는 마음까지, 든든하게.');
 });
 for (const withPhoto of [false, true]) test(`service ad submits once with optional photo (attached=${withPhoto})`, async ({page}) => {
- const state = await mocks(page);
+ const state = await imageBatch(page);
  const form = await details(page);
- await expect(form.getByText('공간이나 서비스 사진을 추가하세요. (선택)', {exact:true})).toBeVisible();
+ await expect(form.locator('[data-order="3"] h2')).toContainText('선택');
  if (withPhoto) await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png', mimeType:'image/png', buffer:first});
  await form.getByRole('button', {name:'광고 생성', exact:true}).click();
- await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ await confirmImage(page,state);
  expect(state.posts).toBe(1);
  expect(state.accepts).toBe(0);
  expect(state.body.source?.sha256 ?? null).toBe(withPhoto ? createHash('sha256').update(first).digest('hex') : null);
@@ -68,11 +106,11 @@ test('unauthenticated creation requires Google sign-in and never dispatches gene
  await expect(page.getByRole('textbox')).toHaveCount(0);await page.reload();await expect(page.locator('.consumer-create')).toHaveCount(0);expect(state.posts).toBe(0);
 });
 test('budget blockage gives a clear reason and never dispatches a provider request',async({page})=>{
- const state=await mocks(page,{enabled:false}),form=await details(page);await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.getByText('생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.')).toBeVisible();expect(state.posts).toBe(0);
+ const state=await imageBatch(page,false),form=await details(page);await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.getByText('생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.')).toBeVisible();expect(state.posts).toBe(0);
 });
 
 test('photo purpose survives draft reload and travels with the correct uploaded image',async({page},info)=>{
- const state=await mocks(page),form=await details(page,false);
+ const state=await imageBatch(page),form=await details(page,false);
  await form.getByLabel('참조사진 추가').setInputFiles([{name:'actual.png',mimeType:'image/png',buffer:first},{name:'design.png',mimeType:'image/png',buffer:second}]);
  await expect(form.locator('.reference-item')).toHaveCount(2);
  await form.getByLabel('2 사진 용도',{exact:true}).selectOption('style');
@@ -80,7 +118,7 @@ test('photo purpose survives draft reload and travels with the correct uploaded 
  await expect(form.getByLabel('1 사진 용도',{exact:true})).toHaveValue('subject');
  await form.locator('[data-order="3"]').scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('photo-options.png')});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();await confirmImage(page,state);
  expect(state.body.request.source.purpose).toBe('subject');expect(state.body.request.references[0].purpose).toBe('style');
  expect(state.body.source.sha256).toBe(createHash('sha256').update(first).digest('hex'));
  expect(state.body.references[0].sha256).toBe(createHash('sha256').update(second).digest('hex'));
@@ -102,7 +140,8 @@ test('photo-backed creative request preserves source and reaches review and down
 });
 
 test('photo size overflow shows a prominent red notice, retains valid previews and sends the attached original bytes',async({page})=>{
- const state=await mocks(page),form=await details(page,false);
+ test.setTimeout(60_000);
+ const state=await imageBatch(page),form=await details(page,false);
  const front=Buffer.concat([first,Buffer.alloc(6*1024*1024-first.length)]),side=Buffer.concat([second,Buffer.alloc(6*1024*1024-second.length)]);
  await form.getByLabel('참조사진 추가').setInputFiles([{name:'front-6MB.png',mimeType:'image/png',buffer:front},{name:'side-6MB.png',mimeType:'image/png',buffer:side}]);
  const warning=form.locator('.reference-import-error'),title=warning.locator('.reference-error-title');
@@ -113,7 +152,7 @@ test('photo size overflow shows a prominent red notice, retains valid previews a
  await expect(warning).toContainText('side-6MB.png');await expect(form.locator('.reference-item')).toHaveCount(1);await expect(form.locator('.reference-heading')).toContainText('1 / 10');
  await expect(form.locator('.reference-file-info')).toContainText('6.0 / 10MB');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();await confirmImage(page,state,20_000);
  expect(state.posts).toBe(1);expect(state.body.source.sha256).toBe(createHash('sha256').update(front).digest('hex'));expect(state.body.references).toHaveLength(0);
  expect(Buffer.from(state.body.source.data.split(',')[1],'base64').equals(front)).toBe(true);
 });
@@ -128,7 +167,8 @@ test('when no photo fits, submitting repeats the red size reason and returns foc
 
 // Reload without a timer or storage polling: the last visible photo edit must survive.
 test('large photo drafts retain original bytes through immediate role changes and reloads',async({page})=>{
- const state=await mocks(page),form=await details(page,false);
+ test.setTimeout(60_000);
+ const state=await imageBatch(page),form=await details(page,false);
  const large=Buffer.concat([first,Buffer.alloc(4*1024*1024-first.length)]);
  await form.getByLabel('참조사진 추가').setInputFiles([{name:'large.png',mimeType:'image/png',buffer:large},{name:'design.png',mimeType:'image/png',buffer:second}]);
  await expect(form.locator('.reference-item')).toHaveCount(2);
@@ -137,7 +177,7 @@ test('large photo drafts retain original bytes through immediate role changes an
   await reloadDraft(page);await expect(form.getByLabel('2 사진 용도',{exact:true})).toHaveValue(purpose);
   await expect(form.locator('.reference-item img')).toHaveCount(2);
  }
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();await confirmImage(page,state,20_000);
  expect(state.posts).toBe(1);expect(Buffer.from(state.body.source.data.split(',')[1],'base64')).toEqual(large);
  expect(state.body.request.references[0].purpose).toBe('style');expect(state.body.references[0].sha256).toBe(createHash('sha256').update(second).digest('hex'));
 });
@@ -186,20 +226,33 @@ test('budget-blocked administrator gets concise guidance without operating figur
  await page.setViewportSize({width:390,height:844});await panel.screenshot({path:info.outputPath('admin-budget-mobile-mock.png')});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
-test('new credits require explicit ten-credit confirmation before auto creation and accepting never charges again',async({page})=>{
- const state=await mocks(page,{v2:true}),form=await details(page);await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- const panel=page.getByRole('region',{name:'AI 광고 제작',exact:true});
- await expect(panel.getByText(/신규 크레딧 잔액: 30/)).toBeVisible();
- await expect(panel.getByRole('button',{name:'광고 생성 · 10크레딧'})).toBeDisabled();expect(state.posts).toBe(0);
- await panel.getByRole('checkbox',{name:'이번 생성 10크레딧 차감을 확인했습니다.'}).check();
- await panel.getByRole('button',{name:'광고 생성 · 10크레딧'}).click();
- await expect(panel.getByText(/신규 크레딧 잔액: 20/)).toBeVisible();expect(state.posts).toBe(1);expect(state.body.creditQuote).toEqual({unit:'credit-v2',amount:10,policy:'delivered-2026-10-18'});
- await expect(panel.getByRole('button',{name:'반려 · 자동 복원 없음'})).toBeVisible();
- await panel.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true}).check();await panel.getByRole('button',{name:'사용 확정 · 추가 차감 없음'}).click();
- await expect.poll(()=>state.accepts).toBe(1);expect(state.posts).toBe(1);
- await expect(page.locator('.accepted-ad').getByRole('button',{name:'이미지 저장 · 공유',exact:true})).toBeEnabled();expect(state.recommendationRequests).toBe(0);
+test('five credits require explicit confirmation and saving the approved original twice never charges again',async({page})=>{
+ const state=await imageBatch(page),form=await details(page);
+ await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});
+ const generate=form.getByRole('button',{name:'광고 생성',exact:true});
+ await generate.click();
+ const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
+ await expect(consent.locator('dd')).toHaveText(['30','5','25']);
+ await consent.getByRole('button',{name:'취소',exact:true}).click();
+ expect(state.posts).toBe(0);
+ await generate.click();
+ await confirmImage(page,state);
+ expect(state.body.batch.quote.creditsUsed).toBe(5);
+ expect(state.accepts).toBe(0);
+ const save=page.getByRole('button',{name:'선택 저장 (1)',exact:true});
+ for(let attempt=0;attempt<2;attempt++){
+  const downloaded=page.waitForEvent('download');
+  await save.click();
+  expect((await downloaded).suggestedFilename()).toMatch(/\.png$/i);
+  await expect(page.getByText('저장한 광고에서 다시 열 수 있습니다.',{exact:true})).toBeVisible();
+  expect(state.accepts).toBe(1);
+  expect(state.posts).toBe(1);
+ }
+ await page.goto('/?lang=ko#credits');
+ await expect(page.locator('.credit-summary dd')).toHaveText('25 크레딧');
+ expect(state.recommendationRequests).toBe(0);
 });
+
 test('English photo creation reviews and saves a complete ad without duplicate requests',async({page})=>{
  const state=await mocks(page);await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','en'));await page.goto('/#create');const form=page.locator('.consumer-create');
  await selectCreationIndustry(form,'lodging');await form.getByRole('textbox',{name:'Service name',exact:true}).fill('Forest stay');await form.getByRole('textbox',{name:'Description',exact:true}).fill('Quiet rooms surrounded by trees');await form.locator('input[type=file]').first().setInputFiles({name:'room.png',mimeType:'image/png',buffer:first});await expect(form.locator('.reference-item img')).toBeVisible();await form.getByRole('button',{name:'Generate ad',exact:true}).click();
