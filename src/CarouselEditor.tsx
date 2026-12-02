@@ -66,6 +66,7 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
   return <fieldset disabled={busy} className="carousel-editor">
     {richer?<details className="carousel-direction"><summary>{t('전체 연출 조정','Adjust shared direction')}</summary>{shared}</details>:shared}
     {warnings.includes('repeated-composition')&&<p className="carousel-plan-hint" role="status">{t('비슷한 구성이 반복됩니다. 장면을 조정할 수 있어요.','Some compositions repeat. You can adjust the scenes.')}</p>}
+    {warnings.includes('repeated-copy')&&<p className="carousel-plan-hint" role="status">{t('같은 본문이나 구매 조건이 여러 장에 들어갔습니다. 생성 전에 각 장의 문구를 확인해 주세요.','Some cards repeat body copy or purchase terms. Review their wording before generating.')}</p>}
     {warnings.includes('unused-before-after')&&<p className="carousel-plan-hint" role="status">{t('첨부한 전후 사진이 구성에 포함되지 않았습니다.','The attached before-and-after photo is not included in this plan.')}</p>}
     {plan.cards.map((card,i)=>{
       const protectedIds=new Set(card.protectedRegions?.map(region=>region.referenceId)??[]);

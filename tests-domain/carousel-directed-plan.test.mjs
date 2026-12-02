@@ -201,3 +201,17 @@ test('automatic image count is decided by the plan and all three output ratios r
   assert.throws(()=>normalizeCarouselPlanning({...raw,count:'auto',format:'16:9'}));
   assert.equal(validCarouselBatch(plan(7),{...generation,output:{format:'2:3'}},7),false);
 });
+
+test('review flags recurring purchase terms and repeated body copy across cards without flagging recurring product names',()=>{
+  const campaign=plan(4);
+  campaign.cards.forEach(card=>{card.caption='나이키 보메로18';});
+  campaign.cards[3].body='154,000원 · 당일로켓배송';
+  assert.deepEqual(carouselPlanWarnings(campaign),[]);
+  campaign.cards[1].caption='가격 154000원';
+  assert.ok(carouselPlanWarnings(campaign).includes('repeated-copy'));
+  campaign.cards[1].caption='당일 로켓 배송';
+  assert.ok(carouselPlanWarnings(campaign).includes('repeated-copy'));
+  campaign.cards[1].caption='한강을 달리는 저녁';
+  campaign.cards[1].body=campaign.cards[2].body='풍부한 쿠셔닝으로 발밑은 부드럽게.';
+  assert.ok(carouselPlanWarnings(campaign).includes('repeated-copy'));
+});
