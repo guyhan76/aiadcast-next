@@ -73,12 +73,38 @@ for(const status of [503,429])test(`temporary ${status} preserves proof and auto
  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.google-flow')!).state)).toBe(state);await page.clock.runFor(3100);await expect(page.locator('.home-page')).toBeVisible();expect(count).toBe(2);expect(m.starts).toBe(1);
 });
 test('three transient errors pause and manual status retry keeps the same proof',async({page})=>{
- const m=await setup(page);await page.clock.install({time:Date.now()});let count=0,ok=false;
- await page.route('**/api/auth/google/native-poll',r=>{count++;expect(r.request().postDataJSON()).toEqual({state,proof});return ok?r.fulfill({json:{state:'verified',session}}):r.abort('failed');});
- await page.goto('/');await page.getByRole('button',{name:'Google로 계속하기',exact:true}).click();await expect.poll(()=>count).toBe(1);await page.clock.runFor(3100);await expect.poll(()=>count).toBe(2);await page.clock.runFor(6100);await expect.poll(()=>count).toBe(3);
- const retry=page.getByRole('button',{name:'로그인 다시 확인',exact:true});await expect(retry).toBeVisible();await page.evaluate(()=>{for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus'));});await page.clock.fastForward(20000);expect(count).toBe(3);expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.google-flow'))).not.toBeNull();
- ok=true;await retry.evaluate((b:HTMLButtonElement)=>{b.click();b.click();});await expect(page.locator('.home-page')).toBeVisible();expect(count).toBe(4);expect(m.starts).toBe(1);
+ const m=await setup(page);const now=Date.now();await page.clock.install({time:now});await page.clock.pauseAt(now+1000);
+ let count=0,ok=false;
+ await page.route('**/api/auth/google/native-poll',r=>{
+  count++;expect(r.request().postDataJSON()).toEqual({state,proof});
+  return ok?r.fulfill({json:{state:'verified',session}}):r.abort('failed');
+ });
+ await page.goto('/');
+ // A transport failure is received and processed asynchronously. Wait for the
+ // existing app timer rather than advancing a clock while it is not scheduled.
+ await page.evaluate(()=>{
+  const schedule=window.setTimeout;
+  const delays:number[]=[];Object.assign(window,{nativeRetryDelays:delays});
+  window.setTimeout=((callback:TimerHandler,delay?:number,...args:any[])=>{
+   if(delay===3000||delay===6000)delays.push(delay);
+   return schedule.call(window,callback,delay,...args);
+  }) as typeof window.setTimeout;
+ });
+ await page.getByRole('button',{name:'Google로 계속하기',exact:true}).click();
+ await expect.poll(()=>count).toBe(1);
+ for(const [attempt,delay] of [[1,3000],[2,6000]]){
+  await expect.poll(()=>page.evaluate(()=>(window as Window&{nativeRetryDelays?:number[]}).nativeRetryDelays)).toEqual(attempt===1?[3000]:[3000,6000]);
+  await page.clock.runFor(delay-1);expect(count).toBe(attempt);
+  await page.clock.runFor(1);await expect.poll(()=>count).toBe(attempt+1);
+ }
+ const retry=page.getByRole('button',{name:'로그인 다시 확인',exact:true});await expect(retry).toBeVisible();
+ await page.evaluate(()=>{for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus'));});
+ await page.clock.fastForward(20000);expect(count).toBe(3);
+ expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.google-flow'))).not.toBeNull();
+ ok=true;await retry.evaluate((b:HTMLButtonElement)=>{b.click();b.click();});
+ await expect(page.locator('.home-page')).toBeVisible();expect(count).toBe(4);expect(m.starts).toBe(1);
 });
+
 for(const status of [401,403])test(`definitive ${status} terminates without automatic authentication retry`,async({page})=>{
  const m=await setup(page);await page.clock.install({time:Date.now()});let count=0;
  await page.route('**/api/auth/google/native-poll',r=>{count++;return r.fulfill({status,json:{error:{code:status===401?'AUTH_REQUIRED':'FORBIDDEN'}}});});
