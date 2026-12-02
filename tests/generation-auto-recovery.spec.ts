@@ -219,10 +219,29 @@ for(const interrupted of [false,true])test('one explicit confirmation submits a 
  expect(await previewHash()).toBe(shownHash);
  expect(batch.postCount()).toBe(1);
 });
-test('leaving while explicit form intent waits for lookup cancels it across back navigation',async({page})=>{
- const s=await setup(page);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBe(1);
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();s.state.hold=true;const before=s.state.historyReads;await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect.poll(()=>s.state.historyReads).toBeGreaterThan(before);
- await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();await expect(page).toHaveURL(/#home$/);s.state.hold=false;await page.goBack();await expect(page).toHaveURL(/#studio$/);await expect.poll(()=>s.state.lookupReads).toBeGreaterThanOrEqual(2);await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);
+test('leaving during the readiness read cannot revive an older unrecorded request across back navigation',async({page})=>{
+ const s=await setup(page);s.state.historyJobs=[];s.state.lookup='not-recorded';
+ const {jobId,...pending}=s.pending;
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);
+ await expect.poll(()=>s.state.lookupReads).toBe(1);
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ const batch=await observeConfirmedBatch(page,s),readiness=await holdFirstReadiness(page);
+ const form=page.locator('.consumer-create form');
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await expect.poll(readiness.reads).toBe(1);
+ await expect(form).toHaveAttribute('aria-busy','true');
+ await expect(page.getByRole('dialog',{name:'광고 생성 확인'})).toHaveCount(0);
+ try{
+  await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();
+  await expect(page).toHaveURL(/#home$/);
+ }finally{readiness.release();}
+ await page.goBack();
+ await expect(form).toBeVisible();
+ await expect(page.getByRole('dialog',{name:'광고 생성 확인'})).toHaveCount(0);
+ await expect(form.getByRole('button',{name:'광고 생성',exact:true})).toBeEnabled();
+ const saved=await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!),{owner:s.owner,id:s.p.id});
+ expect(saved.requestId).toBe(pending.requestId);
+ expect(batch.postCount()).toBe(0);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
 async function holdFirstReadiness(page:Page){
@@ -364,27 +383,25 @@ for(const failure of ['timeout','invalid'] as const)test(`legacy studio submissi
  s.state.lookup='found';s.state.job.requestId=s.state.posted[0].requestId;await page.reload();await expect(page.locator('.generation-ad-preview')).toBeVisible();await expect(page.locator('.submission-failure')).toHaveCount(0);expect(s.state.posted).toHaveLength(1);
 });
 
-for(const exit of ['leave','pause'] as const)test(`${exit} after a form click while local preparation is pending cannot dispatch later`,async({page})=>{
+for(const exit of ['leave','pause'] as const)test(`${exit} while a clicked legacy project is preparing locally cannot dispatch later`,async({page})=>{
  const s=await setup(page,'ko',true);s.state.historyJobs=[];
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- await page.evaluate(()=>{
-  const original=indexedDB.open.bind(indexedDB);(window as any).releasePreparation=[];
-  indexedDB.open=((...args:Parameters<IDBFactory['open']>)=>{
-   const request=original(...args);
-   if(args[0].startsWith('aiadcast-editor-')&&location.hash==='#studio'){
-    let handler:((event:Event)=>void)|null=null;
-    Object.defineProperty(request,'onsuccess',{set(value){handler=value;}});
-    request.addEventListener('success',event=>(window as any).releasePreparation.push(()=>handler?.call(request,event)));
-   }
-   return request;
-  }) as IDBFactory['open'];
- });
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s);await holdLocalPreparation(page);
+ await start.click();
  await expect.poll(()=>page.evaluate(()=>(window as any).releasePreparation.length)).toBeGreaterThan(0);
- if(exit==='leave'){await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();await expect(page).toHaveURL(/#home$/);}
- else await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+ if(exit==='leave'){
+  await page.locator('a[href="#projects"]:visible').first().click();
+  await expect(page).toHaveURL(/#projects$/);
+  await expect(page.locator('.projects-page')).toBeVisible();
+ }else await page.evaluate(()=>{
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));
+ });
  await page.evaluate(()=>{for(const release of (window as any).releasePreparation)release();});
- await page.waitForTimeout(250);expect(s.state.posted).toHaveLength(0);
+ if(exit==='leave')await page.goBack();
+ await expect(page.locator('.generation-panel')).toBeVisible();
+ await expect(page.locator('.generation-progress')).toHaveCount(0);
+ await expect(start).toBeEnabled();
+ expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
 for(const language of ['ko','en'] as const)for(const clientTimeout of [26000,30001])test(`late admission at 40.6 seconds recovers after submission timeout with one legacy studio click (${language}, ${clientTimeout})`,async({page})=>{
