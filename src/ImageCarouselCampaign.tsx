@@ -161,7 +161,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
       <textarea id={id+'-description'} className="campaign-description" rows={project.productProfile.material?4:examples.description.split('\n').length} maxLength={2000} value={project.productProfile.material} placeholder={examples.description} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
      </label>
      <label className="field">{t('추가 요청','Additional requests')}
-      <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={t('예: 5장으로 만들고 마지막에 상담을 안내해주세요.','For example: Make five cards and invite readers to book a consultation.')} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
+      <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={examples.carouselRequest} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
      </label>
     {<InputExampleGuide kind="facts" service={service}/>} 
    </section>

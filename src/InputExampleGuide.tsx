@@ -1,3 +1,4 @@
+import {CampaignFieldHints} from './CampaignFieldHints';
 import {useUiLanguage} from './ui-language';
 
 export function additionalRequestExample(service:boolean,t:(ko:string,en:string)=>string){
@@ -12,11 +13,11 @@ export function InputExampleGuide({kind,service}:{kind:'facts'|'headline'|'copy'
  const {t}=useUiLanguage();
  const label=kind==='facts'?t('상세설명','Description'):kind==='headline'?t('광고 제목','Ad headline'):t('광고 설명','Ad supporting copy');
  const title=t('더 좋은 결과를 위한 예시 가이드','Example guide for better results');
- return <details className="input-example-guide" data-guide={kind}>
+ return <>{kind==='facts'&&<CampaignFieldHints service={service}/>}<details className="input-example-guide" data-guide={kind}>
   <summary aria-label={`${label}: ${title}`}>{title}</summary>
   <div className="input-example-content">
    {kind==='facts'?<>
-    <p>{t('상품 정보는 정확하게, 원하는 연출은 구체적으로.', 'Keep product facts accurate and creative directions specific.')}</p>
+    <p>{service?t('이용 대상과 제공 내용을 적고, 원하는 예약 방법을 알려주세요.', 'Describe who the service is for, what it includes and how to book.'):t('상품 특징과 구매 조건을 적고, 원하는 장면을 알려주세요.', 'Describe the features, purchase terms and scene you want.')}</p>
     <p><strong>{service?t('여행상품 예시 · 가상 상품','Travel package example · Fictional offer'):t('화장품 예시 · 가상 상품','Cosmetics example · Fictional offer')}</strong></p>
     <p><strong>{t('상세설명','Description')}</strong></p>
     <blockquote><ExampleParagraphs text={service?t('바쁜 직장인 커플을 위한 제주 2박 3일 휴식 여행이에요. 호텔 2박과 조식이 포함되며 항공권은 별도예요. 가격은 1인 39만원부터이고 출발일에 따라 달라져요.', 'A relaxing 3-day, 2-night Jeju trip for busy working couples. Includes two hotel nights and breakfast; flights are extra. From KRW 390,000 per person, depending on departure date.'):t('건조한 피부를 위한 보습 크림 50ml로, 가볍게 발리고 끈적임이 적어요. 바쁜 20~30대가 매일 쓰기 좋은 제품이에요. 가격은 29,000원이에요.', 'A 50 ml moisturizer for dry skin with a lightweight, non-sticky feel. For busy people in their 20s and 30s looking for daily hydration. Price: KRW 29,000.')}/>{!service&&<p className="input-example-sentence" data-example-delivery>{t('당일로켓배송','Same-day Rocket delivery')}</p>}</blockquote>
@@ -31,5 +32,5 @@ export function InputExampleGuide({kind,service}:{kind:'facts'|'headline'|'copy'
    </>}
    <p className="input-example-note">{kind==='facts'?t('가상 예시입니다. 입력칸에 자동 추가되지 않습니다.','Fictional examples. Nothing is added to your fields automatically.'):t('이 예시는 입력 방법을 설명하기 위한 가상 내용입니다. 실제 상품·서비스에 맞는 사실만 사용하세요. 입력칸에는 자동으로 추가되지 않습니다.','These fictional examples explain how to write your input. Use only facts that apply to your offer. Nothing is added to your fields automatically.')}</p>
   </div>
- </details>;
+ </details></>;
 }
