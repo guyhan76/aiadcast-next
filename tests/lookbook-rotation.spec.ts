@@ -4,6 +4,18 @@ import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));await protectedScreen(page,mockSession('protected-lookbook-rotation'));});
 
+test('home gallery has its one-page title and sits one rem below the creation choices',async({page})=>{
+ await page.goto('/');
+ const gallery=page.getByRole('region',{name:'원페이지 광고 예시',exact:true});
+ await expect(gallery.getByText('원페이지 광고 예시',{exact:true})).toBeVisible();
+ const spacing=await gallery.evaluate(section=>{
+  const choices=document.querySelector('.creation-choices')!;
+  return (section.getBoundingClientRect().top-choices.getBoundingClientRect().bottom)
+    /parseFloat(getComputedStyle(document.documentElement).fontSize);
+ });
+ expect(spacing).toBeCloseTo(1,1);
+});
+
 test('lookbook advances in order every five seconds and supports pause, manual selection and resume',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});await page.clock.install();await page.goto('/');
  const gallery=page.locator('.home-showcase');await gallery.scrollIntoViewIfNeeded();await page.mouse.move(0,0);

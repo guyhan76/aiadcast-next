@@ -36,7 +36,7 @@ test('supplied advertisements keep original ratios, localized navigation and no 
   await chooseLanguage(page,locale);
   await page.evaluate(()=>document.fonts.ready);
   await gallery.locator('.campaign-slide').focus();await page.keyboard.press('Home');
-  await expect(gallery).toHaveAccessibleName(locale==='ko'?'프리미엄 광고 예시':'Premium ad examples');
+  await expect(gallery).toHaveAccessibleName(locale==='ko'?'원페이지 광고 예시':'One-page ad examples');
   await expect(gallery.getByText(locale==='ko'?'콘셉트 예시':'Concept examples',{exact:true})).toHaveCount(0);
   await expect(gallery.locator('.showcase-provenance')).toHaveCount(0);
   for(const name of (locale==='ko'?['상품','서비스']:['Products','Services']))
