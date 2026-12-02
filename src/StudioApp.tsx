@@ -267,7 +267,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
        <strong id="home-carousel-title">{t('캐러셀 광고 만들기','Create a carousel ad')}</strong>
        <span id="home-carousel-detail">{imageFirstRelease?t('사진과 설명으로 만드는 연속 이미지','A series of images from your photos and brief'):t('정지 카드 · 이미지+모션 카드','Still cards · Motion cards')}</span>
       </div>
-      <div className="creation-choice-cover"><img src="/ads/home-carousel-dermatology.webp" alt=""/></div>
+      <div className="creation-choice-cover"><img src="/ads/home-carousel-skincare.webp" alt=""/></div>
      </a>
      {!imageFirstRelease&&<a href="#shortform" aria-labelledby="home-video-title" aria-describedby="home-video-detail">
       <div className="creation-choice-copy">
