@@ -50,8 +50,9 @@ async function imageBatch(page:Page,enabled=true,admin=false){
   state.posts++;
   state.body=body;
   wallet.credits.available-=body.batch.quote.creditsUsed;
+  const normalized=normalizeGenerationRequest(body.request);
   state.job={creditUnit:'credit-v2',creditCost:cost,creditCaptured:!admin,id:'consumer_fixture_1',projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
-   requestFingerprint:createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex'),sourceHash:body.source?.sha256??null,model:'fixture',createdAt:'2026-12-02T00:00:00Z',artifactId:hash,
+   requestFingerprint:createHash('sha256').update(generationMatchKey(normalized)).digest('hex'),dimensionDisplay:normalized.dimensionDisplay,sourceHash:body.source?.sha256??null,model:'fixture',createdAt:'2026-12-02T00:00:00Z',artifactId:hash,
    artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+ad.toString('base64'),width:864,height:1536,role:'creative'}};
   state.jobs.push(state.job);
   return r.fulfill({status:202,json:{id:body.batch.id}});
@@ -74,22 +75,49 @@ async function confirmImage(page:Page,state:Awaited<ReturnType<typeof imageBatch
 async function details(page:Page,service=true){await page.goto('/#create');const form=page.locator('.consumer-create');await selectCreationIndustry(form,service?'lodging':'boxes');await form.getByLabel(service?'서비스명':'상품명',{exact:true}).fill(service?'숲속 숙소':'우체국3호박스');await form.getByRole('textbox',{name:'상세설명',exact:true}).fill(service?'숲 전망의 객실, 1박 120,000원':'B골, 크라프트재질, 튼튼하고 습기에 강하다. 빠른배송. 10개 19,800원');return form;}
 
 test('eight inputs submit actual generation request once and a complete accepted PNG can be saved',async({page})=>{
- const state=await mocks(page),form=await details(page,false);
+ const state=await imageBatch(page),form=await details(page,false);
  await form.locator('[data-order="2"] summary').click();await form.getByLabel('회사명',{exact:true}).fill('테스트 업체');await form.getByLabel('연락처',{exact:true}).fill('010-0000-0000');await form.getByRole('textbox',{name:'이메일 주소',exact:true}).fill('example@example.com');
  await form.getByLabel('참조사진 추가').setInputFiles([{name:'front.png',mimeType:'image/png',buffer:first},{name:'side.png',mimeType:'image/png',buffer:second}]);
  await expect(form.locator('.reference-item')).toHaveCount(2);
  await form.getByRole('button',{name:'규격 넣기',exact:true}).click();await form.getByLabel('규격 단위').selectOption('mm');
  for(const [axis,value] of [['가로','340'],['세로','250'],['높이','210']])await form.getByLabel(axis+' mm',{exact:true}).fill(value);await form.getByRole('radio',{name:'본제품에 직접 표시',exact:true}).check();
  await form.getByRole('button',{name:'직접 입력',exact:true}).click();await form.getByRole('textbox',{name:'광고 제목',exact:true}).fill('보내는 마음까지, 든든하게.');await form.getByRole('textbox',{name:'광고 설명',exact:true}).fill('10개 19,800원 · 빠른배송');
+ const ratio=form.locator('[data-order="8"] select').first();
+ await expect(ratio.locator('..')).toContainText('출력 비율');
+ await ratio.selectOption('9:16');await expect(ratio).toHaveValue('9:16');
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- const result=page.locator('.simple-ad-result');await expect(result.getByText('결과를 확인해주세요',{exact:true})).toBeVisible();await expect(result.locator('.generation-ad-preview')).toBeVisible();
- await expect(result.locator('.marketing-analysis,.ai-recommendation')).toHaveCount(0);expect(state.recommendationRequests).toBe(0);
- expect(state.posts).toBe(1);expect(state.body.references).toHaveLength(1);expect(state.body.request.copy.title).toBe('보내는 마음까지, 든든하게.');expect(state.body.request.creativeDirection.copyMode).toBe('manual');expect(state.body.request.output.format).toBe('9:16');expect(state.body.request.output.showDimensions).toBe(true);expect(state.body.request.specifications.map((s:any)=>s.value)).toEqual(['340','250','210']);
- await expect(result.locator('.automatic-proportion')).toHaveCount(0);await expect(result.locator('.editor-details')).toHaveCount(0);
- await result.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true}).check();await result.getByRole('button',{name:'사용 확정 · 1개 차감',exact:true}).click();
- await expect(result.locator('.marketing-summary,.ai-recommendation')).toHaveCount(0);expect(state.recommendationRequests).toBe(0);
- const save=result.getByRole('button',{name:'이미지 저장 · 공유',exact:true});await expect(save).toBeEnabled();const pending=page.waitForEvent('download');await save.click();expect((await pending).suggestedFilename()).toBe('aiadcast-9x16.png');expect(state.accepts).toBe(1);expect(state.posts).toBe(1);
- await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await expect(form.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('보내는 마음까지, 든든하게.');
+ await confirmImage(page,state);
+ const result=page.locator('.batch-results');
+ await expect(page.locator('.marketing-analysis,.ai-recommendation,.automatic-proportion,.editor-details')).toHaveCount(0);
+ expect(state.recommendationRequests).toBe(0);
+ expect(state.body.source.sha256).toBe(createHash('sha256').update(first).digest('hex'));
+ expect(state.body.references).toHaveLength(1);
+ expect(state.body.references[0].sha256).toBe(createHash('sha256').update(second).digest('hex'));
+ expect(state.body.request.copy.title).toBe('보내는 마음까지, 든든하게.');
+ expect(state.body.request.creativeDirection.copyMode).toBe('manual');
+ expect(state.body.request.output).toMatchObject({format:'9:16',showDimensions:true});
+ expect(state.body.request.specifications.map((s:any)=>s.value)).toEqual(['340','250','210']);
+ expect(state.job.dimensionDisplay).toMatchObject({method:'ai',layout:'main'});
+ expect(state.accepts).toBe(0);
+ const accept=result.getByRole('button',{name:'시안 확정',exact:true});
+ await expect(accept).toBeEnabled();
+ await accept.click();
+ const save=result.getByRole('button',{name:'선택 저장 (1)',exact:true});
+ await expect(save).toBeEnabled();
+ expect(state.accepts).toBe(1);
+ expect(state.job.dimensionReview).toMatchObject({artifactHash:hash,values:true,axes:true,complete:true});
+ const pending=page.waitForEvent('download');await save.click();
+ const exported=await pending;expect(exported.suggestedFilename()).toMatch(/\.png$/i);
+ const metadata=await sharp((await exported.path())!).metadata();
+ expect(metadata.format).toBe('png');expect(metadata.width!*16).toBe(metadata.height!*9);
+ expect(state.accepts).toBe(1);expect(state.posts).toBe(1);
+ await page.reload();await expect(result.locator('.batch-grid img')).toBeVisible();
+ await result.getByRole('button',{name:'1번 이미지 확대'}).click();
+ const preview=result.getByRole('dialog',{name:'광고 미리보기'});
+ await preview.getByRole('button',{name:'광고 상세',exact:true}).click();
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ await expect(form.getByRole('textbox',{name:'광고 제목',exact:true})).toHaveValue('보내는 마음까지, 든든하게.');
+ expect(state.posts).toBe(1);expect(state.accepts).toBe(1);expect(state.recommendationRequests).toBe(0);
 });
 for (const withPhoto of [false, true]) test(`service ad submits once with optional photo (attached=${withPhoto})`, async ({page}) => {
  const state = await imageBatch(page);

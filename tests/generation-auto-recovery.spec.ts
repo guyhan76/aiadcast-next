@@ -166,8 +166,9 @@ test('switching projects leaves the earlier request intact and displays only the
 function batchStatus(available=30){
  return {generation:{enabled:true,batchVersion:1,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available,reserved:0}},budget:{limitMicros:5000000}};
 }
-async function observeConfirmedBatch(page:Page,s:Awaited<ReturnType<typeof setup>>){
+async function observeConfirmedBatch(page:Page,s:Awaited<ReturnType<typeof setup>>,interrupted=false){
  let batchId='',posts=0;
+ const receiptIds:string[]=[];
  let ready=s.state.job;
  await page.route('**/api/generations',r=>{
   if(r.request().method()!=='POST')return r.fallback();
@@ -177,30 +178,45 @@ async function observeConfirmedBatch(page:Page,s:Awaited<ReturnType<typeof setup
   expect(body.requestId).toBe(batchId);
   expect(body.batch.quote.creditsUsed).toBe(5);
   ready={...s.state.job,projectId:batchId+'-1',requestId:batchId,compositionKey:body.request.output.compositionKey,requestFingerprint:createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex')};
+  if(interrupted)return r.abort('failed');
   return r.fulfill({status:202,json:{id:batchId}});
  });
  await page.route('**/api/ad-batches/*',r=>{
-  expect(new URL(r.request().url()).pathname).toBe('/api/ad-batches/'+batchId);
+  const path=new URL(r.request().url()).pathname;
+  expect(path).toBe('/api/ad-batches/'+batchId);
+  expect(r.request().method()).toBe('GET');
+  receiptIds.push(path);
+  if(interrupted&&receiptIds.length===1)return r.fulfill({status:404,json:{error:{code:'BATCH_NOT_FOUND'}}});
   return r.fulfill({json:{id:batchId,jobs:[{...ready,artifact:null}]}});
  });
  await page.route('**/api/generations/existing-job',r=>r.fulfill({json:{job:ready}}));
- return {postCount:()=>posts,requestId:()=>batchId};
+ return {postCount:()=>posts,requestId:()=>batchId,receiptIds};
 }
-test('one explicit confirmation submits a fresh batch once and restores the same result',async({page})=>{
+for(const interrupted of [false,true])test('one explicit confirmation submits a fresh batch once and restores the same result (interrupted='+interrupted+')',async({page})=>{
  const s=await setup(page);
  s.state.historyJobs=[];
  await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
  await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
  await page.route('**/api/status',r=>r.fulfill({json:batchStatus()}));
- const batch=await observeConfirmedBatch(page,s);
+ const batch=await observeConfirmedBatch(page,s,interrupted);
  await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
  const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
  await expect(consent.locator('dd')).toHaveText(['30','5','25']);
  expect(batch.postCount()).toBe(0);
  await consent.getByRole('button',{name:'확인',exact:true}).evaluate((button:HTMLButtonElement)=>{button.click();button.click();});
- await expect(page.locator('.batch-grid img')).toBeVisible();
+ const preview=page.locator('.batch-grid img');
+ await expect(preview).toBeVisible();
+ const previewHash=()=>preview.evaluate(async(image:HTMLImageElement)=>{
+  const buffer=await (await fetch(image.src)).arrayBuffer();
+  const digest=await crypto.subtle.digest('SHA-256',buffer);
+  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+ });
+ const shownHash=await previewHash();
+ if(interrupted)expect(batch.receiptIds.length).toBeGreaterThanOrEqual(2);
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
  await page.reload();
- await expect(page.locator('.batch-grid img')).toBeVisible();
+ await expect(preview).toBeVisible();
+ expect(await previewHash()).toBe(shownHash);
  expect(batch.postCount()).toBe(1);
 });
 test('leaving while explicit form intent waits for lookup cancels it across back navigation',async({page})=>{
