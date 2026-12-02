@@ -165,3 +165,39 @@ test('legacy per-card request bytes keep their pre-v3 retry fingerprints',()=>{
     '5e7e94a9273fb43756016c7dd664e25350ef90d9cddc1cda66e5168449041e26'];
   [v1,v2].forEach((approved,index)=>assert.equal(createHash('sha256').update(JSON.stringify(carouselRequests(request,approved))).digest('hex'),expected[index]));
 });
+
+test('four-card product planning and generation preserve the approved order and copy',()=>{
+  const request={...raw,count:4,brief:'휴대용 보온병. 강조할 내용은 잠금 뚜껑. 마지막 행동은 구매하기.'};
+  const instructions=carouselPlanningPayload(request).messages[0].content;
+  assert.match(instructions,/Card 1: hook attention.*Card 2: spark curiosity.*Card 3: show how.*that same problem.*Card 4: give one purchase CTA/);
+  assert.doesNotMatch(carouselPlanningPayload({...request,count:5}).messages[0].content,/Card 2: spark curiosity/);
+  const approved=plan(4);
+  const captions=['가방에 넣기 전, 잠그셨나요?','가방 속에서 뚜껑이 열릴까 걱정된다면','잠금 뚜껑을 닫아 보세요','보온병 구매하기'];
+  const purposes=['hook','explain','benefit','cta'];
+  approved.cards.forEach((card,index)=>Object.assign(card,{caption:captions[index],purpose:purposes[index]}));
+  assert.ok(validStoryPlan(approved,4));
+  const cards=carouselRequests(generation,approved);
+  assert.deepEqual(cards.map(card=>card.batchDirection.purpose),purposes);
+  const rendered=cards.map(withCarouselCopy);
+  assert.deepEqual(rendered.map(card=>card.copy.title),captions);
+  assert.deepEqual(rendered.map(card=>card.creativeDirection.ctaPolicy),['omit','omit','omit','customer-requested']);
+});
+
+test('automatic image count is decided by the plan and all three output ratios retain reference and copy checks',async()=>{
+  const {carouselQuantity}=await import('../src/carousel-quantity.ts');
+  for(const note of ['자연스럽게 소개해주세요','사진 3장 첨부','4~6장','최대 다섯 장 이내'])assert.equal(carouselQuantity(note),'auto');
+  for(const [note,n] of [['캐러셀을 5장으로 만들어줘',5],['일곱 장 부탁해요',7],['Use six slides',6],['사진 3장 첨부, 8장으로 제작',8]])assert.equal(carouselQuantity(note),n);
+  assert.throws(()=>carouselQuantity('11장으로 만들어주세요'));
+  for(const format of ['1:1','4:5','9:16']){
+    const req=normalizeCarouselPlanning({...raw,count:'auto',format});
+    const payload=carouselPlanningPayload(req),cards=payload.response_format.json_schema.schema.properties.cards;
+    assert.equal(cards.minItems,2);assert.equal(cards.maxItems,10);
+    assert.ok(payload.messages[0].content.includes(format));
+    assert.equal(cards.items.properties.primarySkill.enum.length,180);
+    assert.equal(validStoryPlan(plan(7),'auto','auto'),true);
+    assert.equal(validStoryPlan(plan(7),5,'auto'),false);
+    assert.equal(validCarouselBatch(plan(7),{...generation,output:{format}},7),true);
+  }
+  assert.throws(()=>normalizeCarouselPlanning({...raw,count:'auto',format:'16:9'}));
+  assert.equal(validCarouselBatch(plan(7),{...generation,output:{format:'2:3'}},7),false);
+});

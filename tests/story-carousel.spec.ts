@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
+import {readFile} from 'node:fs/promises';
 import {test,expect,type Page} from '@playwright/test';
 import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 import {generationMatchKey} from '../src/generation-match';
@@ -18,15 +19,14 @@ function storyPlan(count:number,style:CarouselStyle='story',references:{id:strin
 async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
   await protectedScreen(page,mockSession('carousel-owner'));
   await page.addInitScript(value=>localStorage.setItem('aiadcast.ui-language',value),language);
-  const png=await sharp({create:{width:320,height:400,channels:4,background:'#a8472f'}}).png().toBuffer();
-  const hash=createHash('sha256').update(png).digest('hex');
+  const variantImages=await Promise.all(['#a8472f','#246f81'].map(background=>sharp({create:{width:320,height:400,channels:4,background}}).png().toBuffer()));
   // Transport-only images and a simulated wallet; no provider or paid API can be called.
   const submissions:any[]=[],plans:any[]=[],jobs:any[]=[];
   let batchId='';
   await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:credits,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
   await page.route('**/api/assistant',r=>{
     const body=r.request().postDataJSON();plans.push(body);
-    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count,body.style,body.references)}});
+    return r.fulfill({json:{requestId:body.requestId,plan:storyPlan(body.count==='auto'?6:body.count,body.style,body.references)}});
   });
   await page.route('**/api/ad-batches/*',r=>r.fulfill({json:{id:batchId,jobs:jobs.map(job=>({...job,artifact:null}))}}));
   await page.route('**/api/generations/carousel-card-*',r=>r.fulfill({json:{job:jobs.find(job=>r.request().url().endsWith(job.id))}}));
@@ -39,12 +39,15 @@ async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
     if(r.request().method()!=='POST')return r.fulfill({json:{jobs:[]}});
     const body=r.request().postDataJSON();submissions.push(body);batchId=body.batch.id;
     const fingerprint=createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex');
-    for(let i=0;i<body.batch.count;i++)jobs.push({
+    for(let i=0;i<body.batch.count;i++){
+      const png=variantImages[i%variantImages.length],hash=createHash('sha256').update(png).digest('hex');
+      jobs.push({
       id:'carousel-card-'+i,projectId:batchId+'-'+(i+1),mode:'creative',state:'ready',sourceHash:null,
       requestFingerprint:fingerprint,artifactId:hash,composition:'complete-ad',compositionKey:body.request.output.compositionKey,
       model:'fixture',createdAt:'2026-11-28T00:00:00Z',creditUnit:'credit-v2',creditCost:5,creditCaptured:true,
       artifact:{id:hash,sha256:hash,width:320,height:400,role:'creative',dataUrl:'data:image/png;base64,'+png.toString('base64')}
-    });
+      });
+    }
     return r.fulfill({json:{id:batchId}});
   });
   return {submissions,plans};
@@ -385,3 +388,91 @@ test('a saved AI-video return target from another owner cannot change the curren
   await expect(page.getByRole('link',{name:'릴스·숏츠로 돌아가기',exact:true})).toHaveAttribute('href','#shortform');
   await expect(page.getByRole('link',{name:'캐러셀로 돌아가기',exact:true})).toHaveCount(0);
 });
+
+test('precision edit uses only the selected carousel card and saves a separate verified PNG',async({page},testInfo)=>{
+  const {submissions}=await carouselFixture(page);
+  const quote={unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'};
+  await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,selectiveEdit:true,creditQuote:quote},assistant:{available:true},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000}}}));
+  const form=await openCarousel(page);
+  await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('2');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
+  const results=page.locator('.batch-results'),gallery=results.locator('.batch-grid img');
+  await expect(gallery).toHaveCount(2);
+  await expect(page.getByText('카드 한 장을 선택하면 정밀 편집할 수 있어요. 수정본은 사본으로 저장됩니다.')).toBeVisible();
+  const readCards=()=>gallery.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+    const bytes=await (await fetch((img as HTMLImageElement).src)).arrayBuffer();
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  })));
+  const originals=await readCards();
+  expect(originals[0]).not.toBe(originals[1]);
+  let edits=0,accepts=0,editedHash='';
+  let receipt:any;
+  const prompt='이 카드의 가격을 29,000원으로 변경';
+  await page.route('**/api/selective-edits/upload',async r=>{
+    edits++;
+    const input=r.request().postDataJSON(),bytes=Buffer.from(input.original.dataUrl.split(',')[1],'base64');
+    expect(input.prompt).toContain(prompt);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(originals[1]);
+    expect(input.sourceHash).toBe(originals[1]);
+    const {width,height}=input.original,maskHash='a'.repeat(64);
+    const png=await sharp(bytes).composite([{input:await sharp({create:{width:16,height:16,channels:4,background:'#eeeeee'}}).png().toBuffer(),left:0,top:0}]).png().toBuffer();
+    editedHash=createHash('sha256').update(png).digest('hex');
+    receipt={id:'edited-carousel-image',requestId:input.requestId,projectId:input.projectId,state:'ready',mode:'creative',model:'fixture',createdAt:new Date().toISOString(),artifactId:editedHash,
+      artifact:{id:editedHash,sha256:editedHash,width,height,role:'creative',dataUrl:'data:image/png;base64,'+png.toString('base64')},
+      selectiveEdit:{sourceJobId:input.sourceJobId,sourceProjectId:input.sourceJobId,sourceHash:input.sourceHash,maskHash},
+      preservation:{version:1,sourceHash:input.sourceHash,maskHash,resultHash:editedHash,width,height,selectedPixels:256,changedSelectedPixels:256,changedOutsidePixels:0,bounds:{x:0,y:0,width:16,height:16},semanticQuality:'not-assessed'}};
+    await r.fulfill({json:{job:receipt}});
+  });
+  await page.route('**/api/generations/edited-carousel-image/accept',r=>{
+    accepts++;expect(r.request().postDataJSON().artifactId).toBe(editedHash);
+    return r.fulfill({json:{job:{...receipt,state:'accepted'}}});
+  });
+  await results.getByLabel('광고 2',{exact:true}).check();
+  await results.getByRole('button',{name:'정밀 편집',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'정밀 편집',exact:true});
+  await editor.getByRole('textbox').fill(prompt);
+  page.once('dialog',modal=>modal.accept());
+  await editor.getByRole('button',{name:/^수정하기/}).click();
+  await expect(editor.getByLabel('원본과 수정본 비교')).toBeVisible();
+  const download=page.waitForEvent('download');
+  await editor.getByRole('button',{name:'수정본 저장',exact:true}).click();
+  const pngPath=testInfo.outputPath('carousel-card-02-edited.png');
+  await (await download).saveAs(pngPath);
+  expect(createHash('sha256').update(await readFile(pngPath)).digest('hex')).toBe(editedHash);
+  await editor.getByRole('button',{name:'닫기'}).click();
+  expect(await readCards()).toEqual(originals);
+  expect(submissions).toHaveLength(1);expect(edits).toBe(1);expect(accepts).toBe(1);
+  await page.goto('/#projects');
+  await expect(page.locator('.project-tile-caption strong').filter({hasText:'수정 사본'}).first()).toBeVisible();
+});
+
+for (const [format,note,count] of [['1:1','상담 예약으로 마무리해주세요.',6],['4:5','다섯 장으로 만들어주세요.',5],['9:16','7장으로 소개해주세요.',7]] as const){
+ test(`image carousel uses the approved ${format} format and quotes the planned ${count} cards`,async({page})=>{
+  const {plans,submissions}=await carouselFixture(page);
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create');
+  await expect(form.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
+  await expect(form.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
+  const ratio=form.getByLabel('출력 비율',{exact:true});
+  await expect(ratio).toHaveValue('4:5');
+  expect(await ratio.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value).sort())).toEqual(['1:1','4:5','9:16']);
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  await form.getByLabel('상세설명',{exact:true}).fill('동네 식당의 점심 메뉴를 소개합니다.');
+  await form.getByLabel('추가 요청',{exact:true}).fill(note);
+  await ratio.selectOption(format);
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(count);
+  await expect(dialog.locator('.batch-summary')).toContainText(`${format} · ${count}장`);
+  expect(plans[0]).toMatchObject({count:format==='1:1'?'auto':count,format});
+  expect(submissions).toHaveLength(0);
+  await dialog.getByRole('button',{name:`캐러셀 ${count}장 생성`}).click();
+  await expect.poll(()=>submissions.length).toBe(1);
+  expect(submissions[0].batch.quote).toMatchObject({count,creditsUsed:5*count});
+  expect(submissions[0].request.output.format).toBe(format);
+ });
+}

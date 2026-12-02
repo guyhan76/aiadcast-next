@@ -8,10 +8,10 @@ import {creativeSettings} from './creative';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
-export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number){
+export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format']){
   signal?.throwIfAborted();
   const count=requestedCount??project.requestedImageCount??carouselCount,style=project.carouselStyle??'auto';
-  if(!isCarouselPlanCount(count))throw Error('INVALID_IMAGE_COUNT');
+  if(count!=='auto'&&!isCarouselPlanCount(count))throw Error('INVALID_IMAGE_COUNT');
   if(!isCarouselStyle(style))throw Error('INVALID_CAROUSEL_STYLE');
   const settings=creativeSettings(project),copy=project.copy[project.locale];
   if(project.carouselAction!==undefined&&(typeof project.carouselAction!=='string'||project.carouselAction.length>carouselActionLimit))throw Error('INVALID_ASSISTANT_REQUEST');
@@ -31,7 +31,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     references.push({id:asset.sha256,purpose:photoRole(project,asset.sha256),image});
   }
   signal?.throwIfAborted();
-  const input={kind:'carousel-plan',planVersion:3,targetLocale:project.locale,count,style,brief,references};
+  const input={kind:'carousel-plan',planVersion:3,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
   const key='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
   signal?.throwIfAborted();
   const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
