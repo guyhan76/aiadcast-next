@@ -5,6 +5,7 @@ test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('protecte
 import type {Page} from '@playwright/test';
 import sharp from 'sharp';
 import {generatedCompatibilityKey} from '../src/generated';
+import {marketingPresentation} from '../src/marketing-presentation';
 import {restoreOwnedWorkspace} from './helpers/owned-workspace';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -128,7 +129,10 @@ test('complete ad preview is composed before charging and matches PNG after loca
  const first=await preview.getAttribute('src');expect(first).not.toBe(state.job!.artifact!.dataUrl);
  expect(await sharp(Buffer.from(first!.split(',')[1],'base64')).metadata()).toMatchObject({width:1080,height:1920});
  expect(state.generationPosts).toBe(1);expect(state.acceptPosts).toBe(0);
- const spec=panel.getByRole('checkbox',{name:'광고에 규격 표시',exact:false});await spec.uncheck();await expect(preview).not.toHaveAttribute('src',first!);
+ const spec=panel.getByRole('checkbox',{name:'광고에 규격 표시',exact:false});await spec.uncheck();await expect(preview).toHaveCount(0);
+ await expect(panel.getByRole('alert')).toContainText('입력이 바뀌었습니다.');
+ await expect(panel.getByRole('button',{name:'사용확정',exact:true})).toBeDisabled();
+ expect(state.generationPosts).toBe(1);expect(state.acceptPosts).toBe(0);
  await spec.check();await expect(preview).toHaveAttribute('src',first!);expect(state.generationPosts).toBe(1);expect(state.acceptPosts).toBe(0);
  await expect(panel.getByRole('button',{name:'사용확정',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'사용확정',exact:true}).click();
  const saved=await backup(page);expect(saved.copy.ko.description).toContain('10개 19,800원');expect(saved.copy.ko.contact).toBe('010-5635-6211');
@@ -138,16 +142,25 @@ test('complete ad preview is composed before charging and matches PNG after loca
 
 
 
-test('result shows and exports the generation plan, retaining it after product name changes',async({page})=>{
+test('result shows and exports the generation plan, retaining it after product name changes',async({page},info)=>{
  const {state,panel}=await mockApi(page);
+ await page.getByRole('textbox',{name:'상품·서비스명',exact:true}).fill('상품 테스트 박스');
  await panel.locator('.generate-button').click();
- const summary=panel.getByRole('region',{name:'광고 제작 의도와 활용 정보'});
- await expect(summary).toBeVisible();await expect(summary).toContainText('저장된 광고 정보 기준');
- await expect(summary.locator('.marketing-keywords li')).toHaveText(state.lastBody!.request.marketingPlan.keywords);
- await expect(summary.locator('.marketing-channels li')).toHaveText(['인스타그램','유튜브','홈페이지','블로그','포스터','광고브로셔']);
- expect(state.lastBody!.request.marketingPlan.channels).toContain('youtube');
  await expect(panel.getByRole('button',{name:'사용확정',exact:true})).toBeEnabled();
  await panel.getByRole('button',{name:'사용확정',exact:true}).click();
+ await page.getByRole('button',{name:'게시글과 활용 방법 보기',exact:true}).click();
+ const guide=page.locator('#publishing-tools details.marketing-analysis');
+ await expect(guide).toBeVisible();
+ await guide.locator(':scope > summary').click();
+ const summary=guide.locator('.marketing-summary');
+ await expect(summary).toBeVisible();
+ const shown=marketingPresentation(state.lastBody!.request.marketingPlan,'ko');
+ await expect(summary.locator('.marketing-keywords li')).toHaveText(shown.keywords);
+ const labels={instagram:'인스타그램',website:'홈페이지·상품 상세페이지',blog:'블로그',lookbook:'룩북·상품 소개',brochure:'소개 자료'};
+ const channels=shown.channels.filter(c=>c in labels).slice(0,3);
+ expect(channels.length).toBeGreaterThan(0);
+ await expect(summary.locator('.marketing-channels li strong')).toHaveText(channels.map(c=>labels[c as keyof typeof labels]));
+ expect(state.lastBody!.request.marketingPlan.channels).toContain('youtube');
  const saved=await backup(page);expect(saved.generated.marketingPlan).toEqual(state.lastBody!.request.marketingPlan);
  const originalName=saved.generated.marketingPlan.input.name;saved.productName='변경 후 상품명';
  // Import validates image hashes asynchronously and then opens a confirmation dialog.
@@ -161,11 +174,18 @@ test('result shows and exports the generation plan, retaining it after product n
  await expect(page.getByRole('textbox',{name:'상품·서비스명',exact:true})).toHaveValue('변경 후 상품명');
  await page.getByRole('button',{name:'게시글과 활용 방법 보기',exact:true}).click();
  await expect(page.locator('#publishing-tools')).toHaveAttribute('open','');
- const publishing=page.getByRole('region',{name:'광고 활용 가이드',exact:true});
+ const publishing=page.locator('#publishing-guide');
  await expect(publishing).toContainText('생성 당시 정보');
+ if(!await guide.evaluate(el=>(el as HTMLDetailsElement).open))await guide.locator(':scope > summary').click();
+ await expect(publishing.locator('.marketing-summary .marketing-keywords li')).toHaveText(shown.keywords);
  await expect(publishing.locator('.marketing-summary')).not.toContainText('변경 후 상품명');
+ const briefDownload=page.waitForEvent('download');
+ await publishing.getByRole('button',{name:'광고 기획 저장',exact:true}).click();
+ const brief=JSON.parse(await readFile((await (await briefDownload).path())!,'utf8'));
+ expect(brief.generationSnapshot).toEqual(state.lastBody!.request.marketingPlan);
+ expect(brief.guide.input.name).toBe('변경 후 상품명');
  expect((await backup(page)).generated.marketingPlan.input.name).toBe(originalName);
  for(const width of [320,390,1440]){await page.setViewportSize({width,height:950});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
- await page.setViewportSize({width:390,height:844});await publishing.locator('.marketing-summary').screenshot({path:'/tmp/aiadcast-patent-summary.png'});
+ await page.setViewportSize({width:390,height:844});await publishing.locator('.marketing-summary').screenshot({path:info.outputPath('aiadcast-patent-summary.png')});
  expect(state.generationPosts).toBe(1);expect(state.acceptPosts).toBe(1);
 });
