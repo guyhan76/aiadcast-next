@@ -11,6 +11,8 @@ import {buildGenerationRequest} from '../src/generation';
 import {generatedCompatibilityKey} from '../src/generated';
 import {restoreOwnedWorkspace} from './helpers/owned-workspace';
 import {reloadDraft} from './helpers/workspace';
+import {normalizeGenerationRequest} from '../server/generation-service.mjs';
+import {generationMatchKey} from '../src/generation-match';
 const image=await sharp({create:{width:864,height:1536,channels:4,background:'#6485a6'}}).png().toBuffer(),hash=createHash('sha256').update(image).digest('hex');
 const second=await sharp({create:{width:20,height:20,channels:4,background:'#a26688'}}).png().toBuffer();
 async function api(page:Page,{supported=true,lost=false,statusGate=Promise.resolve()}={}){
@@ -52,9 +54,51 @@ test('missing-photo rejection preserves dimensions and original input across rel
  await f.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(f.getByRole('alert')).toContainText('사진');expect(state.posts).toBe(0);expect(state.accepts).toBe(0);await reloadDraft(page);for(const[a,v]of[['가로','80'],['세로','80'],['높이','180']])await expect(f.getByLabel(a+' mm',{exact:true})).toHaveValue(v);await expect(f.getByLabel('광고에 규격 표시',{exact:true})).toBeChecked();await expect(f.getByRole('button',{name:'설명으로 예시 만들기',exact:true})).toHaveCount(0);await f.getByLabel('본제품에 직접 표시',{exact:true}).check();await f.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(f.getByRole('alert')).toContainText('사진');await expect(page).toHaveURL(/#create$/);expect(state.posts).toBe(0);expect(state.accepts).toBe(0);await reloadDraft(page);await expect(f.getByLabel('본제품에 직접 표시',{exact:true})).toBeChecked();
 });
 
-test('same-tick create clicks enter the saved result once before capability loading completes',async({page})=>{
- let release!:()=>void;const statusGate=new Promise<void>(r=>release=r),state=await api(page,{statusGate}),f=await form(page);await f.getByLabel('참조사진 추가').setInputFiles({name:'source.png',mimeType:'image/png',buffer:image});
- await page.evaluate(()=>{(window as any).creationSaves=0;const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value:any,key?:IDBValidKey){if(this.name==='projects'&&value.productName==='나의 텀블러')(window as any).creationSaves++;return key===undefined?put.call(this,value):put.call(this,value,key);};});
- const create=f.getByRole('button',{name:'광고 생성',exact:true,includeHidden:true});await create.evaluate((b:HTMLButtonElement)=>{b.click();b.click();});await expect(page.getByRole('heading',{name:'내 광고',exact:true})).toBeVisible();await expect(create).toBeEnabled();
- expect(await page.evaluate(()=>(window as any).creationSaves)).toBe(1);expect(state.posts).toBe(0);release();await expect(page.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true})).toBeEnabled();expect(state.posts).toBe(1);
+test('same-tick create clicks wait for capabilities and admit one saved result only after confirmation',async({page})=>{
+ let release!:()=>void;const statusGate=new Promise<void>(r=>release=r);
+ let posts=0,job:any,batchId:string;
+ await api(page);
+ await page.route('**/api/status',async route=>{
+  await statusGate;
+  await route.fulfill({json:{generation:{enabled:true,batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:30,reserved:0},kind:'test'},budget:{limitMicros:2000000}}});
+ });
+ await page.route('**/api/generations',route=>{
+  if(route.request().method()!=='POST')return route.fallback();
+  posts++;const b=route.request().postDataJSON(),r=normalizeGenerationRequest(b.request);batchId=b.batch.id;
+  expect(b.requestId).toBe(batchId);expect(b.batch).toMatchObject({count:1,quote:{creditsUsed:5}});
+  job={id:'text-example-modern-fixture',projectId:batchId+'-1',requestId:b.requestId,state:'ready',mode:'creative',sourceHash:b.source.sha256,createdAt:'2026-12-02T00:00:00Z',model:'fixture',creditUnit:'credit-v2',creditCost:5,creditCaptured:true,composition:'complete-ad',compositionKey:r.output.compositionKey,requestFingerprint:createHash('sha256').update(generationMatchKey(r)).digest('hex'),artifactId:hash,artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+image.toString('base64'),width:864,height:1536,role:'creative'}};
+  return route.fulfill({status:202,json:{id:batchId}});
+ });
+ await page.route('**/api/ad-batches/*',route=>{
+  expect(new URL(route.request().url()).pathname).toBe('/api/ad-batches/'+batchId);
+  return route.fulfill({json:{id:batchId,jobs:[{...job,artifact:null}]}});
+ });
+ await page.route('**/api/generations/text-example-modern-fixture',route=>route.fulfill({json:{job}}));
+ const f=await form(page);
+ await f.getByLabel('참조사진 추가').setInputFiles({name:'source.png',mimeType:'image/png',buffer:image});
+ await expect(f.locator('.reference-item img')).toBeVisible();
+ await page.evaluate(()=>{
+  (window as any).creationSaves=[];
+  const put=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(value:any,key?:IDBValidKey){
+   if(this.name==='projects'&&value.productName==='나의 텀블러'&&value.adBatch)(window as any).creationSaves.push(value.adBatch.id);
+   return key===undefined?put.call(this,value):put.call(this,value,key);
+  };
+ });
+ const create=f.getByRole('button',{name:'광고 생성',exact:true});
+ const clickTwice=(button:HTMLButtonElement)=>{button.click();button.click();};
+ const quote=page.getByRole('dialog',{name:'광고 생성 확인',exact:true});
+ await create.evaluate(clickTwice);
+ await expect(f.getByRole('button',{name:'준비 중…',exact:true})).toBeDisabled();
+ await expect(quote).toHaveCount(0);
+ expect(posts).toBe(0);
+ expect(await page.evaluate(()=>(window as any).creationSaves)).toEqual([]);
+ release();
+ await expect(quote).toHaveCount(1);
+ await expect(quote.locator('dd')).toHaveText(['30','5','25']);
+ expect(posts).toBe(0);
+ await quote.getByRole('button',{name:'확인',exact:true}).evaluate(clickTwice);
+ await expect(page.locator('.batch-grid img')).toHaveCount(1);
+ expect(posts).toBe(1);
+ expect(await page.evaluate(()=>(window as any).creationSaves)).toEqual([batchId!]);
 });

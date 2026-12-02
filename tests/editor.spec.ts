@@ -131,7 +131,7 @@ test('image creation mode persists independently from dimension visibility and k
 });
 test('automotive, education, insurance and services export without dimension fields or spec overlays',async({page})=>{
  await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles(photo);await expect(page.locator('.editor-container .feedback[role="status"]')).toContainText('원본 사진을 추가');
- await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();await page.getByLabel('가로 mm',{exact:true}).fill('-1');
+ await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();await page.getByLabel('가로 mm',{exact:true}).fill('450');
  for(const category of ['automotive','education','insurance','services']){
   await page.locator('.editor-tabs').getByRole('button',{name:/광고 정보/}).click();
   await selectIndustry(page,category);
@@ -143,8 +143,13 @@ test('automotive, education, insurance and services export without dimension fie
   const bytes=await readFile((await (await event).path())!);const metadata=await sharp(bytes).metadata();expect([metadata.width,metadata.height]).toEqual([1080,1920]);
   // The previous spec card's corner is now plain background, not a white spec block.
   const pixel=await sharp(bytes).extract({left:85,top:1580,width:1,height:1}).removeAlpha().raw().toBuffer();expect([...pixel]).toEqual([244,240,232]);
-  const p=await backup(page);expect(p.productProfile.specType).toBe('none');expect(p.dimensions.width).toBe('');expect(p.dimensions.visible).toBe(false);expect(p.product.data).toBe('data:image/png;base64,'+fixture.toString('base64'));
+  const p=await backup(page);expect(p.productProfile.specType).toBe('none');expect(p.dimensions.width).toBe('450');expect(p.dimensions.lines).toBe(false);expect(p.dimensions.visible).toBe(false);expect(p.product.data).toBe('data:image/png;base64,'+fixture.toString('base64'));
  }
+ // Changing industry hides disabled measurements without erasing the saved input.
+ await page.locator('.editor-tabs').getByRole('button',{name:/광고 정보/}).click();
+ await page.getByRole('checkbox',{name:'규격 정보 사용',exact:true}).check();
+ await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();
+ await expect(page.getByLabel('가로 mm',{exact:true})).toHaveValue('450');
 });
 test('photo-free service ads save, restore and export while creative requests stay pending',async({page})=>{
  await selectIndustry(page,'education');

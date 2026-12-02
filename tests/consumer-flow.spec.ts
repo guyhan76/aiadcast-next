@@ -397,20 +397,33 @@ test('edited delivered credit result requires new charge consent and coalesces d
  expect(state.jobs[0]).toEqual(original);expect(state.accepts).toBe(0);expect(state.body.creditQuote.amount).toBe(10);
 });
 
-for(const adLocale of ['ko','en'])for(const ui of ['ko','en'])test(`result analysis UI ${ui} with ad ${adLocale} is collapsed, localized and read-only`,async({page})=>{
- const state=await mocks(page),form=await details(page,false);
- await selectCreationIndustry(form,'fashion');await form.getByLabel('상품명',{exact:true}).fill('ACME');
- await form.getByLabel('참조사진 추가').setInputFiles({name:'shirt.png',mimeType:'image/png',buffer:first});
- await form.getByRole('combobox',{name:/^광고 문구 언어/}).selectOption(adLocale);
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();const result=page.locator('.simple-ad-result');await expect(result.locator('.generation-ad-preview')).toBeVisible();
+for(const adLocale of ['ko','en'] as const)for(const ui of ['ko','en'] as const)test(`result analysis UI ${ui} with ad ${adLocale} is collapsed, localized and read-only`,async({page})=>{
+ const state=await mocks(page);
+ const draft=starterProject('fashion');draft.locale=adLocale;draft.productName='ACME Hoodie';draft.productProfile.material='Premium cotton clothing';
+ draft.product={name:'shirt.png',data:'data:image/png;base64,'+first.toString('base64'),sha256:createHash('sha256').update(first).digest('hex'),width:340,height:250};
+ // Publishing moved to the editor; its guide can be checked without approving or charging for the preview.
+ await restoreOwnedWorkspace(page,prepareCampaign(draft),'consumer-user-123','editor');
+ const editor=page.locator('.editor-container');
+ await editor.locator('.editor-details > summary').click();
+ const start=editor.locator('.generation-panel .generate-button');await expect(start).toBeEnabled();await start.click();
+ await expect(editor.locator('.generation-ad-preview')).toBeVisible();
  const stored=JSON.stringify(state.job.marketingPlan);
- await page.getByRole('combobox',{name:'앱 언어',exact:true}).selectOption(ui);
- const analysis=result.locator('.marketing-analysis');await expect(analysis).not.toHaveAttribute('open','');await expect(analysis.locator('.marketing-summary')).toBeHidden();
- if(adLocale===ui){for(const width of [320,768]){await page.setViewportSize({width,height:900});await result.scrollIntoViewIfNeeded();await page.screenshot({path:test.info().outputPath(`result-${ui}-${width}.png`),fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}}
- await analysis.locator(':scope > summary').click();await expect(analysis.locator('.marketing-channels li')).toHaveCount(3);
- await expect(analysis.locator('.marketing-evidence')).toHaveCount(0);await expect(analysis).toContainText(ui==='ko'?'AI 이미지 분석이나 검색량 검증 결과는 아닙니다':'not AI image analysis or verified search volumes');
- await expect(analysis.locator('.marketing-keywords li')).toHaveCount(4);await expect(analysis.locator('.marketing-keywords')).toContainText(adLocale==='ko'?'의류':'clothing');
- expect(state.posts).toBe(1);expect(JSON.stringify(state.job.marketingPlan)).toBe(stored);expect(state.accepts).toBe(0);
+ expect(state.job.marketingPlan.input.locale).toBe(adLocale);
+ await editor.getByRole('combobox',{name:'앱 언어',exact:true}).selectOption(ui);
+ await editor.getByRole('button',{name:ui==='ko'?'게시글과 활용 방법 보기':'View post copy and publishing tips',exact:true}).click();
+ const analysis=editor.locator('#publishing-tools .marketing-analysis');
+ await expect(analysis.locator(':scope > summary')).toHaveText(ui==='ko'?'활용 가이드':'Usage guide');
+ await expect(analysis).not.toHaveAttribute('open','');await expect(analysis.locator('.marketing-summary')).toBeHidden();
+ if(adLocale===ui){for(const width of [320,768]){await page.setViewportSize({width,height:900});await analysis.scrollIntoViewIfNeeded();await page.screenshot({path:test.info().outputPath(`result-${ui}-${width}.png`),fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}}
+ await analysis.locator(':scope > summary').click();
+ await expect(analysis.locator('.marketing-channels li')).toHaveCount(3);
+ await expect(analysis.locator('.marketing-evidence')).toHaveCount(0);
+ await expect(analysis).toContainText(ui==='ko'?'AI 이미지 분석이나 검색량 검증 결과는 아닙니다':'not AI image analysis or verified search volumes');
+ const phrases=analysis.locator('.marketing-keywords li');
+ await expect(phrases).toHaveText(adLocale==='ko'
+  ?['ACME Hoodie','후드티','후드 상의','후드 스웨트셔츠','캐주얼 후드티','후드 의류']
+  :['ACME Hoodie','hoodie','hooded top','hooded sweatshirt','casual hoodie','hooded clothing']);
+ expect(state.posts).toBe(1);expect(JSON.stringify(state.job.marketingPlan)).toBe(stored);expect(state.accepts).toBe(0);expect(state.recommendationRequests).toBe(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
