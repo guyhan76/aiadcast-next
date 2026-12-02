@@ -1,0 +1,156 @@
+[
+  {
+    "key": "smart-tv",
+    "kind": "product",
+    "label": [
+      "스마트 TV",
+      "Smart TV"
+    ],
+    "alt": [
+      "거실 벽에 설치된 대형 TV 제품 광고",
+      "Ad featuring a large TV in a living room"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "workstation",
+    "kind": "product",
+    "label": [
+      "워크스테이션",
+      "Workstation"
+    ],
+    "alt": [
+      "책상 위 ThinkPad 워크스테이션 제품 광고",
+      "Ad featuring a ThinkPad workstation on a desk"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "gift-bag",
+    "kind": "product",
+    "label": [
+      "선물 쇼핑백",
+      "Gift bag"
+    ],
+    "alt": [
+      "가로형 선물 쇼핑백 제품 광고",
+      "Ad for a horizontal gift bag"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "curved-monitor",
+    "kind": "product",
+    "label": [
+      "커브드 모니터",
+      "Curved monitor"
+    ],
+    "alt": [
+      "파노라마 화면의 커브드 모니터 광고",
+      "Ad for a panoramic curved monitor"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "vacuum",
+    "kind": "product",
+    "label": [
+      "무선 청소기",
+      "Cordless vacuum"
+    ],
+    "alt": [
+      "다이슨 무선 청소기 광고",
+      "Ad featuring a Dyson cordless vacuum"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "smile-stickers",
+    "kind": "product",
+    "label": [
+      "스마일 스티커",
+      "Smiley stickers"
+    ],
+    "alt": [
+      "웃는 얼굴 모양 스티커 롤 제품 광고",
+      "Ad for rolls of smiley stickers"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "bakery",
+    "kind": "product",
+    "label": [
+      "베이커리",
+      "Bakery"
+    ],
+    "alt": [
+      "빵 두 개와 보관 안내가 있는 베이커리 광고",
+      "Bakery ad featuring two baked goods and storage details"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "down-coat",
+    "kind": "product",
+    "label": [
+      "다운 코트",
+      "Down coat"
+    ],
+    "alt": [
+      "눈 덮인 산을 배경으로 한 다운 코트 광고",
+      "Down coat ad against a snowy mountain backdrop"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "running-shoe",
+    "kind": "product",
+    "label": [
+      "러닝화",
+      "Running shoe"
+    ],
+    "alt": [
+      "젖은 도심을 배경으로 한 GORE-TEX 러닝화 광고",
+      "GORE-TEX running shoe ad in a wet city setting"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "smart-glasses",
+    "kind": "product",
+    "label": [
+      "스마트 안경",
+      "Smart glasses"
+    ],
+    "alt": [
+      "Ray-Ban Meta 스마트 안경 제품 광고",
+      "Ad featuring Ray-Ban Meta smart glasses"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "boracay",
+    "kind": "service",
+    "label": [
+      "보라카이 여행",
+      "Boracay travel"
+    ],
+    "alt": [
+      "바다와 돛단배가 있는 보라카이 여행 광고",
+      "Boracay travel ad featuring sailboats at sea"
+    ],
+    "width": 358,
+    "height": 642
+  }
+]
