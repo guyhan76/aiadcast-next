@@ -17,6 +17,13 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
  if(imageFirst){
+  await page.goto('/#home');
+  await choices.locator('a[href="#carousel"]').click();
+  const carousel=page.locator('.consumer-create');
+  await expect(carousel.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
+  await expect(carousel.getByRole('combobox',{name:'출력 비율'})).toHaveValue('4:5');
+  await expect(carousel.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'이미지·모션 카드'})).toHaveCount(0);
   for(const route of ['feed-motion','shortform','carousel-media','video']){
    await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(2);
    await expect(page.locator('.feed-motion,.sf-page,.vd-page')).toHaveCount(0);

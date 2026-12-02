@@ -58,6 +58,7 @@ jobs:
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
           npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts tests/lookbook-rotation.spec.ts --project=desktop --project=mobile
+          npx playwright test tests/story-carousel.spec.ts --grep 'image carousel uses the approved' --project=desktop --project=mobile --output=test-results/image-carousel
       - name: Verify manual dimension review and exports
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"

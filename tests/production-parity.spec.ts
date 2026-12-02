@@ -739,3 +739,15 @@ for(const native of [false,true])test('share one, selected and all project origi
   expect(requests).toBe(before);
  }
 });
+
+for(const native of [false,true])test('image carousel offers automatic count and three aspect ratios on '+(native?'Android':'web'),async({page})=>{
+ const origin=await prepareParityPage(page,native);
+ await page.goto(origin+'/#image-carousel');
+ const form=page.locator('.consumer-create');
+ await expect(form.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
+ await expect(form.getByLabel('추가 요청',{exact:true})).toBeVisible();
+ const ratio=form.getByRole('combobox',{name:'출력 비율',exact:true});
+ await expect(ratio).toHaveValue('4:5');
+ expect(await ratio.locator('option').evaluateAll(items=>items.map(item=>(item as HTMLOptionElement).value).sort())).toEqual(['1:1','4:5','9:16']);
+ await expect(form.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
+});

@@ -52,6 +52,16 @@ jobs:
           node native/test-android-bridge.mjs
           npx playwright test tests/account-credits.spec.ts -g "plans screen opens both ad creators" --project=desktop --project=mobile
 
+      - name: Package the same image-first channel as the production website
+        if: github.ref_name == 'feat/patent-product-generation-20261011'
+        env:
+          VITE_AIADCAST_RELEASE_CHANNEL: image-first
+        run: |
+          npm run build
+          node scripts/check-web-build.mjs --require-commit
+          node native/prepare-android.mjs
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          npx playwright test tests/image-first-release.spec.ts --project=desktop --project=mobile
       - name: Verify the Preview signing identity
         env:
           KEYSTORE_BASE64: ${{ secrets.AIADCAST_DEMO_KEYSTORE_BASE64 }}
