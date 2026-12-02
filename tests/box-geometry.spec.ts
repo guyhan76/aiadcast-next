@@ -24,7 +24,7 @@ test('box shape follows dimensions and remains explicitly unverified',async({pag
  await expect(preview).toContainText('모두 올바르게');
  await page.getByLabel('가로 mm',{exact:true}).fill('340');
  for(const width of [320,390,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
- await page.getByLabel('앱 언어',{exact:true}).selectOption('en');
+ await page.locator('.editor-container').getByLabel('앱 언어',{exact:true}).selectOption('en');
  await expect(preview).toContainText('Physical verification pending');
  await expect(preview.locator('[data-dimension="width"]')).toContainText('Width 340 mm');
  await page.getByRole('combobox',{name:'Dimension type',exact:true}).selectOption('none');
