@@ -17,9 +17,9 @@
 @media(min-width:800px){.generated-home-ad{max-width:540px;margin:auto}.home-showcase{padding:28px}.generated-ad-footer{font-size:13px;padding-bottom:22px}}
 @media(max-width:600px){.home-showcase{padding:14px}.generated-home-ad{border-radius:9px}.generated-home-ad figcaption>span{font-size:10px}.generated-home-ad h2{margin-top:7px;font-size:7cqw;letter-spacing:-.7px}.generated-ad-footer{font-size:9px;padding-bottom:14px}.home-showcase .showcase-heading strong{font-size:13px}}
 
-.campaign-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:0 0 14px;border-bottom:1px solid var(--brand-line);padding-bottom:10px}.campaign-tabs button{background:transparent;border:0;color:var(--brand-muted);font-size:13px;padding:10px 4px;border-radius:7px;cursor:pointer}.campaign-tabs button[aria-selected=true]{background:var(--brand-black);color:var(--brand-white)}.campaign-tabs button:focus-visible{outline:2px solid var(--brand-orange);outline-offset:2px}.campaign-dark figcaption{color:#fff4df}.campaign-dark .generated-ad-footer{color:#f2e2c9;background:linear-gradient(transparent,#21160ddb)}.campaign-paging{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:10px;color:var(--brand-muted)}.campaign-paging>span:first-child{color:var(--brand-black)}.home-showcase [role=tabpanel]:focus-visible{outline:2px solid var(--brand-orange);outline-offset:4px;border-radius:12px}
+.campaign-dark figcaption{color:#fff4df}.campaign-dark .generated-ad-footer{color:#f2e2c9;background:linear-gradient(transparent,#21160ddb)}.campaign-paging{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:10px;color:var(--brand-muted)}.campaign-paging>span:first-child{color:var(--brand-black)}.home-showcase .campaign-slide:focus-visible{outline:2px solid var(--brand-orange);outline-offset:4px;border-radius:12px}
 
-.home-showcase [role=tabpanel]{touch-action:pan-y pinch-zoom}
+.home-showcase .campaign-slide{touch-action:pan-y pinch-zoom}
 
 /* Cover typography is shared with the public preview. */
 
