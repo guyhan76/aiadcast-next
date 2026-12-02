@@ -158,18 +158,32 @@ test('photo purpose survives draft reload and travels with the correct uploaded 
 });
 
 test('photo-backed creative request preserves source and reaches review and download without the retired original selector',async({page})=>{
- const state=await mocks(page),form=await details(page,false);
+ const state=await imageBatch(page),form=await details(page,false);
  await form.getByLabel('참조사진 추가').setInputFiles({name:'actual.png',mimeType:'image/png',buffer:first});
  await expect(form.locator('.reference-item')).toHaveCount(1);
  await expect(form.getByRole('button',{name:'실사 그대로 사용',exact:true})).toHaveCount(0);
  await form.getByRole('button',{name:'직접 입력',exact:true}).click();await form.getByRole('textbox',{name:'광고 제목',exact:true}).fill('확정 문구');
- await form.getByRole('button',{name:'광고 생성',exact:true}).click();const result=page.locator('.simple-ad-result');
- await expect(result.locator('.generation-ad-preview')).toBeVisible();expect(state.body.request.mode).toBe('creative');expect(state.body.source.sha256).toBe(createHash('sha256').update(first).digest('hex'));expect(state.body.request.copy.title).toBe('확정 문구');
+ await form.getByRole('combobox',{name:'출력 비율',exact:true}).selectOption('9:16');
+ await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+ await confirmImage(page,state);
+ const result=page.locator('.batch-results');
+ await expect(result.getByRole('img',{name:'광고 1 미리보기'})).toBeVisible();expect(state.body.request.mode).toBe('creative');expect(state.body.source.sha256).toBe(createHash('sha256').update(first).digest('hex'));expect(state.body.request.copy.title).toBe('확정 문구');
  await expect(page.locator('.editor-container')).toHaveCount(0);
- await result.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true}).check();await result.getByRole('button',{name:'사용 확정 · 1개 차감',exact:true}).click();
- const save=result.getByRole('button',{name:'이미지 저장 · 공유',exact:true});await expect(save).toBeEnabled();
- const download=page.waitForEvent('download');await save.click();expect((await download).suggestedFilename()).toBe('aiadcast-9x16.png');expect(state.posts).toBe(1);
- await result.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await expect(form.getByRole('button',{name:'실사 그대로 사용',exact:true})).toHaveCount(0);await expect(form.locator('.reference-item')).toHaveCount(1);await expect(form.getByRole('textbox',{name:'광고 설명',exact:true})).toHaveValue('');
+ const enlarge=result.getByRole('button',{name:'1번 이미지 확대'});
+ await enlarge.click();
+ const preview=result.getByRole('dialog',{name:'광고 미리보기'});
+ await expect(preview.getByRole('img',{name:'광고 미리보기'})).toBeVisible();
+ await preview.getByRole('button',{name:'닫기',exact:true}).click();
+ expect(state.accepts).toBe(0);
+ const download=page.waitForEvent('download');
+ await result.getByRole('button',{name:'선택 저장 (1)',exact:true}).click();
+ const exported=await download;
+ expect(exported.suggestedFilename()).toMatch(/^aiadcast-.*-01\.png$/);
+ expect(await sharp((await exported.path())!).metadata()).toMatchObject({width:1080,height:1920});
+ expect(state.accepts).toBe(1);expect(state.posts).toBe(1);
+ await enlarge.click();
+ await preview.getByRole('button',{name:'광고 상세',exact:true}).click();
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await expect(form.getByRole('button',{name:'실사 그대로 사용',exact:true})).toHaveCount(0);await expect(form.locator('.reference-item')).toHaveCount(1);await expect(form.getByRole('textbox',{name:'광고 설명',exact:true})).toHaveValue('');
 });
 
 test('photo size overflow shows a prominent red notice, retains valid previews and sends the attached original bytes',async({page})=>{
@@ -385,8 +399,8 @@ for(const adLocale of ['ko','en'])for(const ui of ['ko','en'])test(`result analy
 });
 
 for(const language of ['ko','en'] as const)test(`photo guidance and visible creative request preserve separate facts (${language})`,async({page})=>{
- const state=await mocks(page);await page.addInitScript(language=>localStorage.setItem('aiadcast.ui-language',language),language);await page.goto('/#create');
- const form=page.locator('.consumer-create'),ko=language==='ko';await form.getByLabel(ko?'산업 선택':'Choose an industry').selectOption('boxes');
+ const state=await imageBatch(page);await page.goto('/?lang='+language+'#create');
+ const form=page.locator('.consumer-create'),ko=language==='ko';await selectCreationIndustry(form,'boxes');
  const description=form.getByRole('textbox',{name:ko?'상세설명':'Description',exact:true}),note=form.getByRole('textbox',{name:ko?'추가 요청':'Additional requests',exact:true});
  await expect(note).toBeVisible();await expect(note).toBeEditable();expect(await note.evaluate(el=>!!el.closest('details'))).toBe(false);
  expect(await description.evaluate(el=>el.closest('label')?.nextElementSibling?.contains(document.querySelector('[data-order="5"] textarea[maxlength="600"]')))).toBe(true);
@@ -396,9 +410,21 @@ for(const language of ['ko','en'] as const)test(`photo guidance and visible crea
  await expect(form.locator('.photo-usage')).toHaveText(ko?'실제 상품 사진을 한 장 이상 첨부해주세요.':'Add at least one photo of the actual product.');
  await expect(form.locator('.reference-file-info')).toContainText('10MB');
  await form.getByLabel(ko?'상품명':'Product name',{exact:true}).fill('Hoodie');await form.getByLabel(ko?'참조사진 추가':'Add reference photos').setInputFiles({name:'product.png',mimeType:'image/png',buffer:first});
- await form.getByRole('button',{name:ko?'광고 생성':'Generate ad',exact:true}).click();await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ await form.getByRole('button',{name:ko?'광고 생성':'Generate ad',exact:true}).click();await confirmImage(page,state);
  expect(state.body.request.creativeDirection.additionalInstructions).toBe('Warm studio lighting');expect(JSON.stringify(state.body.request.attributes)).toContain('Cotton hoodie, navy');
- await page.getByRole('button',{name:ko?'입력 내용 수정':'Edit details',exact:true}).click();await page.getByRole('button',{name:ko?'저장하지 않고 나가기':'Leave without saving',exact:true}).click();await expect(description).toHaveValue('Cotton hoodie, navy');await expect(note).toHaveValue('Warm studio lighting');
+ const result=page.locator('.batch-results');
+ await result.getByRole('button',{name:ko?'1번 이미지 확대':'Enlarge image 1',exact:true}).click();
+ const preview=result.getByRole('dialog',{name:ko?'광고 미리보기':'Ad preview'});
+ await preview.getByRole('button',{name:ko?'광고 상세':'Ad details',exact:true}).click();
+ await expect(page.locator('.generation-ad-preview')).toBeVisible();
+ const navigation=page.locator('nav:visible').getByRole('link',{name:ko?'내 프로젝트':'My projects',exact:true}).first();
+ await navigation.click();
+ const leave=page.getByRole('dialog',{name:ko?'미확정 시안 나가기':'Leave unaccepted preview'});
+ await leave.getByRole('button',{name:ko?'저장하지 않고 나가기':'Leave without saving',exact:true}).click();
+ await expect(page).toHaveURL(/#projects$/);
+ await page.goto('/#create');
+ await expect(description).toHaveValue('Cotton hoodie, navy');await expect(note).toHaveValue('Warm studio lighting');
+ expect(state.accepts).toBe(0);expect(state.posts).toBe(1);
 });
 for(const admin of [false,true])test(`persisted uncertain result never redispatches after edit or reload (${admin?'admin':'member'})`,async({page})=>{
  const state=await mocks(page,{admin,uncertain:true}),form=await details(page,false);await form.getByLabel('참조사진 추가').setInputFiles({name:'product.png',mimeType:'image/png',buffer:first});

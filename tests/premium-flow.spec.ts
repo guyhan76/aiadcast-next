@@ -41,8 +41,35 @@ test('simple campaign supports 10 references, individual footer choices, reviewe
  page.on('dialog',d=>d.accept());await page.getByLabel('프로젝트 파일 선택').setInputFiles({name:'restore.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});await expect(page.getByRole('status').filter({hasText:'프로젝트를 열었습니다.'})).toBeVisible();const restored=await backup(page);expect(restored.references.map((a:any)=>a.sha256)).toEqual(saved.references.map((a:any)=>a.sha256));expect(restored.footer).toEqual(saved.footer);
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
 });
-test('English service rejects a missing photo without writes and reports unavailable generation after a photo is attached',async({page})=>{
- let writes=0;await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','en'));await page.route('**/api/**',r=>{if(r.request().method()!=='GET')writes++;return ['/api/auth/session','/api/account/capabilities'].includes(new URL(r.request().url()).pathname)?r.fallback():r.fulfill({status:503,body:'{}'});});await page.goto('/?lang=en#create');const form=page.locator('.create-page');await selectCreationIndustry(form,'yoga');await form.getByLabel('Service name',{exact:true}).fill('Studio Bloom');await form.getByRole('textbox',{name:'Description',exact:true}).fill('Private yoga classes');await form.getByRole('button',{name:'Generate ad',exact:true}).click();await expect(form.getByRole('alert')).toBeVisible();await expect(form).toBeVisible();expect(writes).toBe(0);await form.locator('input[type=file]').first().setInputFiles(photos[0]);await form.getByRole('button',{name:'Generate ad',exact:true}).click();await expect(page.locator('.simple-ad-result')).toBeVisible();await expect(page.locator('.simple-generation-block')).toBeVisible();await expect(page.getByRole('button',{name:'Save / share image',exact:true})).toHaveCount(0);await expect(page.locator('.generation-ad-preview')).toHaveCount(0);
-
+test('English product requires its photo and unavailable generation retains service inputs without writes',async({page})=>{
+ let writes=0;
+ await page.route('**/api/**',route=>{
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(request.method()!=='GET')writes++;
+  if(path==='/api/auth/session'||path==='/api/account/capabilities')return route.fallback();
+  return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});
+ });
+ await page.goto('/?lang=en#create');
+ const form=page.locator('.create-page'),submit=form.getByRole('button',{name:'Generate ad',exact:true});
+ await selectCreationIndustry(form,'boxes');
+ await form.getByRole('textbox',{name:'Product name',exact:true}).fill('Shipping box');
+ await form.getByRole('textbox',{name:'Description',exact:true}).fill('Corrugated shipping box');
+ await submit.click();
+ await expect(form.getByRole('alert')).toContainText(/photo/i);
+ expect(writes).toBe(0);
+ await selectCreationIndustry(form,'yoga');
+ const name=form.getByRole('textbox',{name:'Service name',exact:true});
+ const details=form.getByRole('textbox',{name:'Description',exact:true});
+ await name.fill('Studio Bloom');await details.fill('Private yoga classes');
+ const message='Could not confirm submission. Retry with the same details.';
+ await submit.click();await expect(form.getByRole('alert')).toHaveText(message);
+ await form.locator('input[type=file]').first().setInputFiles(photos[0]);
+ await expect(form.locator('.reference-item img')).toBeVisible();
+ await submit.click();await expect(form.getByRole('alert')).toHaveText(message);
+ await expect(name).toHaveValue('Studio Bloom');await expect(details).toHaveValue('Private yoga classes');
+ await expect(page.getByRole('dialog',{name:'Confirm generation'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Save selected|Save \/ share image/})).toHaveCount(0);
+ await expect(page.locator('.generation-ad-preview,.batch-grid img')).toHaveCount(0);
+ expect(writes).toBe(0);
 });
 

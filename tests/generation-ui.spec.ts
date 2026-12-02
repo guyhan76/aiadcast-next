@@ -84,7 +84,8 @@ test('changing the source while reviewing makes the old visual inapplicable',asy
  await panel.locator('.generate-button').click();
  await expect(panel.getByRole('button',{name:'사용확정',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'1 사진 삭제',exact:true}).click();await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles({name:'different.png',mimeType:'image/png',buffer:replacementBytes});
- await expect(panel.getByRole('alert')).toContainText('원래 정보를 복원하거나 시안을 반려');
+ await expect(panel.getByRole('alert')).toContainText('입력이 바뀌었습니다. 새 광고를 생성할 수 있으며 이전 결과와 차감 내역은 유지됩니다.');
+ expect(state.generationPosts).toBe(1);
  await expect(panel.getByRole('button',{name:'사용확정',exact:true})).toBeDisabled();
  const saved=await backup(page);expect(saved.product.sha256).toBe(hash(replacementBytes));expect(saved.generated).toBeUndefined();expect(state.acceptPosts).toBe(0);
 });
