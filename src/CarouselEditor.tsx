@@ -48,7 +48,14 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
   const assets=project?referenceAssets(project):[],photos=new Map(assets.map((asset,index)=>[asset.sha256,{asset,number:index+1}]));
   const referenceRoles=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref.role])??[]);
   const warnings=carouselPlanWarnings(plan);
-  const label=(index:number)=>index===0?t('첫 장 · 관심 끌기','Opening · hook'):index===count-1?(plan.cards[index].purpose==='closing'?t('마지막 장 · 핵심 정리','Closing · takeaway'):t('마지막 장 · 행동 안내','Closing · next step')):t('이야기 전개','Story');
+  const label=(index:number)=>{
+    if(index===0)return t('첫 장 · 관심 끌기','Opening · hook');
+    if(index===count-1)return plan.cards[index].purpose==='closing'
+      ?t('마지막 장 · 핵심 정리','Closing · takeaway'):t('마지막 장 · 행동 안내','Closing · next step');
+    if(count===4&&index===1&&plan.cards[index].purpose==='explain')return t('흥미를 끄는 도입','Introduce the need');
+    if(count===4&&index===2&&plan.cards[index].purpose==='benefit')return t('해결 방법','Show the solution');
+    return t('이야기 전개','Story');
+  };
   function edit<K extends keyof StoryCard>(index:number,field:K,value:StoryCard[K]){
     onChange({...plan,cards:plan.cards.map((card,i)=>i===index?{...card,[field]:value}:card)});
   }
