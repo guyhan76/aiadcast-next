@@ -1,5 +1,9 @@
+.app-page.creation-home,
+.creation-home + .app-page {
+  padding-inline: clamp(1.125rem, 5cqi, 1.5rem);
+}
 .app-page.creation-home {
-  padding: 2rem clamp(1.125rem, 5cqi, 1.5rem) 0;
+  padding-block: 2rem 0;
   font-family: 'Noto Sans KR Variable', sans-serif;
 }
 .creation-home + .app-page {
