@@ -165,3 +165,20 @@ test('legacy per-card request bytes keep their pre-v3 retry fingerprints',()=>{
     '5e7e94a9273fb43756016c7dd664e25350ef90d9cddc1cda66e5168449041e26'];
   [v1,v2].forEach((approved,index)=>assert.equal(createHash('sha256').update(JSON.stringify(carouselRequests(request,approved))).digest('hex'),expected[index]));
 });
+
+test('four-card product planning and generation preserve the approved order and copy',()=>{
+  const request={...raw,count:4,brief:'휴대용 보온병. 강조할 내용은 잠금 뚜껑. 마지막 행동은 구매하기.'};
+  const instructions=carouselPlanningPayload(request).messages[0].content;
+  assert.match(instructions,/Card 1: hook attention.*Card 2: spark curiosity.*Card 3: show how.*that same problem.*Card 4: give one purchase CTA/);
+  assert.doesNotMatch(carouselPlanningPayload({...request,count:5}).messages[0].content,/Card 2: spark curiosity/);
+  const approved=plan(4);
+  const captions=['가방에 넣기 전, 잠그셨나요?','가방 속에서 뚜껑이 열릴까 걱정된다면','잠금 뚜껑을 닫아 보세요','보온병 구매하기'];
+  const purposes=['hook','explain','benefit','cta'];
+  approved.cards.forEach((card,index)=>Object.assign(card,{caption:captions[index],purpose:purposes[index]}));
+  assert.ok(validStoryPlan(approved,4));
+  const cards=carouselRequests(generation,approved);
+  assert.deepEqual(cards.map(card=>card.batchDirection.purpose),purposes);
+  const rendered=cards.map(withCarouselCopy);
+  assert.deepEqual(rendered.map(card=>card.copy.title),captions);
+  assert.deepEqual(rendered.map(card=>card.creativeDirection.ctaPolicy),['omit','omit','omit','customer-requested']);
+});
