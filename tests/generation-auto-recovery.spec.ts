@@ -83,20 +83,20 @@ test('direct lookup of an uncertain job outside recent history keeps generation 
  await expect(page.locator('.generate-button')).toHaveCount(0);await expect(page.locator('.generation-ad-preview')).toHaveCount(0);expect(s.state.writes).toBe(0);
  const saved=await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!),{owner:s.owner,id:s.p.id});expect(saved.jobId).toBe(jobId);expect(saved.requestId).toBe(s.pending.requestId);
 });
-for(const language of ['ko','en'] as const)test(`one explicit form click resumes an unrecorded request without a second click (${language})`,async({page})=>{
+for(const language of ['ko','en'] as const)test(`one explicit legacy studio click resumes an unrecorded request without a second click (${language})`,async({page})=>{
  const s=await setup(page,language);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBe(1);expect(s.state.writes).toBe(0);
- await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s,pending);await expect.poll(()=>s.state.lookupReads).toBe(1);expect(s.state.writes).toBe(0);
+
  // A late original accepted response must not leave the form intent queued.
  s.state.job={...s.state.job,state:'accepted'};
- await page.locator('.consumer-create').getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).click();
+ await start.click();
  await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);expect(s.state.posted[0].requestId).toBe(s.pending.requestId);
  await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.reload();await expect.poll(()=>s.state.reads).toBeGreaterThan(0);expect(s.state.posted).toHaveLength(1);
 });
-test('a failed form dispatch consumes intent and missing lookup cannot automatically POST again',async({page})=>{
+test('a failed legacy studio dispatch consumes intent and missing lookup cannot automatically POST again',async({page})=>{
  const s=await setup(page);s.state.historyJobs=[];s.state.lookup='not-recorded';s.state.postNetwork=true;const {jobId,...pending}=s.pending;
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBe(1);
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s,pending);await expect.poll(()=>s.state.lookupReads).toBe(1);
+ await start.click();
  await expect.poll(()=>s.state.lookupReads).toBeGreaterThanOrEqual(3);await expect(page.locator('.generate-button:enabled')).toHaveCount(0);await expect(page.locator('.generation-progress')).toBeVisible();expect(s.state.posted).toHaveLength(1);expect(s.state.posted[0].requestId).toBe(s.pending.requestId);
  await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.reload();await expect.poll(()=>s.state.lookupReads).toBeGreaterThanOrEqual(4);expect(s.state.posted).toHaveLength(1);
 });
@@ -328,12 +328,20 @@ for(const language of ['ko','en'] as const)for(const delay of [13600,14900])for(
  expect(s.state.posted).toHaveLength(0);
 });
 
-for(const language of ['ko','en'] as const)for(const failure of ['network','http'] as const)test(`real form dispatch failure is not presented as a missing first click (${language}, ${failure})`,async({page})=>{
+// Legacy single-job receipt/details still use the studio panel. The online
+// creation form now submits a quoted batch and is covered separately above.
+async function legacyStudioGenerate(page:Page,s:Awaited<ReturnType<typeof setup>>,pending?:Parameters<typeof restoreOwnedWorkspace>[4]){
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);
+ const options=page.locator('.new-ad-options');
+ if(!await options.evaluate(el=>(el as HTMLDetailsElement).open))await options.locator(':scope > summary').click();
+ const start=options.locator('.generate-button');
+ await expect(start).toBeEnabled();
+ return start;
+}
+for(const language of ['ko','en'] as const)for(const failure of ['network','http'] as const)test(`legacy studio dispatch failure is not presented as a missing first click (${language}, ${failure})`,async({page})=>{
  const s=await setup(page,language,true);s.state.historyJobs=[];s.state.lookup='not-recorded';s.state.postNetwork=failure==='network';s.state.postError=failure==='http'?409:0;
  // Persist only the user's draft, never an autoRequest or a generation intent.
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
- const form=page.locator('.consumer-create');await expect(form).toBeVisible();
- await form.getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s);await start.click();
  await expect.poll(()=>s.state.posted.length).toBe(1);await expect.poll(()=>s.state.lookupReads).toBeGreaterThan(0);
  const details=page.locator('.submission-failure details');await expect(page.locator('.submission-failure')).toBeVisible({timeout:3000});await details.locator('summary').click();
  await expect(details).toContainText(failure==='http'?'HTTP 409':(language==='ko'?'HTTP 응답 없음':'No HTTP response'));
@@ -344,11 +352,11 @@ for(const language of ['ko','en'] as const)for(const failure of ['network','http
  const saved=await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!),{owner:s.owner,id:s.p.id});expect(saved.requestId).toBe(request);expect(saved.submissionFailure.code).toBe(failure==='http'?'CREDIT_RESERVATION_FAILED':'NETWORK_ERROR');
 });
 
-for(const failure of ['timeout','invalid'] as const)test(`submission ${failure} stays separate from a successful missing-request lookup`,async({page})=>{
+for(const failure of ['timeout','invalid'] as const)test(`legacy studio submission ${failure} stays separate from a successful missing-request lookup`,async({page})=>{
  const s=await setup(page,'ko',true);s.state.historyJobs=[];s.state.lookup='not-recorded';s.state.postHold=failure==='timeout';s.state.postInvalid=failure==='invalid';
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s);
  await page.clock.install({time:new Date('2026-10-26T00:00:00Z')});await page.clock.pauseAt(new Date('2026-10-26T00:01:00Z'));
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect.poll(()=>s.state.posted.length).toBe(1);
+ await start.click();await expect.poll(()=>s.state.posted.length).toBe(1);
  if(failure==='timeout'){await page.clock.fastForward(30001);s.state.postHold=false;}
  const detail=page.locator('.submission-failure details');await detail.locator('summary').click();await expect(detail).toContainText(failure==='timeout'?'SUBMISSION_TIMEOUT':'HTTP 202 · INVALID_RESPONSE');
  await expect.poll(()=>s.state.lookupReads).toBeGreaterThan(0);await expect(page.locator('.generate-button:enabled')).toHaveCount(0);expect(s.state.posted).toHaveLength(1);
