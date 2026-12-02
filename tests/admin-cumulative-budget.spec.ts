@@ -14,11 +14,11 @@ for(const language of ['ko','en'])test(`cumulative budget is distinct from month
  expect(writes).toBe(0);
 });
 
-test('customer credit page shows remaining and purchased ad counts',async({page})=>{
+test('customer credit page shows the available balance and converted legacy purchase',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  await page.route('**/api/account/credits',route=>route.fulfill({json:{wallet:{kind:'customer-ads',available:0,reserved:0,credits:{available:20,reserved:0}},sales:[{id:'fixture-sale',ads:3,verified:'2026-11-18T00:00:00Z',restored:false}],orders:[],grants:[]}}));
  await authenticatedSession(page,mockSession('paid-customer','member'));await page.goto('/#credits');
- await expect(page.locator('.credit-summary')).toContainText('광고 2장');await expect(page.locator('.credit-history')).toContainText('광고 3장');
+ await expect(page.locator('.credit-summary dd')).toHaveText('20 크레딧');await expect(page.locator('.wallet-history li strong')).toHaveText('30크레딧');
 });
 
 test('separate test cap and customer ad balance appear alongside operating costs',async({page})=>{
@@ -41,8 +41,8 @@ test('separate test cap and customer ad balance appear alongside operating costs
  await expect(page.locator('.admin-stats')).toContainText('$100.0000');
  await page.locator('summary').filter({hasText:'회원 목록'}).click();
  const free=page.getByRole('row').filter({hasText:'무료 회원'}),paid=page.getByRole('row').filter({hasText:'구매 회원'});
- await expect(free).toContainText('광고 1장');await expect(paid).toContainText('광고 2장');await expect(paid).toContainText('예약 1장');
- await expect(free).toContainText('보유 광고 장수 기준');
+ await expect(free).toContainText('10크레딧');await expect(paid).toContainText('20크레딧');await expect(paid).toContainText('예약 10크레딧');
+ await expect(free).toContainText('보유 크레딧 기준');
  await expect(page.getByRole('region',{name:'고객 광고 운영비'})).toContainText('생성 비용 급증');
  await page.getByText('회원 테스트 설정',{exact:true}).click();
  await expect(page.getByRole('button',{name:'배정액 적용',exact:true})).toHaveCount(0);

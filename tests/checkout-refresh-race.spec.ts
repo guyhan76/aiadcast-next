@@ -17,10 +17,10 @@ test('manual payment refresh during the initial read is retained; balance alone 
   if(path==='/api/projects')return route.fulfill({json:{projects:[]}});
   return route.fulfill({json:{}});
  });await authenticatedSession(page,session,{seed:false});
- await page.goto('/#checkout');await expect.poll(()=>reads).toBe(1);
+ await page.goto('/?lang=ko#checkout');await expect.poll(()=>reads).toBe(1);
  const check=page.getByRole('button',{name:'결제 상태 확인',exact:true});
  await check.evaluate(button=>{button.click();button.click();button.click();});
- releaseInitial();await expect(page.locator('.credit-balance')).toContainText('30개');
+ releaseInitial();await expect(page.locator('.credit-balance strong')).toHaveText('30');
  await expect.poll(()=>reads).toBe(2);
  await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다'})).toHaveCount(0);
  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.checkout-order:checkout-race-user')!).state)).toBe('pending');
