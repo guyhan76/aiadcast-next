@@ -1,3 +1,5 @@
+import {mockQuotedServiceSubmission} from './helpers/quoted-service-submission';
+import {selectCreationIndustry} from './helpers/industry';
 import {openWorkspaceMenu} from './helpers/workspace-menu';
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
@@ -28,20 +30,21 @@ test.describe('Independent Korean and English interface',()=>{
   expect(errors).toEqual([]);
  });
  test('finds industries in English and keeps the chosen ad language independent of the UI',async({page})=>{
-  await page.goto('/');await page.getByRole('button',{name:'Create an ad',exact:true}).click();
+  const submit=await mockQuotedServiceSubmission(page);
+  await page.goto('/#home');await page.locator('.creation-choices a[href="#create"]').click();
   const wizard=page.locator('.create-page');
-  await wizard.getByLabel('Choose an industry').selectOption('yoga');
+  await selectCreationIndustry(wizard,'yoga');
   await wizard.getByLabel(/^(Product name|Service name)$/,{exact:true}).fill('Studio Bloom');
   await wizard.getByRole('textbox',{name:'Description',exact:true}).fill('Small-group yoga classes');
 
 
   await expect(wizard.getByRole('combobox',{name:'Ad copy language',exact:true})).toHaveValue('en');
   await wizard.getByRole('combobox',{name:'Ad copy language',exact:true}).selectOption('ko');
-  await page.getByRole('combobox',{name:'App language',exact:true}).selectOption('ko');
-  await page.getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');
+  await openWorkspaceMenu(page);await page.getByRole('dialog',{name:'Menu',exact:true}).getByRole('combobox',{name:'App language',exact:true}).selectOption('ko');await page.getByRole('button',{name:'메뉴 닫기',exact:true}).click();
+  await openWorkspaceMenu(page);await page.getByRole('dialog',{name:'메뉴',exact:true}).getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');await page.getByRole('button',{name:'Close menu',exact:true}).click();
   await expect(wizard.getByRole('combobox',{name:'Ad copy language',exact:true})).toHaveValue('ko');
   await wizard.locator('input[type=file]').first().setInputFiles({name:'studio.png',mimeType:'image/png',buffer:await sharp({create:{width:400,height:300,channels:4,background:'#b87844'}}).png().toBuffer()});
-  await wizard.getByRole('button',{name:'Generate ad',exact:true}).click();
+  await submit();
   await expect(page).toHaveURL(/#studio$/);await page.goto('/#editor');
   await page.locator('#publishing-tools > summary').click();const download=page.waitForEvent('download');
   await page.getByRole('button',{name:'Save campaign brief',exact:true}).click();
