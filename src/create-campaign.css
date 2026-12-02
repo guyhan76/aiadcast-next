@@ -129,6 +129,12 @@
   .studio-shell .consumer-create .creation-section[data-order="1"] .ad-field-picker { margin-block-start: 12px; }
 }
 
-.studio-shell .consumer-create .field:has(>.campaign-field-hint){display:flex;flex-direction:column;gap:5px}
-.studio-shell .consumer-create .field:has(>.campaign-field-hint)>:is(input,textarea){order:1}
-.studio-shell .consumer-create .campaign-field-hint{font-size:.875rem;font-weight:400;color:var(--brand-muted);line-height:1.45}
+.consumer-create .creation-section:has(>.campaign-field-hint){display:flex;flex-direction:column}
+.consumer-create .creation-section:has(>.campaign-field-hint)>.field:has(>input){order:1}
+.consumer-create [data-field-hint="nameHint"]{order:2}
+.consumer-create .creation-section:has(>.campaign-field-hint)>.field:has(>.campaign-description){order:3}
+.consumer-create [data-field-hint="factsHint"]{order:4}
+.consumer-create .creation-section:has(>.campaign-field-hint)>.field:has(>.campaign-request){order:5}
+.consumer-create [data-field-hint="requestHint"]{order:6}
+.consumer-create .creation-section:has(>.campaign-field-hint)>.input-example-guide{order:7}
+.studio-shell .consumer-create .campaign-field-hint{margin:5px 0 0;font-size:.875rem;font-weight:400;color:var(--brand-muted);line-height:1.45}
