@@ -469,29 +469,50 @@ test('legacy timed-out marker has the same progress and never starts a POST on r
  const s=await setup(page,'ko',true);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;await restoreOwnedWorkspace(page,s.p,s.owner,'studio',{...pending,submissionFailure:{status:null,code:'SUBMISSION_TIMEOUT',at:'2026-10-26T00:00:00.000Z'}});await expect.poll(()=>s.state.lookupReads).toBeGreaterThan(0);await expect(page.locator('.generation-progress')).toHaveText('광고 이미지를 만들고 있어요');await expect(page.locator('.generation-panel [role="status"]')).toHaveCount(1);expect(s.state.posted).toHaveLength(0);
 });
 
-for(const end of ['cancel','hidden','leave','expired','account','edit'] as const)test(`readiness retry cannot revive ${end} intent`,async({page})=>{
+const legacyReadinessPath='http://127.0.0.1:5180/tests/fixtures/legacy-readiness.html';
+async function legacyQueuedFixture(page:Page,s:Awaited<ReturnType<typeof setup>>,pending?:{requestId:string;key:string}){
+ await page.goto(legacyReadinessPath);
+ await page.waitForFunction(()=>typeof (window as any).loadLegacyReadiness==='function');
+ if(pending)await page.evaluate(({owner,id,pending})=>localStorage.setItem(owner+':aiadcast.pending-generation.'+id,JSON.stringify({projectId:id,...pending})),{owner:s.owner,id:s.p.id,pending});
+ await page.evaluate(project=>(window as any).loadLegacyReadiness(project),s.p);
+ const start=page.getByRole('button',{name:'이전 방식 생성 요청',exact:true});await expect(start).toBeVisible();return start;
+}
+
+for(const end of ['cancel','hidden','leave','expired','account','edit'] as const)test(`legacy readiness retry cannot revive ${end} intent`,async({page})=>{
  const s=await setup(page,'ko',true);s.state.historyJobs=[];
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ const start=await legacyQueuedFixture(page,s);
  await page.clock.install();s.state.holdStatus=true;
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
- await expect(page.getByRole('button',{name:'생성 준비 취소',exact:true})).toBeVisible();
+ await start.click();
+ const cancel=page.getByRole('button',{name:'생성 준비 취소',exact:true});
+ await expect(cancel).toBeVisible();await expect.poll(()=>s.state.statusReads).toBe(1);
  await page.clock.fastForward(16000);expect(s.state.posted).toHaveLength(0);
- if(end==='cancel')await page.getByRole('button',{name:'생성 준비 취소',exact:true}).click();
+ if(end==='cancel')await cancel.click();
  if(end==='hidden')await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));});
- if(end==='leave'){await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();await expect(page.locator('.create-page')).toBeVisible();const reads=s.state.statusReads;await page.goBack();await expect.poll(()=>s.state.statusReads).toBeGreaterThan(reads);await page.clock.fastForward(16000);await expect(page.getByRole('button',{name:'상태만 다시 확인',exact:true})).toBeVisible();}
- if(end==='edit'){await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.getByLabel('상품명',{exact:true}).fill('새 상품');}
+ if(end==='leave'){
+  await page.getByRole('link',{name:'테스트 화면 나가기',exact:true}).click();await expect(page).toHaveURL(/#home$/);
+  s.state.holdStatus=false;await page.goBack();await expect(page).toHaveURL(legacyReadinessPath);
+ }
+ if(end==='edit')await page.getByRole('textbox',{name:'테스트 상품명',exact:true}).fill('새 상품');
  if(end==='expired')await page.clock.fastForward(45000);
- if(end==='account'){const other=mockSession('other-readiness-owner','admin','b');await authenticatedSession(page,other,{seed:false});await page.evaluate(session=>{sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(session));window.dispatchEvent(new CustomEvent('aiadcast-session-change',{detail:{returnPage:'home'}}));},other);}
+ if(end==='account'){
+  const other=mockSession('other-readiness-owner','admin','b');await authenticatedSession(page,other,{seed:false});
+  await page.evaluate(session=>{sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(session));window.dispatchEvent(new CustomEvent('aiadcast-session-change',{detail:{returnPage:'home'}}));},other);
+ }
  s.state.holdStatus=false;
- const retry=page.getByRole('button',{name:/^(다시 확인|상태만 다시 확인)$/});if(await retry.count())await retry.click();
- await page.waitForTimeout(300);expect(s.state.posted).toHaveLength(0);
+ if(end!=='leave')await expect(cancel).toHaveCount(0);
+ const retry=page.getByRole('button',{name:'상태만 다시 확인',exact:true});
+ if(await retry.count()){await retry.click();await expect(page.locator('.generate-button')).toBeEnabled();}
+ await page.clock.fastForward(60000);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
-test('readiness retry with a prior unrecorded key never resubmits automatically',async({page})=>{
+test('legacy readiness retry with a prior unrecorded key never resubmits automatically',async({page})=>{
  const s=await setup(page,'ko',true);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBeGreaterThan(0);await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- await page.clock.install();s.state.holdStatus=true;await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.getByRole('button',{name:'생성 준비 취소',exact:true})).toBeVisible();await page.clock.fastForward(16000);
- s.state.holdStatus=false;await page.getByRole('button',{name:/^(다시 확인|상태만 다시 확인)$/}).click();await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);
+ const start=await legacyQueuedFixture(page,s,pending);
+ s.state.statusFailure=503;await start.click();
+ await expect.poll(()=>s.state.lookupReads).toBe(1);
+ const statusOnly=page.getByRole('button',{name:'상태만 다시 확인',exact:true});await expect(statusOnly).toBeEnabled();
+ s.state.statusFailure=0;await statusOnly.click();
+ await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
  expect(await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!).requestId,{owner:s.owner,id:s.p.id})).toBe(pending.requestId);
 });
 
@@ -501,14 +522,26 @@ async function holdLocalPreparation(page:Page){
   indexedDB.open=((...args:Parameters<IDBFactory['open']>)=>{const request=original(...args);if(args[0].startsWith('aiadcast-editor-')&&location.hash==='#studio'){let handler:((event:Event)=>void)|null=null;Object.defineProperty(request,'onsuccess',{set(value){handler=value;}});request.addEventListener('success',event=>(window as any).releasePreparation.push(()=>handler?.call(request,event)));}return request;}) as IDBFactory['open'];
  });
 }
-test('59-second readiness then 61-second local preparation must not POST',async({page})=>{
- const s=await setup(page,'ko',true);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- await page.clock.install();await holdLocalPreparation(page);s.state.holdStatus=true;
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page.getByRole('button',{name:'생성 준비 취소',exact:true})).toBeVisible();
- await page.clock.fastForward(58000);await page.waitForTimeout(30);s.state.holdStatus=false;await page.clock.fastForward(1001);
+test('legacy queued intent cannot POST if the same local preparation remains held at 61 seconds',async({page})=>{
+ const s=await setup(page,'ko',true);s.state.historyJobs=[];const start=await legacyQueuedFixture(page,s);
+ await page.clock.install();
+ await page.evaluate(()=>{
+  const original=indexedDB.open.bind(indexedDB);(window as any).releasePreparation=[];
+  indexedDB.open=((...args:Parameters<IDBFactory['open']>)=>{
+   const request=original(...args);
+   if(args[0].startsWith('aiadcast-editor-')){
+    let handler:((event:Event)=>void)|null=null;Object.defineProperty(request,'onsuccess',{set(value){handler=value;}});
+    request.addEventListener('success',event=>(window as any).releasePreparation.push(()=>handler?.call(request,event)));
+   }
+   return request;
+  }) as IDBFactory['open'];
+ });
+ await start.click();
  await expect.poll(()=>page.evaluate(()=>(window as any).releasePreparation.length)).toBeGreaterThan(0);
- await page.clock.fastForward(2001);await page.evaluate(()=>{for(const release of (window as any).releasePreparation)release();});
- await page.waitForTimeout(300);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
+ await page.clock.fastForward(59000);await expect(page.getByRole('button',{name:'생성 준비 취소',exact:true})).toBeVisible();
+ await page.clock.fastForward(2001);await expect(page.getByRole('button',{name:'생성 준비 취소',exact:true})).toHaveCount(0);
+ await page.evaluate(()=>{for(const release of (window as any).releasePreparation)release();});
+ await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
 for(const end of ['cancel','hidden','pagehide','account','project','input'] as const)test(`legacy preparation cancels on ${end} before dispatch`,async({page})=>{
@@ -523,13 +556,20 @@ for(const end of ['cancel','hidden','pagehide','account','project','input'] as c
  await page.evaluate(()=>{for(const release of (window as any).releasePreparation)release();});await page.waitForTimeout(300);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
-test('automatic readiness retry stops after two retries and later status-only check cannot create',async({page})=>{
- const s=await setup(page,'ko',true);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.clock.install();s.state.statusFailure=503;const before=s.state.statusReads;
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect.poll(()=>s.state.statusReads).toBe(before+1);
- for(let i=2;i<=3;i++){await page.waitForTimeout(40);await page.clock.fastForward(1001);await expect.poll(()=>s.state.statusReads).toBe(before+i);}
- await expect(page.getByRole('button',{name:'상태만 다시 확인',exact:true})).toBeVisible();await page.clock.fastForward(60000);expect(s.state.statusReads).toBe(before+3);expect(s.state.posted).toHaveLength(0);
- s.state.statusFailure=0;await page.getByRole('button',{name:'상태만 다시 확인',exact:true}).click();await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);
+test('legacy automatic readiness stops after two retries and a status-only check cannot create',async({page})=>{
+ const s=await setup(page,'ko',true);s.state.historyJobs=[];const start=await legacyQueuedFixture(page,s);
+ await page.clock.install();s.state.statusFailure=503;await start.click();
+ await expect.poll(()=>s.state.statusReads).toBe(1);
+ for(let n=2;n<=3;n++){
+  for(let step=0;step<20&&s.state.statusReads<n;step++){await page.waitForTimeout(30);await page.clock.fastForward(101);}
+  await expect.poll(()=>s.state.statusReads).toBe(n);
+ }
+ const statusOnly=page.getByRole('button',{name:'상태만 다시 확인',exact:true});await expect(statusOnly).toBeEnabled();
+ await page.clock.fastForward(60000);expect(s.state.statusReads).toBe(3);expect(s.state.writes).toBe(0);
+ s.state.statusFailure=0;await statusOnly.click();await expect(page.locator('.generate-button')).toBeEnabled();
+ expect(s.state.statusReads).toBe(4);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
+
 for(const gate of ['budget','auth','credits'] as const)test(`current form cannot bypass ${gate} gate`,async({page})=>{
  const s=await setup(page);s.state.historyJobs=[];
  await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
