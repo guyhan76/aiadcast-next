@@ -1,3 +1,6 @@
+import {test as localeTest} from '@playwright/test';
+localeTest.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
+import {selectCreationIndustry} from './helpers/industry';
 import {test,expect,type Page} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
@@ -13,7 +16,7 @@ import {restoreOwnedWorkspace} from './helpers/owned-workspace';
 import {reloadDraft} from './helpers/workspace';
 const photo=await sharp(Buffer.from('<svg width="300" height="300"><rect width="300" height="300" fill="white"/><rect x="60" y="60" width="180" height="120" fill="#346074"/></svg>')).png().toBuffer();
 const raw=await sharp(Buffer.from('<svg width="1024" height="1024"><rect width="1024" height="1024" fill="white"/><rect x="200" y="260" width="600" height="340" fill="#446074"/></svg>')).png().toBuffer();
-async function form(page:Page,withPhoto=true){await page.goto('/#create');const f=page.locator('.create-page');await f.getByLabel('산업 선택').selectOption('other');await f.getByLabel('상품명',{exact:true}).fill('평면 상품');await f.getByRole('textbox',{name:'상세설명',exact:true}).fill('정면 평면 패널');if(withPhoto)await f.getByLabel('참조사진 추가').setInputFiles({name:'panel.png',mimeType:'image/png',buffer:photo});await f.getByRole('button',{name:'규격 넣기',exact:true}).click();await f.getByLabel('규격 형식').selectOption('flat');await f.getByLabel('규격 단위').selectOption('mm');await f.getByLabel('가로 mm',{exact:true}).fill('180');await f.getByLabel('세로 mm',{exact:true}).fill('120');return f;}
+async function form(page:Page,withPhoto=true){await page.goto('/#create');const f=page.locator('.create-page');await selectCreationIndustry(f,'other');await f.getByLabel('상품명',{exact:true}).fill('평면 상품');await f.getByRole('textbox',{name:'상세설명',exact:true}).fill('정면 평면 패널');if(withPhoto)await f.getByLabel('참조사진 추가').setInputFiles({name:'panel.png',mimeType:'image/png',buffer:photo});await f.getByRole('button',{name:'규격 넣기',exact:true}).click();await f.getByLabel('규격 형식').selectOption('flat');await f.getByLabel('규격 단위').selectOption('mm');await f.getByLabel('가로 mm',{exact:true}).fill('180');await f.getByLabel('세로 mm',{exact:true}).fill('120');return f;}
 test('historical planar result preserves source, raw result, measurements and export without a new provider request',async({page},info)=>{
  let calls=0;const requests:any[]=[];
  const adapter=new OpenAIImageAdapter({apiKey:'local-fixture-only',fetchImpl:async()=>{calls++;return new Response(JSON.stringify({data:[{b64_json:raw.toString('base64')}],usage:{input_tokens:3,input_tokens_details:{text_tokens:1,image_tokens:2},output_tokens:2}}));}});
@@ -32,9 +35,14 @@ test('historical planar result preserves source, raw result, measurements and ex
   const body={projectId:draft.id,requestId:'historic-planar-request',request:buildGenerationRequest(draft),source:draft.product,references:[]};requests.push(body);const created=await service.create(body);await service.waitForIdle();const job=service.job(created.job.id);expect(job.state).toBe('ready');
   await restoreOwnedWorkspace(page,draft,'protected-planar-control','studio',{jobId:job.id,requestId:body.requestId,key:generatedCompatibilityKey(draft)});await page.locator('.new-ad-options>summary').click();const review=page.getByRole('region',{name:'규격 기반 생성 확인'});
   await expect(review).toContainText('보정했습니다');await expect(review).toContainText('규격 A');await expect(review).toContainText('실물 치수·입체 형상·상품 동일성 검증은 아닙니다');await review.locator('summary').click();await expect(review.getByRole('img')).toHaveAttribute('src','data:image/png;base64,'+raw.toString('base64'));
-  await page.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true}).check();await page.getByRole('button',{name:'사용 확정 · 이용권 차감 없음',exact:true}).click();await expect(page.locator('.accepted-ad .planar-result')).toBeVisible();await expect(page.locator('.accepted-ad .marketing-summary')).toBeVisible();
+  await page.getByRole('button',{name:'사용확정',exact:true}).click();await expect(page.locator('.accepted-ad .planar-result')).toBeVisible();await expect(page.locator('.accepted-ad canvas')).toBeVisible();
   for(const width of [320,360,390,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
-  const download=page.waitForEvent('download');await page.getByRole('button',{name:'이미지 저장 · 공유',exact:true}).click();expect(await sharp((await(await download).path())!).metadata()).toMatchObject({width:1080,height:1920});expect(calls).toBe(1);expect(requests).toHaveLength(1);expect(requests[0].source.sha256).toBe(createHash('sha256').update(photo).digest('hex'));expect(service.wallet()).toMatchObject({available:0,reserved:0,unlimited:true});
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:'이미지 저장 · 공유',exact:true}).click();if(await page.locator('.result-export-options').count())await page.getByRole('button',{name:'이미지 저장',exact:true}).click();expect(await sharp((await(await download).path())!).metadata()).toMatchObject({width:1080,height:1920});expect(calls).toBe(1);expect(requests).toHaveLength(1);expect(requests[0].source.sha256).toBe(createHash('sha256').update(photo).digest('hex'));expect(service.wallet()).toMatchObject({available:0,reserved:0,unlimited:true});
+  await page.evaluate(()=>{location.hash='editor';});
+  await page.getByRole('button',{name:'게시글과 활용 방법 보기',exact:true}).click();
+  const guide=page.locator('#publishing-tools details.marketing-analysis');
+  await guide.locator(':scope > summary').click();await expect(guide.locator('.marketing-summary')).toBeVisible();
+  await page.evaluate(()=>{location.hash='studio';});
   await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();const f=page.locator('.create-page');await f.getByLabel('세로 mm',{exact:true}).fill('180');await reloadDraft(page);await expect(f.getByLabel('세로 mm',{exact:true})).toHaveValue('180');await expect(f.getByRole('checkbox',{name:'정면 평면 자동 보정',exact:true})).toHaveCount(0);expect(calls).toBe(1);expect(requests).toHaveLength(1);expect(requests[0].request.proportionControl.variantLabel).toBe('규격 A');expect(requests[0].request.specifications[1].value).toBe('120');
  }finally{await service.close();}
 });

@@ -116,3 +116,15 @@
 .ad-creation-title {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .studio-shell .fresh-ad-button {flex:none;min-height:44px;padding:0 14px;white-space:nowrap;border:1px solid #ccc;border-radius:10px;background:white;color:#171717;font:inherit;cursor:pointer}
 .studio-shell .fresh-ad-button:disabled {opacity:.5;cursor:default}
+
+@media (max-width: 360px) {
+  .studio-shell .consumer-create .ad-creation-title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .studio-shell .consumer-create .create-heading { margin-block-end: 8px; }
+  .studio-shell .consumer-create .create-heading p { margin: 6px 0 0; }
+  .studio-shell .consumer-create .creation-section[data-order="1"] { padding-block-start: 12px; }
+  .studio-shell .consumer-create .creation-section[data-order="1"] .ad-field-picker { margin-block-start: 12px; }
+}

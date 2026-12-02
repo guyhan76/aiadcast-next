@@ -8,6 +8,7 @@ import {offlineDemo} from './demo-mode';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Check,Mail} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
+import {imageFirstRelease} from './release-channel';
 import {CreditOffers,CreditRates} from './CreditOffers';
 import {formatPrice,checkoutOffers,type PricingCurrency} from './pricing';
 import {apiRequest,ApiRequestFailure} from './generation-client';
@@ -197,7 +198,7 @@ function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'
  <CreditRates/>
  {session&&<div className="checkout-creator-actions">
   <a className="wallet-button wallet-primary" href="#create">{t('광고 이미지 만들기','Create an ad image')}</a>
-  <a className="wallet-button wallet-primary" href="#video">{t('광고 영상 만들기','Create an ad video')}</a>
+  {!imageFirstRelease&&<a className="wallet-button wallet-primary" href="#video">{t('광고 영상 만들기','Create an ad video')}</a>}
  </div>}
  <div className="connection-notice" id="checkout-availability" role="status">{!cap
   ? capability.failed ? t('결제 연결을 확인할 수 없습니다.','Could not check checkout availability.') : t('결제 연결 확인 중…','Checking checkout…')

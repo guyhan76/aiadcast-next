@@ -28,7 +28,7 @@ test('comparison exports a fresh snapshot without changing the original or makin
  expect(await dialog.getByRole('img',{name:'비교할 광고 결과'}).getAttribute('src')).not.toBe(before);
  for(const width of [320,390,1440]){await page.setViewportSize({width,height:900});expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);}
  await dialog.getByRole('button',{name:'닫기',exact:true}).click();
- await page.getByLabel('앱 언어',{exact:true}).selectOption('en');await page.getByRole('button',{name:'Compare source and result',exact:true}).click();
+ await page.locator('.editor-container').getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');await page.getByRole('button',{name:'Compare source and result',exact:true}).click();
  // Chromium may defer canvas.toBlob after repeated viewport changes (~7s in
  // the cloud runner); wait for the completed render, not a fixed short delay.
  await expect(page.getByRole('dialog')).toContainText('Width 340 mm',{timeout:15000});
@@ -71,7 +71,8 @@ test('optional numerical comparison exports exact image bytes and never passes p
 
 
 test('comparison handles Android back and Escape without leaving the editor',async({page})=>{
- await page.goto('/#editor');await page.locator('.editor-details > summary').click();
+ await page.goto('/#projects');await expect(page.locator('.projects-page')).toBeVisible();
+ await page.evaluate(()=>{location.hash='editor';});await page.locator('.editor-details > summary').click();
  await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles({name:'source.png',mimeType:'image/png',buffer:source});
  const open=page.getByRole('button',{name:'원본과 결과 비교',exact:true});await open.click();
  const dialog=page.getByRole('dialog',{name:'원본과 결과 비교'});

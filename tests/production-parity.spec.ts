@@ -128,7 +128,7 @@ for (const native of [false,true]) test('buy missing generation credits and retu
   expect((await buy.boundingBox())!.y).toBe((await confirm.boundingBox())!.y);
   await buy.click();
   await expect(page.getByRole('heading',{name:'요금제와 크레딧'})).toBeVisible();
-  await expect(page.locator('.checkout-packs')).toBeVisible();
+  await expect(page.locator('.checkout-packs:visible')).toBeVisible();
   await expect(dialog).toHaveCount(0);
   balance=20;
   await page.getByRole('link',{name:'돌아가기',exact:true}).click();
@@ -174,6 +174,7 @@ for(const imageCount of [1,2,10])test('web and native clients submit identical b
       await form.getByLabel('서비스명',{exact:true}).fill('공연 티켓');
       await form.getByLabel('상세설명',{exact:true}).fill('공연 입장권, 1인 19,800원');
       await form.getByLabel('추가 요청',{exact:true}).fill('공연명과 가격을 강조해주세요');
+      await form.getByRole('combobox',{name:'출력 비율',exact:true}).selectOption('9:16');
       await form.getByRole('button',{name:String(imageCount),exact:true}).click();
       await form.getByRole('button',{name:'광고 생성',exact:true}).click();
       await page.getByRole('dialog').getByRole('button',{name:'확인',exact:true}).click();
@@ -458,7 +459,7 @@ for(const native of [false,true])test('instruction editing, credit consent and i
    preservation:{version:1,sourceHash,maskHash,resultHash:editedHash,width:32,height:48,selectedPixels:1536,changedSelectedPixels:1536,changedOutsidePixels:0,bounds:{x:0,y:0,width:32,height:48},semanticQuality:'not-assessed'}};
  }
  await page.route('**/api/selective-edits/upload',r=>{
-  const body=r.request().postDataJSON();expect(body.mask).toEqual({mode:'scene'});expect(body.prompt).toBe(rear+'\n'+notes);expect(body.creditQuote.amount).toBe(10);
+  const body=r.request().postDataJSON();expect(body.mask).toEqual({mode:'scene'});expect(body.prompt).toBe(rear+'\n'+notes);expect(body.creditQuote.amount).toBe(5);
   sourceInfo=body;edits++;return r.fulfill({json:{job:editJob('running')}});
  });
  await page.route('**/api/generations/instruction-job',async r=>{
@@ -483,15 +484,16 @@ for(const native of [false,true])test('instruction editing, credit consent and i
  await angle.selectOption('');await expect(instructions).toHaveValue(notes);
  await angle.selectOption({label:'후면'});await expect(instructions).toHaveValue(rear+'\n'+notes);
  await page.clock.install();
- page.once('dialog',d=>{expect(d.message()).toContain('10 크레딧');return d.dismiss();});await submit.click();expect(edits).toBe(0);
+ page.once('dialog',d=>{expect(d.message()).toContain('5 크레딧');return d.dismiss();});await submit.click();expect(edits).toBe(0);
  page.once('dialog',d=>d.accept());await submit.click();await expect.poll(()=>edits).toBe(1);
  const retry=edit.getByRole('button',{name:'결과 확인',exact:true});
- await expect(edit.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();await expect(retry).toHaveCount(0);
- await page.clock.fastForward(3100);await expect.poll(()=>polls).toBe(1);await expect(retry).toHaveCount(0);
+ await expect(edit.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();await expect(retry).toBeVisible();
+ await page.clock.fastForward(3100);await expect.poll(()=>polls).toBe(1);await expect(retry).toBeDisabled();
+ expect(edits).toBe(1);
  const firstPoll=page.waitForResponse(r=>r.url().endsWith('/api/generations/instruction-job'));releaseLookup();await firstPoll;
  await page.clock.fastForward(121000);
  await expect(retry).toBeVisible();await expect(retry).toBeEnabled();
- // The timeout stops background checks. A manual check only reads the same job.
+ // A manual status check must only read the same job and never resubmit the edit.
  manualReady=true;await retry.click();
  await expect(edit.getByRole('img',{name:'수정 결과'})).toBeVisible();await expect(edit.getByRole('button',{name:'수정본 저장'})).toBeEnabled();
  expect(edits).toBe(1);await expect(edit.getByText('슬라이드를 움직여 보세요')).toBeVisible();

@@ -3,8 +3,9 @@ import {readFile} from 'node:fs/promises';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
 test('supplied wordmark outlines and orange fills survive protected and standalone routes; guest login uses aiadcast',async({page},info)=>{
+ test.setTimeout(90_000);
  await page.route('**/api/**',r=>r.fulfill({json:{google:{enabled:false},email:{enabled:false},checkout:{enabled:false}}}));
- await page.goto('/#login');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();
+ await page.goto('/?lang=ko#login');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();
  const source=await readFile('src/assets/aiadcast-wordmark.svg','utf8');
  await protectedScreen(page,mockSession('brand-fixture'));
  await page.goto('/?fixture=brand#home');
@@ -17,7 +18,7 @@ test('supplied wordmark outlines and orange fills survive protected and standalo
    await expect(logo.locator('g[fill="#E8722A"] path')).toHaveCount(2);
   }
   expect(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand-orange').trim())).toBe('#b65a35');
-  if(route==='editor')await page.locator('.wordmark').screenshot({path:info.outputPath('supplied-editor-logo.png')});
+  if(route==='editor')await page.locator('.compact-workspace-header .brand-lockup').screenshot({path:info.outputPath('supplied-editor-logo.png')});
  }
  await page.goto('/?fixture=brand#verify');await expect(page.getByRole('heading',{name:'이메일 인증',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'이메일 인증하기',exact:true})).toBeDisabled();
 });

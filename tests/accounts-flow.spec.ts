@@ -1,10 +1,16 @@
+import {openWorkspaceMenu} from './helpers/workspace-menu';
+import {selectCreationIndustry} from './helpers/industry';
 import {test,expect,type Page} from '@playwright/test';
 import {authenticatedSession} from './helpers/authenticated-session';
 import sharp from 'sharp';
 // These existing assertions exercise the explicitly selected Korean UI.
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 const photo=await sharp({create:{width:200,height:300,channels:4,background:'#abcdef'}}).png().toBuffer();
-test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
+const topUp={id:'credits-v3-250',credits:250,amount:79900};
+async function selectTopUp(page:Page){
+ await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
+ await page.locator('.checkout-packs').getByRole('radio',{name:/250크레딧/}).check();
+}
 const session={token:'a'.repeat(43),expires:Date.now()+86400000,user:{id:'email-user-123',label:'test@example.com'}};
 async function setup(page:Page){const state={approved:false,requests:[] as string[],order:undefined as any,paid:false};await page.route('**/api/**',async route=>{
  const req=route.request(),path=new URL(req.url()).pathname;state.requests.push(path);
@@ -15,21 +21,33 @@ async function setup(page:Page){const state={approved:false,requests:[] as strin
  if(path==='/api/auth/email/request')return reply({requestId:'request-email-123',pollToken:'p'.repeat(43),expires:Date.now()+600000});
  if(path==='/api/auth/email/exchange')return reply(state.approved?{state:'verified',session}:{state:'pending'});
  if(path==='/api/auth/email/verify'){state.approved=true;return reply({verified:true});}
- if(path==='/api/status')return reply({mode:'invite-beta',commercialReady:false,generation:{enabled:false,reason:'GENERATION_DISABLED'},assistant:{available:false},wallet:{available:0,reserved:0,credits:{available:state.paid?180:0,reserved:0}},budget:{limitMicros:0}});
- if(path==='/api/checkout/orders'&&req.method()==='POST'){const b=req.postDataJSON();expect(b.pack).toBe('credits-v2-180');expect(b.agreed).toBe(true);expect(b.amount).toBeUndefined();state.order={id:'order-test-123',credits:180,amount:48900,unit:'credit-v2',currency:'KRW',state:'pending',pack:'credits-v2-180',test:true,created:Date.now(),checkoutUrl:'https://beta.example.com/#pay?orderId=order-test-123&ticket='+('t'.repeat(43))};return reply(state.order);}
+ if(path==='/api/status')return reply({mode:'invite-beta',commercialReady:false,generation:{enabled:false,reason:'GENERATION_DISABLED'},assistant:{available:false},wallet:{available:0,reserved:0,credits:{available:state.paid?topUp.credits:0,reserved:0}},budget:{limitMicros:0}});
+ if(path==='/api/checkout/orders'&&req.method()==='POST'){const b=req.postDataJSON();expect(b.pack).toBe(topUp.id);expect(b.agreed).toBe(true);expect(b.amount).toBeUndefined();state.order={id:'order-test-123',credits:topUp.credits,amount:topUp.amount,unit:'credit-v2',currency:'KRW',state:'pending',pack:topUp.id,test:true,created:Date.now(),checkoutUrl:'https://beta.example.com/#pay?orderId=order-test-123&ticket='+('t'.repeat(43))};return reply(state.order);}
  if(path==='/api/checkout/orders/order-test-123')return reply({...state.order,state:state.paid?'paid':'pending'});
  if(path==='/api/projects')return reply({projects:[]});
  return reply({error:{code:'NOT_FOUND'}},404);
  });return state;}
 test('existing account recovery keeps owned photos and checkout selection across sign-out and reload',async({page})=>{
  const state=await setup(page);await authenticatedSession(page,session);await page.goto('/#create');const wizard=page.locator('.create-page');
- await wizard.getByLabel('산업 선택').selectOption('boxes');await wizard.getByLabel('상품명',{exact:true}).fill('이어 만드는 광고');await wizard.getByLabel('참조사진 추가').setInputFiles({name:'product.png',mimeType:'image/png',buffer:photo});
+ await selectCreationIndustry(wizard,'boxes');await wizard.getByLabel('상품명',{exact:true}).fill('이어 만드는 광고');await wizard.getByLabel('참조사진 추가').setInputFiles({name:'product.png',mimeType:'image/png',buffer:photo});
  await wizard.locator('[data-order="2"] summary').click();await wizard.getByRole('textbox',{name:'회사명',exact:true}).fill('selluplabs');
- await page.locator('.app-header').getByRole('button',{name:'이용 요금',exact:true}).click();await page.getByRole('link',{name:'이용권 선택',exact:true}).click();await page.getByRole('radio',{name:/묶음형/}).check();
- page.once('dialog',d=>d.accept());await page.getByRole('region',{name:'내 계정 및 로그아웃',exact:true}).getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page).toHaveURL(/#login$/);await expect(page.locator('.create-page')).toHaveCount(0);await page.goto('/#account-recovery');await page.locator('.account-page').getByLabel('이메일',{exact:true}).fill('test@example.com');await page.getByRole('button',{name:'인증메일 받기'}).click();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();
+ await openWorkspaceMenu(page);await page.locator('.app-header').getByRole('button',{name:'이용 요금',exact:true}).click();await page.getByRole('link',{name:'선택한 상품 보기',exact:true}).click();await selectTopUp(page);
+ await openWorkspaceMenu(page);page.once('dialog',d=>d.accept());await page.getByRole('region',{name:'내 계정 및 로그아웃',exact:true}).getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page).toHaveURL(/#login$/);await expect(page.locator('.create-page')).toHaveCount(0);await page.goto('/#account-recovery');await page.locator('.account-page').getByLabel('이메일',{exact:true}).fill('test@example.com');await page.getByRole('button',{name:'인증메일 받기'}).click();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();
  await page.reload();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();state.approved=true;await page.getByRole('button',{name:'인증 상태 확인'}).click();await expect(page).toHaveURL(/#home$/);await page.goto('/#checkout');
- await expect(page.getByRole('radio',{name:/묶음형/})).toBeChecked();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:/이용권 수량/}).check();await page.getByRole('button',{name:'결제',exact:true}).click();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();
- await page.reload();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();state.paid=true;await page.getByRole('button',{name:'결제 상태 확인'}).click();await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toBeVisible();await page.locator('.account-page').getByRole('link',{name:'광고 만들기',exact:true}).click();
+ await expect(page.locator('.checkout-packs').getByRole('radio',{name:/250크레딧/})).toBeChecked();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();await page.getByRole('button',{name:'결제',exact:true}).click();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();
+ // Keep the background polling interval from racing this explicit check.
+ await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
+ const statusPath='/api/checkout/orders/order-test-123';
+ const initialStatus=page.waitForResponse(r=>new URL(r.url()).pathname===statusPath&&r.request().method()==='GET');
+ await page.reload();
+ expect((await (await initialStatus).json()).state).toBe('pending');
+ await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();
+ const checkPayment=page.getByRole('button',{name:'결제 상태 확인',exact:true});
+ await expect(checkPayment).toHaveAttribute('aria-busy','false');
+ const paidStatus=page.waitForResponse(r=>new URL(r.url()).pathname===statusPath&&r.request().method()==='GET');
+ state.paid=true;await checkPayment.click();
+ expect((await (await paidStatus).json()).state).toBe('paid');
+ await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toBeVisible();await page.locator('.account-page').getByRole('link',{name:'광고 만들기',exact:true}).click();
  await expect(wizard.getByRole('button',{name:'광고 생성',exact:true})).toBeVisible();await wizard.locator('[data-order="2"] summary').click();await expect(wizard.getByRole('textbox',{name:'회사명',exact:true})).toHaveValue('selluplabs');await expect(wizard.getByLabel('상품명',{exact:true})).toHaveValue('이어 만드는 광고');await expect(wizard.locator('.reference-photos img')).toHaveCount(1);
  expect(state.requests.filter(p=>p==='/api/checkout/orders')).toHaveLength(1);
 });
@@ -37,7 +55,7 @@ test('email proof requires a deliberate confirmation; it never authenticates the
  const state=await setup(page);await page.goto('/#verify?token='+('v'.repeat(43)));await expect(page.getByRole('button',{name:'이메일 인증하기'})).toBeVisible();expect(state.requests).not.toContain('/api/auth/email/verify');await page.getByRole('button',{name:'이메일 인증하기'}).click();await expect(page.getByRole('heading',{name:'인증 완료'})).toBeVisible();expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.beta-session'))).toBeNull();expect(page.url()).not.toContain('token=');
 });
 test('cancelled checkout preserves the selected pack and does not grant credits',async({page})=>{
- await setup(page);await page.addInitScript(s=>sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(s)),session);await page.goto('/#checkout');await page.getByRole('radio',{name:/묶음형/}).check();await page.getByRole('checkbox',{name:/이용권 수량/}).check();await page.getByRole('button',{name:'결제',exact:true}).click();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();await page.getByText('결제를 취소했나요?',{exact:true}).click();await page.getByRole('button',{name:'이용권 다시 선택'}).click();await expect(page.getByRole('radio',{name:/묶음형/})).toBeChecked();await expect(page.getByRole('checkbox',{name:/이용권 수량/})).not.toBeChecked();await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toHaveCount(0);
+ await setup(page);await page.addInitScript(s=>sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(s)),session);await page.goto('/#checkout');await selectTopUp(page);await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();await page.getByRole('button',{name:'결제',exact:true}).click();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();await page.getByText('결제를 취소했나요?',{exact:true}).click();await page.getByRole('button',{name:'이용권 다시 선택'}).click();await expect(page.locator('.checkout-packs').getByRole('radio',{name:/250크레딧/})).toBeChecked();await expect(page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true})).not.toBeChecked();await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toHaveCount(0);
  for(const width of [320,390,768]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
 });
 test('hosted payment uses the server quote and confirms a return before displaying success',async({page},info)=>{
@@ -63,6 +81,8 @@ test('private email recovery with test login enabled preserves the existing admi
 test('email mobile return signs into original tab and logout cannot restore previous proof',async({page})=>{
  const state=await setup(page);await page.goto('/#account-recovery');await page.getByLabel('이메일',{exact:true}).fill('test@example.com');await page.getByRole('button',{name:'인증메일 받기'}).click();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();
  await page.reload();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();state.approved=true;await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+ await expect(page).toHaveURL(/#home$/);
+ await openWorkspaceMenu(page);
  await expect(page.getByRole('region',{name:'내 계정 및 로그아웃'})).toContainText('test@example.com');
  await page.route('**/api/auth/logout',r=>r.fulfill({json:{signedOut:true}}));page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page.getByRole('region',{name:'내 계정 및 로그아웃'})).toHaveCount(0);
  const exchanges=state.requests.filter(x=>x==='/api/auth/email/exchange').length;await page.goto('/#account-recovery');await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeVisible();await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'));});

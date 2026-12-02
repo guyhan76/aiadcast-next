@@ -11,6 +11,16 @@ export function useWorkspaceHistory(scope:string,snapshot:WorkspaceDraft,restore
   const changed=()=>{
    const marker=history.state?.aiadcastHistory;
    if(marker?.scope===scope&&marker.tag===tag.current&&Number.isInteger(marker.index)&&entries.current[marker.index]?.hash===location.hash){
+    const previous=entries.current[cursor.current];
+    if(previous&&/^#(?:editor|studio)(?:\?|$)/.test(previous.hash)){
+     // Home and My Projects share the current draft. Returning through them
+     // must not replace an edited project with its earlier, same-ID copy.
+     const editor=latest.current.snapshot.editor;
+     for(const entry of entries.current){
+      if((entry.hash===''||/^#(?:home|projects)(?:\?|$)/.test(entry.hash))&&entry.draft.editor.id===editor.id)
+       entry.draft={...entry.draft,editor};
+     }
+    }
     cursor.current=marker.index;latest.current.restore(entries.current[cursor.current].draft);
    }else{
     entries.current=entries.current.slice(0,cursor.current+1);cursor.current++;entries.current.push({hash:location.hash,draft:latest.current.snapshot});

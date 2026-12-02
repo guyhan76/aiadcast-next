@@ -1,3 +1,4 @@
+import {imageFirstRelease} from './release-channel';
 import {useId} from 'react';
 import {Check} from 'lucide-react';
 import {checkoutOffers,formatPrice,imageCredits,videoCreditsPerSecond,type BillingPeriod} from './pricing';
@@ -6,7 +7,7 @@ import './credit-offers.css';
 
 export function CreditRates(){
  const {t}=useUiLanguage();
- return <p className="credit-rates"><span>{t('이미지 1장 '+imageCredits+'크레딧',imageCredits+' credits per image')}</span><span>{t('AI 영상 1초 '+videoCreditsPerSecond+'크레딧',videoCreditsPerSecond+' credits per second of AI video')}</span></p>;
+ return <p className="credit-rates"><span>{t('이미지 1장 '+imageCredits+'크레딧',imageCredits+' credits per image')}</span>{!imageFirstRelease&&<span>{t('AI 영상 1초 '+videoCreditsPerSecond+'크레딧',videoCreditsPerSecond+' credits per second of AI video')}</span>}</p>;
 }
 
 export function CreditOffers({value,change}:{value:string;change:(id:string)=>void}){

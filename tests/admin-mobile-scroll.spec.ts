@@ -22,7 +22,7 @@ for(const language of ['ko','en'])for(const width of [320,390,768,1440])test(`co
  await previous.click();await expect(previous).toBeDisabled();await section.getByRole('combobox',{name:language==='ko'?'상태':'Status',exact:true}).selectOption('accepted');await expect(rows).toHaveCount(1);await expect(rows.first()).toContainText(language==='ko'?'사용 확정':'Accepted');await expect(rows.first()).not.toContainText(language==='ko'?'완료':'Completed');
  await section.getByRole('combobox',{name:language==='ko'?'기간':'Period',exact:true}).selectOption('7');await expect.poll(()=>queries.at(-1)).toContain('days=7');await expect(next).toBeDisabled();
  const stable=history;await page.mouse.wheel(0,700);await page.mouse.wheel(0,-700);expect(history).toBe(stable);expect(overview).toBe(1);expect(writes).toBe(0);expect(photoReads).toBe(0);expect(statusReads).toBe(0);
- await section.screenshot({path:`/tmp/admin-compact-${width}-${language}.png`});
+ await section.screenshot({path:test.info().outputPath(`admin-compact-${width}-${language}.png`)});
 });
 test('history reads coalesce, time out safely and cancel on navigation without writes',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));

@@ -1,6 +1,7 @@
 import {apiRequest} from './generation-client';
 import {setBetaSession} from './beta-session';
 import {signInBoundary} from './sign-in-boundary';
+import {offlineDemo} from './demo-mode';
 let pending:Promise<void>|undefined;
 export class SignOutPreservationFailure extends Error {
  constructor(){super('WORKSPACE_PRESERVE_FAILED');}
@@ -14,6 +15,13 @@ export function signOut(preserve:()=>Promise<void>,returnPage='login'){
  const task=(async()=>{
   try{await preserve();}catch{throw new SignOutPreservationFailure();}
   guard();
+  if(offlineDemo()){
+   // The local store commits revocation under the current identity before navigation.
+   await apiRequest('/api/auth/logout',{});
+   guard();
+   setBetaSession(null,returnPage);
+   return;
+  }
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   // apiRequest captures the current credential synchronously. Its response
   // boundary cannot clear or replace a newer account after we leave this one.

@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {campaignFieldExamples} from '../src/campaign-field-examples';
 import {mockSession,protectedScreen} from './helpers/authenticated-session';
 for(const lang of ['ko','en'] as const)test('direct ratio and copy-language choices preserve input '+lang,async({page})=>{
  await protectedScreen(page,mockSession('format-owner'));
@@ -11,7 +12,7 @@ for(const lang of ['ko','en'] as const)test('direct ratio and copy-language choi
  expect(await ratio.locator('option').evaluateAll(xs=>xs.map(x=>(x as HTMLOptionElement).value))).toEqual(['1:1','4:5','3:4','9:16','2:3','16:9','1.91:1']);
  await expect(form.locator('.ratio-options,[data-order="8"] details')).toHaveCount(0);
  await expect(language).toHaveValue(lang);await expect(note).toHaveValue('');
- await expect(note).toHaveAttribute('placeholder',lang==='ko'?/브랜드와 가격을 강조/:/Highlight the brand and price/);
+ await expect(note).toHaveAttribute('placeholder',campaignFieldExamples[lang].product.request);
  await ratio.selectOption('16:9');await language.selectOption('ko');await note.fill('Keep my own instructions.');
  await page.goto('/#projects');await expect(page.locator('.projects-page')).toBeVisible();await page.goto('/#create');
  await expect(ratio).toHaveValue('16:9');await expect(language).toHaveValue('ko');await expect(note).toHaveValue('Keep my own instructions.');

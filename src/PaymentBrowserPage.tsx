@@ -16,6 +16,7 @@ function loadSDK(){
 export function PaymentBrowserPage({returning}:{returning:boolean}){
  const {t,language}=useUiLanguage(),[query]=useState(()=>new URLSearchParams(returning?(location.search||readSession<string>('aiadcast.payment-return')||''):location.hash.split('?')[1]));
  const [grant]=useState<Grant|undefined>(()=>returning?readSession('aiadcast.browser-checkout'):query.get('ticket')?{orderId:query.get('orderId')??'',ticket:query.get('ticket')??'',app:query.get('app')==='preview'?'preview':undefined}:readSession('aiadcast.browser-checkout'));
+ const [receiptUnavailable,setReceiptUnavailable]=useState(false);
  const [launch,setLaunch]=useState<Launch>(),[busy,setBusy]=useState(false),[done,setDone]=useState<TestOrder>(),[error,setError]=useState(''),locked=useRef(false);
  useEffect(()=>{let active=true;if(!grant)return;sessionStorage.setItem('aiadcast.browser-checkout',JSON.stringify(grant));
  // Remove grant secrets from the visible URL after retaining them in this tab.
@@ -30,7 +31,10 @@ export function PaymentBrowserPage({returning}:{returning:boolean}){
   if(result.id!==grant.orderId)throw Error('ORDER_MISMATCH');
   if(!verifiedReceipt(result))throw new ApiRequestFailure('PURCHASE_NOT_VERIFIED',409);
   if(verifiedReceipt(result)){setDone(result);sessionStorage.removeItem('aiadcast.payment-return');history.replaceState(null,'',location.pathname+'#payment-return');}
- }catch(e){setError(accountError(e,language==='ko'));}finally{locked.current=false;setBusy(false);}}
+ }catch(e){
+  if(e instanceof ApiRequestFailure&&['ORDER_NOT_FOUND','ORDER_EXPIRED'].includes(e.code))setReceiptUnavailable(true);
+  else setError(accountError(e,language==='ko'));
+ }finally{locked.current=false;setBusy(false);}}
  // Approval is an idempotent server operation. A retry never accepts client-provided prices.
  useEffect(()=>{if(returning&&grant){const timer=setTimeout(()=>void confirm(),0);return()=>clearTimeout(timer);}},[returning,grant]);
  // A checkout opened in this browser retains its account or continuation.
@@ -39,8 +43,8 @@ export function PaymentBrowserPage({returning}:{returning:boolean}){
  const webCheckout=!fromPreview&&(!!betaSession()||!!grant&&checkoutContinuation()?.orderId===grant.orderId);
  const appReturn=fromPreview?PREVIEW_CHECKOUT_RETURN:DEMO_CHECKOUT_RETURN;
  const canceled=returning&&!query.get('paymentKey')&&!!query.get('code');
- const pending=returning&&!!grant&&!done&&!canceled;
- const heading=done?t('결제 완료','Payment complete'):!grant?t('결제 정보 확인','Checkout details'):canceled?t('결제가 완료되지 않았습니다','Payment incomplete'):pending?t('결제 승인 확인','Payment approval'):t('결제','Checkout');
+ const pending=returning&&!!grant&&!done&&!canceled&&!receiptUnavailable;
+ const heading=done?t('결제 완료','Payment complete'):!grant||receiptUnavailable?t('결제 정보 확인','Checkout details'):canceled?t('결제가 완료되지 않았습니다','Payment incomplete'):pending?t('결제 승인 확인','Payment approval'):t('결제','Checkout');
  const AmountIcon=done?Check:pending?Clock3:CreditCard;
  const unit=(value:number,credit:boolean)=>value.toLocaleString(language==='ko'?'ko-KR':'en-US')+(credit?t(' 크레딧',' credits'):t('개',' tickets'));
  const order=done??launch;
@@ -50,6 +54,7 @@ export function PaymentBrowserPage({returning}:{returning:boolean}){
   <div className="payment-status-card"><span className="payment-symbol" aria-hidden="true"><AmountIcon size={28}/></span>
    <h1>{heading}</h1>
    {pending&&<p role="status">{busy?t('승인 결과를 조회하고 있습니다.','Checking approval…'):error||pendingMessage}</p>}
+   {receiptUnavailable&&<p role="alert">{t('이 링크로 결제 상태를 확인할 수 없습니다. 내 이용권에서 확인해주세요.','This link cannot show the payment status. Check My credits for your order.')}</p>}
    {!grant&&<p role="alert">{t('결제를 시작한 앱에서 결제창을 다시 열어주세요.','Reopen checkout in the app where you started.')}</p>}
    {canceled&&<p>{t('내 이용권에서 주문 상태를 확인해 주세요.','Check this order in My credits.')}</p>}
    {order&&<dl className="payment-facts">

@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {authenticatedSession,mockSession} from './helpers/authenticated-session';
+test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 test('authenticated fixture validates token and expiry, and never resurrects a logged-out session',async({page})=>{
  const server=mockSession('fixture-member-123');await authenticatedSession(page,server);
  await page.route('**/api/account/capabilities',r=>r.fulfill({json:{google:{enabled:false}}}));
@@ -14,5 +15,5 @@ test('authenticated fixture cannot turn a forged local account into server owner
  await page.route('**/api/account/capabilities',r=>r.fulfill({json:{google:{enabled:false}}}));
  await page.goto('/');await expect(page.locator('.home-page')).toBeVisible();
  await page.evaluate(()=>{const key='aiadcast.beta-session',s=JSON.parse(sessionStorage.getItem(key)!);s.user={id:'different-user-456',label:'Other',role:'admin'};sessionStorage.setItem(key,JSON.stringify(s));});
- await page.reload();await expect(page.getByRole('alert')).toContainText('로그인을 확인하지 못했습니다');await expect(page.locator('.home-page')).toHaveCount(0);await expect(page.locator('.create-page')).toHaveCount(0);
+ await page.reload();await expect(page.getByRole('alert')).toContainText('연결하지 못했습니다');await expect(page.locator('.home-page')).toHaveCount(0);await expect(page.locator('.create-page')).toHaveCount(0);
 });

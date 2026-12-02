@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const fixture=await sharp({create:{width:480,height:320,channels:4,background:{r:191,g:87,b:45,alpha:1}}}).png().toBuffer();
 const photo={name:'original-product.png',mimeType:'image/png',buffer:fixture};
-test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('editor-user-123'));await page.goto('/#editor');await page.locator('.editor-details > summary').click();await page.evaluate(()=>document.fonts.ready);});
+test.beforeEach(async({page})=>{await protectedScreen(page,mockSession('editor-user-123'));await page.goto('/?lang=ko#editor');await page.locator('.editor-details > summary').click();await page.evaluate(()=>document.fonts.ready);});
 async function backup(page:import('@playwright/test').Page){const promise=page.waitForEvent('download');await page.getByRole('button',{name:'프로젝트 백업',exact:true}).click();const download=await promise;return JSON.parse(await readFile((await download.path())!,'utf8'));}
 test('uploaded product is preserved through background, text, language and format changes',async({page})=>{
  await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles(photo);await expect(page.locator('.editor-container .feedback[role="status"]')).toContainText('원본 사진을 추가');
@@ -131,7 +131,7 @@ test('image creation mode persists independently from dimension visibility and k
 });
 test('automotive, education, insurance and services export without dimension fields or spec overlays',async({page})=>{
  await page.locator('.editor-container').getByLabel('참조사진 추가').setInputFiles(photo);await expect(page.locator('.editor-container .feedback[role="status"]')).toContainText('원본 사진을 추가');
- await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();await page.getByLabel('가로 mm',{exact:true}).fill('-1');
+ await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();await page.getByLabel('가로 mm',{exact:true}).fill('450');
  for(const category of ['automotive','education','insurance','services']){
   await page.locator('.editor-tabs').getByRole('button',{name:/광고 정보/}).click();
   await selectIndustry(page,category);
@@ -143,8 +143,13 @@ test('automotive, education, insurance and services export without dimension fie
   const bytes=await readFile((await (await event).path())!);const metadata=await sharp(bytes).metadata();expect([metadata.width,metadata.height]).toEqual([1080,1920]);
   // The previous spec card's corner is now plain background, not a white spec block.
   const pixel=await sharp(bytes).extract({left:85,top:1580,width:1,height:1}).removeAlpha().raw().toBuffer();expect([...pixel]).toEqual([244,240,232]);
-  const p=await backup(page);expect(p.productProfile.specType).toBe('none');expect(p.dimensions.width).toBe('');expect(p.dimensions.visible).toBe(false);expect(p.product.data).toBe('data:image/png;base64,'+fixture.toString('base64'));
+  const p=await backup(page);expect(p.productProfile.specType).toBe('none');expect(p.dimensions.width).toBe('450');expect(p.dimensions.lines).toBe(false);expect(p.dimensions.visible).toBe(false);expect(p.product.data).toBe('data:image/png;base64,'+fixture.toString('base64'));
  }
+ // Changing industry hides disabled measurements without erasing the saved input.
+ await page.locator('.editor-tabs').getByRole('button',{name:/광고 정보/}).click();
+ await page.getByRole('checkbox',{name:'규격 정보 사용',exact:true}).check();
+ await page.locator('.editor-tabs').getByRole('button',{name:/규격/}).click();
+ await expect(page.getByLabel('가로 mm',{exact:true})).toHaveValue('450');
 });
 test('photo-free service ads save, restore and export while creative requests stay pending',async({page})=>{
  await selectIndustry(page,'education');
@@ -156,7 +161,9 @@ test('photo-free service ads save, restore and export while creative requests st
  await page.reload();await page.locator('.editor-details > summary').click();await page.getByRole('button',{name:'저장한 작업',exact:true}).click();await page.getByRole('button',{name:/새 프로젝트/}).click();await expect(page.getByRole('checkbox',{name:'규격 정보 사용',exact:true})).not.toBeChecked();
  await page.getByLabel('프로젝트 파일 선택').setInputFiles({name:'service.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(p))});await expect(page.locator('.editor-container .feedback[role="status"]')).toContainText('프로젝트를 열었습니다');
  const event=page.waitForEvent('download');await page.getByRole('button',{name:'PNG 내보내기',exact:true}).click();const bytes=await readFile((await (await event).path())!);const metadata=await sharp(bytes).metadata();expect([metadata.width,metadata.height]).toEqual([1080,1350]);
- await page.getByRole('radio',{name:'새로운 광고 이미지 만들기',exact:true}).check();await expect(page.getByText('사진 없이 만들 광고의 내용과 요청사항을 입력해주세요.',{exact:true})).toBeVisible();
+ await page.getByRole('radio',{name:'새로운 광고 이미지 만들기',exact:true}).check();const missingBrief='사진 없이 만들 광고의 내용과 요청사항을 입력해주세요.';
+ await expect(page.getByRole('status',{name:'입력 확인 필요'})).toContainText(missingBrief);
+ await expect(page.getByRole('region',{name:'이미지 편집 도구'}).getByText(missingBrief,{exact:true})).toBeVisible();
  await page.getByRole('textbox',{name:'원하는 광고 이미지',exact:true}).fill('차분하고 밝은 교실, 성인 학습자를 위한 영어 회화 수업');
  await expect(page.locator('.generation-issue')).toHaveCount(0);await expect(page.getByRole('button',{name:'AI 시안 확인 후 저장',exact:true})).toBeDisabled();
  const creative=await backup(page);expect(creative.product).toBeNull();expect(creative.productProfile.specType).toBe('none');expect(creative.generation.mode).toBe('creative');expect(creative.format).toBe('4:5');

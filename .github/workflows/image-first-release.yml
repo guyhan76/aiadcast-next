@@ -1,0 +1,71 @@
+name: Image-first launch verification
+on:
+  pull_request:
+    branches: ['feat/patent-product-generation-20261011']
+    paths:
+      - 'Dockerfile.beta'
+      - 'vite.config.ts'
+      - 'src/release-channel.ts'
+      - 'src/StudioApp.tsx'
+      - 'src/LibraryGuide.tsx'
+      - 'src/PricingDialog.tsx'
+      - 'src/CreditOffers.tsx'
+      - 'src/AccountPages.tsx'
+      - 'src/account-pages.css'
+      - 'tests/image-first-release.spec.ts'
+      - 'tests/manual-dimensions.spec.ts'
+      - 'src/HomeShowcase.tsx'
+      - 'tests/lookbook-rotation.spec.ts'
+      - '.github/workflows/image-first-release.yml'
+permissions:
+  contents: read
+jobs:
+  launch:
+    if: github.head_ref == 'release/image-first-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ['full', 'image-first']
+    env:
+      VITE_AIADCAST_RELEASE_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/check-dimension-precision-lock.mjs
+      - run: npm run check:cloud
+      - name: Build full channel
+        if: matrix.channel == 'full'
+        run: npm run build
+      - name: Build image-first assets with the production Dockerfile
+        if: matrix.channel == 'image-first'
+        run: |
+          docker build --target build --build-arg RENDER_GIT_COMMIT="$(git rev-parse HEAD)" -f Dockerfile.beta -t image-first-build .
+          container=$(docker create image-first-build)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir -p dist
+          docker cp "$container:/app/dist/." dist/
+          RENDER_GIT_COMMIT="$(git rev-parse HEAD)" node scripts/check-web-build.mjs --require-commit
+      - run: npx playwright install --with-deps chromium
+      - name: Verify image admission and precision recovery on PC and mobile
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/image-first-release.spec.ts tests/precision-request-recovery.spec.ts tests/lookbook-rotation.spec.ts --project=desktop --project=mobile
+      - name: Verify manual dimension review and exports
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/manual-dimensions.spec.ts --project=desktop --project=mobile --output=test-results/manual-dimensions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-launch-evidence-${{ matrix.channel }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

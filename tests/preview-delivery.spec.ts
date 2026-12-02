@@ -83,10 +83,17 @@ test('confirm the complete credit amount before submitting a batch',async({page}
  await dialog.getByRole('button',{name:'확인',exact:true}).click();await expect.poll(()=>writes).toBe(1);
  const results=page.locator('.batch-results');await expect(results.locator('.batch-grid img')).toHaveCount(4);
  await page.goto('/#projects');
- const gallery=page.locator('.project-tile').filter({hasText:'생성 완료'});
- await expect(gallery).toHaveCount(1);await expect(gallery.getByAltText('생성된 광고 미리보기')).toBeVisible();
+ const gallery=page.locator('.project-tile').filter({has:page.getByText('택배 광고',{exact:true})});
+ async function openGallery(){
+  await gallery.scrollIntoViewIfNeeded();
+  await expect(gallery).toContainText('생성 완료');
+  await expect(gallery.getByAltText('생성된 광고 미리보기')).toBeVisible();
+  await gallery.click();
+  await expect(results.locator('.batch-grid img')).toHaveCount(4);
+ }
+ await expect(gallery).toHaveCount(1);
  await expect(page.locator('.project-tile').filter({hasText:'제작 중'})).toHaveCount(0);
- await gallery.click();await expect(results.locator('.batch-grid img')).toHaveCount(4);
+ await openGallery();
  await results.getByLabel('전체 선택',{exact:true}).check();await expect(results.getByRole('button',{name:'선택 저장 (4)'})).toBeEnabled();
  await results.getByLabel('광고 2',{exact:true}).uncheck();await results.getByLabel('광고 4',{exact:true}).uncheck();
  const download=page.waitForEvent('download');await results.getByRole('button',{name:'선택 저장 (2)'}).click();expect((await download).suggestedFilename()).toBe('aiadcast-images.zip');
@@ -96,7 +103,7 @@ test('confirm the complete credit amount before submitting a batch',async({page}
  const saved=page.locator('.project-tile').filter({has:page.locator('.project-tile-caption strong',{hasText:/택배.* · [13]$/})});await expect(saved).toHaveCount(2);
  await expect(page.locator('.project-tile-caption strong').filter({hasText:/택배.* · [24]$/})).toHaveCount(0);
  await saved.first().click();await expect(page.getByRole('button',{name:'정밀 편집',exact:true})).toBeVisible();
- await page.goto('/#projects');await gallery.click();await expect(results.locator('.batch-grid img')).toHaveCount(4);
+ await page.goto('/#projects');await openGallery();
  await results.getByLabel('전체 선택',{exact:true}).check();
  const allFiles=page.waitForEvent('download');await results.getByRole('button',{name:'선택 저장 (4)'}).click();await allFiles;
  await page.goto('/#projects');await expect(page.locator('.project-tile')).toHaveCount(4);
@@ -132,7 +139,7 @@ test('open a device image and confirm a text-directed edit on mobile and desktop
  await expect(submit).toBeEnabled();
 });
 
-test('reopen a released edit, restore its instructions and wait for explicit resubmission',async({page})=>{
+test('keep user instructions in the open edit, hide server instructions and require explicit resubmission',async({page})=>{
  await protectedScreen(page,mockSession('precision-recovery'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const png=await sharp({create:{width:64,height:48,channels:4,background:'blue'}}).png().toBuffer();
@@ -148,7 +155,7 @@ test('reopen a released edit, restore its instructions and wait for explicit res
   job={id:'edit-recovery-fixture',projectId:b.projectId,requestId:b.requestId,state:'running',artifact:null,selectiveEdit:{sourceHash:b.sourceHash,sourceJobId:sourceId,sourceProjectId:sourceId,prompt:b.prompt}};
   await r.fulfill({status:202,json:{job}});
  });
- await page.route('**/api/generations/edit-recovery-fixture',r=>{reads++;return r.fulfill({json:{job:finished?{...job,state:'failed',errorCode:'EDIT_NOT_DELIVERED'}:job}});});
+ await page.route('**/api/generations/edit-recovery-fixture',r=>{reads++;return r.fulfill({json:{job:finished?{...job,state:'failed',errorCode:'EDIT_NOT_DELIVERED',selectiveEdit:{...job.selectiveEdit,prompt:prompt+' [server-expanded dimension instructions]'}}:job}});});
  await page.clock.install();
  await page.goto('/#projects');
  const upload=page.getByLabel('편집할 사진 또는 백업 파일'),dialog=page.getByRole('dialog',{name:'정밀 편집'});
@@ -163,14 +170,33 @@ test('reopen a released edit, restore its instructions and wait for explicit res
  const previousReads=reads;
  await page.clock.runFor(10000);
  await expect.poll(()=>reads).toBeGreaterThan(previousReads);expect(ids).toHaveLength(1);
+ // A failure received while the dialog stays open preserves exactly what the user wrote.
+ finished=true;
+ await dialog.getByRole('button',{name:'결과 확인',exact:true}).click();
+ await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
+ const instructions=dialog.getByRole('textbox',{name:'무엇을 바꿀까요?'});
+ await expect(instructions).toHaveValue(prompt);
+ await expect(dialog).not.toContainText('server-expanded dimension instructions');
+ await expect(submit).toBeEnabled();expect(ids).toHaveLength(1);
+ // Retry is always an explicit action. Close this new pending edit before its terminal response.
+ finished=false;
+ page.once('dialog',d=>d.accept());await submit.click();
+ await expect(dialog.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();
+ expect(new Set(ids).size).toBe(2);
  await dialog.getByRole('button',{name:'닫기',exact:true}).click();
  finished=true;
  await upload.setInputFiles(file);
  await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
- await expect(dialog.getByRole('textbox')).toHaveValue(prompt);
- await expect(submit).toBeEnabled();expect(ids).toHaveLength(1);
+ // A newly opened editor starts blank rather than repopulating from the server-expanded instruction.
+ await expect(instructions).toHaveValue('');
+ await expect(instructions).toHaveAttribute('placeholder',/예: 가격을/);
+ await expect(dialog).not.toContainText('server-expanded dimension instructions');
+ await expect(submit).toBeDisabled();expect(ids).toHaveLength(2);
+ await instructions.fill(prompt);
+ await expect(submit).toBeEnabled();expect(ids).toHaveLength(2);
+ finished=false;
  page.once('dialog',d=>d.accept());await submit.click();
- await expect.poll(()=>new Set(ids).size).toBe(2);
+ await expect.poll(()=>new Set(ids).size).toBe(3);
 });
 
 test('inspect a rejected pose without charging or accepting it, and keep the instructions editable',async({page})=>{
