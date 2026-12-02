@@ -175,7 +175,10 @@ test('reopen a released edit without exposing server instructions and wait for e
  await upload.setInputFiles(file);
  await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
  const instructions=dialog.getByRole('textbox',{name:'무엇을 바꿀까요?'});
- await expect(instructions).toHaveValue('');
+ await expect(instructions).toHaveValue(prompt);
+ await expect(submit).toBeEnabled();
+ expect(ids).toHaveLength(1);
+ await instructions.fill('');
  await expect(instructions).toHaveAttribute('placeholder',/예: 가격을/);
  await expect(dialog).not.toContainText('server-expanded dimension instructions');
  await expect(submit).toBeDisabled();expect(ids).toHaveLength(1);
