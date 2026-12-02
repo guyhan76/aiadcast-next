@@ -1,5 +1,6 @@
 import {mockQuotedServiceSubmission} from './helpers/quoted-service-submission';
 import {selectCreationIndustry} from './helpers/industry';
+import {reloadDraft} from './helpers/workspace';
 import {openWorkspaceMenu} from './helpers/workspace-menu';
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
@@ -65,17 +66,32 @@ test.describe('Independent Korean and English interface',()=>{
  test('Android back saves changed edits before leaving the editor and allows exit at home',async({page})=>{
   await page.goto('/');
   expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(true);
-  await page.locator('.mobile-app-nav a[href="#projects"]').click();await expect(page).toHaveURL(/#projects$/);
+  const projects=page.locator('.mobile-app-nav a[href="#projects"]');
+  const home=page.getByRole('heading',{name:'What would you like to create?',exact:true});
+  const back=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})));
+  await projects.click();await expect(page).toHaveURL(/#projects$/);
+  await expect(projects).toHaveAttribute('aria-current','page');
   await page.evaluate(()=>{location.hash='editor';});await page.locator('.editor-details > summary').click();
-  await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Back navigation draft');
-  expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(false);
+  const name=page.getByRole('textbox',{name:'Project name',exact:true});
+  await name.fill('Back navigation draft');
+  // The undo state proves React processed the input, not just that a browser
+  // replaced the field's DOM value before the synthetic native back event.
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeEnabled();
+  await expect(name).toHaveValue('Back navigation draft');
+  expect(await back()).toBe(false);
   await expect(page).toHaveURL(/#projects$/);
+  await expect(projects).toHaveAttribute('aria-current','page');
   // Unaccepted drafts remain recoverable in the editor, separate from accepted ads.
   await expect(page.locator('.project-tile').filter({hasText:'Back navigation draft'})).toHaveCount(0);
-  expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(false);
+  expect(await back()).toBe(false);
   await expect(page).toHaveURL(/#home$/);
-  expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(true);
-  await page.goto('/#editor');await page.locator('.editor-details > summary').click();
+  await expect(home).toBeVisible();
+  expect(await back()).toBe(true);
+  // Exercise a real reload, respecting the browser's pending-draft guard.
+  await reloadDraft(page);
+  await expect(home).toBeVisible();
+  await page.evaluate(()=>{location.hash='editor';});
+  await page.locator('.editor-details > summary').click();
   await expect(page.getByRole('textbox',{name:'Project name',exact:true})).toHaveValue('Back navigation draft');
  });
 });

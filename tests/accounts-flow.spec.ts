@@ -35,7 +35,19 @@ test('existing account recovery keeps owned photos and checkout selection across
  await openWorkspaceMenu(page);page.once('dialog',d=>d.accept());await page.getByRole('region',{name:'내 계정 및 로그아웃',exact:true}).getByRole('button',{name:'로그아웃',exact:true}).click();await expect(page).toHaveURL(/#login$/);await expect(page.locator('.create-page')).toHaveCount(0);await page.goto('/#account-recovery');await page.locator('.account-page').getByLabel('이메일',{exact:true}).fill('test@example.com');await page.getByRole('button',{name:'인증메일 받기'}).click();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();
  await page.reload();await expect(page.getByRole('heading',{name:'메일함을 확인해주세요'})).toBeVisible();state.approved=true;await page.getByRole('button',{name:'인증 상태 확인'}).click();await expect(page).toHaveURL(/#home$/);await page.goto('/#checkout');
  await expect(page.locator('.checkout-packs').getByRole('radio',{name:/250크레딧/})).toBeChecked();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();await page.getByRole('button',{name:'결제',exact:true}).click();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();
- await page.reload();await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();state.paid=true;await page.getByRole('button',{name:'결제 상태 확인'}).click();await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toBeVisible();await page.locator('.account-page').getByRole('link',{name:'광고 만들기',exact:true}).click();
+ // Keep the background polling interval from racing this explicit check.
+ await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
+ const statusPath='/api/checkout/orders/order-test-123';
+ const initialStatus=page.waitForResponse(r=>new URL(r.url()).pathname===statusPath&&r.request().method()==='GET');
+ await page.reload();
+ expect((await (await initialStatus).json()).state).toBe('pending');
+ await expect(page.getByRole('link',{name:'결제창 열기',exact:true})).toBeVisible();
+ const checkPayment=page.getByRole('button',{name:'결제 상태 확인',exact:true});
+ await expect(checkPayment).toHaveAttribute('aria-busy','false');
+ const paidStatus=page.waitForResponse(r=>new URL(r.url()).pathname===statusPath&&r.request().method()==='GET');
+ state.paid=true;await checkPayment.click();
+ expect((await (await paidStatus).json()).state).toBe('paid');
+ await expect(page.getByRole('heading',{name:'이용권이 추가되었습니다',exact:true})).toBeVisible();await page.locator('.account-page').getByRole('link',{name:'광고 만들기',exact:true}).click();
  await expect(wizard.getByRole('button',{name:'광고 생성',exact:true})).toBeVisible();await wizard.locator('[data-order="2"] summary').click();await expect(wizard.getByRole('textbox',{name:'회사명',exact:true})).toHaveValue('selluplabs');await expect(wizard.getByLabel('상품명',{exact:true})).toHaveValue('이어 만드는 광고');await expect(wizard.locator('.reference-photos img')).toHaveCount(1);
  expect(state.requests.filter(p=>p==='/api/checkout/orders')).toHaveLength(1);
 });

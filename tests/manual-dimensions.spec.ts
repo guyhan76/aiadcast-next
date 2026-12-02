@@ -50,9 +50,22 @@ async function confirmAndAccept(page: Page, language: Language, mode: Placement)
   await mark(.15, .15);
   await mark(.94, .95);
   const placement = panel.getByRole('spinbutton');
-  for (const [i, value] of ['15', '10', '75', '80'].entries()) {
-   await placement.nth(i).fill(value);
-   await expect.poll(async () => (await storedDraft(page,'manual-dimension-owner')).dimensionAnnotation.manual?.inset?.[i]).toBe(Number(value) / 100);
+  // Commit the same atomic input event as a pasted numeric value. Avoid the
+  // separate focus/select/insert commands, which can race React's controlled
+  // field updates while persisting the preceding inset coordinate.
+  const setPlacement=(i:number,value:number)=>placement.nth(i).evaluate((element,value)=>{
+   const input=element as HTMLInputElement;
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,String(value));
+   input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:String(value)}));
+  },value);
+  await expect(placement.nth(2)).toHaveValue('34');
+  await setPlacement(2,75);
+  await expect(panel.getByText(ko?'작은 사진이 광고 안에 들어가도록 설정해주세요.':'Keep the inset inside the ad.',{exact:true})).toBeVisible();
+  await expect(placement.nth(2)).toHaveValue('34');
+  for (const [i, value] of [15,10,75,80].entries()) {
+   await setPlacement(i,value);
+   await expect(placement.nth(i)).toHaveValue(String(value));
+   await expect.poll(async () => (await storedDraft(page,'manual-dimension-owner')).dimensionAnnotation.manual?.inset?.[i]).toBe(value / 100);
   }
  }
  // The square fixture has a long front edge, a slanted right edge and a vertical front edge.
