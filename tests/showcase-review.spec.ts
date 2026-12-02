@@ -96,17 +96,15 @@ test('export complete Korean posters for enlarged review',async({browser},testIn
  }finally{await context.close();}
 });
 
-test('separate portfolio still labels its original concepts and links back to the home examples',async({page})=>{
- await page.goto('/#home');
- await page.getByRole('link',{name:'전체 포트폴리오 보기',exact:true}).click();
- const portfolio=page.locator('.portfolio-page');
- await expect(portfolio.getByRole('heading',{name:'산업별 포트폴리오',exact:true})).toBeVisible();
- await expect(portfolio.locator('.portfolio-card').first().getByText('디자인 콘셉트',{exact:true})).toBeVisible();
- await expect(portfolio.locator('.portfolio-card figure figcaption').first()).toBeVisible();
- await portfolio.getByRole('link',{name:'홈으로',exact:true}).click();
- const gallery=page.locator('.home-showcase');
- await expect(gallery).toBeVisible();
- await expect(gallery.locator('figure figcaption')).toHaveCount(0);
+test('home has no full portfolio link and the obsolete address shows the gallery instead',async({page})=>{
+ for(const route of ['home','portfolio']){
+  await page.goto('/#'+route);
+  const gallery=page.locator('.home-showcase');
+  await expect(gallery).toBeVisible();
+  await expect(gallery.getByRole('tab')).toHaveCount(24);
+  await expect(page.locator('a[href="#portfolio"], .portfolio-page')).toHaveCount(0);
+  await expect(gallery.getByRole('link',{name:/^(전체 포트폴리오 보기|View all portfolios)$/})).toHaveCount(0);
+ }
 });
 
 test('all 24 sanitized gallery positions are reachable and manual navigation wraps',async({page})=>{
