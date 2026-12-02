@@ -1,6 +1,12 @@
 .app-page.creation-home {
-  padding: 2rem clamp(1.125rem, 5cqi, 1.5rem) 2.5rem;
+  padding: 2rem clamp(1.125rem, 5cqi, 1.5rem) 0;
   font-family: 'Noto Sans KR Variable', sans-serif;
+}
+.creation-home + .app-page {
+  padding-top: 1rem;
+}
+.creation-home + .app-page > .home-showcase {
+  margin-top: 0;
 }
 .creation-home h1 {
   margin: 0 0 1.4rem;
