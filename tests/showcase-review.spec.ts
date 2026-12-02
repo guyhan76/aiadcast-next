@@ -40,6 +40,8 @@ test('supplied advertisements keep original ratios, localized navigation and no 
   await expect(gallery).toHaveAccessibleName(locale==='ko'?'프리미엄 광고 예시':'Premium ad examples');
   await expect(gallery.getByText(locale==='ko'?'콘셉트 예시':'Concept examples',{exact:true})).toHaveCount(0);
   await expect(gallery.locator('.showcase-provenance')).toHaveCount(0);
+  for(const name of (locale==='ko'?['상품','서비스']:['Products','Services']))
+   await expect(gallery.getByText(name,{exact:true})).toHaveCount(0);
   const dir=`artifacts/showcase/${testInfo.project.name}-${locale}`;await mkdir(dir,{recursive:true});
   for(const campaign of campaigns){
    const label=campaign.label[locale==='ko'?0:1];await gallery.getByRole('tab',{name:label,exact:true}).click();
