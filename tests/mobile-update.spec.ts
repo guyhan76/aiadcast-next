@@ -1,3 +1,4 @@
+import {mockQuotedProductSubmission} from './helpers/quoted-service-submission';
 import {test as localeTest} from '@playwright/test';
 localeTest.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 import {selectCreationIndustry} from './helpers/industry';
@@ -8,6 +9,7 @@ import {reloadDraft} from './helpers/workspace';
 const photos=await Promise.all(['#bf8e52','#449966','#5577bb'].map(async(color,i)=>({name:`view-${i+1}.png`,mimeType:'image/png',buffer:await sharp({create:{width:400,height:300,channels:3,background:color}}).png().toBuffer()})));
 test('a single multi-file selection keeps every view and exposes dimensions beside the preview',async({page})=>{
  await protectedScreen(page,mockSession('protected-mobile-update'));
+ const submit=await mockQuotedProductSubmission(page);
  await page.goto('/#create');const wizard=page.locator('.create-page');await selectCreationIndustry(wizard,'boxes');await wizard.getByRole('textbox',{name:'상세설명',exact:true}).fill('원본 사진과 입력 규격을 유지하는 시험 상품');
  await wizard.getByLabel('참조사진 추가',{exact:true}).setInputFiles(photos);
  await expect(wizard.locator('.reference-photos img')).toHaveCount(3);
@@ -21,7 +23,7 @@ test('a single multi-file selection keeps every view and exposes dimensions besi
  await wizard.getByLabel('높이 mm',{exact:true}).fill('210');
 
  await reloadDraft(page);await expect(wizard.locator('.reference-photos img')).toHaveCount(3);
- await wizard.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page).toHaveURL(/#studio$/);await page.goto('/#editor');await page.locator('.editor-details>summary').click();await page.getByRole('radio',{name:'사진과 문구로 직접 만들기',exact:true}).check();
+ await submit();await page.goto('/#editor');await page.locator('.editor-details>summary').click();await page.getByRole('radio',{name:'사진과 문구로 직접 만들기',exact:true}).check();
  const status=page.getByRole('region',{name:'규격 적용 확인',exact:true});
  await expect(status).toContainText('가로 340 mm × 세로 250 mm × 높이 210 mm');
  await expect(status).toContainText('원본 사진 형상 유지');await expect(status).toContainText('실물 비례: 검증 전');

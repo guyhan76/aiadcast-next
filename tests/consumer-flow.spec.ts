@@ -29,23 +29,24 @@ async function mocks(page:Page,{auth=false,enabled=true,admin=false,v2=false,unc
  return send({error:{code:'TEST_ROUTE_UNAVAILABLE'}},404);
  });await authenticatedSession(page,mockSession(admin?'admin-budget-test':'consumer-user-123',admin?'admin':'member'),{seed:!auth});return state;
 }
-async function imageBatch(page:Page,enabled=true){
- const state=await mocks(page);
- const wallet={available:0,reserved:0,credits:{available:30,reserved:0},kind:'test'};
+async function imageBatch(page:Page,enabled=true,admin=false){
+ const state=await mocks(page,{admin});
+ const cost=admin?0:5;
+ const wallet={available:0,reserved:0,unlimited:admin,credits:{available:admin?0:30,reserved:0},kind:'test'};
  await page.route('**/api/status',r=>r.fulfill({json:{
-  generation:{enabled,reason:enabled?null:'BUDGET_NOT_AVAILABLE',batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},
+  generation:{enabled,reason:enabled?null:'BUDGET_NOT_AVAILABLE',batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:cost,policy:'delivered-2026-10-18'}},
   wallet,budget:{limitMicros:1000000,spentMicros:0,heldMicros:0}
  }}));
  await page.route('**/api/generations',async r=>{
   if(r.request().method()!=='POST')return r.fallback();
   const body=r.request().postDataJSON();
   expect(body.batch.count).toBe(1);
-  expect(body.batch.quote.creditsUsed).toBe(5);
+  expect(body.batch.quote.creditsUsed).toBe(cost);
   expect(body.requestId).toBe(body.batch.id);
   state.posts++;
   state.body=body;
   wallet.credits.available-=body.batch.quote.creditsUsed;
-  state.job={creditUnit:'credit-v2',creditCost:5,creditCaptured:true,id:'consumer_fixture_1',projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
+  state.job={creditUnit:'credit-v2',creditCost:cost,creditCaptured:!admin,id:'consumer_fixture_1',projectId:body.batch.id+'-1',requestId:body.requestId,state:'ready',mode:'creative',composition:'complete-ad',compositionKey:body.request.output.compositionKey,
    requestFingerprint:createHash('sha256').update(generationMatchKey(normalizeGenerationRequest(body.request))).digest('hex'),sourceHash:body.source?.sha256??null,model:'fixture',createdAt:'2026-12-02T00:00:00Z',artifactId:hash,
    artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+ad.toString('base64'),width:864,height:1536,role:'creative'}};
   state.jobs.push(state.job);
@@ -59,10 +60,10 @@ async function imageBatch(page:Page,enabled=true){
  return state;
 }
 async function confirmImage(page:Page,state:Awaited<ReturnType<typeof imageBatch>>,resultTimeout=5000){
- const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
+ const consent=page.getByRole('dialog',{name:/^(광고 생성 확인|Confirm generation)$/});
  await expect(consent.locator('dd')).toHaveText(['30','5','25']);
  expect(state.posts).toBe(0);
- await consent.getByRole('button',{name:'확인',exact:true}).click();
+ await consent.getByRole('button',{name:/^(확인|Confirm)$/}).click();
  await expect(page.locator('.batch-grid img')).toBeVisible({timeout:resultTimeout});
  expect(state.posts).toBe(1);
 }
@@ -202,17 +203,24 @@ test('draft storage failure stays visible and protects unsaved input until a suc
 });
 
 test('server-confirmed administrator at zero credits can review and save without a credit charge',async({page})=>{
- const state=await mocks(page,{admin:true}),form=await details(page);await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});
+ const state=await imageBatch(page,true,true),form=await details(page);
+ await form.getByLabel('참조사진 추가').setInputFiles({name:'space.png',mimeType:'image/png',buffer:first});
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
- await expect(page.getByText('관리자 · 이용권 차감 없음',{exact:true})).toBeVisible();
- await expect(page.locator('.generation-ad-preview')).toBeVisible();
- await page.getByRole('checkbox',{name:'상품·재질 구조·규격·가격·문구를 확인했습니다.',exact:true}).check();
- await page.getByRole('button',{name:'사용 확정 · 이용권 차감 없음',exact:true}).click();
- await expect(page.getByRole('button',{name:'이미지 저장 · 공유',exact:true})).toBeEnabled();
+ const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});
+ await expect(dialog.locator('dd')).toHaveText(['0','0','0']);
+ await expect(dialog).toContainText('관리자 테스트 · 차감 없음');
+ expect(state.posts).toBe(0);
+ await dialog.getByRole('button',{name:'확인',exact:true}).click();
+ const result=page.locator('.batch-results');
+ await expect(result.getByRole('img',{name:'광고 1 미리보기'})).toBeVisible();
+ await expect(result).not.toContainText('API 비용');
+ expect(state.accepts).toBe(0);
+ const download=page.waitForEvent('download');
+ await result.getByRole('button',{name:'선택 저장 (1)',exact:true}).click();
+ expect((await download).suggestedFilename()).toMatch(/\.png$/i);
  expect(state.posts).toBe(1);expect(state.accepts).toBe(1);expect(state.job.creditCost).toBe(0);
- await expect(page.locator('.simple-ad-result')).not.toContainText('API 비용');expect(state.recommendationRequests).toBe(0);
+ expect(state.body.batch.quote.creditsUsed).toBe(0);expect(state.recommendationRequests).toBe(0);
 });
-
 test('budget-blocked administrator gets concise guidance without operating figures or generation',async({page},info)=>{
  const state=await mocks(page,{admin:true,enabled:false});let writes=0;
  await page.addInitScript(()=>sessionStorage.setItem('aiadcast.beta-session',JSON.stringify({token:'a'.repeat(43),expires:Date.now()+3600000,user:{id:'admin-budget-test',label:'Operator',role:'admin'}})));
@@ -347,16 +355,19 @@ for(const admin of [false,true])test(`persisted uncertain result never redispatc
 });
 
 for(const language of ['ko','en'] as const)test(`storage preflight rejection is explicit and does not leave an uncertain request (${language})`,async({page})=>{
- await mocks(page);await page.addInitScript(language=>localStorage.setItem('aiadcast.ui-language',language),language);
+ await imageBatch(page);
+ await page.route('**/api/ad-batches/*',r=>r.fulfill({status:404,json:{error:{code:'BATCH_NOT_FOUND'}}}));
  let posts=0;await page.route('**/api/generations',route=>{if(route.request().method()!=='POST')return route.fallback();posts++;return route.fulfill({status:413,contentType:'application/json',body:JSON.stringify({error:{code:'STORAGE_CAPACITY_UNAVAILABLE'}})});});
- await page.goto('/#create');const ko=language==='ko',form=page.locator('.consumer-create');
- await form.getByLabel(ko?'산업 선택':'Choose an industry').selectOption('boxes');await form.getByLabel(ko?'상품명':'Product name',{exact:true}).fill('Hoodie');
+ await page.goto('/?lang='+language+'#create');const ko=language==='ko',form=page.locator('.consumer-create');
+ await selectCreationIndustry(form,'boxes');await form.getByLabel(ko?'상품명':'Product name',{exact:true}).fill('Hoodie');
  await form.getByRole('textbox',{name:ko?'상세설명':'Description',exact:true}).fill('Cotton hoodie');
  await form.getByLabel(ko?'참조사진 추가':'Add reference photos').setInputFiles({name:'product.png',mimeType:'image/png',buffer:first});
  await form.getByRole('button',{name:ko?'광고 생성':'Generate ad',exact:true}).click();
- await expect(page.getByText(ko?'저장 공간이 부족해 생성을 시작하지 않았습니다. 관리자에게 문의해주세요. 입력 내용은 보관했습니다.':'Generation did not start because storage is full. Contact the administrator. Your inputs are preserved.',{exact:true})).toBeVisible();
+ const quote=page.getByRole('dialog',{name:ko?'광고 생성 확인':'Confirm generation'});await expect(quote.locator('dd')).toHaveText(['30','5','25']);expect(posts).toBe(0);
+ await quote.getByRole('button',{name:ko?'확인':'Confirm',exact:true}).click();
+ await expect(form.getByRole('alert')).toHaveText(ko?'이미지를 저장할 서버 공간이 부족합니다. 관리자에게 문의해주세요.':'Server storage is full. Contact your administrator.');
  expect(posts).toBe(1);expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('pending-generation.')))).toEqual([]);
  await expect(page.locator('.generation-ad-preview')).toHaveCount(0);
- await page.getByRole('button',{name:ko?'입력 내용 수정':'Edit details',exact:true}).click();
+ await expect(page).toHaveURL(/#create$/);await page.reload();
  await expect(form.getByRole('textbox',{name:ko?'상세설명':'Description',exact:true})).toHaveValue('Cotton hoodie');await expect(form.locator('.reference-item')).toHaveCount(1);expect(posts).toBe(1);
 });

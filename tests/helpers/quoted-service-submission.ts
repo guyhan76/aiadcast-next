@@ -1,15 +1,19 @@
 import {expect,type Page} from '@playwright/test';
 
-export async function mockQuotedServiceSubmission(page:Page){
+export function mockQuotedServiceSubmission(page:Page){return mockQuotedSubmission(page,'service');}
+export function mockQuotedProductSubmission(page:Page){return mockQuotedSubmission(page,'physical-product');}
+
+async function mockQuotedSubmission(page:Page,subject:'service'|'physical-product'){
  const admitted=new Set<string>();
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,photoPurposes:true,manualDimensionOverlay:true,coordinateDimensionOverlay:true,aiDimensionDisplay:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000}}}));
  await page.route('**/api/generations',r=>{
   if(r.request().method()!=='POST')return r.fallback();
   const body=r.request().postDataJSON();
   expect(body.batch.quote.creditsUsed).toBe(5);
   expect(body.requestId).toBe(body.batch.id);
   expect(admitted.has(body.requestId)).toBe(false);
-  expect(body.request.subjectType).toBe('service');
+  expect(body.request.subjectType).toBe(subject);
+  if(subject==='physical-product')expect(body.source.sha256).toMatch(/^[0-9a-f]{64}$/);
   admitted.add(body.requestId);
   return r.fulfill({status:202,json:{id:body.requestId}});
  });
