@@ -116,8 +116,8 @@ test('explicit action reaches final image instructions, skill resolution and ret
     if(last)assert.ok(effective.creativeDirection.additionalInstructions.endsWith(p.carouselAction));
     assert.deepEqual(withCarouselCopy(effective),effective);
     assert.equal(selection.primary,proposal.cards[index].primarySkill);
-    assert.ok(prompt.includes(p.carouselAction));
-    assert.ok(prompt.includes('02-1234-5678'));assert.ok(prompt.includes('https://clinic.example.test/book'));
+    assert.equal(prompt.includes(p.carouselAction),last);
+    assert.equal(prompt.includes('02-1234-5678'),last);assert.equal(prompt.includes('https://clinic.example.test/book'),last);
     assert.equal(prompt.includes('private@example.test'),false);
   }
   const closed=structuredClone(result.plan);closed.cards[7].purpose='closing';
@@ -132,4 +132,50 @@ test('ordinary advertisements and legacy absent-action requests retain their pre
   assert.deepEqual(creativeContract({...p,carouselAction:'   '}),legacy);
   const regular={...p,storyCarousel:false};
   assert.deepEqual(creativeContract({...regular,carouselAction:'Unused carousel draft action'}),creativeContract(regular));
+});
+
+test('auto-count running shoe campaign allocates offer, benefits and contacts only to their approved cards in the actual provider prompt',()=>{
+  const p=starterProject('other');
+  const id='a'.repeat(64);
+  p.storyCarousel=true;
+  p.format='4:5';
+  p.product={name:'shoe.png',data:'data:image/png;base64,example',width:1080,height:1350,sha256:id};
+  p.productName='나이키 보메로18 GORETEX';
+  p.productProfile.material='NIKE 브랜드\n풍부한 쿠셔닝\nGORETEX 산뜻한 통기성\n생활방수로 편안한 주행\n안정적인 반발력\n가격 154,000원\n당일로켓배송';
+  p.campaign.creative.note='도심, 한강, 아웃도어에서 남성이 달리는 장면과 운동화 장점, 가격, 당일로켓배송을 강조해주세요. 손으로 신발을 들지 마세요.';
+  Object.assign(p.copy.ko,{company:'셀업랩스',contact:'02-1234-5678',email:'info@example.test',website:'https://running.example.test'});
+  const input=normalizeCarouselPlanning({requestId:'running-shoe-auto-123',targetLocale:'ko',brief:JSON.stringify(carouselPlanningBrief(p)),format:'4:5',count:'auto',planVersion:3,style:'auto',references:[{id,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]});
+  const planner=carouselPlanningPayload(input);
+  assert.match(planner.messages[0].content,/If the count you choose is FOUR:.*one concrete customer problem.*solves that same problem/);
+  assert.equal(planner.response_format.json_schema.schema.properties.cards.items.properties.primarySkill.enum.length,180);
+  const plan=planned(4);
+  plan.style='story';
+  plan.continuity='민트색 러닝화와 형광 노란색 포인트를 유지한다.';
+  plan.referenceRoles=[{referenceId:id,role:'subject',summary:'러닝화와 가격 154,000원이 함께 보이는 광고 시안.'}];
+  const cards=[
+    ['hook','퇴근하고 한강까지 뛰어볼까?','','도심 건널목에서 출발하는 남성 러너.'],
+    ['explain','비는 그쳤는데, 길은 아직 젖었다.','','한강 산책로의 물웅덩이 앞에서 보폭을 줄이는 남성.'],
+    ['benefit','빗물이 튀는 길에는 생활방수','풍부한 쿠셔닝으로 발밑은 부드럽게.','야외 산책로에서 빗방울이 맺힌 갑피와 밑창을 가까이 보여준다.'],
+    ['cta','나이키 보메로18 GORETEX 살펴보기','154,000원 · 당일로켓배송','여백을 둔 스튜디오에서 제품 한 켤레를 보여준다.']
+  ];
+  plan.cards=plan.cards.map((card,i)=>({...card,purpose:cards[i][0],caption:cards[i][1],body:cards[i][2],scene:cards[i][3],referenceIds:[id]}));
+  const request=normalizeGenerationRequest(buildGenerationRequest(prepareCampaign(p)));
+  const original=structuredClone(request);
+  const slots=carouselRequests(request,plan);
+  const contacts=Object.values(p.copy.ko).filter(Boolean);
+  for(const [i,slot] of slots.entries()){
+    const prompt=promptFor(slot);
+    assert.ok(prompt.includes(cards[i][3]));
+    assert.ok(prompt.includes(cards[i][1]));
+    assert.ok(prompt.includes('손으로 신발을 들지 마세요.'));
+    assert.ok(prompt.includes(p.productName));
+    for(const [, , ,otherScene] of cards.filter((_,index)=>index!==i))assert.ok(!prompt.includes(otherScene),otherScene);
+    for(const fact of ['154,000원','당일로켓배송',...contacts])assert.equal(prompt.includes(fact),i===3,fact+' on card '+(i+1));
+    assert.equal(prompt.includes('풍부한 쿠셔닝'),i===2);
+    assert.equal(prompt.includes('안정적인 반발력'),false);
+    assert.equal(withCarouselCopy(slot).creativeDirection.ctaPolicy,i===3?'customer-requested':'omit');
+  }
+  assert.deepEqual(request,original);
+  assert.equal(withCarouselCopy(request),request);
+  for(const fact of ['154,000원','당일로켓배송','안정적인 반발력',...contacts])assert.ok(promptFor(request).includes(fact),fact);
 });

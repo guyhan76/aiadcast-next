@@ -88,6 +88,20 @@ export function carouselPlanWarnings(plan:StoryPlan):string[] {
   if(plan.compositionPolicy!=='fixed'&&cards.length>=3&&(new Set(cards.map(card=>card.composition)).size<2||
     cards.some((card,index)=>index>=2&&card.composition===cards[index-1].composition&&card.composition===cards[index-2].composition&&
       card.primarySkill===cards[index-1].primarySkill&&card.primarySkill===cards[index-2].primarySkill)))warnings.push('repeated-composition');
+  // Compare whole public lines and concrete purchase terms across distinct cards.
+  // Recurring brand names, palettes and repeated words within a card are expected.
+  const seen=new Set<string>();
+  const repeats=cards.some(card=>{
+    const lines=[card.caption,card.body??''].map(line=>line.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim());
+    const terms=lines.join(' ').match(/(?:₩\s*[\d,]+|[\d,]+\s*krw\b|[\d,]+\s*원|당일\s*(?:로켓\s*)?배송|same[- ]day delivery)/gi)??[];
+    const keys=new Set([...(card.body?.trim()&&lines[1].length>=12?[lines[1]]:[]),...terms.map(term=>term.replace(/[,\s]/g,''))]);
+    for(const key of keys){
+      if(seen.has(key))return true;
+      seen.add(key);
+    }
+    return false;
+  });
+  if(repeats)warnings.push('repeated-copy');
   if(plan.referenceRoles?.some(ref=>ref.role==='before-after'&&!cards.some(card=>
     card.protectedRegions?.some(region=>region.kind==='before-after'&&region.referenceId===ref.referenceId))))warnings.push('unused-before-after');
   return warnings;
