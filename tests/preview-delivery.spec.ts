@@ -139,7 +139,7 @@ test('open a device image and confirm a text-directed edit on mobile and desktop
  await expect(submit).toBeEnabled();
 });
 
-test('reopen a released edit, restore its instructions and wait for explicit resubmission',async({page})=>{
+test('reopen a released edit without exposing server instructions and wait for explicit resubmission',async({page})=>{
  await protectedScreen(page,mockSession('precision-recovery'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const png=await sharp({create:{width:64,height:48,channels:4,background:'blue'}}).png().toBuffer();
@@ -155,7 +155,7 @@ test('reopen a released edit, restore its instructions and wait for explicit res
   job={id:'edit-recovery-fixture',projectId:b.projectId,requestId:b.requestId,state:'running',artifact:null,selectiveEdit:{sourceHash:b.sourceHash,sourceJobId:sourceId,sourceProjectId:sourceId,prompt:b.prompt}};
   await r.fulfill({status:202,json:{job}});
  });
- await page.route('**/api/generations/edit-recovery-fixture',r=>{reads++;return r.fulfill({json:{job:finished?{...job,state:'failed',errorCode:'EDIT_NOT_DELIVERED'}:job}});});
+ await page.route('**/api/generations/edit-recovery-fixture',r=>{reads++;return r.fulfill({json:{job:finished?{...job,state:'failed',errorCode:'EDIT_NOT_DELIVERED',selectiveEdit:{...job.selectiveEdit,prompt:prompt+' [server-expanded dimension instructions]'}}:job}});});
  await page.clock.install();
  await page.goto('/#projects');
  const upload=page.getByLabel('편집할 사진 또는 백업 파일'),dialog=page.getByRole('dialog',{name:'정밀 편집'});
@@ -174,7 +174,12 @@ test('reopen a released edit, restore its instructions and wait for explicit res
  finished=true;
  await upload.setInputFiles(file);
  await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
- await expect(dialog.getByRole('textbox')).toHaveValue(prompt);
+ const instructions=dialog.getByRole('textbox',{name:'무엇을 바꿀까요?'});
+ await expect(instructions).toHaveValue('');
+ await expect(instructions).toHaveAttribute('placeholder',/예: 가격을/);
+ await expect(dialog).not.toContainText('server-expanded dimension instructions');
+ await expect(submit).toBeDisabled();expect(ids).toHaveLength(1);
+ await instructions.fill(prompt);
  await expect(submit).toBeEnabled();expect(ids).toHaveLength(1);
  page.once('dialog',d=>d.accept());await submit.click();
  await expect.poll(()=>new Set(ids).size).toBe(2);
