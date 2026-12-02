@@ -12,6 +12,8 @@ async function chooseLanguage(page:Page,language:'ko'|'en'){
  await page.getByRole('button',{name:/^(메뉴 닫기|Close menu)$/}).click();
 }
 test('single-file preview embeds all approved home advertisements',async({page})=>{
+ expect(campaigns).toHaveLength(24);
+ expect(new Set(campaigns.map(campaign=>campaign.key)).size).toBe(24);
  const html=await readFile('release/aiadcast-studio.html','utf8');
  await page.route('**/standalone.html',route=>route.fulfill({contentType:'text/html',body:html}));
  await page.goto('/standalone.html');
@@ -103,4 +105,19 @@ test('separate portfolio still labels its original concepts and links back to th
  const gallery=page.locator('.home-showcase');
  await expect(gallery).toBeVisible();
  await expect(gallery.locator('figure figcaption')).toHaveCount(0);
+});
+
+test('all 24 sanitized gallery positions are reachable and manual navigation wraps',async({page})=>{
+ await page.goto('/#home');const gallery=page.locator('.home-showcase');
+ await expect(gallery.getByRole('tab')).toHaveCount(24);
+ const previous=gallery.getByRole('button',{name:'이전 광고',exact:true});
+ const next=gallery.getByRole('button',{name:'다음 광고',exact:true});
+ const figure=gallery.locator('.campaign-preview figure');
+ await expect(figure).toHaveAttribute('data-campaign',campaigns[0].key);
+ await previous.click();
+ await expect(figure).toHaveAttribute('data-campaign',campaigns[23].key);
+ await expect(gallery.locator('.campaign-navigation > span')).toContainText('24 / 24');
+ await next.click();
+ await expect(figure).toHaveAttribute('data-campaign',campaigns[0].key);
+ await expect(gallery.locator('.campaign-navigation > span')).toContainText('1 / 24');
 });
