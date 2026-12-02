@@ -27,7 +27,6 @@ import {CheckoutReturnPage} from './CheckoutReturnPage';
 import {creativeCampaignDraft} from './consumer-campaign';
 import {MaterialStudio} from './MaterialStudio';
 import {DemoNotice,OfflineDemoControls} from './OfflineDemoControls';
-import {AppFooter} from './AppFooter';
 import {AdminPage} from './AdminPage';
 import {BrandLogo as Brand} from './BrandLogo';
 import {offlineDemo} from './demo-mode';
@@ -36,7 +35,6 @@ import {betaSession,storageNamespace} from './beta-session';
 import {EmailAccountPage,CheckoutPage,VerifyEmailPage,PaymentBrowserPage} from './AccountPages';
 import {ProjectLibrary,UsageGuide} from './LibraryGuide';
 import './simple-pages.css';
-import {PortfolioPage} from './PortfolioPage';
 import {BetaAccount} from './BetaAccount';
 import {AccountBar} from './AccountBar';
 import {WorkspaceHeader} from './WorkspaceHeader';
@@ -53,13 +51,13 @@ import {deleteProjects,projects,saveProject,saveProjectSet} from './storage';
 import './studio.css';
 import './premium.css';
 import './campaign-cover.css';
-type Page='feed-motion'|'shortform'|'carousel'|'carousel-media'|'video'|'portfolio'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
+type Page='feed-motion'|'shortform'|'carousel'|'carousel-media'|'video'|'home'|'create'|'projects'|'guide'|'studio'|'signup'|'login'|'credits'|'plans'|'checkout'|'verify'|'pay'|'payment-return'|'checkout-return'|'admin'|'editor';
 const navigation=[['home','홈',House],['projects','내 프로젝트',FolderOpen],['plans','이용권 안내',Ticket],['guide','사용 안내',BookOpen]] as const;
 const carouselReturnKey='aiadcast.carousel-video-return';
 function readCarouselReturn():string|undefined {
  try {const value=JSON.parse(sessionStorage.getItem(carouselReturnKey)??'null');return value?.owner===storageNamespace()&&typeof value.cardId==='string'&&value.cardId.length>0&&value.cardId.length<=100?value.cardId:undefined;}catch{return undefined;}
 }
-function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=releaseRoute(location.hash.slice(1).split('?')[0]);return ['feed-motion','shortform','carousel','carousel-media','video','portfolio','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
+function currentPage():Page {if(new URLSearchParams(location.search).get('checkout')==='return')return 'payment-return';const route=releaseRoute(location.hash.slice(1).split('?')[0]);return ['feed-motion','shortform','carousel','carousel-media','video','home','create','projects','guide','studio','signup','login','credits','plans','checkout','verify','pay','payment-return','checkout-return','admin','editor'].includes(route)?route as Page:'home';}
 export default function StudioApp(){
  useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));window.addEventListener('aiadcast-session-change',publish);return()=>window.removeEventListener('aiadcast-session-change',publish);},[]);
  return <KakaoBoundary><GoogleGate><AuthenticatedStudioApp/></GoogleGate></KakaoBoundary>;
@@ -250,7 +248,6 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    {paymentNotice&&['home','create','studio','editor'].includes(page)&&<div className="connection-notice" role="status">{language==='ko'?`이용권 ${paymentNotice.credits}개 지급 확인 · 현재 잔액 ${paymentNotice.balance}개.`:`${paymentNotice.credits} credits confirmed · Balance ${paymentNotice.balance}.`}<button type="button" onClick={()=>{sessionStorage.removeItem('aiadcast.checkout-confirmed');setPaymentNotice(undefined);}}>{language==='ko'?'확인':'Dismiss'}</button></div>}
 
 
-   {page==='portfolio'&&<div className="app-page"><PortfolioPage/></div>}
    {page==='home'&&<main className="app-page home-page creation-home" aria-labelledby="creation-home-heading">
     <h1 id="creation-home-heading">{t('어떤 광고를 만들까요?', 'What would you like to create?')}</h1>
     <nav className="creation-choices" aria-labelledby="creation-home-heading">
@@ -297,7 +294,6 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    {/* Still-image results end with review, precision editing and export. Video starts from saved projects or the separate motion workspace. */}
    {simpleStudio?<div className="app-page"><OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin())} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider></div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
 
-   {page==='portfolio'&&<AppFooter/>}
   </div>
   <nav className="mobile-app-nav" aria-label={text("모바일 메뉴")}>{navigation.map(([id,label,Icon])=><a key={id} href={'#'+id} onClick={id==='home'?homeNavigation:undefined} aria-current={page===id||(id==='plans'&&page==='checkout')?'page':undefined}><Icon size={20}/><span>{text(label)}</span></a>)}</nav>
  </div></OpenVideoDraft.Provider></OpenMixedCarousel.Provider>;
