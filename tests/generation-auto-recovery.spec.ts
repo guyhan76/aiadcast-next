@@ -387,11 +387,11 @@ for(const exit of ['leave','pause'] as const)test(`${exit} after a form click wh
  await page.waitForTimeout(250);expect(s.state.posted).toHaveLength(0);
 });
 
-for(const language of ['ko','en'] as const)for(const clientTimeout of [26000,30001])test(`late admission at 40.6 seconds recovers after submission timeout with one real form click (${language}, ${clientTimeout})`,async({page})=>{
+for(const language of ['ko','en'] as const)for(const clientTimeout of [26000,30001])test(`late admission at 40.6 seconds recovers after submission timeout with one legacy studio click (${language}, ${clientTimeout})`,async({page})=>{
  const s=await setup(page,language,true);s.state.historyJobs=[];s.state.lookup='not-recorded';s.state.postHold=true;
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
+ const start=await legacyStudioGenerate(page,s);
  await page.clock.install({time:new Date('2026-10-26T00:00:00Z')});await page.clock.pauseAt(new Date('2026-10-26T00:01:00Z'));
- s.state.holdStatus=true;await page.locator('.consumer-create').getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).click();await expect(page.locator('.generation-progress')).toHaveText(language==='ko'?'생성 준비 상태를 확인하고 있어요':'Checking readiness for your ad');await page.clock.fastForward(10001);s.state.holdStatus=false;
+ await start.click();
  await expect.poll(()=>s.state.posted.length).toBe(1);await expect(page.locator('.generation-progress')).toHaveText(language==='ko'?'광고 이미지를 만들고 있어요':'Creating your ad image');await expect(page.locator('.generation-panel [role="status"]')).toHaveCount(1);
  await page.clock.fastForward(clientTimeout);if(clientTimeout===26000){s.state.postNetwork=true;s.state.postHold=false;}await expect.poll(()=>s.state.lookupReads).toBe(1);
  await expect(page.locator('.submission-failure [role="alert"]')).toHaveCount(0);
@@ -408,7 +408,7 @@ for(const language of ['ko','en'] as const)for(const clientTimeout of [26000,300
  s.state.job=completed;for(let i=0;i<10&&!await page.locator('.generation-ad-preview').count();i++){await page.clock.fastForward(1001);await new Promise(resolve=>setTimeout(resolve,30));}
  await expect(page.locator('.generation-ad-preview')).toBeVisible();await expect(page.locator('.generation-progress')).toHaveCount(0);
  await expect(page.locator('.submission-failure')).toHaveCount(0);expect(s.state.posted).toHaveLength(1);expect(s.state.reads).toBeGreaterThan(0);
- await page.reload();await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);await page.locator('.generation-review input').check();await page.locator('.generation-review-actions button').first().click();const save=page.locator('.accepted-ad > .primary-action');await expect(save).toBeEnabled();const download=page.waitForEvent('download');await save.click();expect((await download).suggestedFilename()).toMatch(/\.png$/);expect(s.state.posted).toHaveLength(1);expect(s.state.recommendationRequests).toBe(0);await expect(page.locator('.marketing-analysis,.ai-recommendation,.marketing-keywords')).toHaveCount(0);
+ await page.reload();await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);const accept=page.locator('.generation-review-actions').getByRole('button',{name:language==='ko'?'사용확정':'Accept',exact:true});await expect(accept).toBeEnabled();await accept.click();const save=page.locator('.accepted-ad').getByRole('button',{name:language==='ko'?'이미지 저장 · 공유':'Save / share image',exact:true});await expect(save).toBeEnabled();const download=page.waitForEvent('download');const hasOptions=await page.evaluate(()=>typeof navigator.canShare==='function'&&!(window as Window&{AiadcastNative?:unknown}).AiadcastNative);await save.click();if(hasOptions)await page.getByRole('button',{name:language==='ko'?'이미지 저장':'Save image',exact:true}).click();expect((await download).suggestedFilename()).toMatch(/\.png$/);expect(s.state.posted).toHaveLength(1);expect(s.state.recommendationRequests).toBe(0);await expect(page.locator('.marketing-analysis,.ai-recommendation,.marketing-keywords')).toHaveCount(0);
 });
 test('unresolved admission stops bounded reads, preserves key and permits only recovery after reopening',async({page})=>{
  const s=await setup(page,'ko',true);s.state.historyJobs=[];s.state.lookup='not-recorded';
@@ -444,7 +444,7 @@ for(const language of ['ko','en'] as const)test(`unaccepted result survives proj
 
 for(const language of ['ko','en'] as const)test(`single progress stops on offline and actual terminal failure (${language})`,async({page})=>{
  const s=await setup(page,language,true);s.state.historyJobs=[];s.state.lookup='not-recorded';s.state.postHold=true;
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();await page.locator('.consumer-create').getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).click();await expect.poll(()=>s.state.posted.length).toBe(1);await expect(page.locator('.generation-progress')).toBeVisible();
+ const start=await legacyStudioGenerate(page,s);await start.click();await expect.poll(()=>s.state.posted.length).toBe(1);await expect(page.locator('.generation-progress')).toBeVisible();
  await page.evaluate(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,value:false});window.dispatchEvent(new Event('offline'));});await expect(page.locator('.generation-progress')).toHaveCount(0);await expect(page.getByRole('alert')).toContainText(language==='ko'?'인터넷 연결':'internet connection');
  await page.evaluate(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,value:true});window.dispatchEvent(new Event('online'));});await expect(page.locator('.generation-progress')).toBeVisible();s.state.job={...s.state.job,state:'failed',artifact:null as any,artifactId:null as any,errorCode:'PROVIDER_HTTP' as any};s.state.postHold=false;await expect(page.locator('.generation-result')).toContainText(language==='ko'?'실패':'Failed');await expect(page.locator('.generation-progress')).toHaveCount(0);expect(s.state.posted).toHaveLength(1);
 });
@@ -494,14 +494,14 @@ test('59-second readiness then 61-second local preparation must not POST',async(
  await page.waitForTimeout(300);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
-for(const end of ['cancel','hidden','pagehide','account','project','input'] as const)test(`async local preparation cancels on ${end} before dispatch`,async({page})=>{
- const s=await setup(page,'ko',true);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await holdLocalPreparation(page);
- await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).releasePreparation.length)).toBeGreaterThan(0);
+for(const end of ['cancel','hidden','pagehide','account','project','input'] as const)test(`legacy preparation cancels on ${end} before dispatch`,async({page})=>{
+ const s=await setup(page,'ko',true);s.state.historyJobs=[];const start=await legacyStudioGenerate(page,s);await holdLocalPreparation(page);
+ await start.click();await expect.poll(()=>page.evaluate(()=>(window as any).releasePreparation.length)).toBeGreaterThan(0);
  if(end==='cancel')await page.getByRole('button',{name:'생성 준비 취소',exact:true}).click();
  if(end==='hidden')await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
  if(end==='account'){const other=mockSession('async-other-owner','admin','b');await authenticatedSession(page,other,{seed:false});await page.evaluate(session=>{sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(session));window.dispatchEvent(new CustomEvent('aiadcast-session-change',{detail:{returnPage:'home'}}));},other);}
  if(end==='pagehide')await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'));});
- if(end==='project'){await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();await expect(page.locator('.create-page')).toBeVisible();}
+ if(end==='project'){await page.locator('a[href="#projects"]:visible').first().click();await expect(page).toHaveURL(/#projects$/);await expect(page.locator('.projects-page')).toBeVisible();}
  if(end==='input'){await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();await page.getByLabel('상품명',{exact:true}).fill('다른 입력');}
  await page.evaluate(()=>{for(const release of (window as any).releasePreparation)release();});await page.waitForTimeout(300);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
