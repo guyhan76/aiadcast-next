@@ -34,9 +34,12 @@ test('library and guide show brief essentials while backup and details stay avai
  await protectedScreen(page,mockSession('simple-library-user'));
  await page.goto('/?lang=ko#projects');const library=page.locator('.projects-page');
  await expect(library.getByRole('heading',{name:'내 프로젝트',exact:true})).toBeVisible();await expect(library.locator('.project-reuse-note,.section-label,.home-scope')).toHaveCount(0);
- await expect(library.locator('.library-backup')).not.toHaveAttribute('open');await library.locator('.library-backup>summary').click();await expect(library.getByRole('link',{name:'파일 불러오러 가기'})).toBeVisible();
+ const picker=page.waitForEvent('filechooser');
+ await library.getByRole('button',{name:'사진·백업 불러와 정밀 편집',exact:true}).click();
+ const accepted=(await (await picker).element().getAttribute('accept'))?.split(',');
+ expect(accepted).toEqual(expect.arrayContaining(['application/json','image/png','image/jpeg','image/webp']));
  await page.goto('/?lang=ko#guide');const guide=page.locator('.guide-page');await expect(guide.locator('.simple-guide-steps li')).toHaveCount(3);await expect(guide.getByRole('button',{name:'광고 만들기',exact:true})).toHaveCount(1);
- await expect(guide.locator('details[open]')).toHaveCount(0);await guide.getByText('만든 광고를 다시 수정할 수 있나요?',{exact:true}).click();await expect(guide.getByText(/PNG·JPG만으로는/)).toBeVisible();
+ await expect(guide.locator('details[open]')).toHaveCount(0);await guide.getByText('만든 광고를 다시 수정할 수 있나요?',{exact:true}).click();await expect(guide.getByText(/기기 사진이나 프로젝트 백업 파일/)).toBeVisible();
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
 });
 test('Google gate, existing-account recovery and order review never pretend to authenticate or charge',async({page})=>{

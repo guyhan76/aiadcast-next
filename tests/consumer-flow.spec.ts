@@ -1,7 +1,11 @@
 import {selectCreationIndustry} from './helpers/industry';
 import {waitForSavedDraft} from './helpers/workspace-menu';
 // Korean UI scenarios explicitly select Korean; English cases override this choice.
-test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
+test.beforeEach(async({page})=>{
+ await page.addInitScript(()=>{
+  if(localStorage.getItem('aiadcast.ui-language')===null)localStorage.setItem('aiadcast.ui-language','ko');
+ });
+});
 import {authenticatedSession,mockSession} from './helpers/authenticated-session';
 import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
@@ -262,10 +266,33 @@ test('five credits require explicit confirmation and saving the approved origina
 });
 
 test('English photo creation reviews and saves a complete ad without duplicate requests',async({page})=>{
- const state=await mocks(page);await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','en'));await page.goto('/#create');const form=page.locator('.consumer-create');
- await selectCreationIndustry(form,'lodging');await form.getByRole('textbox',{name:'Service name',exact:true}).fill('Forest stay');await form.getByRole('textbox',{name:'Description',exact:true}).fill('Quiet rooms surrounded by trees');await form.locator('input[type=file]').first().setInputFiles({name:'room.png',mimeType:'image/png',buffer:first});await expect(form.locator('.reference-item img')).toBeVisible();await form.getByRole('button',{name:'Generate ad',exact:true}).click();
- const result=page.locator('.simple-ad-result');await expect(result.locator('.generation-ad-preview')).toBeVisible();expect(state.posts).toBe(1);expect(state.body.request.output.locale).toBe('en');expect(state.body.request.output.showDimensions).toBe(false);
- await result.getByRole('checkbox',{name:'I reviewed the product, material structure, dimensions, price and copy.',exact:true}).check();await result.getByRole('button',{name:'Accept · use 1 credit',exact:true}).click();await expect(result.locator('.accepted-ad')).toBeVisible();const pending=page.waitForEvent('download');await result.getByRole('button',{name:'Save / share image',exact:true}).click();expect(await sharp((await(await pending).path())!).metadata()).toMatchObject({format:'png',width:1080,height:1920});expect(state.accepts).toBe(1);expect(state.posts).toBe(1);
+ const state=await imageBatch(page);
+ await page.goto('/?lang=en#create');
+ const form=page.locator('.consumer-create');
+ await selectCreationIndustry(form,'lodging');
+ await form.getByRole('textbox',{name:'Service name',exact:true}).fill('Forest stay');
+ await form.getByRole('textbox',{name:'Description',exact:true}).fill('Quiet rooms surrounded by trees');
+ await form.getByRole('combobox',{name:'Output ratio',exact:true}).selectOption('9:16');
+ await form.getByRole('combobox',{name:'Ad copy language',exact:true}).selectOption('en');
+ await form.locator('input[type=file]').first().setInputFiles({name:'room.png',mimeType:'image/png',buffer:first});
+ await expect(form.locator('.reference-item img')).toBeVisible();
+ await form.getByRole('button',{name:'Generate ad',exact:true}).click();
+ await confirmImage(page,state);
+ expect(state.body.request.output).toMatchObject({locale:'en',format:'9:16',showDimensions:false});
+ expect(state.body.source.sha256).toBe(createHash('sha256').update(first).digest('hex'));
+ const result=page.locator('.batch-results');
+ await result.getByRole('button',{name:'Enlarge image 1',exact:true}).click();
+ const preview=result.getByRole('dialog',{name:'Ad preview'});
+ await expect(preview.getByRole('img',{name:'Ad preview'})).toBeVisible();
+ await preview.getByRole('button',{name:'Close',exact:true}).click();
+ expect(state.accepts).toBe(0);
+ const download=page.waitForEvent('download');
+ await result.getByRole('button',{name:'Save selected (1)',exact:true}).click();
+ const path=await (await download).path();
+ expect(await sharp(path!).metadata()).toMatchObject({format:'png',width:1080,height:1920});
+ expect(state.job.state).toBe('accepted');
+ expect(state.accepts).toBe(1);
+ expect(state.posts).toBe(1);
 });
 
 for(const admin of [true,false])test(`edited unaccepted result generates a fresh request for ${admin?'admin':'member'}`,async({page})=>{

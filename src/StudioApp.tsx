@@ -234,7 +234,12 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  // The request snapshot in the editor predates the saved output receipts in IndexedDB.
  const showWorkspace=!current.adBatch&&(current.presentation==='campaign'||JSON.stringify(current)!==JSON.stringify(seed))&&
   (current.generated||!items.some(p=>p.id===current.id&&p.generated));
- const libraryItems=showWorkspace?[current,...items.filter(p=>p.id!==current.id)]:items;
+ // Keep saved output receipts on the stored batch while displaying its latest editor name.
+ const libraryItems=showWorkspace?[current,...items.filter(p=>p.id!==current.id)]:items.map(item=>{
+  if(current.adBatch&&item.id===current.id&&item.adBatch?.id===current.adBatch.id&&
+     current.name!==item.name&&current.updatedAt>item.updatedAt)return {...item,name:current.name};
+  return item;
+ });
 
  return <OpenMixedCarousel.Provider value={imageFirstRelease?null:input=>{setCarouselImport(undefined);rememberCarouselTarget();setCarouselImageImport(input);go('carousel-media');}}><OpenVideoDraft.Provider value={imageFirstRelease?null:(sources,brief)=>{rememberCarouselTarget();setVideo(videoDraft(sources,brief));go('video');}}><div className={`studio-shell ${(page==='editor'||page==='studio'&&!simpleStudio)?'editor-route':''}`}>
   <aside className="app-sidebar"><a href="#home" onClick={homeNavigation} className="app-brand" aria-label={text("aiadcast 홈")}><Brand/><small>{language==='ko'?'내 브랜드의 광고 제작 파트너':'YOUR CREATIVE PARTNER'}</small></a><nav aria-label={text("주 메뉴")}>{navigation.filter(([id])=>id!=='plans').map(([id,label,Icon])=><a href={'#'+id} onClick={id==='home'?homeNavigation:undefined} key={id} aria-current={(page===id)?'page':undefined}><Icon size={19}/><span>{text(label)}</span></a>)}</nav><div className="sidebar-bottom"><div className="studio-mark"><ShieldCheck size={20}/><span>{text("당신의 상품.")}<br/><strong>{text("당신의 브랜드.")}</strong></span></div><span>aiadcast Studio<br/>by selluplabs</span></div></aside>

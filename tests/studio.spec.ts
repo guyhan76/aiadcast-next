@@ -12,9 +12,32 @@ test('home, creation, library and guide fit narrow screens with clean channel gu
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));for(const route of ['home','create','projects','guide']){await page.goto('/#'+route);for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}}
  await page.goto('/#home');await expect(page.getByRole('heading',{name:'어떤 광고를 만들까요?'})).toBeVisible();await expect(page.locator('.home-showcase').getByRole('tab')).toHaveCount(10);expect(errors).toEqual([]);
 });
-test('service wizard rejects missing photos, keeps details, and restores a photo-backed manual export',async({page})=>{
- await page.goto('/#create');const wizard=page.locator('.create-page');await selectCreationIndustry(wizard,'education');await wizard.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(wizard.getByRole('alert')).toContainText('이름');
- await wizard.getByLabel('서비스명',{exact:true}).fill('성인 영어 회화');await wizard.getByRole('textbox',{name:'상세설명',exact:true}).fill('주 2회 소규모 수업');await page.goto('/#home');await page.goto('/#create');await expect(wizard.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('주 2회 소규모 수업');await wizard.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(wizard.getByRole('alert')).toContainText('사진');await expect(page).toHaveURL(/#create$/);await wizard.getByLabel('참조사진 추가').setInputFiles({name:'classroom.png',mimeType:'image/png',buffer:pixels});await wizard.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page).toHaveURL(/#studio$/);await page.goto('/#editor');await page.locator('.editor-details>summary').click();await page.getByRole('radio',{name:'사진과 문구로 직접 만들기',exact:true}).check();await page.getByRole('button',{name:'이 기기에 저장',exact:true}).click();
+test('education service reviews the notice, retains details and restores a photo-backed manual export',async({page})=>{
+ const submit=await mockQuotedServiceSubmission(page);
+ await page.goto('/#create');
+ const wizard=page.locator('.create-page');
+ await selectCreationIndustry(wizard,'education');
+ const generate=wizard.getByRole('button',{name:'광고 생성',exact:true});
+ await expect(generate).toBeDisabled();
+ await wizard.getByRole('checkbox',{name:/위 내용을 확인했으며/}).check();
+ await wizard.getByRole('button',{name:'확인하고 진행',exact:true}).click();
+ await generate.click();
+ await expect(wizard.getByRole('alert')).toContainText('이름');
+ await wizard.getByLabel('서비스명',{exact:true}).fill('성인 영어 회화');
+ await wizard.getByRole('textbox',{name:'상세설명',exact:true}).fill('주 2회 소규모 수업');
+ await wizard.getByRole('combobox',{name:'출력 비율',exact:true}).selectOption('9:16');
+ await page.goto('/#home');await page.goto('/#create');
+ await expect(wizard.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('주 2회 소규모 수업');
+ await generate.click();
+ const quote=page.getByRole('dialog',{name:'광고 생성 확인'});
+ await expect(quote.locator('dd')).toHaveText(['100','5','95']);
+ await quote.getByRole('button',{name:'취소',exact:true}).click();
+ await expect(page).toHaveURL(/#create$/);
+ await wizard.getByLabel('참조사진 추가').setInputFiles({name:'classroom.png',mimeType:'image/png',buffer:pixels});
+ await submit();
+ await page.goto('/#editor');await page.locator('.editor-details>summary').click();
+ await page.getByRole('radio',{name:'사진과 문구로 직접 만들기',exact:true}).check();
+ await page.getByRole('button',{name:'이 기기에 저장',exact:true}).click();
  const saved=await backup(page);expect(Buffer.from(saved.product.data.split(',')[1],'base64')).toEqual(pixels);expect(saved.productProfile.specType).toBe('none');expect(saved.productProfile.category).toBe('education');const d=page.waitForEvent('download');await page.getByRole('button',{name:'PNG 내보내기',exact:true}).click();expect((await sharp(await readFile((await(await d).path())!)).metadata()).height).toBe(1920);
  await page.reload();await page.locator('.editor-details>summary').click();await page.getByRole('button',{name:'저장한 작업',exact:true}).click();await page.getByRole('button',{name:/성인 영어 회화 광고/}).click();await expect(page.getByRole('textbox',{name:'상품·서비스명',exact:true})).toHaveValue('성인 영어 회화');
 });

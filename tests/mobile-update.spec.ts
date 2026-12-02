@@ -22,12 +22,13 @@ test('a single multi-file selection keeps every view and exposes dimensions besi
  await wizard.getByLabel('세로 mm',{exact:true}).fill('250');
  await wizard.getByLabel('높이 mm',{exact:true}).fill('210');
 
+ await wizard.getByRole('radio',{name:'사진 치수선 없음',exact:true}).check();
  await reloadDraft(page);await expect(wizard.locator('.reference-photos img')).toHaveCount(3);
  await submit();await page.goto('/#editor');await page.locator('.editor-details>summary').click();await page.getByRole('radio',{name:'사진과 문구로 직접 만들기',exact:true}).check();
  const status=page.getByRole('region',{name:'규격 적용 확인',exact:true});
  await expect(status).toContainText('가로 340 mm × 세로 250 mm × 높이 210 mm');
  await expect(status).toContainText('원본 사진 형상 유지');await expect(status).toContainText('실물 비례: 검증 전');
- await status.getByRole('button',{name:'규격 수정',exact:true}).click();await page.locator('.editor-container').getByLabel('높이 mm',{exact:true}).fill('100');await expect(status).toContainText('높이 100 mm');
+ await status.getByRole('button',{name:'규격 수정',exact:true}).click();await page.getByRole('radio',{name:'요약과 치수선',exact:true}).check();await page.locator('.editor-container').getByLabel('높이 mm',{exact:true}).fill('100');await expect(status).toContainText('높이 100 mm');
  await page.getByRole('button',{name:'원본과 결과 비교',exact:true}).click();
  // CI snapshot rendering can exceed the default 5s. Wait for the rendered
  // snapshot, then check its dimensions; do not mistake a loading dialog for a result.
