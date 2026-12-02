@@ -4,16 +4,23 @@ import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));await protectedScreen(page,mockSession('protected-lookbook-rotation'));});
 
-test('home gallery has its one-page title and sits one rem below the creation choices',async({page})=>{
+test('home gallery title and bounds align with the creation choices at a one rem gap',async({page})=>{
  await page.goto('/');
  const gallery=page.getByRole('region',{name:'원페이지 광고 예시',exact:true});
  await expect(gallery.getByText('원페이지 광고 예시',{exact:true})).toBeVisible();
- const spacing=await gallery.evaluate(section=>{
+ const layout=await gallery.evaluate(section=>{
+  const galleryBounds=section.getBoundingClientRect();
   const choices=document.querySelector('.creation-choices')!;
-  return (section.getBoundingClientRect().top-choices.getBoundingClientRect().bottom)
-    /parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const card=choices.querySelector('a')!.getBoundingClientRect();
+  return {
+   gapRem:(galleryBounds.top-choices.getBoundingClientRect().bottom)/parseFloat(getComputedStyle(document.documentElement).fontSize),
+   leftOffset:galleryBounds.left-card.left,
+   rightOffset:galleryBounds.right-card.right,
+  };
  });
- expect(spacing).toBeCloseTo(1,1);
+ expect(layout.gapRem).toBeCloseTo(1,1);
+ expect(layout.leftOffset).toBeCloseTo(0,1);
+ expect(layout.rightOffset).toBeCloseTo(0,1);
 });
 
 test('lookbook advances in order every five seconds and supports pause, manual selection and resume',async({page})=>{
