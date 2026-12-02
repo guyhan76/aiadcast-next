@@ -139,7 +139,7 @@ test('open a device image and confirm a text-directed edit on mobile and desktop
  await expect(submit).toBeEnabled();
 });
 
-test('reopen a released edit without exposing server instructions and wait for explicit resubmission',async({page})=>{
+test('keep user instructions in the open edit, hide server instructions and require explicit resubmission',async({page})=>{
  await protectedScreen(page,mockSession('precision-recovery'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const png=await sharp({create:{width:64,height:48,channels:4,background:'blue'}}).png().toBuffer();
@@ -170,22 +170,33 @@ test('reopen a released edit without exposing server instructions and wait for e
  const previousReads=reads;
  await page.clock.runFor(10000);
  await expect.poll(()=>reads).toBeGreaterThan(previousReads);expect(ids).toHaveLength(1);
+ // A failure received while the dialog stays open preserves exactly what the user wrote.
+ finished=true;
+ await dialog.getByRole('button',{name:'결과 확인',exact:true}).click();
+ await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
+ const instructions=dialog.getByRole('textbox',{name:'무엇을 바꿀까요?'});
+ await expect(instructions).toHaveValue(prompt);
+ await expect(dialog).not.toContainText('server-expanded dimension instructions');
+ await expect(submit).toBeEnabled();expect(ids).toHaveLength(1);
+ // Retry is always an explicit action. Close this new pending edit before its terminal response.
+ finished=false;
+ page.once('dialog',d=>d.accept());await submit.click();
+ await expect(dialog.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();
+ expect(new Set(ids).size).toBe(2);
  await dialog.getByRole('button',{name:'닫기',exact:true}).click();
  finished=true;
  await upload.setInputFiles(file);
  await expect(dialog.getByText(/수정본을 저장하지 못해 요청이 종료/)).toBeVisible();
- const instructions=dialog.getByRole('textbox',{name:'무엇을 바꿀까요?'});
- await expect(instructions).toHaveValue(prompt);
- await expect(submit).toBeEnabled();
- expect(ids).toHaveLength(1);
- await instructions.fill('');
+ // A newly opened editor starts blank rather than repopulating from the server-expanded instruction.
+ await expect(instructions).toHaveValue('');
  await expect(instructions).toHaveAttribute('placeholder',/예: 가격을/);
  await expect(dialog).not.toContainText('server-expanded dimension instructions');
- await expect(submit).toBeDisabled();expect(ids).toHaveLength(1);
+ await expect(submit).toBeDisabled();expect(ids).toHaveLength(2);
  await instructions.fill(prompt);
- await expect(submit).toBeEnabled();expect(ids).toHaveLength(1);
+ await expect(submit).toBeEnabled();expect(ids).toHaveLength(2);
+ finished=false;
  page.once('dialog',d=>d.accept());await submit.click();
- await expect.poll(()=>new Set(ids).size).toBe(2);
+ await expect.poll(()=>new Set(ids).size).toBe(3);
 });
 
 test('inspect a rejected pose without charging or accepting it, and keep the instructions editable',async({page})=>{
