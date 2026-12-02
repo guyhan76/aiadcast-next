@@ -35,7 +35,7 @@ test('edited posts persist through save/import, stale prices block copying, and 
  await page.locator('.editor-tabs').getByRole('button',{name:/문구·언어/}).click();await page.getByRole('textbox',{name:'광고 설명',exact:true}).fill('7,900원 · 11월 30일까지');
  await expect(panel.getByRole('alert')).toContainText('광고 정보가 바뀌었습니다');await expect(panel.getByRole('button',{name:'게시글 복사',exact:true})).toBeDisabled();
  await panel.getByRole('button',{name:'최신 정보로 다시 구성',exact:true}).click();await expect(panel.getByLabel('게시글 내용')).toContainText('7,900원');await expect(panel.getByLabel('게시글 내용')).not.toContainText('6,900원');await expect(panel.getByRole('button',{name:'게시글 복사',exact:true})).toBeEnabled();
- await page.getByLabel('앱 언어',{exact:true}).selectOption('en');const english=page.getByRole('region',{name:'Ad publishing guide',exact:true});await expect(english.getByLabel('Post body')).toContainText('7,900원');
+ await page.locator('.editor-container').getByLabel('앱 언어',{exact:true}).selectOption('en');const english=page.getByRole('region',{name:'Ad publishing guide',exact:true});await expect(english.getByLabel('Post body')).toContainText('7,900원');
  await page.getByLabel('App language',{exact:true}).selectOption('ko');await page.getByLabel('프로젝트 파일 선택').setInputFiles({name:'restored.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(stored))});await expect(panel.getByLabel('게시글 내용')).toHaveValue('수정한 게시글 6,900원');
 });
 test('clipboard denial offers selectable text, never a false copied message',async({page})=>{

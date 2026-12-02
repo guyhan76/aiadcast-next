@@ -27,7 +27,43 @@ test('all current industries remain available through grouped product and servic
  }
  for(const width of [320,390,768]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}
 });
+async function mockQuotedSubmission(page:Page){
+ const admitted=new Set<string>();
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,batchVersion:1,photoPurposes:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000}}}));
+ await page.route('**/api/generations',r=>{
+  if(r.request().method()!=='POST')return r.fallback();
+  const body=r.request().postDataJSON();
+  expect(body.batch.quote.creditsUsed).toBe(5);
+  expect(body.requestId).toBe(body.batch.id);
+  expect(admitted.has(body.requestId)).toBe(false);
+  expect(body.request.subjectType).toBe('service');
+  admitted.add(body.requestId);
+  return r.fulfill({status:202,json:{id:body.requestId}});
+ });
+ await page.route('**/api/ad-batches/*',r=>{
+  const id=new URL(r.request().url()).pathname.split('/').at(-1)!;
+  expect(admitted.has(id)).toBe(true);
+  return r.fulfill({json:{id,jobs:[]}});
+ });
+ return async function submit(){
+  const before=admitted.size;
+  const acknowledgment=page.getByRole('checkbox',{name:/위 내용을 확인했으며/});
+  if(await acknowledgment.isVisible()){
+   await acknowledgment.check();
+   await page.getByRole('button',{name:'확인하고 진행',exact:true}).click();
+  }
+  await page.locator('.create-page').getByRole('button',{name:'광고 생성',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'광고 생성 확인'});
+  await expect(dialog.locator('dd')).toHaveText(['100','5','95']);
+  expect(admitted.size).toBe(before);
+  await dialog.getByRole('button',{name:'확인',exact:true}).click();
+  await expect.poll(()=>admitted.size).toBe(before+1);
+  await expect(page).toHaveURL(/#studio$/);
+ };
+}
 test('service industries can submit a brief without attaching a photo', async ({page}) => {
+ test.setTimeout(90_000);
+ const submit=await mockQuotedSubmission(page);
  for (const category of ['pilates','lodging','hospital','banking','tarot','astrology','myeongri','sinjeom']) {
   await page.goto('/#create');
   const wizard = page.locator('.create-page');
@@ -36,12 +72,12 @@ test('service industries can submit a brief without attaching a photo', async ({
   await expect(wizard.getByLabel('규격 형식')).toHaveCount(0);
   await wizard.getByLabel('서비스명', {exact:true}).fill(category+' 안내');
   await wizard.getByRole('textbox', {name:'상세설명', exact:true}).fill(category+' 서비스 안내');
-  await wizard.getByRole('button', {name:'광고 생성', exact:true}).click();
-  await expect(page).toHaveURL(/#studio$/);
+  await submit();
  }
 });
 test('optional purpose and requests remain editable and persist through backup',async({page})=>{
- await page.goto('/#create');const wizard=page.locator('.create-page');await selectCreationIndustry(wizard,'pilates');await wizard.getByRole('textbox',{name:'상세설명',exact:true}).fill('조용한 필라테스 수업');await wizard.getByLabel('서비스명',{exact:true}).fill('온 필라테스');await wizard.getByLabel('목적 선택').selectOption('offer');await expect(wizard.locator('.creative-look-card')).toHaveCount(0);await wizard.getByRole('textbox',{name:'추가 요청',exact:true}).fill('조용한 스튜디오');for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}await wizard.getByLabel('참조사진 추가').setInputFiles({name:'studio.png',mimeType:'image/png',buffer:await sharp({create:{width:400,height:300,channels:4,background:'#b87844'}}).png().toBuffer()});await wizard.getByRole('button',{name:'광고 생성',exact:true}).click();await expect(page).toHaveURL(/#studio$/);await page.goto('/#editor');const saved=await backup(page);expect(saved.campaign.creative).toMatchObject({look:'auto',directionId:'offer',note:'조용한 스튜디오'});
+ const submit=await mockQuotedSubmission(page);
+ await page.goto('/#create');const wizard=page.locator('.create-page');await selectCreationIndustry(wizard,'pilates');await wizard.getByRole('textbox',{name:'상세설명',exact:true}).fill('조용한 필라테스 수업');await wizard.getByLabel('서비스명',{exact:true}).fill('온 필라테스');await wizard.getByLabel('목적 선택').selectOption('offer');await expect(wizard.locator('.creative-look-card')).toHaveCount(0);await wizard.getByRole('textbox',{name:'추가 요청',exact:true}).fill('조용한 스튜디오');for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}await wizard.getByLabel('참조사진 추가').setInputFiles({name:'studio.png',mimeType:'image/png',buffer:await sharp({create:{width:400,height:300,channels:4,background:'#b87844'}}).png().toBuffer()});await submit();await page.goto('/#editor');const saved=await backup(page);expect(saved.campaign.creative).toMatchObject({look:'auto',directionId:'offer',note:'조용한 스튜디오'});
 });
 
 test('legacy fortune JSON and device projects keep their source and copy with migrated industries',async({page})=>{

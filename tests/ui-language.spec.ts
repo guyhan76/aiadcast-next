@@ -1,3 +1,4 @@
+import {openWorkspaceMenu} from './helpers/workspace-menu';
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
@@ -11,11 +12,15 @@ test.describe('Independent Korean and English interface',()=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await expect(page.getByRole('heading',{name:/Your products and services/})).toBeVisible();
-  await page.getByRole('combobox',{name:'App language',exact:true}).selectOption('ko');
-  await expect(page.getByRole('heading',{name:/내 상품과 서비스를/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'What would you like to create?',exact:true})).toBeVisible();
+  await openWorkspaceMenu(page);
+  await page.getByRole('dialog',{name:'Menu',exact:true}).getByRole('combobox',{name:'App language',exact:true}).selectOption('ko');
+  await page.getByRole('button',{name:'메뉴 닫기',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'어떤 광고를 만들까요?',exact:true})).toBeVisible();
   await page.reload();await expect(page.locator('html')).toHaveAttribute('lang','ko');
-  await page.getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');
+  await openWorkspaceMenu(page);
+  await page.getByRole('dialog',{name:'메뉴',exact:true}).getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');
+  await page.getByRole('button',{name:'Close menu',exact:true}).click();
   for(const route of ['home','create','projects','guide']){
    await page.goto('/#'+route);
    for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth),`${route} at ${width}`).toBeLessThanOrEqual(width);}
@@ -57,7 +62,8 @@ test.describe('Independent Korean and English interface',()=>{
  test('Android back saves changed edits before leaving the editor and allows exit at home',async({page})=>{
   await page.goto('/');
   expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(true);
-  await page.goto('/#studio');await page.locator('.editor-details > summary').click();
+  await page.locator('.mobile-app-nav a[href="#projects"]').click();await expect(page).toHaveURL(/#projects$/);
+  await page.evaluate(()=>{location.hash='editor';});await page.locator('.editor-details > summary').click();
   await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Back navigation draft');
   expect(await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-native-back',{cancelable:true})))).toBe(false);
   await expect(page).toHaveURL(/#projects$/);

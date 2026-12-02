@@ -487,12 +487,13 @@ for(const native of [false,true])test('instruction editing, credit consent and i
  page.once('dialog',d=>{expect(d.message()).toContain('5 크레딧');return d.dismiss();});await submit.click();expect(edits).toBe(0);
  page.once('dialog',d=>d.accept());await submit.click();await expect.poll(()=>edits).toBe(1);
  const retry=edit.getByRole('button',{name:'결과 확인',exact:true});
- await expect(edit.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();await expect(retry).toHaveCount(0);
- await page.clock.fastForward(3100);await expect.poll(()=>polls).toBe(1);await expect(retry).toHaveCount(0);
+ await expect(edit.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();await expect(retry).toBeVisible();
+ await page.clock.fastForward(3100);await expect.poll(()=>polls).toBe(1);await expect(retry).toBeDisabled();
+ expect(edits).toBe(1);
  const firstPoll=page.waitForResponse(r=>r.url().endsWith('/api/generations/instruction-job'));releaseLookup();await firstPoll;
  await page.clock.fastForward(121000);
  await expect(retry).toBeVisible();await expect(retry).toBeEnabled();
- // The timeout stops background checks. A manual check only reads the same job.
+ // A manual status check must only read the same job and never resubmit the edit.
  manualReady=true;await retry.click();
  await expect(edit.getByRole('img',{name:'수정 결과'})).toBeVisible();await expect(edit.getByRole('button',{name:'수정본 저장'})).toBeEnabled();
  expect(edits).toBe(1);await expect(edit.getByText('슬라이드를 움직여 보세요')).toBeVisible();
