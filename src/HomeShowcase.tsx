@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import lookbook from './assets/lookbook-campaigns.json';
+import homeGallery from './assets/home-ad-gallery.json';
 import provenance from './assets/showcase-provenance.json';
 import {ChevronLeft,ChevronRight,Maximize2,Pause,Play} from 'lucide-react';
 import {imageFormats} from './formats';
@@ -11,15 +12,19 @@ export function useShowcaseCampaigns(){
  const {t}=useUiLanguage();
  return lookbook.map(item=>({...item,image:files[`./assets/showcase-${item.key}.webp`],dimensions:provenance.files.find(file=>file.path===`showcase-${item.key}.webp`)!,label:t(item.label[0],item.label[1]),title:t(item.title[0].join('\n'),item.title[1].join('\n')).split('\n'),detail:t(item.detail[0],item.detail[1]),alt:t(item.alt[0],item.alt[1])}));
 }
-export function CampaignArtwork({campaign,priority=false,overlayCopy=true}:{campaign:ReturnType<typeof useShowcaseCampaigns>[number];priority?:boolean;overlayCopy?:boolean}){
+type Artwork={key:string;image:string;dimensions:{width:number;height:number};label:string;title?:string[];detail?:string;alt:string};
+const galleryFiles=import.meta.glob('./assets/home-advert-*.webp',{eager:true,query:'?url',import:'default'}) as Record<string,string>;
+export function CampaignArtwork({campaign,priority=false,overlayCopy=true}:{campaign:Artwork;priority?:boolean;overlayCopy?:boolean}){
  return <figure className={`generated-home-ad editorial-cover campaign-${campaign.key}`} data-campaign={campaign.key}>
   <img src={campaign.image} width={campaign.dimensions.width} height={campaign.dimensions.height} fetchPriority={priority?'high':'auto'} alt={campaign.alt}/>
-  {overlayCopy&&<figcaption><div className="cover-headline"><span className="cover-category">{campaign.label}</span><h2>{campaign.title.map((line,i)=><span key={i}>{line}</span>)}</h2><p className="cover-detail">{campaign.detail}</p></div></figcaption>}
+  {overlayCopy&&campaign.title&&<figcaption><div className="cover-headline"><span className="cover-category">{campaign.label}</span><h2>{campaign.title.map((line,i)=><span key={i}>{line}</span>)}</h2><p className="cover-detail">{campaign.detail}</p></div></figcaption>}
  </figure>;
 }
-// Photos are generated with imagegen; exact bilingual typography is editable DOM.
+// Home uses supplied finished ads. Portfolio concepts retain their editable copy.
 export function HomeShowcase({enabled=true}:{enabled?:boolean}){
- const {t}=useUiLanguage(),campaigns=useShowcaseCampaigns().slice(0,10);
+ const {t}=useUiLanguage();
+ const campaigns=homeGallery.map(item=>({...item,label:t(item.label[0],item.label[1]),alt:t(item.alt[0],item.alt[1]),image:galleryFiles[`./assets/home-advert-${item.key}.webp`],dimensions:{width:item.width,height:item.height}}));
+ const kinds=['product','service'].filter(kind=>campaigns.some(item=>item.kind===kind));
  const [active,setActive]=useState(0),[enlarged,setEnlarged]=useState(false),id=useId(),touch=useRef<{x:number;y:number}|null>(null);
  const root=useRef<HTMLElement>(null);
  const [playing,setPlaying]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -32,12 +37,11 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
  const campaign=campaigns[active],nextImage=campaigns[(active+1)%campaigns.length].image;
  useEffect(()=>{const image=new Image();image.src=nextImage;},[nextImage]);
  function select(index:number,focus=false){const next=(index+campaigns.length)%campaigns.length;setPlaying(false);setActive(next);if(focus)document.getElementById(`${id}-tab-${next}`)?.focus();}
- const artwork=()=> <CampaignArtwork campaign={campaign} priority={active===0}/>;
- return <section ref={root} className="home-showcase" onPointerEnter={e=>{if(e.pointerType==='mouse')setHovered(true);}} onPointerLeave={()=>setHovered(false)} onFocusCapture={e=>{if(!(e.target as HTMLElement).closest('.campaign-rotation'))setPlaying(false);}} aria-label={t('AI 콘셉트 광고 예시','AI concept ad examples')}>
-  <div className="showcase-heading"><strong>{t('프리미엄 광고 예시','Premium ad examples')}</strong><span>{t('콘셉트 예시','Concept examples')}</span></div>
-  <p className="showcase-provenance">{t('현재 이미지는 별도 제작한 콘셉트 예시입니다. 실제 앱 생성 사례는 준비 중입니다.','These are separately produced concepts. Verified app-generated examples are being prepared.')}</p>
+ const artwork=()=> <CampaignArtwork campaign={campaign} priority={active===0} overlayCopy={false}/>;
+ return <section ref={root} className="home-showcase" onPointerEnter={e=>{if(e.pointerType==='mouse')setHovered(true);}} onPointerLeave={()=>setHovered(false)} onFocusCapture={e=>{if(!(e.target as HTMLElement).closest('.campaign-rotation'))setPlaying(false);}} aria-label={t('프리미엄 광고 예시','Premium ad examples')}>
+  <div className="showcase-heading"><strong>{t('프리미엄 광고 예시','Premium ad examples')}</strong></div>
   <div className="campaign-tabs" role="tablist" aria-label={t('광고 예시 분야','Ad example category')}>
-   {(['product','service'] as const).map(kind=><div className="campaign-category-group" key={kind}><span className="campaign-group-label" aria-hidden="true">{kind==='product'?t('상품','Products'):t('서비스','Services')}</span><div>{campaigns.map((item,index)=>item.kind===kind&&<button type="button" key={item.key} id={`${id}-tab-${index}`} role="tab" aria-selected={active===index} aria-controls={`${id}-panel`} tabIndex={active===index?0:-1} onClick={()=>select(index)} onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(active+(e.key==='ArrowRight'?1:-1),true);}else if(e.key==='Home'||e.key==='End'){e.preventDefault();select(e.key==='Home'?0:campaigns.length-1,true);}}}>{item.label}</button>)}</div></div>)}
+   {kinds.map(kind=><div className="campaign-category-group" key={kind}><span className="campaign-group-label" aria-hidden="true">{kind==='product'?t('상품','Products'):t('서비스','Services')}</span><div>{campaigns.map((item,index)=>item.kind===kind&&<button type="button" key={item.key} id={`${id}-tab-${index}`} role="tab" aria-selected={active===index} aria-controls={`${id}-panel`} tabIndex={active===index?0:-1} onClick={()=>select(index)} onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(active+(e.key==='ArrowRight'?1:-1),true);}else if(e.key==='Home'||e.key==='End'){e.preventDefault();select(e.key==='Home'?0:campaigns.length-1,true);}}}>{item.label}</button>)}</div></div>)}
   </div>
   <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`} tabIndex={0} onTouchStart={e=>{setTouching(true);if(e.touches.length===1)touch.current={x:e.touches[0].clientX,y:e.touches[0].clientY};else touch.current=null;}} onTouchCancel={()=>{setTouching(false);touch.current=null;}} onTouchEnd={e=>{setTouching(false);const start=touch.current;touch.current=null;const end=e.changedTouches[0];if(!start||!end)return;const dx=end.clientX-start.x,dy=end.clientY;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy-start.y)*1.5)select(active+(dx<0?1:-1));}}>
    <div className="campaign-preview">{artwork()}<button className="campaign-enlarge" type="button" aria-label={t(`${campaign.label} 광고 확대 보기`,`Enlarge ${campaign.label} advertisement`)} onClick={()=>{setPlaying(false);setEnlarged(true);}}><span className="campaign-expand-icon"><Maximize2 size={18}/></span></button></div>
