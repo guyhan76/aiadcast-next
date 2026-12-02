@@ -166,12 +166,7 @@ test('switching projects leaves the earlier request intact and displays only the
 function batchStatus(available=30){
  return {generation:{enabled:true,batchVersion:1,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{available:0,reserved:0,credits:{available,reserved:0}},budget:{limitMicros:5000000}};
 }
-test('one explicit confirmation submits a fresh batch once and restores the same result',async({page})=>{
- const s=await setup(page);
- s.state.historyJobs=[];
- await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
- await page.route('**/api/status',r=>r.fulfill({json:batchStatus()}));
+async function observeConfirmedBatch(page:Page,s:Awaited<ReturnType<typeof setup>>){
  let batchId='',posts=0;
  let ready=s.state.job;
  await page.route('**/api/generations',r=>{
@@ -189,15 +184,24 @@ test('one explicit confirmation submits a fresh batch once and restores the same
   return r.fulfill({json:{id:batchId,jobs:[{...ready,artifact:null}]}});
  });
  await page.route('**/api/generations/existing-job',r=>r.fulfill({json:{job:ready}}));
+ return {postCount:()=>posts,requestId:()=>batchId};
+}
+test('one explicit confirmation submits a fresh batch once and restores the same result',async({page})=>{
+ const s=await setup(page);
+ s.state.historyJobs=[];
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio');
+ await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ await page.route('**/api/status',r=>r.fulfill({json:batchStatus()}));
+ const batch=await observeConfirmedBatch(page,s);
  await page.locator('.consumer-create').getByRole('button',{name:'광고 생성',exact:true}).click();
  const consent=page.getByRole('dialog',{name:'광고 생성 확인'});
  await expect(consent.locator('dd')).toHaveText(['30','5','25']);
- expect(posts).toBe(0);
+ expect(batch.postCount()).toBe(0);
  await consent.getByRole('button',{name:'확인',exact:true}).evaluate((button:HTMLButtonElement)=>{button.click();button.click();});
  await expect(page.locator('.batch-grid img')).toBeVisible();
  await page.reload();
  await expect(page.locator('.batch-grid img')).toBeVisible();
- expect(posts).toBe(1);
+ expect(batch.postCount()).toBe(1);
 });
 test('leaving while explicit form intent waits for lookup cancels it across back navigation',async({page})=>{
  const s=await setup(page);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);await expect.poll(()=>s.state.lookupReads).toBe(1);
@@ -205,27 +209,107 @@ test('leaving while explicit form intent waits for lookup cancels it across back
  await page.getByRole('link',{name:'aiadcast 홈',exact:true}).click();await expect(page).toHaveURL(/#home$/);s.state.hold=false;await page.goBack();await expect(page).toHaveURL(/#studio$/);await expect.poll(()=>s.state.lookupReads).toBeGreaterThanOrEqual(2);await expect(page.locator('.generate-button')).toBeEnabled();expect(s.state.posted).toHaveLength(0);
 });
 
-for(const language of ['ko','en'] as const)for(const [elapsed,delayedRecovery] of [[16000,false],[16000,true],[30000,false],[45000,false]] as const)test(`readiness timeout automatically continues original click (${language}, ${elapsed}, ${delayedRecovery})`,async({page})=>{
- const s=await setup(page,language);s.state.historyJobs=[];await restoreOwnedWorkspace(page,s.p,s.owner,'studio');await expect.poll(()=>s.state.historyReads).toBeGreaterThan(0);
+async function holdFirstReadiness(page:Page){
+ let reads=0, release!:()=>void;
+ const waiting=new Promise<void>(resolve=>{release=resolve;});
+ await page.route('**/api/status',async route=>{
+  reads++;
+  if(reads===1)await waiting;
+  await route.fulfill({json:batchStatus()});
+ });
+ return {reads:()=>reads,release};
+}
+for(const language of ['ko','en'] as const)for(const [elapsed,previousRequest] of [[16000,false],[16000,true],[30000,false],[45000,false]] as const)test(`readiness uses the 30s deadline and never submits without consent (${language}, ${elapsed}, previous request ${previousRequest})`,async({page})=>{
+ const s=await setup(page,language);
+ s.state.historyJobs=[];
+ s.state.lookup='not-recorded';
+ const {jobId,...pending}=s.pending;
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio',previousRequest?pending:undefined);
+ if(previousRequest)await expect.poll(()=>s.state.lookupReads).toBe(1);
  await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
- await page.clock.install();s.state.holdStatus=true;s.state.hold=delayedRecovery;const before=s.state.statusReads;
- await page.locator('.consumer-create').getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).click();await expect.poll(()=>s.state.statusReads).toBeGreaterThan(before);await page.clock.fastForward(elapsed);
- await expect(page.locator('.generation-progress')).toHaveText(language==='ko'?'생성 준비 상태를 확인하고 있어요':'Checking readiness for your ad');
- expect(s.state.posted).toHaveLength(0);s.state.hold=false;s.state.holdStatus=false;
- await page.clock.fastForward(1001);
- await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);
- await page.reload();await expect.poll(()=>s.state.reads).toBeGreaterThan(0);expect(s.state.posted).toHaveLength(1);
+ const form=page.locator('.consumer-create form');
+ const submit=form.getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true});
+ const batch=await observeConfirmedBatch(page,s);
+ const status=await holdFirstReadiness(page);
+ await page.clock.install({time:new Date('2026-10-26T00:00:00Z')});
+ await page.clock.pauseAt(new Date('2026-10-26T00:01:00Z'));
+ // Chromium's native AbortSignal.timeout uses a clock Playwright cannot advance.
+ // Keep the application's own timeout value and send a real abort to fetch.
+ await page.evaluate(()=>{
+  Object.defineProperty(AbortSignal,'timeout',{configurable:true,value:(duration:number)=>{
+   const controller=new AbortController();
+   window.setTimeout(()=>controller.abort(new DOMException('Timed out','TimeoutError')),duration);
+   return controller.signal;
+  }});
+ });
+ try{
+  await submit.click();
+  await expect.poll(status.reads).toBe(1);
+  await page.clock.fastForward(elapsed);
+  expect(batch.postCount()).toBe(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  if(elapsed<30000){
+   await expect(form).toHaveAttribute('aria-busy','true');
+  }else{
+   await expect(form.getByRole('alert')).toHaveText(language==='ko'?'접수 상태를 확인하지 못했습니다. 같은 입력으로 다시 확인해주세요.':'Could not confirm submission. Retry with the same details.');
+   await expect(submit).toBeEnabled();
+  }
+ }finally{status.release();}
+ if(elapsed>=30000){
+  // A late success or a restored network must not auto-display a charge confirmation.
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(form.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(batch.postCount()).toBe(0);
+  await submit.click();
+  await expect.poll(status.reads).toBe(2);
+ }
+ const consent=page.getByRole('dialog',{name:language==='ko'?'광고 생성 확인':'Confirm generation'});
+ await expect(consent.locator('dd')).toHaveText(['30','5','25']);
+ expect(batch.postCount()).toBe(0);
+ await consent.getByRole('button',{name:language==='ko'?'확인':'Confirm',exact:true}).click();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ await page.reload();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ expect(batch.postCount()).toBe(1);
+ if(previousRequest)expect(batch.requestId()).not.toBe(pending.requestId);
+ expect(s.state.posted).toHaveLength(0);
 });
 
-for(const language of ['ko','en'] as const)for(const delay of [13600,14900])for(const unregistered of [false,true])test(`valid slow readiness continues first form click once (${language}, ${delay}, ${unregistered})`,async({page},info)=>{
- const s=await setup(page,language);s.state.historyJobs=[];s.state.lookup='not-recorded';const {jobId,...pending}=s.pending;await restoreOwnedWorkspace(page,s.p,s.owner,'studio',unregistered?pending:undefined);await expect.poll(()=>s.state.historyReads).toBe(1);if(unregistered)await expect.poll(()=>s.state.lookupReads).toBe(1);
+for(const language of ['ko','en'] as const)for(const delay of [13600,14900])for(const unregistered of [false,true])test(`slow readiness quotes once and requires confirmation (${language}, ${delay}, previous request ${unregistered})`,async({page},info)=>{
+ const s=await setup(page,language);
+ s.state.historyJobs=[];
+ s.state.lookup='not-recorded';
+ const {jobId,...previous}=s.pending;
+ await restoreOwnedWorkspace(page,s.p,s.owner,'studio',unregistered?previous:undefined);
+ if(unregistered)await expect.poll(()=>s.state.lookupReads).toBe(1);
  await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
- await page.clock.install({time:new Date('2026-10-26T00:00:00Z')});await page.clock.pauseAt(new Date('2026-10-26T00:01:00Z'));s.state.holdStatus=true;const before=s.state.statusReads;
- await page.locator('.consumer-create').getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true}).evaluate((b:HTMLButtonElement)=>{b.click();b.click();});
- await expect.poll(()=>s.state.statusReads).toBeGreaterThan(before);await page.clock.fastForward(delay);
- await expect(page.locator('.generation-progress')).toBeVisible();await expect(page.locator('.generate-button')).toHaveCount(0);await expect(page.locator('.generation-notice')).toHaveCount(0);expect(s.state.posted).toHaveLength(0);if(delay===13600&&unregistered)await page.screenshot({path:info.outputPath('pending-single-click.png'),fullPage:true});
- s.state.holdStatus=false;await expect(page.locator('.generation-ad-preview')).toBeVisible();expect(s.state.posted).toHaveLength(1);if(unregistered)expect(s.state.posted[0].requestId).toBe(pending.requestId);
- await page.reload();await expect.poll(()=>s.state.reads).toBeGreaterThan(0);expect(s.state.posted).toHaveLength(1);
+ const form=page.locator('.consumer-create form');
+ const batch=await observeConfirmedBatch(page,s);
+ const status=await holdFirstReadiness(page);
+ await page.clock.install({time:new Date('2026-10-26T00:00:00Z')});
+ await page.clock.pauseAt(new Date('2026-10-26T00:01:00Z'));
+ const submit=form.getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true});
+ try{
+  await submit.evaluate((button:HTMLButtonElement)=>{button.click();button.click();});
+  await expect.poll(status.reads).toBe(1);
+  await page.clock.fastForward(delay);
+  await expect(form).toHaveAttribute('aria-busy','true');
+  await expect(form.getByRole('button',{name:language==='ko'?'준비 중…':'Preparing…',exact:true})).toBeDisabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(batch.postCount()).toBe(0);
+  if(delay===13600&&unregistered)await page.screenshot({path:info.outputPath('pending-single-click.png')});
+ }finally{status.release();}
+ const consent=page.getByRole('dialog',{name:language==='ko'?'광고 생성 확인':'Confirm generation'});
+ await expect(consent.locator('dd')).toHaveText(['30','5','25']);
+ expect(batch.postCount()).toBe(0);
+ await consent.getByRole('button',{name:language==='ko'?'확인':'Confirm',exact:true}).click();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ await page.reload();
+ await expect(page.locator('.batch-grid img')).toBeVisible();
+ expect(batch.postCount()).toBe(1);
+ if(unregistered)expect(batch.requestId()).not.toBe(previous.requestId);
+ expect(s.state.posted).toHaveLength(0);
 });
 
 for(const language of ['ko','en'] as const)for(const failure of ['network','http'] as const)test(`real form dispatch failure is not presented as a missing first click (${language}, ${failure})`,async({page})=>{
