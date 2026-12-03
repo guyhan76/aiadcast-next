@@ -1,11 +1,12 @@
 import type {FooterField,Project} from './model.ts';
-import {creativeSettings} from './creative.ts';
+import {creativeSettings,carouselText} from './creative.ts';
 import {findAdField} from './ad-fields.ts';
 import {industryGroupFor,industryKindFor,industryLabel} from './industry.ts';
 
 // New planning only. Historical generation requests and their fingerprints stay
 // unchanged; new explicit actions also bind the final rendering contract.
-export const carouselBriefLimit = 12000;
+// Includes JSON escaping (up to six characters per input unit) and business fields.
+export const carouselBriefLimit = 48000;
 export const carouselActionLimit = 400;
 
 export function carouselPlanningBrief(project:Project){
@@ -26,7 +27,7 @@ export function carouselPlanningBrief(project:Project){
       industry:{category:profile.category,label:selected?.item[project.locale]??industryLabel(profile.category),detail:profile.industryDetail??''}
     },
     business:{company:businessField('company'),contact:businessField('contact'),email:businessField('email'),website:businessField('website')},
-    questions:{introduction:profile.material,emphasis:settings.note,action:project.carouselAction??''},
+    questions:{introduction:carouselText(project,'description'),emphasis:carouselText(project,'request'),action:project.carouselAction??''},
     ...(settings.copyMode==='manual'&&(copy.title.trim()||copy.description.trim())?{approvedCopy:{title:copy.title,description:copy.description}}:{})
   };
 }
