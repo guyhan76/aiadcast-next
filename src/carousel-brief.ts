@@ -21,6 +21,7 @@ export function carouselPlanningBrief(project:Project){
   return {
     version:1,
     product:project.productName,
+    objective:settings.directionId==='brand'?'auto':settings.directionId,
     advertiser:{
       kind:industryKindFor(profile.category),
       field:{id:selected?.field.id??group.id,label:selected?.field[project.locale]??group.label},

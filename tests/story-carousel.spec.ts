@@ -53,6 +53,26 @@ async function carouselFixture(page:Page,credits=100,language:'ko'|'en'='ko'){
   return {submissions,plans};
 }
 
+test('chosen trust objective and square placement reach the image carousel planner',async({page})=>{
+  const {plans,submissions}=await carouselFixture(page);
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create:visible');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  await form.getByLabel('상세설명',{exact:true}).fill('주방에서 직접 준비하는 점심 메뉴를 소개해 주세요.');
+  await form.getByLabel('목적 선택').selectOption('trust');
+  const ratio=form.getByLabel('출력 비율',{exact:true});
+  await expect(ratio.locator('option:checked')).toHaveText('4:5 · 인스타그램 이미지 피드');
+  await ratio.selectOption({label:'1:1 · 링크드인 · 페이스북 피드'});
+  await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+  await expect.poll(()=>plans.length).toBe(1);
+  expect(plans[0]).toMatchObject({count:'auto',format:'1:1',planVersion:3});
+  expect(JSON.parse(plans[0].brief).objective).toBe('trust');
+  expect(submissions).toHaveLength(0);
+});
+
 async function openCarousel(page:Page){
   await page.goto('/#carousel');
   const form=page.locator('.consumer-create');
