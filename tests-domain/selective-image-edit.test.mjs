@@ -417,6 +417,59 @@ test('the accepted project path sends the complete ad with text alone and keeps 
  assert.deepEqual(s.job(parent.id).artifact,parent.artifact);
 });
 
+const removeCoatPhotos='중앙에 위치한 롱 다운 코트 전면이미지, 후면이미지는 삭제 해주세요.';
+const insetReport={
+ requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,
+ camera:{requested:'keep',observed:'other',matches:true},
+ copy:[{source:'285,000원',replacement:null,observed:'285,000원'}],
+ protectedObjects:[{subject:'main coat',originalCount:1,editedCount:1}],
+ removedInsets:['front inset','back inset'].map(subject=>({subject,originalCount:1,editedCount:0}))
+};
+function reviewResponse(payload,report,expectsInsets){
+ assert.equal(payload.response_format.json_schema.schema.required.includes('removedInsets'),expectsInsets);
+ return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(report)}}],
+  usage:{prompt_tokens:100,completion_tokens:60}});
+}
+
+test('removing front and back coat insets produces a separate acceptable project image',async t=>{
+ const {s,body}=await fixture(t);
+ const parent=s.job(body.sourceJobId);
+ const output=await sharp({create:{width:1024,height:1024,channels:4,background:'#476485'}}).png().toBuffer();
+ s.adapter=new OpenAIImageAdapter({apiKey:'fixture',enableEdits:true,fetchImpl:async(url,options)=>{
+  if(url.endsWith('/images/edits'))return Response.json({data:[{b64_json:output.toString('base64')}],
+   usage:{input_tokens:2,input_tokens_details:{text_tokens:1,image_tokens:1},output_tokens:1}});
+  return reviewResponse(JSON.parse(options.body),insetReport,true);
+ }});
+ const edit=await s.createSelectiveEdit({...body,mask:{mode:'instruction'},prompt:removeCoatPhotos,creditQuote:s.creditQuote()},true);
+ await s.waitForIdle();
+ const child=s.job(edit.job.id);
+ assert.equal(child.state,'ready');
+ assert.notEqual(child.artifactId,parent.artifactId);
+ s.accept(child.id,child.artifactId);
+ assert.equal(s.job(child.id).state,'accepted');
+ assert.deepEqual(s.job(parent.id).artifact,parent.artifact);
+});
+
+for(const [name,prompt,changes,expectsInsets,failed] of [
+ ['inset remains',removeCoatPhotos,{removedInsets:[{subject:'front inset',originalCount:2,editedCount:1}]},true,'requestedChangesApplied'],
+ ['no source target',removeCoatPhotos,{removedInsets:[]},true,'requestedChangesApplied'],
+ ['main coat missing',removeCoatPhotos,{protectedObjects:[{subject:'main coat',originalCount:1,editedCount:0}]},true,'unrelatedContentPreserved'],
+ ['price changed',removeCoatPhotos,{copy:[{source:'285,000원',replacement:null,observed:'258,000원'}]},true,'unrelatedContentPreserved'],
+ ['background damaged',removeCoatPhotos,{sceneContinuous:false},true,'sceneContinuous'],
+ ['English request','Remove both thumbnails.',{},true,null],
+ ['keep photos','중앙 사진은 삭제하지 말고 배경만 바꿔 주세요.',{protectedObjects:[{subject:'coats',originalCount:3,editedCount:1}]},false,'unrelatedContentPreserved'],
+ ['delete price only','작은 사진의 가격만 삭제해주세요.',{protectedObjects:[{subject:'coats',originalCount:3,editedCount:1}]},false,'unrelatedContentPreserved']
+])test('photo removal review: '+name,async()=>{
+ const report={...insetReport,...changes};
+ if(!expectsInsets)delete report.removedInsets;
+ const options={scene:true,prompt,apiKey:'fixture',attemptId:randomUUID(),timeoutMs:10000,readResponse:r=>r.json(),
+  fetchImpl:async(_url,request)=>reviewResponse(JSON.parse(request.body),report,expectsInsets)};
+ const final={...result,bytes:editBytes,sha256:hashBytes(editBytes),preservation:{sourceHash:sha}};
+ const review=reviewPoseResult(options,{bytes},final);
+ if(failed)await assert.rejects(review,error=>error.editReview?.failedChecks.includes(failed));
+ else assert.equal((await review).poseReview.resultHash,final.sha256);
+});
+
 test('all camera presets round-trip across languages and preserve free-form instructions',()=>{
  const notes='같은 인물의 표정만 바꿔주세요.\n꽃바구니는 그대로.';
  assert.equal(selectedCameraView(notes),undefined);
