@@ -25,6 +25,35 @@ const generation={mode:'creative',subjectType:'service',source:{sha256:a,purpose
   output:{format:'4:5'},copy:{title:'Original copy',description:'Original description'},creativeDirection:{copyMode:'ai',direction:{id:'brand'},ctaPolicy:'omit'}};
 const response=proposal=>Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:120,completion_tokens:100}});
 
+test('carousel planning recovers once from an explicit temporary refusal with the same full plan and deadline',async()=>{
+  const calls=[];
+  const result=await assistCopy({request:raw,apiKey:'test',fetchImpl:async(url,options)=>{
+    calls.push(options);
+    return calls.length===1?Response.json({error:{code:'rate_limit_exceeded'}},{status:429,headers:{'Retry-After':'0'}}):response(plan());
+  }});
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].body,calls[1].body);
+  assert.equal(calls[0].signal,calls[1].signal);
+  assert.deepEqual(result.plan,plan());
+});
+
+test('carousel planning distinguishes quota and unknown refusals and caps temporary retries',async()=>{
+  for(const [code,seconds,expected,maxCalls] of [
+    ['api_key_spend_limit_exceeded','0','PROVIDER_QUOTA_EXHAUSTED',1],
+    ['insufficient_quota','0','PROVIDER_QUOTA_EXHAUSTED',1],
+    ['unknown','0','PROVIDER_429_UNCLASSIFIED',1],
+    ['rate_limit_exceeded','60','PROVIDER_TEMPORARY_RATE_LIMIT',1],
+    ['rate_limit_exceeded','0','PROVIDER_TEMPORARY_RATE_LIMIT',2],
+  ]){
+    let calls=0;
+    await assert.rejects(assistCopy({request:raw,apiKey:'test',fetchImpl:async()=>{
+      calls++;
+      return Response.json({error:{code}},{status:429,headers:{'Retry-After':seconds}});
+    }}),error=>error.code===expected && error.uncertain===false);
+    assert.equal(calls,maxCalls);
+  }
+});
+
 test('v3 accepts every supported card count and binds all input references before generation',()=>{
   assert.equal(carouselRecipeIds.length,180);assert.equal(new Set(carouselRecipeIds).size,180);
   for(let count=2;count<=10;count++){
