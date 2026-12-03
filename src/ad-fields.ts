@@ -131,6 +131,12 @@ export const adFields: AdField[] = [
   {id:'other-product', kind:'product', ko:'기타 상품', en:'Other products', items:[
     {id:'other', category:'other', ko:'기타 실물 상품', en:'Other physical products', other:true},
   ]},
+  {id:'recruitment', kind:'service', ko:'채용·인력', en:'Recruitment & staffing', items:[
+    {id:'employee-hiring', category:'corporate', ko:'직원 채용', en:'Employee recruitment'},
+    {id:'part-time-hiring', category:'corporate', ko:'아르바이트 모집', en:'Part-time hiring'},
+    {id:'staffing', category:'services', ko:'인력 소개·파견', en:'Staffing & placement'},
+    {id:'recruitment-other', category:'services', ko:'기타 채용·인력', en:'Other recruitment & staffing', other:true},
+  ]},
   {id:'home-services', kind:'service', ko:'생활·시공 서비스', en:'Home & personal services', items:[
     {id:'cleaning', category:'services', ko:'청소', en:'Cleaning'},
     {id:'moving', category:'services', ko:'이사', en:'Moving'},
