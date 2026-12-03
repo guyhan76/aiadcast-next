@@ -11,6 +11,37 @@ import {normalizeCarouselPlanning,carouselPlanningPayload,carouselRequests,withC
 import {assistCopy} from '../server/text-assistant.mjs';
 import {promptFor} from '../server/openai-image-adapter.mjs';
 import {carouselSkillSelection} from '../server/automatic-image-skills.mjs';
+import {imageRecipes,imageSkills} from '../src/image-skills.ts';
+
+test('winter coat campaign carries its hook, changing locations and selected treatments into separate card prompts',()=>{
+  const p=withCreative({...starterProject('other'),productName:'노스페이스 남성 하이브리드 롱 다운 코트',storyCarousel:true,format:'4:5'},{
+    note:'눈 내리는 도심, 맑은 강변 공원, 눈 쌓인 산길. 코트에 달린 후드를 착용. 마지막에 구매하기 버튼.'
+  });
+  p.productProfile.material='블랙 롱 다운 코트, 가벼운 착용감, 생활방수. 285,000원 · 당일로켓배송';
+  const id='a'.repeat(64);
+  p.product={name:'coat.png',data:'data:image/png;base64,example',width:1080,height:1350,sha256:id};
+  const board=planned(4),brief=carouselPlanningBrief(p);
+  const planner=carouselPlanningPayload({targetLocale:'ko',count:'auto',format:p.format,style:'auto',planVersion:3,brief:JSON.stringify(brief),references:[{id,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]});
+  board.referenceRoles=[{referenceId:id,role:'subject',summary:'검정 코트 전면과 후드.'}];
+  for(const skill of imageSkills.filter(skill=>imageRecipes.some(recipe=>recipe.id===skill.id))){
+    assert.ok(planner.messages[0].content.includes(skill.description),skill.id);
+  }
+  const shared='차가운 청회색, 흰 제목, 같은 검정 코트.';
+  board.continuity=shared;
+  const scenes=['눈 내리는 도심에서 코트 밑단까지 보이는 전신.','맑은 강변 공원에서 갈대가 바람에 기우는 순간.','산길에서 코트에 달린 후드를 올리는 옆모습.','겨울빛 아래 검정 코트 정면.'];
+  const titles=['허벅지까지 따뜻하게, 걸음은 가볍게','칼바람은 허리 아래까지 분다','후드를 올리고 허벅지까지 감싸세요','구매하기'];
+  const primary=['adcreative','editorial-spread','macro','minimal-poster'];
+  board.cards.forEach((card,i)=>Object.assign(card,{scene:scenes[i],caption:titles[i],body:i===3?'겨울 외출을 위한 한 벌\n285,000원 · 당일로켓배송':'',primarySkill:primary[i],referenceIds:[id]}));
+  const slots=carouselRequests(normalizeGenerationRequest(buildGenerationRequest(prepareCampaign(p))),board);
+  for(const [i,slot] of slots.entries()){
+    const rendered=withCarouselCopy(slot),prompt=promptFor(slot);
+    assert.equal(rendered.batchDirection.primary,primary[i]);
+    assert.ok(prompt.includes(shared)&&prompt.includes(scenes[i])&&prompt.includes(titles[i]));
+    assert.equal(rendered.creativeDirection.visual.composition.includes('first read at phone size'),i===0);
+    for(const other of scenes.filter((_,index)=>index!==i))assert.ok(!prompt.includes(other));
+    for(const fact of ['285,000원','당일로켓배송'])assert.equal(prompt.includes(fact),i===3);
+  }
+});
 
 const makeProject=()=>{
   let p=starterProject('hospital');
