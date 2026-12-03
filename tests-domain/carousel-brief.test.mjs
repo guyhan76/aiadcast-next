@@ -214,7 +214,7 @@ test('auto-count running shoe campaign allocates offer, benefits and contacts on
   Object.assign(p.copy.ko,{company:'셀업랩스',contact:'02-1234-5678',email:'info@example.test',website:'https://running.example.test'});
   const input=normalizeCarouselPlanning({requestId:'running-shoe-auto-123',targetLocale:'ko',brief:JSON.stringify(carouselPlanningBrief(p)),format:'4:5',count:'auto',planVersion:3,style:'auto',references:[{id,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]});
   const planner=carouselPlanningPayload(input);
-  assert.match(planner.messages[0].content,/FOUR-card single-product sale.*one concrete customer problem.*solves that same problem/);
+  assert.match(planner.messages[0].content,/Problem and solution:.*specific inconvenience.*demonstrate the remedy/);
   assert.equal(planner.response_format.json_schema.schema.properties.cards.items.properties.primarySkill.enum.length,180);
   const plan=planned(4);
   plan.style='story';
@@ -246,4 +246,27 @@ test('auto-count running shoe campaign allocates offer, benefits and contacts on
   assert.deepEqual(request,original);
   assert.equal(withCarouselCopy(request),request);
   for(const fact of ['154,000원','당일로켓배송','안정적인 반발력',...contacts])assert.ok(promptFor(request).includes(fact),fact);
+});
+
+test('an offer-led plan renders approved price and delivery only on the opening card and the purchase button only on the closing',()=>{
+  const project=starterProject('other');
+  project.productName='블랙 롱 다운 코트';
+  project.productProfile.material='후드가 달린 블랙 롱 다운 코트. 285,000원, 당일로켓배송.';
+  project.product={name:'coat.png',data:'data:image/png;base64,example',width:1080,height:1350,sha256:'a'.repeat(64)};
+  project.storyCarousel=true;
+  const approved=planned(4);
+  const price='285,000원',delivery='당일로켓배송',action='구매하기';
+  approved.cards[0].caption=price;
+  approved.cards[0].body=delivery;
+  approved.cards[3].caption=action;
+  approved.cards[3].body='겨울 산책을 위한 롱 다운 코트';
+  const request=normalizeGenerationRequest(buildGenerationRequest(prepareCampaign({...project,carouselAction:action})));
+  const slots=carouselRequests(request,approved);
+  for(const [index,slot] of slots.entries()){
+    const rendered=withCarouselCopy(slot);
+    const prompt=promptFor(rendered);
+    for(const term of [price,delivery])assert.equal(prompt.includes(term),index===0,term);
+    assert.equal(rendered.creativeDirection.direction.callToAction,index===3?action:'');
+    assert.equal(prompt.includes(action),index===3);
+  }
 });

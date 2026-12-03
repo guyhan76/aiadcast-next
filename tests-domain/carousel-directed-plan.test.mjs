@@ -190,8 +190,10 @@ test('legacy per-card request bytes keep their pre-v3 retry fingerprints',()=>{
 test('four-card product planning and generation preserve the approved order and copy',()=>{
   const request={...raw,count:4,brief:'휴대용 보온병. 강조할 내용은 잠금 뚜껑. 마지막 행동은 구매하기.'};
   const instructions=carouselPlanningPayload(request).messages[0].content;
-  assert.match(instructions,/Card 1: hook attention.*Card 2: spark curiosity.*Card 3: show how.*that same problem.*Card 4: give one purchase CTA/);
-  assert.doesNotMatch(carouselPlanningPayload({...request,count:5}).messages[0].content,/Card 2: spark curiosity/);
+  for(const angle of ['Wear or use in context','Function demonstration','Option comparison','Purchase hesitation','Offer first','Problem and solution']){
+    assert.ok(instructions.includes(angle),angle);
+  }
+  assert.doesNotMatch(instructions,/Card 2: spark curiosity/);
   const approved=plan(4);
   const captions=['가방에 넣기 전, 잠그셨나요?','가방 속에서 뚜껑이 열릴까 걱정된다면','잠금 뚜껑을 닫아 보세요','보온병 구매하기'];
   const purposes=['hook','explain','benefit','cta'];
