@@ -38,7 +38,10 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
   const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,requestId},requestSignal).catch(error=>{
-    if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
+    // These failures are recorded as definitive refusals by the supplier. A new
+    // click after recovery needs a new ID; uncertain submissions keep theirs.
+    const refused=['PROVIDER_RATE_LIMITED','PROVIDER_TEMPORARY_RATE_LIMIT','PROVIDER_QUOTA_EXHAUSTED','PROVIDER_429_UNCLASSIFIED'];
+    if(error instanceof ApiRequestFailure && refused.includes(error.code) && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;
   });
   requestSignal.throwIfAborted();

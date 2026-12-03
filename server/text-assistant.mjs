@@ -6,6 +6,8 @@ import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,phot
 import {normalizeAxisAuditRequest,axisAuditPayload,validAxisAudit} from './dimension-axis-audit.mjs';
 import {normalizeLandmarkRequest,landmarkPayload,normalizeLandmarkProposal} from './dimension-landmark-assistant.mjs';
 import { ProviderFailure } from './openai-image-adapter.mjs';
+import {providerHttpError} from './provider-http-error.mjs';
+import {setTimeout as wait} from 'node:timers/promises';
 
 // Server-owned, pinned configuration; callers cannot choose a model or a price.
 export const TEXT_MODEL = 'gpt-5.4-mini';
@@ -114,10 +116,24 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   if(request.kind==='carousel-plan')Object.assign(payload,carouselPlanningPayload(request));
   if(request.kind==='dimension-axis-audit')Object.assign(payload,axisAuditPayload(request));
   if(request.kind==='dimension-landmarks')Object.assign(payload,landmarkPayload(request));
-  let response;
-  try {
-    response = await fetchImpl(TEXT_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Client-Request-Id': attemptId ?? request.requestId }, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs) });
-  } catch { throw new ProviderFailure('PROVIDER_UNCERTAIN'); }
+  const signal = AbortSignal.timeout(requestTimeoutMs);
+  const options = {method:'POST',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json','X-Client-Request-Id':attemptId ?? request.requestId},body:JSON.stringify(payload),redirect:'error',signal};
+  const send = async () => {
+    try { return await fetchImpl(TEXT_ENDPOINT, options); }
+    catch { throw new ProviderFailure('PROVIDER_UNCERTAIN'); }
+  };
+  let response = await send();
+  if (request.kind === 'carousel-plan' && response.status === 429) {
+    let limit = await providerHttpError(response);
+    const delay = limit.retryAfterSeconds ?? 2;
+    if (limit.code === 'PROVIDER_TEMPORARY_RATE_LIMIT' && delay <= 12) {
+      try { await wait(delay * 1000, undefined, {signal}); }
+      catch { throw new ProviderFailure(limit.code, {uncertain:false, providerStatus:429}); }
+      response = await send();
+      if (response.status === 429) limit = await providerHttpError(response);
+    }
+    if (response.status === 429) throw new ProviderFailure(limit.code, {uncertain:false, providerStatus:429});
+  }
   if (!response.ok) {
     await response.body?.cancel();
     throw new ProviderFailure(response.status === 429 ? 'PROVIDER_RATE_LIMITED' : 'PROVIDER_REQUEST_FAILED', { uncertain: ![400, 401, 403, 404, 413, 422, 429].includes(response.status), providerStatus: response.status });

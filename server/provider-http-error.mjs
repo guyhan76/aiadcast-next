@@ -1,5 +1,5 @@
 // Error bodies are transient: retain only these public, fixed provider enums.
-const quota = new Set(['insufficient_quota','credit_balance_exhausted','organization_usage_limit_exceeded','organization_spend_limit_exceeded','project_spend_limit_exceeded','billing_hard_limit_reached','billing_limit_reached']);
+const quota = new Set(['insufficient_quota','credit_balance_exhausted','organization_usage_limit_exceeded','organization_spend_limit_exceeded','project_spend_limit_exceeded','api_key_spend_limit_exceeded','billing_hard_limit_reached','billing_limit_reached']);
 const rate = new Set(['rate_limit_exceeded','rate_limit_error','slow_down']);
 const allowed = new Set([...quota,...rate,'invalid_request_error','server_error','authentication_error','permission_error']);
 export const safeProviderEnum = value => allowed.has(value) ? value : null;
