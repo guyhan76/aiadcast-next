@@ -474,5 +474,14 @@ for (const [format,note,count] of [['1:1','상담 예약으로 마무리해주�
   await expect.poll(()=>submissions.length).toBe(1);
   expect(submissions[0].batch.quote).toMatchObject({count,creditsUsed:5*count});
   expect(submissions[0].request.output.format).toBe(format);
+  if(format==='4:5'){
+   await page.locator('.batch-results').getByRole('button',{name:'새 광고',exact:true}).click();
+   await expect(page).toHaveURL(/#image-carousel$/);
+   const fresh=page.locator('.consumer-create:visible');
+   await expect(fresh.getByRole('heading',{name:'캐러셀 이미지 만들기',exact:true})).toBeVisible();
+   await expect(fresh.getByLabel('상세설명',{exact:true})).toHaveValue('');
+   await expect(fresh.getByLabel('추가 요청',{exact:true})).toHaveValue('');
+   expect(submissions).toHaveLength(1);
+  }
  });
 }

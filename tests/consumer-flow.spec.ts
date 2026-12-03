@@ -138,6 +138,13 @@ for (const withPhoto of [false, true]) test(`service ad submits once with option
  expect(state.body.request.specifications).toEqual([]);
  expect(state.body.request.output.showDimensions).toBe(false);
  expect(state.body.request.creativeDirection.copyMode).toBe('ai');
+ await page.locator('.batch-results').getByRole('button',{name:'새 광고',exact:true}).click();
+ await expect(page).toHaveURL(/#create$/);
+ const fresh=page.locator('.consumer-create:visible');
+ await expect(fresh.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+ await expect(fresh.getByLabel('상세설명',{exact:true})).toHaveValue('');
+ await expect(fresh.locator('.reference-item')).toHaveCount(0);
+ expect(state.posts).toBe(1);
 });
 test('unauthenticated creation requires Google sign-in and never dispatches generation',async({page})=>{
  const state=await mocks(page,{auth:true});await page.goto('/#create');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeVisible();await expect(page.locator('.consumer-create')).toHaveCount(0);expect(state.posts).toBe(0);
