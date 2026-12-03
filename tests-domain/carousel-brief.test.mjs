@@ -193,6 +193,15 @@ test('ordinary advertisements and legacy absent-action requests retain their pre
   assert.deepEqual(creativeContract({...regular,carouselAction:'Unused carousel draft action'}),creativeContract(regular));
 });
 
+test('new plans distinguish automatic, promotional and trust objectives without changing the supplied closing action',()=>{
+  const project=makeProject();
+  for(const [directionId,objective] of [['brand','auto'],['offer','offer'],['trust','trust']]){
+    const brief=carouselPlanningBrief(withCreative(project,{directionId}));
+    assert.equal(brief.objective,objective);
+    assert.equal(brief.questions.action,project.carouselAction);
+  }
+});
+
 test('auto-count running shoe campaign allocates offer, benefits and contacts only to their approved cards in the actual provider prompt',()=>{
   const p=starterProject('other');
   const id='a'.repeat(64);
@@ -205,7 +214,7 @@ test('auto-count running shoe campaign allocates offer, benefits and contacts on
   Object.assign(p.copy.ko,{company:'셀업랩스',contact:'02-1234-5678',email:'info@example.test',website:'https://running.example.test'});
   const input=normalizeCarouselPlanning({requestId:'running-shoe-auto-123',targetLocale:'ko',brief:JSON.stringify(carouselPlanningBrief(p)),format:'4:5',count:'auto',planVersion:3,style:'auto',references:[{id,purpose:'subject',image:'data:image/jpeg;base64,/9j/AAAA'}]});
   const planner=carouselPlanningPayload(input);
-  assert.match(planner.messages[0].content,/If the count you choose is FOUR:.*one concrete customer problem.*solves that same problem/);
+  assert.match(planner.messages[0].content,/FOUR-card single-product sale.*one concrete customer problem.*solves that same problem/);
   assert.equal(planner.response_format.json_schema.schema.properties.cards.items.properties.primarySkill.enum.length,180);
   const plan=planned(4);
   plan.style='story';

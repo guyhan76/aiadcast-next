@@ -1,6 +1,6 @@
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
-import {validStoryPlan,validStoryReferences,isCarouselFormat,carouselFormat} from './story-carousel';
+import {validStoryPlan,validStoryReferences,isCarouselFormat,carouselFormat,carouselFormats} from './story-carousel';
 import {referenceAssets} from './model';
 import {photoRole} from './photo-roles';
 import {BatchConfirmation} from './BatchConfirmation';
@@ -21,7 +21,6 @@ import type {Project,FooterField} from './model';
 import {dimensionAxes,isServiceCategory,restoreDraftProfile} from './product';
 import type {SpecType} from './product';
 import {newGenerationIssues,photoGenerationDraft} from './generation';
-import {imageFormats} from './formats';
 
 import {industryKindFor,type IndustryKind} from './industry';
 import {campaignFieldExamples} from './campaign-field-examples';
@@ -34,6 +33,11 @@ import './create-campaign.css';
 import {carouselQuantity} from './carousel-quantity';
 import {CarouselTextInput} from './CarouselTextInput';
 import {starterProject,prepareCampaign,automaticDimensionDraft} from './consumer-campaign';
+const carouselPlacementLabels={
+ '1:1':['링크드인 · 페이스북 피드','LinkedIn · Facebook feed'],
+ '4:5':['인스타그램 이미지 피드','Instagram image feed'],
+ '9:16':['틱톡 세로 이미지','TikTok vertical images']
+} as const;
 const confirmedCarousel=(project:Project,count:number)=>project.requestedImageCount===count&&validStoryPlan(project.storyPlan,count)&&
  validStoryReferences(project.storyPlan,referenceAssets(project).map(asset=>({id:asset.sha256,purpose:photoRole(project,asset.sha256)})));
 export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>void;onReady:(p:Project,price:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft:(draft:WizardDraft)=>void}){
@@ -169,7 +173,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    }
    {<section className="creation-section" data-order="7"><h2><span>7</span>{t('광고 목적','Ad purpose')}<small>{t('선택','Optional')}</small></h2><label className="field">{t('목적 선택','Choose a purpose')}<select value={settings.directionId} onChange={e=>change(p=>withCreative(p,{directionId:e.target.value as 'brand'|'offer'|'trust'}))}><option value="brand">{t('AI가 정하기','Let AI decide')}</option><option value="offer">{t('상품·서비스 홍보','Promote the offer')}</option><option value="trust">{t('브랜드·신뢰 강조','Build brand trust')}</option></select></label></section>
    }
-   <section className="creation-section" data-order="8"><h2><span>8</span>{t('광고 이미지 비율','Image ratio')}<small>{t('선택','Optional')}</small></h2><label className="field">{t('출력 비율','Output ratio')}<select aria-label={t('출력 비율','Output ratio')} value={project.format} onChange={e=>change(p=>({...p,format:e.target.value as Project['format']}))}>{imageFormats.filter(f=>isCarouselFormat(f.id)).map(f=><option key={f.id} value={f.id}>{f.id} · {text(f.use)}</option>)}</select></label><label className="field">{t('광고 문구 언어','Ad copy language')}<select value={project.locale} onChange={e=>change(p=>({...p,locale:e.target.value as 'ko'|'en'}))}><option value="ko">한국어</option><option value="en">English</option></select></label></section>
+   <section className="creation-section" data-order="8"><h2><span>8</span>{t('광고 이미지 비율','Image ratio')}<small>{t('선택','Optional')}</small></h2><label className="field">{t('출력 비율','Output ratio')}<select aria-label={t('출력 비율','Output ratio')} value={project.format} onChange={e=>change(p=>({...p,format:e.target.value as Project['format']}))}>{carouselFormats.map(format=><option key={format} value={format}>{format} · {carouselPlacementLabels[format][language==='ko'?0:1]}</option>)}</select></label><label className="field">{t('광고 문구 언어','Ad copy language')}<select value={project.locale} onChange={e=>change(p=>({...p,locale:e.target.value as 'ko'|'en'}))}><option value="ko">한국어</option><option value="en">English</option></select></label></section>
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}

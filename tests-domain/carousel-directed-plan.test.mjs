@@ -204,6 +204,21 @@ test('four-card product planning and generation preserve the approved order and 
   assert.deepEqual(rendered.map(card=>card.creativeDirection.ctaPolicy),['omit','omit','omit','customer-requested']);
 });
 
+test('four-card comparisons can keep independent evidence cards and an informational closing in any supported ratio',()=>{
+  const approved=plan(4);
+  approved.cards[1].purpose='evidence';
+  approved.cards[2].purpose='evidence';
+  approved.cards[3].purpose='closing';
+  approved.cards[3].caption='두 소재의 차이';
+  assert.ok(validStoryPlan(approved,4));
+  for(const format of ['1:1','4:5','9:16']){
+    const cards=carouselRequests({...generation,output:{...generation.output,format}},approved).map(withCarouselCopy);
+    assert.deepEqual(cards.map(card=>card.batchDirection.purpose),['hook','evidence','evidence','closing']);
+    assert.equal(cards[3].copy.title,'두 소재의 차이');
+    assert.ok(cards.every(card=>card.creativeDirection.ctaPolicy==='omit'&&card.batchDirection.direction.includes(format+' carousel card')));
+  }
+});
+
 test('automatic image count is decided by the plan and all three output ratios retain reference and copy checks',async()=>{
   const {carouselQuantity}=await import('../src/carousel-quantity.ts');
   for(const note of ['자연스럽게 소개해주세요','사진 3장 첨부','4~6장','최대 다섯 장 이내'])assert.equal(carouselQuantity(note),'auto');
