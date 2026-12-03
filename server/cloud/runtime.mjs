@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {ContactLineImageAdapter} from '../contact-line-edit.mjs';
 import {createCloudBackend} from './beta.mjs';
 import {geminiFeedConnection} from '../gemini-omni-video.mjs';
 const listen=(server,port)=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'0.0.0.0',()=>{server.removeListener('error',reject);resolve();});});
@@ -6,7 +7,8 @@ const close=server=>new Promise(resolve=>server.close(resolve));
 export async function startCloudServer(config,env=process.env,options={}){
  let standby;
  try{
-  const app=await createCloudBackend(config,env,{...options,onStandby:async()=>{
+  const adapter=options.adapter??(config.key?new ContactLineImageAdapter({apiKey:config.key,enableEdits:config.enabled}):undefined);
+  const app=await createCloudBackend(config,env,{...options,adapter,onStandby:async()=>{
    // Render switches traffic only after the new instance is healthy. A passive
    // instance lets that handover finish, without recovering or dispatching work
    // while the old instance still holds its PostgreSQL session lock.

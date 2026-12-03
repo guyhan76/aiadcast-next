@@ -5,7 +5,7 @@ import {photoRole} from './photo-roles';
 import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {creativeSettings} from './creative';
-import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit} from './carousel-brief';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format']){
@@ -17,7 +17,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(project.carouselAction!==undefined&&(typeof project.carouselAction!=='string'||project.carouselAction.length>carouselActionLimit))throw Error('INVALID_ASSISTANT_REQUEST');
   if(![project.productName,project.productProfile.industryDetail,project.productProfile.material,settings.note,project.carouselAction,
     ...(settings.copyMode==='manual'?[copy.title,copy.description]:[])].some(value=>value?.trim()))throw Error('INVALID_ASSISTANT_REQUEST');
-  const brief=JSON.stringify(carouselPlanningBrief(project));
+  const planningBrief=carouselPlanningBrief(project);
+  const brief=JSON.stringify(planningBrief);
   if(brief.length>carouselBriefLimit)throw Error('INVALID_ASSISTANT_REQUEST');
   const assets=referenceAssets(project);
   if(assets.length>10||new Set(assets.map(asset=>asset.sha256)).size!==assets.length)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -44,5 +45,5 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   requestSignal.throwIfAborted();
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
-  return result.plan;
+  return preserveCarouselOffers(result.plan,planningBrief,project.locale);
 }

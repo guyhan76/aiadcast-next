@@ -32,3 +32,5 @@ export function carouselPlanningBrief(project:Project){
     ...(settings.copyMode==='manual'&&(copy.title.trim()||copy.description.trim())?{approvedCopy:{title:copy.title,description:copy.description}}:{})
   };
 }
+
+export {preserveCarouselOffers} from './carousel-offers.ts';

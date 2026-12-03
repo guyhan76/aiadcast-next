@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
+import {carouselLettering,reservedBottom,typesetCarouselOffers} from './offer-lettering.mjs';
 import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/carousel-evidence-layout.ts';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -98,7 +99,12 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
 
 export function carouselEvidencePrompt(request){
   const regions=regionsFor(request);
-  if(!regions.length)return '';
+  if(!regions.length){
+    const lines=carouselLettering(request);
+    if(!lines.length)return '';
+    const bottom=Math.round(reservedBottom(request.output.format)*100);
+    return '\nReserve a clear centered area, 86% of canvas width and '+(lines.length*6+6)+'% of canvas height, ending '+bottom+'% above the bottom. The application typesets '+JSON.stringify(lines)+' there after rendering. Do not draw these lines yourself. Keep faces, existing copy, company marks and the CTA outside this area.';
+  }
   const slots=carouselEvidenceSlots(request.batchDirection);
   const boxes=slots.map((slot,i)=>`Region ${i+1}: left ${slot.x/10}%, top ${slot.y/10}%, width ${slot.width/10}%, height ${slot.height/10}% (${regions[i].kind}).`).join(' ');
   return '\nORIGINAL SOURCE COMPOSITING: The application will place the approved original photographs into these reserved canvas rectangles AFTER generation. '+
@@ -120,7 +126,7 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
   const width=canvas.width,height=canvas.height,regions=regionsFor(request);
   if(!regions.length){
     if(prepared)fail();
-    return {bytes,width,height,report:null};
+    return {bytes:await typesetCarouselOffers(request,bytes),width,height,report:null};
   }
   if(!prepared||prepared.version!==1||prepared.binding!==binding(request)||prepared.regions?.length!==regions.length)fail();
   const slots=carouselEvidenceSlots(request.batchDirection),overlays=[],reports=[];
