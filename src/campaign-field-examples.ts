@@ -7,7 +7,7 @@ export const campaignFieldExamples = {
       "carouselRequest": "예: 한강 러닝 장면을 넣고 마지막 장에 가격을 보여주세요.",
       "nameHint": "판매 페이지나 포장에 적힌 상품명을 입력하세요.",
       "factsHint": "상품의 어떤 점을 알릴까요? 특징·가격·배송을 단어로 적어도 좋아요.",
-      "requestHint": "상품을 어떻게 보여줄까요? 원하는 장면이나 꼭 넣을 문구가 있다면 적어주세요. (선택)"
+      "requestHint": "원하는 장면이나 문구가 있으면 적어주세요. 비워두면 AI가 상품 정보로 구성해요."
     },
     "service": {
       "name": "예: 제주 바닷가 한옥 스테이",
@@ -16,7 +16,7 @@ export const campaignFieldExamples = {
       "carouselRequest": "예: 객실과 마당을 보여주고 마지막 장에 예약 방법을 넣어주세요.",
       "nameHint": "고객이 검색하거나 예약할 때 쓰는 서비스명을 입력하세요.",
       "factsHint": "누구에게 어떤 서비스를 제공하나요? 이용 대상·내용·요금·예약 방법을 적어주세요.",
-      "requestHint": "서비스를 어떻게 소개할까요? 보여줄 공간이나 상담·예약 문구가 있다면 적어주세요. (선택)"
+      "requestHint": "원하는 공간이나 예약 문구가 있으면 적어주세요. 비워두면 AI가 서비스 정보로 구성해요."
     }
   },
   "en": {
@@ -27,7 +27,7 @@ export const campaignFieldExamples = {
       "carouselRequest": "Example: Show a riverside run and put the price on the last card.",
       "nameHint": "Enter the product name shown on its packaging or sales page.",
       "factsHint": "What should shoppers know? Features, price and delivery can be keywords.",
-      "requestHint": "How should the product look? Describe a scene or any wording to include. (Optional)"
+      "requestHint": "Add a scene or wording if you like. AI can plan the ad from your product details."
     },
     "service": {
       "name": "Example: Jeju Seaside Hanok Stay",
@@ -36,7 +36,7 @@ export const campaignFieldExamples = {
       "carouselRequest": "Example: Show the room and courtyard, then explain how to book on the last card.",
       "nameHint": "Enter the service name customers use to search or book.",
       "factsHint": "Who is it for and what is included? You can add prices and booking details.",
-      "requestHint": "How should the service appear? Mention a setting or wording for bookings or inquiries. (Optional)"
+      "requestHint": "Add a setting or booking message if you like. AI can plan the ad from your service details."
     }
   }
 } as const;

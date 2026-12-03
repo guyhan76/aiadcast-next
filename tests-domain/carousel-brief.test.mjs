@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {newProject,importProject} from '../src/model.ts';
 import {starterProject,prepareCampaign} from '../src/consumer-campaign.ts';
-import {withCreative,creativeContract} from '../src/creative.ts';
+import {withCreative,creativeContract,carouselText,withCarouselText} from '../src/creative.ts';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit} from '../src/carousel-brief.ts';
 import {buildGenerationRequest} from '../src/generation.ts';
 import {generationMatchKey} from '../src/generation-match.ts';
@@ -21,6 +21,34 @@ const makeProject=()=>{
     copy:{...p.copy,ko:{title:'',description:'',company:'리팅성형외과 서울점',contact:'02-1234-5678',email:'private@example.test',website:'https://clinic.example.test/book'}}};
   return withCreative(p,{note:'의료진과 실제 전후 자료를 강조. 광고 모델은 새롭게. 효과 보장 제외.'});
 };
+test('long Korean carousel fields survive saving, planning and generation without losing their final instructions',async()=>{
+  const detail='가'.repeat(1999)+'🙂'+'나'.repeat(1985)+'\n인물 추가 금지';
+  const note='비'.repeat(599)+'🙂'+'길'.repeat(1380)+'\n마지막 장에 예약하기';
+  const p=withCarouselText(withCarouselText(makeProject(),'description',detail),'request',note);
+  const restored=await importProject(JSON.parse(JSON.stringify(p)));
+  assert.equal(carouselText(restored,'description'),detail);
+  assert.equal(carouselText(restored,'request'),note);
+  const brief=carouselPlanningBrief(restored);
+  assert.equal(brief.questions.introduction,detail);
+  assert.equal(brief.questions.emphasis,note);
+  const request=buildGenerationRequest(prepareCampaign(restored));
+  const normalized=normalizeGenerationRequest(request);
+  assert.equal(generationMatchKey(request),generationMatchKey(normalized));
+  assert.equal(normalized.creativeDirection.additionalInstructions,note);
+  const card=withCarouselCopy(carouselRequests(normalized,planned(4))[0]);
+  assert.ok(card.creativeDirection.additionalInstructions.includes('인물 추가 금지'));
+  assert.deepEqual(withCarouselCopy(card),card);
+  assert.equal(carouselText(withCreative(p,{note:'new request'}),'request'),'new request');
+  assert.equal(carouselText({...p,productProfile:{...p.productProfile,material:'new facts'}},'description'),'new facts');
+  const comparison='100원 / 200원 '+detail.slice(0,3900);
+  const compared=await importProject(prepareCampaign(withCarouselText(p,'description',comparison)));
+  assert.equal(carouselPlanningBrief(compared).questions.introduction,comparison);
+  assert.equal(compared.copy.ko.description,'');
+  assert.equal(carouselText(withCarouselText(p,'request','짧은 요청'),'request'),'짧은 요청');
+  assert.throws(()=>withCarouselText(p,'request','나'.repeat(2001)));
+  assert.throws(()=>withCarouselText(p,'description','나'.repeat(4001)));
+});
+
 const planned=count=>({version:3,style:'expert',continuity:'One clinic, purple brand accents, varied composition and clear original source labels.',
   compositionPolicy:'varied',referenceRoles:[],cards:Array.from({length:count},(_,i)=>({
     scene:`Distinct clinic information visual ${i+1}.`,caption:i===count-1?'홈페이지에서 상담 예약하기':`진료 소개 ${i+1}`,

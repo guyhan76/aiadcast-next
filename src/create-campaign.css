@@ -138,3 +138,4 @@
 .consumer-create [data-field-hint="requestHint"]{order:6}
 .consumer-create .creation-section:has(>.campaign-field-hint)>.input-example-guide{order:7}
 .studio-shell .consumer-create .campaign-field-hint{margin:5px 0 0;font-size:.875rem;font-weight:400;color:var(--brand-muted);line-height:1.45}
+.studio-shell .consumer-create .campaign-length-error{color:#a51d21;font-size:.875rem;line-height:1.4}

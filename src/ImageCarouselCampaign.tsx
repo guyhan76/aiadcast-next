@@ -25,13 +25,14 @@ import {imageFormats} from './formats';
 
 import {industryKindFor,type IndustryKind} from './industry';
 import {campaignFieldExamples} from './campaign-field-examples';
-import {creativeSettings,withCreative} from './creative';
+import {carouselText,withCarouselText,creativeSettings,withCreative} from './creative';
 import {ReferencePhotos} from './ReferencePhotos';
 import {PhotoUsage} from './PhotoUsage';
 import {betaSession} from './beta-session';
 import './create-campaign.css';
 
 import {carouselQuantity} from './carousel-quantity';
+import {CarouselTextInput} from './CarouselTextInput';
 import {starterProject,prepareCampaign,automaticDimensionDraft} from './consumer-campaign';
 const confirmedCarousel=(project:Project,count:number)=>project.requestedImageCount===count&&validStoryPlan(project.storyPlan,count)&&
  validStoryReferences(project.storyPlan,referenceAssets(project).map(asset=>({id:asset.sha256,purpose:photoRole(project,asset.sha256)})));
@@ -91,7 +92,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
   submitting.current=true;setSubmittingBusy(true);setError('');
   const token=betaSession()?.token;
   try{
-   const count=carouselQuantity(settings.note);
+   const count=carouselQuantity(carouselText(project,'request'));
    const status=await apiRequest<ApiStatus>('/api/status');
    if(token!==betaSession()?.token||!live.current)return;
    if(status.generation.batchVersion!==1)throw Error('BATCH_UNAVAILABLE');
@@ -157,12 +158,11 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
      <input id={id+'-name'} maxLength={100} value={project.productName} placeholder={examples.name}
        onChange={e=>change(p=>({...p,productName:e.target.value}))}/>
     </label>
-     <label className="field">{t('상세설명','Description')}
-      <textarea id={id+'-description'} className="campaign-description" rows={project.productProfile.material?4:examples.description.split('\n').length} maxLength={2000} value={project.productProfile.material} placeholder={examples.description} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
-     </label>
-     <label className="field">{t('추가 요청','Additional requests')}
-      <textarea className="campaign-request" rows={2} maxLength={600} value={settings.note} placeholder={examples.carouselRequest} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
-     </label>
+     <CarouselTextInput field="description" id={id+'-description'} label={t('상세설명','Description')}
+       rows={project.productProfile.material?4:examples.description.split('\n').length} value={carouselText(project,'description')}
+       placeholder={examples.description} onChange={value=>change(p=>withCarouselText(p,'description',value))}/>
+     <CarouselTextInput field="request" label={t('추가 요청','Additional requests')} rows={2} value={carouselText(project,'request')}
+       placeholder={examples.carouselRequest} onChange={value=>change(p=>withCarouselText(p,'request',value))}/>
     {<InputExampleGuide kind="facts" service={service}/>} 
    </section>
    {<section className="creation-section" data-order="6"><h2><span>6</span>{t('광고 문구','Advertising copy')}</h2><div className="simple-choice" role="group" aria-label={t('광고 문구 작성 방식','Copy mode')}>{(['ai','manual'] as const).map(mode=><button type="button" key={mode} aria-pressed={settings.copyMode===mode} onClick={()=>change(p=>withCreative(p,{copyMode:mode}))}>{mode==='ai'?(project.dimensionControl?t('문구 초안 사용','Use draft copy'):t('AI가 만들기','Let AI write it')):t('직접 입력','Write my own')}</button>)}</div>{settings.copyMode==='ai'?<p className="help">{project.dimensionControl?t('입력 내용의 문구 초안을 검증용 화면에 사용합니다. AI 문구 생성은 실행하지 않습니다.','Use a draft from your inputs for the proof. AI copy generation is not executed.'):t('상세설명을 바탕으로 AI가 광고 제목과 문구를 함께 만듭니다.','AI writes the headline and supporting copy from your description.')}</p>:<><label className="field">{t('광고 제목','Ad headline')}<textarea id={id+'-headline'} rows={2} maxLength={400} value={copy.title} onChange={e=>setCopy('title',e.target.value)}/></label><InputExampleGuide kind="headline" service={service}/><label className="field">{t('광고 설명','Ad supporting copy')}<textarea rows={3} maxLength={400} value={copy.description} onChange={e=>setCopy('description',e.target.value)}/></label><InputExampleGuide kind="copy" service={service}/></>}</section>

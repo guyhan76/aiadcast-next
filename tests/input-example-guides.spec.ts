@@ -6,6 +6,36 @@ test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setIte
 import {reloadDraft} from './helpers/workspace';
 import {openWorkspaceMenu} from './helpers/workspace-menu';
 
+test('carousel typing and Korean composition beyond the field limit keep the form editable',async({page})=>{
+ const errors:string[]=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('/#image-carousel');
+ const form=page.locator('.consumer-create:visible');
+ for(const [name,limit] of [['상세설명',4000],['추가 요청',2000]] as const){
+  const input=form.getByRole('textbox',{name,exact:true});
+  const within='가'.repeat(limit-1)+'끝';
+  await input.fill(within);
+  await input.dispatchEvent('compositionstart',{data:''});
+  await page.keyboard.insertText('한');
+  await input.dispatchEvent('compositionend',{data:'한'});
+  await expect(input).toHaveValue(within+'한');
+  await expect(input).toHaveAttribute('aria-invalid','true');
+  const alert=input.locator('..').getByRole('alert');
+  await expect(alert).toContainText(limit.toLocaleString('en-US')+'자');
+  expect(await input.evaluate(el=>(el as HTMLTextAreaElement).checkValidity())).toBe(false);
+  await input.press('Backspace');
+  await expect(input).toHaveValue(within);
+  await expect(alert).toHaveCount(0);
+  await input.fill(within+'붙여넣기');
+  await expect(alert).toContainText('4자를 줄여주세요');
+  await input.fill(within);
+ }
+ await reloadDraft(page);
+ await expect(form.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('가'.repeat(3999)+'끝');
+ await expect(form.getByRole('textbox',{name:'추가 요청',exact:true})).toHaveValue('가'.repeat(1999)+'끝');
+ expect(errors).toEqual([]);
+});
+
 const requestExamples={
  product:'사진이 있다면 상품의 형태·색상·로고를 유지해 주세요. 상품이 잘 보이도록 배경과 조명을 고르고, 상품명과 제공한 핵심 특징을 읽기 쉽게 배치해 주세요. 입력하지 않은 가격·혜택은 만들지 말아주세요.',
  service:'사진이 있다면 실제 공간과 서비스 모습을 참고해 주세요. 서비스 이름과 제공한 핵심 내용을 읽기 쉽게 배치하고, 입력하지 않은 가격·혜택·이용 조건은 만들지 말아주세요.',
