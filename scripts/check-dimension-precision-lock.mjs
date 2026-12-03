@@ -22,7 +22,7 @@ export const approvedFiles=Object.freeze({
   "server/dimension-landmark-assistant.mjs": "c4857e877d30385ba5dc2f2b12d0be4bb3bc8718",
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
-  "server/edit-vision.mjs": "3adf41ff6d43fb093b3e90821aca77a450ef09a0",
+  "server/edit-vision.mjs": "96e2f68bfc3403f29f2ae46293e91acc1a317363",
   "server/generation-service.mjs": "4cb55f15288f26b582da531d463586075694689e",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "49bc65b7054090b7bca33317210ac19450b84ac8",

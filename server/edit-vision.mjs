@@ -66,7 +66,35 @@ const sceneSchema={type:'object',additionalProperties:false,properties:{
  copy:{type:'array',items:sceneCopy},protectedObjects:{type:'array',items:sceneObject},camera:cameraSchema
 },required:[...sceneChecks,'copy','protectedObjects','camera']};
 
-function sceneVerdict(report,differences,prompt){
+// Select only a review format here. The reviewer still has to locate each named
+// inset in the original and inspect that location independently in the result.
+function requestsInsetRemoval(prompt){
+ const text=String(prompt).normalize('NFC');
+ const koreanTarget=/(?:사진|이미지|썸네일|섬네일|인셋)\s*(?:(?:한|두|세|네|\d+)\s*(?:장|개|칸))?\s*(?:만|을|를|은|는)?\s*(?:모두|전부)?\s*(?:삭제|제거|지워|지우|없애|빼)/u;
+ const insetContext=/(작은|보조|중앙|가운데|정면|전면|후면|뒷면|뒷모습|앞면|썸네일|섬네일|인셋|삽입|구석)/u;
+ const englishTarget=/\b(?:remove|delete|erase)\s+(?:(?:the|both|two|small|center|front|back|rear|view|and|product|inset|thumbnail)\s+)*(?:insets?|thumbnails?|photos?|images?)\b/iu;
+ return text.split(/[.!?;。\n]/u).some(clause=>{
+  if(/(?:삭제|제거)\s*(?:하(?:지|면)\s*(?:마|말|안)|금지)|(?:지우|빼|없애)지\s*(?:마|말)|\b(?:not|never|don't|don’t)\b/iu.test(clause))return false;
+  return (insetContext.test(clause)&&koreanTarget.test(clause)) ||
+   (/\b(?:small|insets?|thumbnails?|front|rear|back)\b/iu.test(clause)&&englishTarget.test(clause));
+ });
+}
+const insetSceneSchema={...sceneSchema,properties:{...sceneSchema.properties,
+ removedInsets:{type:'array',items:sceneObject}
+},required:[...sceneSchema.required,'removedInsets']};
+
+const insetRules=[
+ 'Inventory explicitly named supplementary photos in removedInsets. Use one row per requested position or view. Count the panels in image 1, then surviving panels or their remnants in image 2. Locate targets in image 1 before assessing image 2.',
+ 'In protectedObjects count the main product and all other foreground subjects outside those exact panels, including unrequested photos. Never count the depiction inside a targeted panel as a second protected product. If the original main subject disappears or changes identity, fail unrelatedContentPreserved even if another copy remains.',
+ 'Treat lettering intrinsic to a requested inset as part of that photo. Check all independent advertising copy and logos as usual.'
+].join(' ');
+
+function validCountRow(item){
+ return typeof item?.subject==='string'&&item.subject.trim()&&
+  [item.originalCount,item.editedCount].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000);
+}
+
+function sceneVerdict(report,differences,prompt,insetRemoval){
  if(!report||!sceneChecks.every(key=>typeof report[key]==='boolean')||
     !Array.isArray(report.copy)||!Array.isArray(report.protectedObjects))return null;
  const checks=Object.fromEntries(sceneChecks.map(key=>[key,report[key]]));
@@ -86,9 +114,14 @@ function sceneVerdict(report,differences,prompt){
    if(differences.length<4)differences.push({kind:'copy',expected:expected.slice(0,160),observed:row.observed.slice(0,160)});
   }
  }
+ if(insetRemoval){
+  if(!Array.isArray(report.removedInsets)||!report.removedInsets.every(validCountRow))return null;
+  if(!report.removedInsets.length||report.removedInsets.some(row=>row.originalCount===0||row.editedCount!==0)){
+   checks.requestedChangesApplied=false;
+  }
+ }
  for(const item of report.protectedObjects){
-  if(typeof item?.subject!=='string'||!item.subject.trim()||
-    ![item.originalCount,item.editedCount].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000))return null;
+  if(!validCountRow(item))return null;
   if(item.originalCount!==item.editedCount){
    checks.unrelatedContentPreserved=false;
    if(differences.length<4)differences.push({kind:'object',subject:item.subject.slice(0,100),expected:item.originalCount,observed:item.editedCount});
@@ -121,8 +154,9 @@ export async function reviewPoseResult(options,original,final){
   const images=await Promise.all([editPreview(original.bytes),editPreview(final.bytes)]);
   const checks=options.scene?sceneChecks:reviewChecks;
   const differences=[];
+  const insetRemoval=options.scene&&requestsInsetRemoval(options.prompt);
   const verdict=options.scene
-   ?sceneVerdict(await vision.ask('review_full_scene',sceneRules,sceneSchema,images,3200),differences,options.prompt)
+   ?sceneVerdict(await vision.ask('review_full_scene',insetRemoval?sceneRules+' '+insetRules:sceneRules,insetRemoval?insetSceneSchema:sceneSchema,images,3200),differences,options.prompt,insetRemoval)
    :await vision.ask('review_composited_pose',reviewRules,reviewSchema,images,1600);
   if(!checks.every(key=>typeof verdict?.[key]==='boolean'))throw new ProviderFailure('EDIT_POSE_QUALITY_FAILED',{uncertain:false});
   const failedChecks=checks.filter(key=>!verdict[key]);
