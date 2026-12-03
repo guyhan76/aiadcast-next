@@ -147,6 +147,27 @@ test('concrete per-card direction, evidence and exact approved copy reach genera
   assert.equal(withCarouselCopy(carouselRequests(generation,closing)[7]).creativeDirection.ctaPolicy,'omit');
 });
 
+test('a running campaign keeps its approved headline, setting and offer on the intended cards',()=>{
+  const approved=plan(4);
+  approved.continuity='비 오는 도시, 젖은 노면의 반사광, 라임색 포인트';
+  const captions=['비가 와도 도시를 달린다','신발 속까지 젖을까 봐','빗물이 튀어도 발걸음은 그대로','구매하기'];
+  const purposes=['hook','explain','benefit','cta'];
+  const bodies=['','','GORE-TEX 생활방수','144,370원\n당일로켓배송'];
+  approved.cards.forEach((card,index)=>Object.assign(card,{caption:captions[index],purpose:purposes[index],body:bodies[index]}));
+  const slots=carouselRequests({...generation,subjectType:'physical-product'},approved);
+  for(const [index,slot] of slots.entries()){
+    const card=withCarouselCopy(slot),final=index===3;
+    assert.equal(card.copy.title,captions[index]);
+    assert.equal(card.copy.description,bodies[index]);
+    assert.ok(card.batchDirection.direction.includes(approved.continuity));
+    assert.equal(card.creativeDirection.direction.callToAction,final?'구매하기':'');
+    assert.equal(card.batchDirection.direction.includes('exactly once as the closing invitation'),final);
+    assert.equal(card.batchDirection.direction.includes('exactly once as the headline'),!final);
+    assert.equal(card.creativeDirection.visual.composition.includes('price and delivery separate lines'),final);
+    assert.deepEqual(withCarouselCopy(card),card);
+  }
+});
+
 test('readable review warnings flag repetitive structure or unused evidence without overriding a requested fixed layout',()=>{
   assert.deepEqual(carouselPlanWarnings(plan()),[]);
   const repeated=plan();repeated.cards.forEach(card=>{card.primarySkill='adcreative';card.composition='hero';card.protectedRegions=[];});
