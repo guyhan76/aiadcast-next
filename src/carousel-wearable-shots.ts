@@ -29,7 +29,7 @@ export function separateStrideFromDetail(plan:StoryPlan,brief:WearableBrief,loca
       :standing?'Show the stated runner standing before the start, at eye level, both feet planted and hands relaxed.':'Show one natural running stride in full-body side profile at waist height, opposite arm and leg forward.';
     const scene=[settingText,pose].filter(Boolean).join(' ');
     if(scene.length>360)return card;
-    return {...card,scene,motion:'',accentSkills:(card.accentSkills??[]).filter(skill=>skill!=='motion-blur')};
+    return {...card,...(card.actionType?{actionType:standing?'still' as const:'run' as const}:{}),scene,motion:'',accentSkills:(card.accentSkills??[]).filter(skill=>skill!=='motion-blur')};
   })};
 }
 
@@ -42,7 +42,7 @@ function productShot(card:StoryCard,closing:boolean,locale:string):StoryCard{
     : closing?'One complete unworn shoe from the documented reference angle.':'Close-up of the documented upper and midsole junction of the unworn shoe.';
   const scene=[atmosphere,focus].filter(Boolean).join(' — ');
   const primarySkill=closing?'minimal-poster':'macro';
-  return {...card,scene,motion:'',modelPolicy:'none',composition:closing?'closing':'detail',primarySkill,accentSkills:[]};
+  return {...card,...(card.actionType?{actionType:'still' as const}:{}),scene,motion:'',modelPolicy:'none',composition:closing?'closing':'detail',primarySkill,accentSkills:[]};
 }
 
 // Apply only to an unapproved automatic board in which every shot uses a runner.

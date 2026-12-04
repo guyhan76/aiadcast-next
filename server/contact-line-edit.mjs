@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import sharp from 'sharp';
-import {OpenAIImageAdapter,validateImage,IMAGE_MODEL} from './openai-image-adapter.mjs';
+import {MotionImageAdapter} from './motion-image-adapter.mjs';
+import {validateImage,IMAGE_MODEL} from './openai-image-adapter.mjs';
 import {verifyPreparedSelectiveInput} from './selective-image-edit.mjs';
 import {cardReferenceIds,unexpectedCardCopy} from './carousel-card-policy.mjs';
 import {letteringPanel} from './offer-lettering.mjs';
@@ -48,7 +49,7 @@ export async function reviewServiceCard(card,result,recognize=readWords){
   // to examine the purchased output even when OCR cannot read it.
   return {...result,carousel:{...result.carousel,copyReview:issue}};
 }
-export class ContactLineImageAdapter extends OpenAIImageAdapter{
+export class ContactLineImageAdapter extends MotionImageAdapter{
   async generateResponse(options){
     const request=options.request,slot=request.batchDirection;
     if(slot?.storyVersion!==3)return super.generateResponse(options);

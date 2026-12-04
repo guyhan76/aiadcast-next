@@ -19,7 +19,7 @@ export type StoryModelPolicy = 'preserve'|'new'|'none';
 // New fields stay optional in the TS shape so saved v1/v2 plans remain editable.
 // The validator requires the complete contract for the declared version.
 export type StoryCard = {scene:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string;
-  primarySkill?:string;accentSkills?:string[];composition?:StoryComposition;modelPolicy?:StoryModelPolicy;
+  actionType?:'still'|'run'|'carry'|'handling'|'action';primarySkill?:string;accentSkills?:string[];composition?:StoryComposition;modelPolicy?:StoryModelPolicy;
   referenceIds?:string[];protectedRegions?:StoryProtectedRegion[]};
 export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2|3; style?:ResolvedCarouselStyle;
   referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed';campaignLogo?:CampaignLogo|null};
@@ -135,7 +135,7 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
   }
   return plan.cards.every((card,index)=>{
     if(!card || typeof card!=='object' || Array.isArray(card) ||
-      !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions']:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
+      !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions',...(Object.hasOwn(card,'actionType')?['actionType']:[])]:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
       !shortText(card.scene,360) || !shortText(card.caption,richer?60:80)) return false;
     if(!richer)return true;
     const purposeAllowed=index===0?card.purpose==='hook':index===plan.cards.length-1
@@ -144,6 +144,7 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
     if(!purposeAllowed||!['immersive','editorial'].some(layout=>layout===card.layout)||
       !shortText(card.body,140,true)||!shortText(card.motion,120,true))return false;
     if(!v3)return true;
+    if(Object.hasOwn(card,'actionType')&&!['still','run','carry','handling','action'].includes(card.actionType??''))return false;
     if(typeof card.primarySkill!=='string'||!recipeIds.has(card.primarySkill)||
       !Array.isArray(card.accentSkills)||card.accentSkills.length>2||card.accentSkills.some(id=>typeof id!=='string'||!recipeIds.has(id)||id===card.primarySkill)||
       new Set(card.accentSkills).size!==card.accentSkills.length||!storyCompositions.some(value=>value===card.composition)||
