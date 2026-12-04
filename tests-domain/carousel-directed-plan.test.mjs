@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {cardReferenceIds} from '../server/carousel-card-policy.mjs';
 import {createHash} from 'node:crypto';
 import {carouselRecipeIds,validStoryPlan,validStoryReferences,validStoryCrop,carouselPlanWarnings} from '../src/story-carousel.ts';
 import {normalizeCarouselPlanning,carouselPlanningPayload,validCarouselBatch,carouselRequests,withCarouselCopy} from '../server/story-carousel.mjs';
@@ -268,4 +269,22 @@ test('review flags recurring purchase terms and repeated body copy across cards 
   campaign.cards[1].caption='한강을 달리는 저녁';
   campaign.cards[1].body=campaign.cards[2].body='풍부한 쿠셔닝으로 발밑은 부드럽게.';
   assert.ok(carouselPlanWarnings(campaign).includes('repeated-copy'));
+});
+
+test('a worn item uses the matching physical views without borrowing another variant or a poster',()=>{
+ const photos=[a,b,c,foreign].map(sha256=>({sha256,purpose:'subject'}));
+ const request={subjectType:'physical-product',source:photos[0],references:photos.slice(1)};
+ const roles=[a,b,c,foreign].map((referenceId,i)=>({referenceId,role:i===3?'style':'subject',productGroup:[1,1,2,null][i]}));
+ const card={modelPolicy:'new',referenceIds:[b],protectedRegions:[]};
+ assert.deepEqual(cardReferenceIds(request,card,roles),[b,a]);
+ assert.deepEqual(cardReferenceIds(request,{...card,referenceIds:[]},roles),[]);
+ assert.deepEqual(cardReferenceIds(request,{...card,referenceIds:[c]},roles),[c]);
+ assert.deepEqual(cardReferenceIds(request,card,roles.map(({productGroup,...role})=>role)),[b]);
+ const schema=carouselPlanningPayload(normalizeCarouselPlanning({...raw,groupProductViews:true})).response_format.json_schema.schema;
+ assert.ok(schema.properties.referenceRoles.items.required.includes('productGroup'));
+ const board=plan();board.referenceRoles[0]={referenceId:a,role:'subject',summary:'Side view',productGroup:1};
+ board.cards[0].protectedRegions=[];
+ assert.equal(validStoryPlan(board,8),true);
+ board.referenceRoles[0].role='style';
+ assert.equal(validStoryPlan(board,8),false);
 });

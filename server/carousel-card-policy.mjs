@@ -7,6 +7,18 @@ export function cardReferenceIds(request,card,roles){
     // A single uploaded product is an identity reference across scenes. Do not
     // pick a variant for a multi-product campaign or promote a style photograph.
     const subjects=[request.source,...request.references??[]].filter(ref=>ref&&(ref.purpose??'subject')==='subject');
+    // Carry complementary views of the selected variant into a worn/in-use shot.
+    // Older plans have no grouping, and uncertain identities stay separate.
+    if(card.modelPolicy==='new'||card.modelPolicy==='preserve'){
+      const byId=new Map(roles?.map(role=>[role.referenceId,role]));
+      const views=subjects.map(ref=>byId.get(ref.sha256)).filter(role=>role?.role==='subject');
+      const selected=views.filter(role=>card.referenceIds.includes(role.referenceId));
+      const anchors=selected.length?selected:views;
+      const group=anchors[0]?.productGroup;
+      if(Number.isInteger(group)&&anchors.every(role=>role.productGroup===group)){
+        return [...new Set([...card.referenceIds,...views.filter(role=>role.productGroup===group).map(role=>role.referenceId)])];
+      }
+    }
     if(subjects.length===1&&roles?.some(ref=>ref.referenceId===subjects[0].sha256&&['subject','mixed'].includes(ref.role))&&
        !card.referenceIds.includes(subjects[0].sha256)){
       return [subjects[0].sha256,...card.referenceIds];

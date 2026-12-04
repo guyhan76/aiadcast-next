@@ -125,7 +125,7 @@ function renderDirectedCard(request,slot,final,cta,actionNote){
   if(request.subjectType==='physical-product'&&!cardDirection.includes('SUBJECT AND CAMERA:')){
     cardDirection+=slot.modelPolicy==='none'
       ? ' SUBJECT AND CAMERA: For an approved unworn product or material detail, keep the documented product viewpoint and omit wearers, hands, mannequins and secondary action scenes. Respect explicitly requested evidence and other approved subjects.'
-      : ' SUBJECT AND CAMERA: If the approved scene features a person in motion, depict one coherent action at one instant, from a single camera. For running, use a comfortable mid-stride side or three-quarter view, with a consistent path of travel, plausible opposing arm swing and modest natural shoulder/pelvis counter-rotation. Follow each leg from hip through knee and ankle into its own shoe; the ankle and foot must meet the ground in the same plane at a credible stride phase. Allow normal foreshortening and occlusion. Move the camera or simplify the action if necessary. Never turn an ankle, twist the trunk or mirror a body to expose a product mark. Product visibility is secondary to a plausible body. Unless the wardrobe itself is an advertised reference item, keep garments plain and free of brand marks.';
+      : ' SUBJECT AND CAMERA: If the approved scene features a person in motion, depict one coherent action at one instant, from a single camera. For running, use a comfortable mid-stride side or three-quarter view, with a consistent path of travel, plausible opposing arm swing and modest natural shoulder/pelvis counter-rotation. Follow each leg from hip through knee and ankle into its own shoe; the ankle and foot must meet the ground in the same plane at a credible stride phase. Allow normal foreshortening and occlusion. Move the camera or simplify the action if necessary. Never turn an ankle, twist the trunk or mirror a body to expose a product mark. Product visibility is secondary to a plausible body. For footwear, keep the actual worn item identifiable on each visible foot: compare upper panels, lacing, toe guard, outsole profile, heel insert and side-specific markings with the supplied views. Adapt the framing to a documented side if needed; do not substitute a generic shoe or turn a foot to display a logo. Unless the wardrobe itself is an advertised reference item, keep garments plain and free of brand marks.';
   }
   if(exactLines.length)cardDirection+=' The application will typeset these exact lines after generation. Do not draw them in the image: '+JSON.stringify(exactLines)+'.';
   if(cta)cardDirection=cardDirection.replace('exactly once as the headline','exactly once as the closing invitation, at the requested action position');
@@ -159,7 +159,7 @@ export function normalizeCarouselPlanning(body){
         typeof ref.id!=='string'||!/^[a-f0-9]{64}$/.test(ref.id)||!['subject','style'].includes(ref.purpose)||
         typeof ref.image!=='string'||ref.image.length>260000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(ref.image))||
       new Set(references.map(ref=>ref.id)).size!==references.length||references.reduce((sum,ref)=>sum+ref.image.length,0)>2600000)throw Error('INVALID_ASSISTANT_REQUEST');
-    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.campaignArtwork===true?{campaignArtwork:true}:{}),...(body.format?{format:body.format}:{}),
+    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.campaignArtwork===true?{campaignArtwork:true}:{}),...(body.groupProductViews===true?{groupProductViews:true}:{}),...(body.format?{format:body.format}:{}),
       references:references.map(({id,purpose,image})=>({id,purpose,image}))};
   }
   if(references!==undefined)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -266,6 +266,11 @@ function directedPlanningPayload(request,count){
   schema.properties.compositionPolicy={type:'string',enum:['varied','fixed']};
   schema.properties.referenceRoles={type:'array',minItems:ids.length,maxItems:ids.length,items:{type:'object',additionalProperties:false,
     required:['referenceId','role','summary'],properties:{referenceId:idSchema,role:{type:'string',enum:[...storyReferenceRoles]},summary:{type:'string',minLength:1,maxLength:180}}}};
+  if(request.groupProductViews){
+    const role=schema.properties.referenceRoles.items;
+    role.required.push('productGroup');
+    role.properties.productGroup={anyOf:[{type:'null'},{type:'integer',minimum:1,maximum:10}]};
+  }
   const card=schema.properties.cards.items;
   if(request.campaignArtwork&&ids.length){
     schema.required.push('campaignLogo');
@@ -312,6 +317,7 @@ Do not output image data, invented URLs, screenshot UI, private planning directi
       {type:'text',text:JSON.stringify({referenceId:ref.id,purpose:ref.purpose})},
       {type:'image_url',image_url:{url:ref.image,detail:'high'}}])];
   payload.messages[0].content+=' For stills with people, plan exactly one camera distance and one instant. For a running scene show the whole stride at natural eye or waist height in side profile. Keep hands relaxed and feet at normal perspective. Move shoe details and logo close-ups to the product cards. Do not combine a stationary pose with a motion instruction, a foot close-up with a full body, or two phases of the same stride. Keep motion empty for still-only requests.';
+  if(request.groupProductViews)payload.messages[0].content+=' Compare the actual product photos before assigning productGroup. Assign the same integer only to verified views of the same model AND colorway. Distinct variants get different numbers. Use null for uncertain matches, posters, style, people and all non-subject roles. For a worn or in-use product select the documented angle of the advertised variant in referenceIds. Choose framing that shows the documented side naturally.';
   if(request.campaignArtwork&&ids.length)payload.messages[0].content+=' Set campaignLogo once for the entire series. When the uploaded material provides the advertised brand’s clearly separate logo artwork (including the header of its own matching advertisement), identify a tight rectangle around that whole mark alone in the original image. Coordinates are integers from 0 to 1000. The application will reproduce those exact pixels on every card. Never crop a logo off a shoe, clothing or packaging, a certification badge, competitor mark, contact or headline. Match the advertised identity to the brief; when ambiguous, prohibited, or only product markings are visible, return null. Do not reuse the rest of the reference advertisement.';
   return payload;
 }

@@ -10,7 +10,7 @@ export const storyCompositions = ['hero','typography','comparison','diagram','ed
 export type StoryComposition = typeof storyCompositions[number];
 export const storyReferenceRoles = ['subject','identity','model','before-after','style','mixed'] as const;
 export type StoryReferenceRole = typeof storyReferenceRoles[number];
-export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string};
+export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string;productGroup?:number|null};
 export type StoryCrop = {x:number;y:number;width:number;height:number};
 export type CampaignLogo = {referenceId:string;crop:StoryCrop};
 export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document';crop:StoryCrop};
@@ -123,7 +123,8 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
     !shortText(plan.continuity,320) || !Array.isArray(plan.cards) || !validCount(plan.cards.length) ||
     (expectedCount!==undefined&&plan.cards.length!==expectedCount)) return false;
   if(v3&&(!['varied','fixed'].includes(plan.compositionPolicy??'')||!Array.isArray(plan.referenceRoles)||plan.referenceRoles.length>10||
-    plan.referenceRoles.some(ref=>!ref||typeof ref!=='object'||Array.isArray(ref)||!exactKeys(ref,['referenceId','role','summary'])||
+    plan.referenceRoles.some(ref=>!ref||typeof ref!=='object'||Array.isArray(ref)||!exactKeys(ref,['referenceId','role','summary',...(Object.hasOwn(ref,'productGroup')?['productGroup']:[])])||
+      (ref.productGroup!=null&&(ref.role!=='subject'||!Number.isInteger(ref.productGroup)||ref.productGroup<1||ref.productGroup>10))||
       !referenceId(ref.referenceId)||!storyReferenceRoles.some(role=>role===ref.role)||!shortText(ref.summary,180))||
     new Set(plan.referenceRoles.map(ref=>ref.referenceId)).size!==plan.referenceRoles.length))return false;
   const references=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref])??[]);
