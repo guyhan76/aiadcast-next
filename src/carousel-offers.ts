@@ -28,6 +28,19 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   // and instructions with explicit card assignments remain with the planner.
   if(!/(?:경우|조건|별도|별도요금|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문)|(?:첫|마지막|\d+)\s*(?:장|카드).*(?:가격|금액|전화|상담|배송)|(?:가격|금액|전화|상담|배송).*(?:첫|마지막|\d+)\s*(?:장|카드))/.test(input)){
     const facts=[...new Set(source.filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
+    // A public benefit used as the campaign name and a single starting rate
+    // identify an offer-led brief. Keep bespoke sequencing and qualified prices.
+    const rates=facts.filter(line=>price.test(line)&&line.endsWith('부터'));
+    const leadBenefit=facts.find(line=>benefit.test(line)&&line===brief.product.trim());
+    if(serviceType&&cards.length>=2&&leadBenefit&&rates.length===1&&!/(?:첫\s*(?:페이지|장)|마지막\s*(?:페이지|장)|\d+\s*(?:번\s*)?(?:페이지|장|카드))[^\n]*(?:넣|배치|표시|강조)/.test(emphasis)){
+      const rate=rates[0],first=cards[0],closing=cards[cards.length-1];
+      for(const card of cards){
+        if(card.body)card.body=card.body.split(/\n|(?<=[.!?])\s+/).filter(line=>![leadBenefit,rate].includes(line.replace(/[.!?]$/,'').trim())).join('\n');
+      }
+      first.caption=rate;
+      first.body=leadBenefit;
+      if([leadBenefit,rate].includes(closing.caption))closing.caption=serviceType+' 상담하기';
+    }
     const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact))));
     const last=cards[cards.length-1];
     // Put a complete trailing price sentence on its own line so the existing
