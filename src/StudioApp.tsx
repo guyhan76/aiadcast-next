@@ -260,20 +260,20 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
 
    {page==='home'&&<main className="app-page home-page creation-home" aria-labelledby="creation-home-heading">
     <h1 id="creation-home-heading">{t('어떤 광고를 만들까요?', 'What would you like to create?')}</h1>
-    <nav className="creation-choices" aria-labelledby="creation-home-heading">
+    <nav className="creation-choices" data-korean-image-cards={imageFirstRelease && language === 'ko' || undefined} aria-labelledby="creation-home-heading">
      <a href="#create" onClick={openImageForm} aria-labelledby="home-image-title" aria-describedby="home-image-detail">
       <div className="creation-choice-copy">
        <MediaImage className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-image-title">{imageFirstRelease?t('광고 이미지 만들기','Create an ad image'):t('피드 광고 만들기','Create a feed ad')}</strong>
-       <span id="home-image-detail">{imageFirstRelease?t('사진과 정보로 만드는 광고','Ads from your photos and details'):t('정지 이미지 · 원페이지 모션','Static image · One-page motion')}</span>
+       <strong id="home-image-title">{imageFirstRelease ? (language === 'ko' ? <>원페이지<br/>광고 이미지 만들기</> : 'Create an ad image') : t('피드 광고 만들기','Create a feed ad')}</strong>
+       <span id="home-image-detail">{imageFirstRelease?t('사진과 정보로 만드는 1장 이미지','Ads from your photos and details'):t('정지 이미지 · 원페이지 모션','Static image · One-page motion')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeImageCover} alt=""/></div>
      </a>
      <a href="#carousel" onClick={openCarouselForm} aria-labelledby="home-carousel-title" aria-describedby="home-carousel-detail">
       <div className="creation-choice-copy">
        <Layers className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-carousel-title">{t('캐러셀 광고 만들기','Create a carousel ad')}</strong>
-       <span id="home-carousel-detail">{imageFirstRelease?t('사진과 설명으로 만드는 연속 이미지','A series of images from your photos and brief'):t('정지 카드 · 이미지+모션 카드','Still cards · Motion cards')}</span>
+       <strong id="home-carousel-title">{imageFirstRelease && language === 'ko' ? <>캐러셀<br/>광고 이미지 만들기</> : t('캐러셀 광고 만들기','Create a carousel ad')}</strong>
+       <span id="home-carousel-detail">{imageFirstRelease?t('사진과 정보로 만드는 다중 이미지','A series of images from your photos and brief'):t('정지 카드 · 이미지+모션 카드','Still cards · Motion cards')}</span>
       </div>
       <div className="creation-choice-cover"><img src="/ads/home-carousel-skincare.webp" alt=""/></div>
      </a>

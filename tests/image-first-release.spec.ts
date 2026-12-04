@@ -13,7 +13,7 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  const writes:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))writes.push(r.url());});
  await page.goto('/#home');const choices=page.locator('.creation-choices');
  await expect(choices.getByRole('link')).toHaveCount(imageFirst?2:3);
- await choices.getByRole('link',{name:imageFirst?'광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
+ await choices.getByRole('link',{name:imageFirst?'원페이지 광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
  if(imageFirst){
@@ -41,6 +41,34 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
   else await expect(videoLink).toHaveAttribute('href','#video');
  }
  expect(writes).toEqual([]);
+});
+
+test('Korean image cards show two title lines and a full single-line description', async ({page}) => {
+ test.skip(!imageFirst);
+ await protectedScreen(page,mockSession('image-home-copy'));
+ await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language','ko'));
+ await page.goto('/#home');
+ await page.evaluate(() => document.fonts.ready);
+ for (const width of [320, 390, 1280]) {
+  await page.setViewportSize({width, height: 800});
+  for (const [kind, detail] of [
+   ['원페이지', '사진과 정보로 만드는 1장 이미지'],
+   ['캐러셀', '사진과 정보로 만드는 다중 이미지'],
+  ]) {
+   const card = page.locator('.creation-choices').getByRole('link', {name: kind + ' 광고 이미지 만들기', exact: true});
+   await expect(card).toHaveAccessibleDescription(detail);
+   await expect(card.locator('strong')).toHaveJSProperty('innerText', kind + '\n광고 이미지 만들기');
+   const fits = await card.evaluate(link => {
+    const caption = link.querySelector('span')!;
+    const range = document.createRange();
+    range.selectNodeContents(caption);
+    const lines = range.getClientRects();
+    const cover = link.querySelector('img')!.getBoundingClientRect();
+    return lines.length === 1 && lines[0].left >= link.getBoundingClientRect().left && lines[0].right <= cover.left && cover.width > 0;
+   });
+   expect(fits).toBe(true);
+  }
+ }
 });
 
 test('image launch uses the unchanged batch endpoint, exact quote and verified image receipt',async({page})=>{

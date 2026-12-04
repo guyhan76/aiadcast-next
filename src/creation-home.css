@@ -71,6 +71,13 @@
   line-height: 1.55;
   word-break: keep-all;
 }
+/* Reserve the full Korean caption width before sizing the cover image. */
+.creation-choices[data-korean-image-cards] a {
+  grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr);
+}
+.creation-choices[data-korean-image-cards] .creation-choice-copy :is(strong, span) {
+  white-space: nowrap;
+}
 .creation-choice-cover {
   position: relative;
   overflow: hidden;
