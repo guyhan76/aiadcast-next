@@ -95,10 +95,10 @@ test('a photo and a custom carousel prompt can be reviewed, edited, reopened and
  expect(plans[0].references).toHaveLength(1);
  expect(JSON.parse(plans[1].brief).authorPrompt).toBe(prompt);
  const scene='피자 한 조각의 단면';
- await dialog.getByLabel('장면',{exact:true}).last().fill(scene);
+ await dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/}).fill(scene);
  await dialog.getByRole('button',{name:'취소',exact:true}).click();
  await review.click();
- await expect(dialog.getByLabel('장면',{exact:true}).last()).toHaveValue(scene);
+ await expect(dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/})).toHaveValue(scene);
  expect(plans).toHaveLength(2);
  expect(submissions).toHaveLength(0);
  await dialog.getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
