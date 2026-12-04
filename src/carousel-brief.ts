@@ -112,3 +112,20 @@ export function matchRoomPhotos(plan:StoryPlan,brief:ReturnType<typeof carouselP
   });
   return changed.some((card,i)=>card!==plan.cards[i])?{...plan,cards:changed}:plan;
 }
+
+/** Give a title-and-photo-only campaign a practical ending when its purpose is unambiguous. */
+export function reviewIndustryClosing(plan:StoryPlan,brief:ReturnType<typeof carouselPlanningBrief>,locale:string):StoryPlan {
+  const last=plan.cards.at(-1);
+  if(last?.purpose!=='closing'||plan.compositionPolicy==='fixed'||brief.authorPrompt!==undefined||
+    brief.approvedCopy||brief.objective!=='auto'||Object.values(brief.questions).some(value=>value.trim()))return plan;
+  if(/홍보|브랜딩|인지도|소개|문구|금지|없이|제외|생략|CTA|awareness|brand story|without|omit|no text/iu.test(brief.product))return plan;
+  const {field,industry}=brief.advertiser;
+  let action;
+  if(field.id==='travel' && industry.category==='lodging'){
+    action=locale==='ko'?'머물 날짜를 확인해 보세요':'Check dates for your stay';
+  }else if(field.id==='recruitment' && industry.category==='corporate'){
+    action=locale==='ko'?'모집 조건을 확인해 보세요':'Check the role requirements';
+  }
+  if(!action)return plan;
+  return {...plan,cards:[...plan.cards.slice(0,-1),{...last,purpose:'cta',caption:action}]};
+}
