@@ -1,5 +1,6 @@
 import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
-import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
+import {reviewVenueAddress} from '../src/carousel-brief.ts';
+import {normalizeCarouselPlanning,carouselPlanningPayload,venueAddressSources} from './story-carousel.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
 import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,photoShotDirections} from './video-prompt-assistant.mjs';
@@ -148,8 +149,24 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   }
   if(request.kind==='carousel-plan'){
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
+    // The provider's transcription is private. Preserve the established public plan schema.
+    let venueLocation;
+    if(expectedVersion===3 && proposal && Object.hasOwn(proposal,'venueLocation')){
+      venueLocation=proposal.venueLocation;
+      delete proposal.venueLocation;
+    }
     if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
       (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
+    if(venueLocation && venueAddressSources(request).includes(venueLocation.referenceId)){
+      const street=venueLocation.streetLine;
+      const ref=proposal.referenceRoles.find(role=>role.referenceId===venueLocation.referenceId);
+      if(ref && ['subject','mixed'].includes(ref.role) && typeof street==='string' && street.length<=100 &&
+        /\d/u.test(street) && !/[\r\n]/u.test(street)){
+        const tagged={...proposal,referenceRoles:proposal.referenceRoles.map(role=>role===ref?
+          {...role,summary:role.summary+'\nVisit address: '+street}:role)};
+        proposal=reviewVenueAddress(tagged,request.references,JSON.parse(request.brief));
+      }
+    }
     return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(video){
