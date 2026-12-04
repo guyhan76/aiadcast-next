@@ -183,7 +183,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
       </div>
      </div>
      {settings.carouselPrompt===undefined?<p className="help">{t('사진과 설명으로 장별 문구와 장면을 작성합니다. 생성 전에 수정할 수 있어요.','Review and edit the copy and scene for each card before generating.')}</p>:
-      <label className="field">{t('내 프롬프트','My prompt')}<textarea id={id+'-prompt'} rows={6} maxLength={carouselPromptLimit} required value={settings.carouselPrompt}
+      <label className="field">{t('내 프롬프트','My prompt')}<textarea id={id+'-prompt'} aria-label={t('내 프롬프트','My prompt')} rows={6} maxLength={carouselPromptLimit} required value={settings.carouselPrompt}
        placeholder={t('기획안을 붙여넣거나 원하는 장면을 적어주세요.','Paste your outline or describe the scenes you want.')} onChange={e=>change(p=>withCreative(p,{carouselPrompt:e.target.value}))}/></label>}
      <CarouselTextInput field="request" label={t('추가 요청','Additional requests')} rows={2} value={carouselText(project,'request')}
        placeholder={examples.carouselRequest} onChange={value=>change(p=>withCarouselText(p,'request',value))}/>
