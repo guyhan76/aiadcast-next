@@ -3,7 +3,7 @@ import {cardReferenceIds,cardSubjectName,visualContinuity,shoeReferenceFace} fro
 import {carouselLettering} from './offer-lettering.mjs';
 import {carouselSkillSelection} from './automatic-image-skills.mjs';
 import {imageRecipes,imageSkills} from '../src/image-skills.ts';
-import {carouselBriefLimit} from '../src/carousel-brief.ts';
+import {carouselBriefLimit,allowsVenueAddress} from '../src/carousel-brief.ts';
 import {readCarouselText} from '../src/carousel-input.ts';
 
 // Give the planner the meaning of each technique; the renderer receives the
@@ -261,30 +261,8 @@ function venueAddressSources(request){
   if(request.planVersion!==3||!request.references?.length)return [];
   let brief;
   try{brief=JSON.parse(request.brief);}catch{return [];}
-  if(brief?.version!==1||brief.authorPrompt!==undefined||brief.approvedCopy)return [];
-  const directions=Object.values(brief.questions??{}).filter(value=>typeof value==='string').join('\n');
-  if(/(?:주소|위치\s*정보|모든\s*문구|텍스트|글씨)(?:를|는|은|도)?\s*(?:표시하지|넣지|제외|숨김|빼|없이|금지)|(?:omit|hide|exclude|no|without)\s+(?:the\s+)?(?:street\s+address|address|text|lettering)\b/iu.test(directions))return [];
+  if(brief?.version!==1||!allowsVenueAddress(brief))return [];
   return request.references.filter(ref=>ref.purpose==='subject').map(ref=>ref.id);
-}
-
-export function applyVenueAddress(proposal,request){
-  if(!proposal||typeof proposal!=='object'||!Object.hasOwn(proposal,'venueAddress'))return proposal;
-  const {venueAddress,...plan}=proposal;
-  if(!venueAddress||!venueAddressSources(request).includes(venueAddress.referenceId)||
-    !Array.isArray(plan.referenceRoles)||!plan.referenceRoles.some(ref=>ref?.referenceId===venueAddress.referenceId&&['mixed','subject'].includes(ref.role))||
-    !Array.isArray(plan.cards)||typeof venueAddress.streetLine!=='string')return plan;
-  const closing=plan.cards.at(-1);
-  if(typeof closing?.body!=='string'||typeof closing.caption!=='string')return plan;
-  const line=venueAddress.streetLine.trim().replace(/[ \t]+/g,' ')
-    .replace(/^대한민국\s+(?=[가-힣])/u,'')
-    .replace(/^([가-힣]+(?:시|도)\s+[가-힣]+(?:구|군|시))\s+\1\s+/u,'$1 ');
-  if(!line||line.length>100||/[\r\n@]|https?:|www\.|(?:\+82|0\d{1,2})[- )]\d{3,4}[- ]\d{4}/iu.test(line))return plan;
-  const compact=value=>value.normalize('NFC').replace(/\s+/gu,'');
-  if(compact(closing.caption+' '+closing.body).includes(compact(line)))return plan;
-  const body=[line,closing.body].filter(Boolean).join('\n');
-  // Explicit wording and sales terms can consume the entire public-copy budget.
-  if(body.length>140)return plan;
-  return {...plan,cards:[...plan.cards.slice(0,-1),{...closing,body}]};
 }
 
 function directedPlanningPayload(request,count){
@@ -362,12 +340,9 @@ CAROUSEL PROMPT AUTHORING: When brief.authorPrompt is present, it is the custome
 For a clearly matching actual-subject sales sheet, transcribe legible product specifications and unambiguous printed sales terms into editable public copy only where relevant. The customer will review these before generation. Do not borrow claims from design-only references or recover disabled company fields, private information, expired promotions or uncertain digits. Prioritize typed data if sources disagree. Distribute facts across the series; avoid crowding the footer. Use one visible invitation and do not duplicate a CTA as both headline and button. Group explicitly enabled contact details discreetly and avoid pulling additional contacts or measurements into the closing card from a poster. Respect explicit customer inclusions, exclusions and measurements. For a physical display device keep its actual enclosure, bezel, mount and aspect ratio consistent. Its playback content can change with each card's purpose: plan distinct on-screen imagery for the hook, feature, viewing experience and closing. Preserve specified screen content, authentic interfaces or evidence when the brief requires it.`;
   const addressSources=venueAddressSources(request);
   if(addressSources.length){
-    schema.required.push('venueAddress');
-    schema.properties.venueAddress={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['referenceId','streetLine'],properties:{
-      referenceId:{type:'string',enum:addressSources},streetLine:{type:'string',minLength:1,maxLength:100}}}]};
     payload.messages[0].content+=`
 For a visit-based venue (hotel, restaurant or physical shop), answer the traveller's actual questions: why stay or visit here, what will I experience, which option fits me, and where can I go? Use one documented neighbourhood, landmark or activity for a distinctive first headline. Write the location benefit in natural customer language without planning commentary, invented distances, guarantees or walking times. When comparing room or service options, assign the distinct original photographs that show those options to that card's referenceIds and describe a readable paired layout. If only one option is pictured, narrow the visual claim to that option. Never assign a room category to an unidentified room or invent amenities, signs, plants, rooms or architecture as evidence.
-venueAddress is the printed public street address of the single advertised physical venue when visiting is relevant. Read the complete street and building number from the matching subject reference and return its id. Keep official spelling, numbers and units. Omit duplicated administrative prefixes and redundant country/postal labels. For a hotel, give the final caption one useful action such as checking stay dates and use a short body for supplied check-in/check-out times. The application inserts the streetLine as a separate editable line above that body. Leave space within the combined 140 characters. Keep screenshot addresses out of all other public copy. Explicit customer wording, omissions and no-text/address restrictions always win. Return null if the address is missing, uncertain, conflicting, private, a publisher or third-party address, irrelevant to an online product or explicitly excluded. If the customer supplies a different public address, use the typed value in the editable body and return null. Never infer a street number from a place name. A template, map pin for another business or style reference cannot supply a venue address. Do not add contact fields, QR codes, booking links or extra footer blocks.`;
+For this automatic storyboard only, copy the printed public street address of the single advertised physical venue when visiting is relevant. Read the complete street and building number from the matching subject reference into the final editable body above the hours. Also append a separate line labelled '주소: ' (Korean) or 'Address: ' (English) followed by that exact address to the summary of the ONE matching subject or mixed reference. Keep the other visual description on its own line. Keep official spelling, numbers and units. Omit duplicated administrative prefixes and redundant country/postal labels. For a hotel, give the final caption one useful action such as checking stay dates and use a short body for supplied check-in/check-out times. Place the street address and hours on separate lines. Leave space within the combined 140 characters. Keep screenshot addresses out of all other public copy. Explicit customer wording, omissions and no-text/address restrictions always win. Omit the address and marker if the address is missing, uncertain, conflicting, private, a publisher or third-party address, irrelevant to an online product or explicitly excluded. If the customer supplies a different public address, use the typed value in the editable body and omit the marker. Never infer a street number from a place name. A template, map pin for another business or style reference cannot supply a venue address. Do not add contact fields, QR codes, booking links or extra footer blocks.`;
   }
   if(request.groupProductViews)payload.messages[0].content+=' Compare the actual product photos before assigning productGroup. Assign the same integer only to verified views of the same model AND colorway. Distinct variants get different numbers. Use null for uncertain matches, posters, style, people and all non-subject roles. For actual footwear photos start the summary with exactly one view label: [medial], [lateral], [top], [sole] or [undetermined]. Determine the physical surface using construction and explicit customer labels. Describe distinguishing panels, logo scale and heel lettering. Toe direction alone cannot identify a side. For a worn or in-use product select the documented angle of the advertised variant in referenceIds. Choose framing that shows the documented side naturally.';
   if(request.campaignArtwork&&ids.length)payload.messages[0].content+=' Set campaignLogo once for the entire series. When the uploaded material provides the advertised brand’s clearly separate logo artwork (including the header of its own matching advertisement), identify a tight rectangle around that whole mark alone in the original image. Coordinates are integers from 0 to 1000. The application will reproduce those exact pixels on every card. Never crop a logo off a shoe, clothing or packaging, a certification badge, competitor mark, contact or headline. Match the advertised identity to the brief; when ambiguous, prohibited, or only product markings are visible, return null. Do not reuse the rest of the reference advertisement.';
