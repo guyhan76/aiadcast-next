@@ -4,7 +4,7 @@ import {cameraViews,replaceCameraView,selectedCameraView} from '../src/edit-came
 import {reviewPoseResult} from '../server/edit-vision.mjs';
 import {rasterizeEditRegion} from '../server/locate-edit-region.mjs';
 import {prepareSelectiveEdit,prepareSelectiveProviderInput,compositeSelectiveEdit,selectiveEditForm,restoreSelectiveProviderResult,verifyPreparedSelectiveInput} from '../server/selective-image-edit.mjs';
-const matchingProduct={outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'match',markingsAndPlacement:'match'};
+const matchingProduct={visibleWornShoes:0,shoeFaces:[],outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'match',markingsAndPlacement:'match'};
 const bytes=await sharp({create:{width:8,height:8,channels:4,background:'#345678'}}).png().toBuffer(),sha=hashBytes(bytes);
 const asset={width:8,height:8,sha256:sha,dataUrl:'data:image/png;base64,'+bytes.toString('base64')};
 async function mask(alpha=0,width=8){const b=await sharp({create:{width,height:8,channels:4,background:{r:0,g:0,b:0,alpha}}}).png().toBuffer();return {width,height:8,sha256:hashBytes(b),data:'data:image/png;base64,'+b.toString('base64')};}

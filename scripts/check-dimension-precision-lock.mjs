@@ -1,6 +1,5 @@
 // DO NOT regenerate these hashes to make a failing build pass.
 // Owner-approved functional baseline: 2026-11-30, 13:40 KST.
-// Candidate update for owner-requested original-product edit routing and final review.
 // Git blob IDs are pinned to the exact verified live source revision.
 // Owner-approved Veo video channel update changes only the two generation service entries.
 import {createHash} from 'node:crypto';
@@ -27,7 +26,7 @@ export const approvedFiles=Object.freeze({
   "server/generation-service.mjs": "a62b8c18caa186fc49559c087bd306f4f4e01eab",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
-  "server/selective-image-edit.mjs": "f14b24ff9d13518933aa588ee3381c2186260f85",
+  "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
   "server/text-assistant.mjs": "99c073b1b4bce981f0b43e22e9c11c0f6871f260",
   "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
   "src/CreateCampaign.tsx": "dbd910c6a932184a1f46f0ae655a96ea1b039010",

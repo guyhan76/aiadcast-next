@@ -11,3 +11,12 @@ test('a worn product uses only the planned variant and its complementary views',
  assert.equal(productReviewPasses({}),false);
  assert.equal(productReviewPasses({outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'occluded',markingsAndPlacement:'unclear'}),false);
 });
+
+test('both worn shoes must match their own camera-facing surface',()=>{
+ const report={outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'match',markingsAndPlacement:'match',visibleWornShoes:2};
+ const front={expected:'outer',observed:'outer'};
+ assert.equal(productReviewPasses({...report,shoeFaces:[front,{expected:'inner',observed:'outer'}]}),false);
+ assert.equal(productReviewPasses({...report,shoeFaces:[front]}),false);
+ assert.equal(productReviewPasses({...report,shoeFaces:[front,{expected:'inner',observed:'unclear'}]}),false);
+ assert.equal(productReviewPasses({...report,shoeFaces:[front,{expected:'inner',observed:'inner'}]}),true);
+});

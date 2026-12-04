@@ -1,0 +1,52 @@
+name: Product photo edit verification
+on:
+  pull_request:
+    paths:
+      - 'src/ProductPrecisionEdit.tsx'
+      - 'server/edit-product-evidence.mjs'
+      - '.github/workflows/product-edit-proof-transition.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify only the authorized blobs changed against the existing guard
+        if: github.event.pull_request.number == 211
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$BASE_SHA" = "b476f19cfcff86e27171a7186f8b40399413ce11"
+          git diff --exit-code "$BASE_SHA" HEAD -- scripts/check-dimension-precision-lock.test.mjs .github/workflows/dimension-precision-lock.yml .github/CODEOWNERS Dockerfile.beta .dockerignore
+          git show "$BASE_SHA:scripts/check-dimension-precision-lock.mjs" > "$RUNNER_TEMP/prior-lock.mjs"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {pathToFileURL} from 'node:url';
+          const oldFile=process.env.RUNNER_TEMP+'/prior-lock.mjs';
+          const prior=await import(pathToFileURL(oldFile));
+          const changes={"src/BatchResults.tsx":["118ec8e326de4f08360ded792bee4489c9b272b5","b4351b8de656a6b399e4388714911bd2c4605156"],"src/SimpleAdResult.tsx":["06e6796390a24e99023e24eac47e6a881ae3372b","b6755f8ada3c11ce5f9d755b03bc274280897bb7"],"src/GenerationPanel.tsx":["c9971bbce853d6ef064bfa7a382cb5229b76542d","1d81f03981cd8a59cce9e8594e03832cfcd351cd"],"server/generation-service.mjs":["4cb55f15288f26b582da531d463586075694689e","a62b8c18caa186fc49559c087bd306f4f4e01eab"],"server/cloud/generation-base.mjs":["1fdd1a1148d3120526e8358bc661c8007803ae87","8ba0ea77cc670c8205688a0115f1be5a698b500e"],"server/openai-image-adapter.mjs":["49bc65b7054090b7bca33317210ac19450b84ac8","102362449bb569f516e08d88beefd73a11c91e56"],"server/selective-image-edit.mjs":["d0e569cbd7aea8aed3d16be7775067b6b22b50bf","dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1"],"server/edit-vision.mjs":["96e2f68bfc3403f29f2ae46293e91acc1a317363","8f68677cc0a2e4ea8344a2b35544f1e653c733b9"],"scripts/build-cloud-variants.mjs":["720454ea4c466588768a7d9ff0d9cfd9dd3b7cac","abc054847f226fd342b3f30b80c2451de8398b3f"]};
+          let text=readFileSync(oldFile,'utf8');
+          const expected={...prior.approvedFiles};
+          for(const [path,[before,after]] of Object.entries(changes)){
+            assert.equal(expected[path],before);
+            assert.equal(prior.gitBlobId(readFileSync(path)),after);
+            expected[path]=after;
+            text=text.replace('"'+path+'": "'+before+'"','"'+path+'": "'+after+'"');
+          }
+          assert.equal(readFileSync('scripts/check-dimension-precision-lock.mjs','utf8'),text);
+          assert.deepEqual(prior.verifyProtectedFiles(process.cwd(),expected),[]);
+          JS
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:cloud
+      - run: node --test tests-domain/edit-product-evidence.test.mjs tests-domain/selective-source.test.mjs tests-domain/selective-image-edit.test.mjs
+      - run: node --test tests-domain/ai-dimension-display.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/dimension-landmarks.test.mjs
