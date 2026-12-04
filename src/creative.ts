@@ -1,3 +1,4 @@
+import {carouselPromptLimit} from './carousel-authoring.ts';
 import type {Project} from './model.ts';
 import {defaultCampaign} from './campaign.ts';
 import {industryDirections,industryGroupFor,industryLabel} from './industry.ts';
@@ -13,13 +14,14 @@ export const creativeLooks=[
  {id:'precision',label:'모던 테크',description:'차분한 네이비와 정제된 구성',color:'#132235',ink:'light',accent:'#8baec6'},
 ] as const;
 export type CreativeLook=typeof creativeLooks[number]['id'];
-export type CreativeSettings={directionId:'brand'|'offer'|'trust';look:CreativeLook|'auto';note:string;copyMode?:'ai'|'manual';carouselTextTail?:CarouselTextTail};
+export type CreativeSettings={directionId:'brand'|'offer'|'trust';look:CreativeLook|'auto';note:string;copyMode?:'ai'|'manual';carouselPrompt?:string;carouselTextTail?:CarouselTextTail};
 export const defaultCreative=():CreativeSettings=>({directionId:'brand',look:'auto',note:'',copyMode:'ai'});
 export function parseCreative(raw:unknown):CreativeSettings{
  if(raw===undefined)return defaultCreative();const c=raw as CreativeSettings;
  if(!c||!['brand','offer','trust'].includes(c.directionId)||(c.look!=='auto'&&!creativeLooks.some(x=>x.id===c.look))||typeof c.note!=='string'||c.note.length>600||(c.copyMode!==undefined&&!['ai','manual'].includes(c.copyMode)))throw Error('광고 목적과 요청사항을 확인해주세요.');
+ if(c.carouselPrompt!==undefined&&(typeof c.carouselPrompt!=='string'||c.carouselPrompt.length>carouselPromptLimit))throw Error('CAROUSEL_PROMPT_LIMIT');
  if(c.carouselTextTail!==undefined&&!validCarouselTextTail(c.carouselTextTail))throw Error('CAROUSEL_TEXT_LIMIT');
- return {directionId:c.directionId,look:c.look,note:c.note,...(c.copyMode?{copyMode:c.copyMode}:{}),...(c.carouselTextTail?{carouselTextTail:c.carouselTextTail}:{})};
+ return {directionId:c.directionId,look:c.look,note:c.note,...(c.carouselPrompt!==undefined?{carouselPrompt:c.carouselPrompt}:{}),...(c.copyMode?{copyMode:c.copyMode}:{}),...(c.carouselTextTail?{carouselTextTail:c.carouselTextTail}:{})};
 }
 export function creativeSettings(p:Project):CreativeSettings{return parseCreative(p.campaign?.creative);}
 export function withCreative(p:Project,patch:Partial<CreativeSettings>):Project{

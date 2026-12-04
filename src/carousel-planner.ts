@@ -1,3 +1,4 @@
+import {keepAuthoredLines} from './carousel-authoring';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import {dimensionInputHash} from './ai-dimension-display';
 import {betaSession} from './beta-session';
@@ -50,6 +51,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   requestSignal.throwIfAborted();
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
+  if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
   const balanced=balanceRunningShots(result.plan,planningBrief,project.locale);
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   return preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),

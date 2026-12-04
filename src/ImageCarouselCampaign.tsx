@@ -1,3 +1,4 @@
+import {carouselPromptLimit,promptCardCount} from './carousel-authoring';
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
 import {validStoryPlan,validStoryReferences,isCarouselFormat,carouselFormat,carouselFormats} from './story-carousel';
@@ -44,9 +45,10 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
   const input=draft?{...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}:{...starterProject('other'),locale:language};
-  return automaticDimensionDraft(photoGenerationDraft({...input,storyCarousel:true,storyPlan:undefined,resultSet:undefined,
+  return automaticDimensionDraft(photoGenerationDraft({...input,storyCarousel:true,storyPlan:draft?.carouselPlanReviewed&&input.storyCarousel?input.storyPlan:undefined,resultSet:undefined,
    dimensionControl:undefined,format:input.storyCarousel&&isCarouselFormat(input.format)?input.format:carouselFormat}));
  });
+ const inactivePrompt=useRef(draft?.inactiveCarouselPrompt??'');
  const submitting=useRef(false),photoImporting=useRef(false),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
@@ -61,14 +63,14 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  // 법규 안내: 규제 업종이면 안내를 확인하기 전까지 광고 생성을 막습니다.
  const noticeContext=project.productProfile.industryDetail ? '업종: '+project.productProfile.industryDetail : project.productProfile.material;
  const [regulatoryOk,confirmRegulatory]=useRegulatoryCheck(project.productProfile.category,noticeContext);
- useLayoutEffect(()=>{onDraft?.({project,step:0,industryChosen:chosen,industryKind:kind});},[project,chosen,kind,onDraft]);
+ useLayoutEffect(()=>{onDraft?.({project,step:0,industryChosen:chosen,industryKind:kind,carouselPlanReviewed:!!project.storyPlan,inactiveCarouselPrompt:inactivePrompt.current});},[project,chosen,kind,onDraft]);
 
  const service=kind ? kind==='service' : isServiceCategory(project.productProfile.category);
  const examples=campaignFieldExamples[language][service?'service':'product'];
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const aiDimensionChoice=!project.dimensionControl&&project.generation.mode==='creative';
  const dimensionsVisible=aiDimensionChoice?(project.dimensionAnnotation?.mode??'none')!=='none':project.dimensions.visible;
- function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(fn);setConfirmation(undefined);setError('');}
+ function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(p=>({...fn(p),storyPlan:undefined}));setConfirmation(undefined);setError('');}
  function photoBusyChanged(value:boolean){photoImporting.current=value;setPhotosBusy(value);}
  function setCopy(field:'title'|'description'|FooterField,value:string){change(p=>({...p,copy:{...p.copy,[p.locale]:{...p.copy[p.locale],[field]:value}}}));}
  function setDimensionUse(on:boolean){
@@ -91,28 +93,35 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
   if(!regulatoryOk){setError(t('1번 광고 분야의 법규 안내를 확인해주세요.','Review the industry notice in step 1.'));return;}
   if(!project.productName.trim()||!project.productProfile.material.trim()){setError(t('상품·서비스 이름과 상세설명을 입력해주세요.','Enter the name and description.'));document.getElementById(id+(!project.productName.trim()?'-name':'-description'))?.focus();return;}
   if(settings.copyMode==='manual'&&!copy.title.trim()){setError(t('직접 사용할 광고 제목을 입력해주세요.','Enter your advertising headline.'));document.getElementById(id+'-headline')?.focus();return;}
+  if(settings.carouselPrompt!==undefined&&!settings.carouselPrompt.trim()){setError(t('사용할 프롬프트를 입력해주세요.','Enter your carousel prompt.'));document.getElementById(id+'-prompt')?.focus();return;}
   const prepared=prepareCampaign(photoGenerationDraft(project)),issues=newGenerationIssues(prepared);
   if(issues.length){setError(!prepared.product&&photoImportIssue?photoImportIssue:issues.map(text).join(' '));if(!prepared.product)document.getElementById(id+'-photos')?.focus();return;}
   submitting.current=true;setSubmittingBusy(true);setError('');
   const token=betaSession()?.token;
   try{
-   const count=carouselQuantity(carouselText(project,'request'));
+   const extra=carouselText(project,'request');
+   const count=settings.carouselPrompt===undefined?carouselQuantity(extra):promptCardCount(settings.carouselPrompt,extra);
    const status=await apiRequest<ApiStatus>('/api/status');
    if(token!==betaSession()?.token||!live.current)return;
    if(status.generation.batchVersion!==1)throw Error('BATCH_UNAVAILABLE');
    if(!status.generation.enabled&&status.generation.reason!=='NO_TEST_CREDITS')throw Error(status.generation.reason??'GENERATION_DISABLED');
    const minimum=batchPrice(status.wallet,count==='auto'?2:count);
    if(minimum.creditsAfter<0){setConfirmation({project:prepared,price:minimum,token});return;}
+   if(prepared.storyPlan&&confirmedCarousel(prepared,prepared.storyPlan.cards.length)){
+    setConfirmation({project:prepared,price:batchPrice(status.wallet,prepared.storyPlan.cards.length),token});return;
+   }
    if(status.assistant?.available===false)throw Error(status.assistant.reason??'ASSISTANT_DISABLED');
    const storyPlan=await planCarousel(prepared,undefined,count,prepared.format);
    if(token!==betaSession()?.token||!live.current)return;
    const resolved=storyPlan.cards.length;
+   setProject(p=>({...p,storyPlan,requestedImageCount:resolved}));
    setConfirmation({project:{...prepared,storyPlan,requestedImageCount:resolved},price:batchPrice(status.wallet,resolved),token});
   }catch(e){showError(e);}finally{submitting.current=false;setSubmittingBusy(false);}
  }
  function showError(e:unknown){
   const code=e instanceof Error?e.message:'';
   const message:Record<string,[string,string]>={
+   CAROUSEL_PROMPT_LINE_TOO_LONG:['장별 직접 문구는 제목 60자, 본문 140자, 장면 360자까지 입력해주세요.','Use up to 60 characters for each caption, 140 for body copy and 360 for the scene.'],
    INVALID_IMAGE_COUNT:['캐러셀은 2~10장으로 만들 수 있어요. 추가 요청의 장수를 확인해주세요.','Request between 2 and 10 carousel cards.'],
    BUDGET_NOT_AVAILABLE:['생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.','Generation budget is unavailable. Contact your administrator.'],
    SUBMISSION_STATUS_UNCERTAIN:['접수 확인이 지연되고 있습니다. 내 프로젝트에서 진행 상태를 확인해주세요. 같은 광고를 다시 생성하지 마세요.','Submission confirmation is delayed. Check My Projects for its status. Do not submit the same ad again.'],
@@ -165,6 +174,15 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
      <CarouselTextInput field="description" id={id+'-description'} label={t('상세설명','Description')}
        rows={project.productProfile.material?4:examples.description.split('\n').length} value={carouselText(project,'description')}
        placeholder={examples.description} onChange={value=>change(p=>withCarouselText(p,'description',value))}/>
+     <div className="field"><strong>{t('캐러셀 프롬프트','Carousel prompt')}</strong>
+      <div className="simple-choice" role="group" aria-label={t('프롬프트 작성 방식','Prompt authoring')}>
+       <button type="button" aria-pressed={settings.carouselPrompt===undefined} onClick={()=>{if(settings.carouselPrompt!==undefined){inactivePrompt.current=settings.carouselPrompt;change(p=>withCreative(p,{carouselPrompt:undefined}));}}}>{t('AI 자동 작성','AI automatic')}</button>
+       <button type="button" aria-pressed={settings.carouselPrompt!==undefined} onClick={()=>{if(settings.carouselPrompt===undefined)change(p=>withCreative(p,{carouselPrompt:inactivePrompt.current}));}}>{t('프롬프트 직접 입력','Use my prompt')}</button>
+      </div>
+     </div>
+     {settings.carouselPrompt===undefined?<p className="help">{t('사진과 설명으로 장별 문구와 장면을 작성합니다. 생성 전에 수정할 수 있어요.','Review and edit the copy and scene for each card before generating.')}</p>:
+      <label className="field">{t('내 프롬프트','My prompt')}<textarea id={id+'-prompt'} rows={6} maxLength={carouselPromptLimit} required value={settings.carouselPrompt}
+       placeholder={t('기획안을 붙여넣거나 원하는 장면을 적어주세요.','Paste your outline or describe the scenes you want.')} onChange={e=>change(p=>withCreative(p,{carouselPrompt:e.target.value}))}/></label>}
      <CarouselTextInput field="request" label={t('추가 요청','Additional requests')} rows={2} value={carouselText(project,'request')}
        placeholder={examples.carouselRequest} onChange={value=>change(p=>withCarouselText(p,'request',value))}/>
     {<InputExampleGuide kind="facts" service={service}/>} 
@@ -180,7 +198,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):t('캐러셀 구성 만들기','Plan carousel')}</button></div>
   </form>
   {confirmation&&confirmation.token===betaSession()?.token&&<BatchConfirmation price={confirmation.price} format={confirmation.project.format} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
-   {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current)}/>}
+   {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>{setProject(p=>({...p,storyPlan}));setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current);}}/>}
   </BatchConfirmation>}
  </div>;
 }
