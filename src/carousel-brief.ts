@@ -43,7 +43,7 @@ export function allowsVenueAddress(brief:{authorPrompt?:unknown;approvedCopy?:un
   return brief.authorPrompt===undefined&&!brief.approvedCopy&&
     !/(?:주소|위치\s*정보|모든\s*문구|텍스트|글씨)(?:를|는|은|도)?\s*(?:표시하지|넣지|제외|숨김|빼|없이|금지)|(?:omit|hide|exclude|no|without)\s+(?:the\s+)?(?:street\s+address|address|text|lettering)\b/iu.test(directions);
 }
-const venueLine=/^\s*(?:주소|Address)\s*[:：]\s*/iu;
+const venueLine=/^\s*(?:방문\s*주소|Visit\s+address)\s*[:：]\s*/iu;
 
 // Carry a legible venue address from a matching source into the editable closing body.
 // Remove the private transcription before the plan is shown, saved or sent for rendering.
@@ -66,6 +66,8 @@ export function reviewVenueAddress(draft:StoryPlan,inputs:readonly StoryReferenc
   });
   const plan={...draft,referenceRoles};
   if(!allowsVenueAddress(brief)||addresses.size!==1)return plan;
+  // A typed location takes precedence over a transcription from a photo.
+  if(Object.values(brief.questions??{}).some(value=>/(?:주소|address)\s*[:：]/iu.test(value)))return plan;
   const [address]=addresses;
   const last=plan.cards[plan.cards.length-1],body=last.body??'';
   const compact=(value:string)=>value.normalize('NFC').replace(/\s+/gu,'');

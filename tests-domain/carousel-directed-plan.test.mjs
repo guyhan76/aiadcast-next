@@ -307,12 +307,12 @@ test('a matched venue address reaches the editable final card and approved gener
   const run=async(req,source,board=hotel)=>{
     const proposal=structuredClone(board);
     const ref=proposal.referenceRoles.find(ref=>ref.referenceId===source?.referenceId);
-    if(ref)ref.summary+='\n주소: '+source.streetLine;
+    if(ref)ref.summary+='\n방문 주소: '+source.streetLine;
     const {plan:draft}=await assistCopy({request:req,apiKey:'mock-key',fetchImpl:async()=>response(proposal)});
     return reviewVenueAddress(draft,req.references,JSON.parse(req.brief));
   };
   const guide=req=>carouselPlanningPayload(req).messages[0].content;
-  assert.ok(guide(request).includes("'주소: '"));
+  assert.ok(guide(request).includes("'방문 주소: '"));
   const approved=await run(request,candidate);
   assert.ok(!approved.referenceRoles[0].summary.includes(address));
   assert.equal(approved.cards.at(-1).body,address+'\n체크인 15:00 · 체크아웃 11:00');
@@ -327,6 +327,7 @@ test('a matched venue address reaches the editable final card and approved gener
     assert.ok(!guide(manual).includes('주소:'));
     assert.deepEqual(await run(manual,candidate),hotel);
   }
+  assert.deepEqual(await run({...request,brief:JSON.stringify({version:1,questions:{introduction:'주소: 서울 종로구 다른길 10'}})},candidate),hotel);
   const tv={...request,brief:JSON.stringify({version:1,product:'온라인 판매 TV'})};
   assert.deepEqual(await run(tv,null),hotel);
   const edited=structuredClone(approved);
