@@ -1,3 +1,4 @@
+import {balanceRunningShots} from '../src/carousel-wearable-shots.ts';
 import {trimBusinessDetails} from '../src/business-details.ts';
 import {carouselEvidencePrompt} from '../server/carousel-evidence.mjs';
 import assert from 'node:assert/strict';
@@ -289,4 +290,39 @@ test('checked blank company fields stay absent from single ads and carousel plan
     project.copy.ko.company='  ';
     assert.deepEqual(carouselPlanningBrief(project).business.company,{display:false});
   }
+});
+
+test('vary runner shots before approval while preserving copy, environment and explicit casting',()=>{
+  const id='a'.repeat(64),plan=planned(4);
+  plan.referenceRoles=[{referenceId:id,role:'subject',summary:'실제 러닝화 옆면'}];
+  const locations=['봄비 내리는 도심','눈 내리는 강변','가을 공원','한겨울 한강'];
+  for(const [i,card] of plan.cards.entries()){
+    Object.assign(card,{scene:locations[i]+' — 러너가 달리는 전신',purpose:['hook','scene','benefit','cta'][i],
+      modelPolicy:'new',referenceIds:[id],protectedRegions:[],motion:'발을 들어 달린다'});
+  }
+  const brief={advertiser:{kind:'product',industry:{detail:'스포츠 신발'}},product:'나이키 보메로 18 GORE-TEX',
+    questions:{introduction:'생활방수 러닝화. 판매가 144,370원',emphasis:'각각의 이미지마다 날씨와 계절을 다르게 표현해주세요. 러닝하는 20대 초반 남자를 표현해주세요.',action:''}};
+  const output=balanceRunningShots(plan,brief,'ko');
+  assert.deepEqual(output.cards.map(c=>c.modelPolicy),['new','new','none','none']);
+  assert.equal(output.cards[2].composition,'detail');assert.equal(output.cards[3].composition,'closing');
+  const scenic={...plan,cards:plan.cards.map(card=>({...card,purpose:'scene'}))};
+  assert.equal(balanceRunningShots(scenic,brief,'ko').cards[2].modelPolicy,'none');
+  assert.deepEqual(output.cards.map(c=>[c.caption,c.body]),plan.cards.map(c=>[c.caption,c.body]));
+  assert.deepEqual(output.cards.map(c=>c.scene.split(' — ')[0]),locations);
+  assert.equal(output.cards[3].motion,'');assert.equal(plan.cards[3].modelPolicy,'new');
+  assert.deepEqual(balanceRunningShots(output,brief,'ko'),output);
+  for(const emphasis of ['4장 모두 전신 러너가 달리게 해주세요','마지막 카드에 달리는 남자를 넣어주세요','Show a runner on every card']){
+    assert.equal(balanceRunningShots(plan,{...brief,questions:{...brief.questions,emphasis}},'ko'),plan);
+  }
+  assert.equal(balanceRunningShots({...plan,compositionPolicy:'fixed'},brief,'ko').cards,plan.cards);
+  const article=starterProject('other');
+  article.productName=brief.product;article.productProfile.material=brief.questions.introduction;
+  article.product={name:'shoe.png',data:'data:image/png;base64,example',sha256:id,width:100,height:100};
+  const request=normalizeGenerationRequest(buildGenerationRequest(prepareCampaign(article)));
+  const slots=carouselRequests(request,output);
+  assert.match(promptFor(slots[0]),/shoulder\/pelvis counter-rotation/);
+  assert.match(promptFor(slots[0]),/Never turn an ankle/);
+  assert.match(promptFor(slots[0]),/keep garments plain/);
+  assert.match(promptFor(slots[3]),/unworn product or material detail/);
+  assert.doesNotMatch(promptFor(slots[3]),/comfortable mid-stride/);
 });
