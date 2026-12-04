@@ -65,9 +65,7 @@ test('member can reopen an existing video in projects without submitting a gener
  await expect(page.getByRole('button',{name:'사진·백업 불러와 정밀 편집'})).toBeVisible();
  await video.click();
  await page.getByRole('button',{name:'새 광고',exact:true}).click();
- await expect(page).toHaveURL(/#video$/);
- const settings=page.locator('.vd-advanced');
- if(!await settings.evaluate((el:HTMLDetailsElement)=>el.open))await settings.locator(':scope > summary').click();
- await expect(settings.getByRole('textbox',{name:'상품명',exact:true})).toHaveValue('');
+ await expect(page).toHaveURL(/#home$/);
+ await expect(page.locator('.creation-choices')).toBeVisible();
  expect(submits).toBe(0);
 });

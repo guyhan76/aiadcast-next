@@ -11,13 +11,19 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  await protectedScreen(page,mockSession('image-launch-routes'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
  const writes:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/'))writes.push(r.url());});
- await page.goto('/#home');const choices=page.locator('.creation-choices');
+ const choices=page.locator('.creation-choices');
+ async function startFromProjects(){
+  await page.goto('/#projects');
+  await page.locator('.projects-heading').getByRole('button',{name:'새 광고',exact:true}).click();
+  await expect(page).toHaveURL(/#home$/);
+ }
+ await startFromProjects();
  await expect(choices.getByRole('link')).toHaveCount(imageFirst?2:3);
  await choices.getByRole('link',{name:imageFirst?'원페이지 광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
  if(imageFirst){
-  await page.goto('/#home');
+  await startFromProjects();
   await choices.locator('a[href="#carousel"]').click();
   const carousel=page.locator('.consumer-create');
   await expect(carousel.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
