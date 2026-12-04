@@ -1,0 +1,19 @@
+name: Prepare motion reference photographs
+on:
+  pull_request:
+    paths: ['.github/workflows/prepare-motion-photographs.yml']
+permissions: { contents: read }
+jobs:
+  references:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare public-domain photographic pose studies
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -A 'aiadcast-motion-study/1.0' -o run.jpg 'https://upload.wikimedia.org/wikipedia/commons/2/25/USMC-050429-M-1250B-001.jpg'
+          curl --fail --location --retry 2 -A 'aiadcast-motion-study/1.0' -o carry.jpg 'https://upload.wikimedia.org/wikipedia/commons/4/42/Team_Mildenhall%E2%80%99s_%E2%80%98Diamonds%E2%80%99_donate_toys_during_holiday_season_%286449542%29.jpg'
+          for kind in run carry; do
+            convert "$kind.jpg" -auto-orient -thumbnail 650x650 -strip -colorspace Gray -quality 73 "$kind-guide.jpg"
+            echo "PHOTO_$kind=$(base64 -w0 "$kind-guide.jpg")"
+          done
