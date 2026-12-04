@@ -9,7 +9,7 @@ import {useLibraryBatch} from './use-library-batch';
 import {useLibrarySelection} from './LibrarySelection';
 import {readCloudProject,useCloudAds} from './Membership';
 import {AcceptedAdEdit} from './AcceptedAdEdit';
-import {isEditableCarouselProduct} from './selective-source';
+import {isEditableReferencedProduct} from './selective-source';
 import {PrecisionEditAction} from './PrecisionEditAction';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,FolderOpen,Plus,Search} from 'lucide-react';
@@ -101,8 +101,8 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
        {selection.editing&&<label className="delivery-check"><input type="checkbox" aria-label={title+' '+t('선택','select')} checked={selection.selected.has(id)} disabled={selection.busy} onChange={()=>selection.toggle(id)}/></label>}
       </div>}
      {hasOriginalAction(card)&&!selection.editing&&<div className="ad-card-actions">
-      {project&&project.generated?.acceptedAt&&isEditableCarouselProduct(project)
-       ?<AcceptedAdEdit project={project} carousel disabled={disabled}/>
+      {project&&project.generated?.acceptedAt&&isEditableReferencedProduct(project)
+       ?<AcceptedAdEdit project={project} referencedProduct disabled={disabled}/>
        :<PrecisionEditAction disabled={disabled} getInput={async signal=>{
        const {file}=await cardOriginalWithBrief(card,signal,()=>window.confirm(t('이 광고를 사용 확정하고 편집할까요? 예약된 이용권이 사용됩니다.','Confirm this ad for editing? Its reserved ticket will be used.')));
        return file?{file,name:title}:undefined;

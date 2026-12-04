@@ -4,6 +4,7 @@ import {cameraViews,replaceCameraView,selectedCameraView} from '../src/edit-came
 import {reviewPoseResult} from '../server/edit-vision.mjs';
 import {rasterizeEditRegion} from '../server/locate-edit-region.mjs';
 import {prepareSelectiveEdit,prepareSelectiveProviderInput,compositeSelectiveEdit,selectiveEditForm,restoreSelectiveProviderResult,verifyPreparedSelectiveInput} from '../server/selective-image-edit.mjs';
+const matchingProduct={visibleWornShoes:0,shoeFaces:[],outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'match',markingsAndPlacement:'match'};
 const bytes=await sharp({create:{width:8,height:8,channels:4,background:'#345678'}}).png().toBuffer(),sha=hashBytes(bytes);
 const asset={width:8,height:8,sha256:sha,dataUrl:'data:image/png;base64,'+bytes.toString('base64')};
 async function mask(alpha=0,width=8){const b=await sharp({create:{width,height:8,channels:4,background:{r:0,g:0,b:0,alpha}}}).png().toBuffer();return {width,height:8,sha256:hashBytes(b),data:'data:image/png;base64,'+b.toString('base64')};}
@@ -405,7 +406,7 @@ test('the accepted project path sends the complete ad with text alone and keeps 
    return Response.json({data:[{b64_json:generated.toString('base64')}],usage:{input_tokens:2,input_tokens_details:{text_tokens:1,image_tokens:1},output_tokens:1}});
   }
   steps.push(JSON.parse(options.body).response_format.json_schema.name);
-  const report={requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy:[],protectedObjects:[],camera:{requested:'keep',observed:'other',matches:true}};
+  const report={product:matchingProduct,requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy:[],protectedObjects:[],camera:{requested:'keep',observed:'other',matches:true}};
   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(report)}}],usage:{prompt_tokens:100,completion_tokens:60}});
  }});
  const edit=await s.createSelectiveEdit({...body,mask:{mode:'instruction'},prompt:'하늘을 먹구름으로 바꿔주세요.',creditQuote:s.creditQuote()},true);
@@ -418,7 +419,7 @@ test('the accepted project path sends the complete ad with text alone and keeps 
 });
 
 const removeCoatPhotos='중앙에 위치한 롱 다운 코트 전면이미지, 후면이미지는 삭제 해주세요.';
-const insetReport={
+const insetReport={product:matchingProduct,
  requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,
  camera:{requested:'keep',observed:'other',matches:true},
  copy:[{source:'285,000원',replacement:null,observed:'285,000원'}],
@@ -516,4 +517,35 @@ test('whole-scene review compares the visible direction with the requested angle
    assert.equal((await review).poseReview.resultHash,final.sha256);
   }
  }
+});
+
+test('a referenced product edit is withheld when lettering moves to a different component',async t=>{
+ const productPhoto=bytes, parent={...result,bytes:editBytes,sha256:hashBytes(editBytes)};
+ const {s,body}=await fixture(t,parent);
+ const preview=await sharp({create:{width:1024,height:1024,channels:4,background:'#649476'}}).png().toBuffer();
+ let grade='mismatch', reviews=0;
+ s.adapter=new OpenAIImageAdapter({apiKey:'mock',enableEdits:true,fetchImpl:async(url,options)=>{
+  if(url.endsWith('/images/edits')){
+   const images=options.body.getAll('image[]');assert.equal(images.length,2);
+   assert.deepEqual(Buffer.from(await images[1].arrayBuffer()), productPhoto);
+   return Response.json({data:[{b64_json:preview.toString('base64')}],usage:{input_tokens:2,input_tokens_details:{text_tokens:1,image_tokens:1},output_tokens:1}});
+  }
+  reviews++;
+  const payload=JSON.parse(options.body), inputs=payload.messages[1].content.filter(p=>p.type==='image_url');
+  assert.equal(inputs.length,3);assert.ok(payload.response_format.json_schema.schema.required.includes('product'));
+  const refPixels=await sharp(Buffer.from(inputs[2].image_url.url.split(',')[1],'base64')).removeAlpha().raw().toBuffer();
+  assert.deepEqual(refPixels,await sharp(productPhoto).removeAlpha().raw().toBuffer());
+  const report={requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy:[],protectedObjects:[],camera:{requested:'keep',observed:'other',matches:true},
+   product:{...matchingProduct,logoSideAndOrientation:'occluded',markingsAndPlacement:grade}};
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(report)}}],usage:{prompt_tokens:100,completion_tokens:60}});
+ }});
+ const input={...body,mask:{mode:'scene'},prompt:'원본 사진처럼 ZoomX 글자를 뒤꿈치 쿠션에 복원해 주세요.',creditQuote:s.creditQuote()};
+ const wallet=s.wallet();
+ const held=await s.createSelectiveEdit(input);await s.waitForIdle();
+ const failed=s.job(held.job.id);
+ assert.equal(failed.errorCode,'EDIT_POSE_QUALITY_FAILED');assert.equal(failed.artifact,null);
+ assert.deepEqual(s.wallet(),wallet);assert.equal(s.job(body.sourceJobId).artifactId,parent.sha256);
+ grade='match';
+ const retry=await s.createSelectiveEdit({...input,requestId:randomUUID(),projectId:randomUUID()});await s.waitForIdle();
+ assert.equal(s.job(retry.job.id).state,'ready');assert.equal(reviews,2);
 });

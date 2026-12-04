@@ -80,3 +80,7 @@ export function unexpectedCardCopy(request,reading){
   }
   return '';
 }
+
+export function shoeReferenceFace(summary){
+  return /^\[(medial|lateral|top|sole|undetermined)\]/i.exec(String(summary??'').trim())?.[1].toLowerCase();
+}

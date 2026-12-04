@@ -241,7 +241,7 @@ export class OpenAIImageAdapter {
   validateSelectiveInput(input){validateSelectiveOriginal({...input,model:IMAGE_MODEL});}
   prepareSelectiveInput(input){return prepareSelectiveProviderInput({...input,model:IMAGE_MODEL});}
   reviewPose(region,final,attemptId){
-    return reviewPoseResult({scene:region.mask.scene===true,prompt:region.prompt,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,readResponse:responseJsonLimited},region.source,final);
+    return reviewPoseResult({scene:region.mask.scene===true,productReferences:region.reviewProduct?region.references:undefined,prompt:region.prompt,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,readResponse:responseJsonLimited},region.source,final);
   }
   async editRegion({source,mask,prompt,attemptId,providerInput,references=[],repairChecks,repairDifferences,retryPoseReview=false}) {
     if(!this.selectiveEditReady)throw new ProviderFailure('REGION_EDIT_NOT_AVAILABLE',{uncertain:false});

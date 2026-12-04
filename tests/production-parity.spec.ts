@@ -642,7 +642,7 @@ for(const native of [false,true])test('one card per ad opens the verified origin
  const generated={createdAt:new Date().toISOString(),acceptedAt:new Date().toISOString(),model:'test',mode:'creative',role:'creative',sourceHash:hash,specificationKey:generatedCompatibilityKey(base),composition:'complete-ad',compositionKey:completeAdKey(base),asset};
  const local={...base,id:'one-project',generated:{...generated,jobId:'original-one'}};
  const items=['original-one','original-two'].map(id=>({id,projectId:'one-project',name:base.name,reviewRequired:false,expiresAt:new Date(Date.now()+86400000).toISOString()}));
- let expired=false,originals=0;
+ let expired=false,originals=0,sourceReads=0;
  await page.route('**/api/projects',r=>r.fulfill({json:{projects:[]}}));
  await page.route('**/api/membership/downloads',r=>r.fulfill({json:{downloads:expired?[]:items}}));
  await page.route('**/api/membership/downloads/*/preview',r=>r.fulfill({json:{preview:''}}));
@@ -650,7 +650,12 @@ for(const native of [false,true])test('one card per ad opens the verified origin
   originals++;
   return r.fulfill({json:{id:'original-two',projectId:'one-project',artifactId:hash,reviewRequired:false,artifact:{id:hash,sha256:hash,width:36,height:64,dataUrl:data}}});
  });
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,selectiveEdit:true,creditQuote:{unit:'legacy-ticket',amount:0,policy:'legacy-accept-v1'}},wallet:{available:0,reserved:0,credits:{available:0,reserved:0}},budget:{limitMicros:1}}}));
+ await page.route('**/api/generations/original-one',r=>{
+  sourceReads++;
+  if(expired)return r.fulfill({status:410,json:{error:{code:'JOB_EXPIRED'}}});
+  return r.fulfill({json:{job:{...generated,id:'original-one',projectId:local.id,state:'accepted',artifactId:hash,artifact:{id:hash,sha256:hash,width:36,height:64,dataUrl:data,role:'creative'}}}});
+ });
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,selectiveEdit:true,selectiveEditProofVersion:1,creditQuote:{unit:'legacy-ticket',amount:0,policy:'legacy-accept-v1'}},wallet:{available:0,reserved:0,credits:{available:0,reserved:0}},budget:{limitMicros:1}}}));
  await page.goto(origin+'/#projects');
  await page.evaluate(({local,scope})=>new Promise<void>((done,fail)=>{
   const req=indexedDB.open('aiadcast-editor-'+scope,1);
@@ -667,7 +672,7 @@ for(const native of [false,true])test('one card per ad opens the verified origin
   await expect(edit.getByAltText('원본 광고')).toHaveAttribute('src',data);
   await edit.getByRole('button',{name:'닫기'}).click();
  }
- expect(originals).toBe(1);
+ expect(originals).toBe(1);expect(sourceReads).toBe(1);
  expired=true;await page.evaluate(()=>window.dispatchEvent(new Event('aiadcast-cloud-project-change')));
  await expect(cards).toHaveCount(1);
  const download=native?null:page.waitForEvent('download');
@@ -676,6 +681,8 @@ for(const native of [false,true])test('one card per ad opens the verified origin
   const file=await download!;expect((await readFile((await file.path())!)).equals(bytes)).toBe(true);
  }else{
   await localCard.getByRole('button',{name:'정밀 편집',exact:true}).click();
+  await expect(localCard.getByRole('status')).toContainText('원래 상품 사진을 불러올 수 없습니다');
+  await localCard.getByRole('button',{name:'저장 이미지로 편집'}).click();
   await expect(edit.getByAltText('원본 광고')).toHaveAttribute('src',data);
  }
  expect(originals).toBe(1);
