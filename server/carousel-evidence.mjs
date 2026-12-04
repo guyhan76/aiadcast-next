@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
-import {carouselLettering,reservedBottom,typesetCarouselOffers} from './offer-lettering.mjs';
+import {carouselLettering,typesetCarouselOffers} from './offer-lettering.mjs';
 import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/carousel-evidence-layout.ts';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -102,8 +102,7 @@ export function carouselEvidencePrompt(request){
   if(!regions.length){
     const lines=carouselLettering(request);
     if(!lines.length)return '';
-    const bottom=Math.round(reservedBottom(request.output.format)*100);
-    return '\nReserve a clear centered area, 86% of canvas width and '+(lines.length*6+6)+'% of canvas height, ending '+bottom+'% above the bottom. The application typesets '+JSON.stringify(lines)+' there after rendering. Do not draw these lines yourself. Keep faces, existing copy, company marks and the CTA outside this area.';
+    return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines. Keep the approved headline, CTA, faces and company marks legible inside the artwork.';
   }
   const slots=carouselEvidenceSlots(request.batchDirection);
   const boxes=slots.map((slot,i)=>`Region ${i+1}: left ${slot.x/10}%, top ${slot.y/10}%, width ${slot.width/10}%, height ${slot.height/10}% (${regions[i].kind}).`).join(' ');
