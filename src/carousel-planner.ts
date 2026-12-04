@@ -34,13 +34,16 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   }
   signal?.throwIfAborted();
   const groupProductViews=planningBrief.advertiser.kind==='product'&&references.filter(ref=>ref.purpose==='subject').length>1;
-  const input={...(groupProductViews?{groupProductViews:true}:{}),classifyMotion:true,kind:'carousel-plan',planVersion:3,campaignArtwork:true,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
-  const key='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
+  const input={...(groupProductViews?{groupProductViews:true}:{}),kind:'carousel-plan',planVersion:3,campaignArtwork:true,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
+  const legacyKey='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
+  // Reopen a plan submitted before action labels existed with its original payload and request ID.
+  const legacy=sessionStorage.getItem(legacyKey)!==null;
+  const key=legacy?legacyKey:legacyKey+'.motion';
   signal?.throwIfAborted();
   const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
-  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,requestId},requestSignal).catch(error=>{
+  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),requestId},requestSignal).catch(error=>{
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;
   });

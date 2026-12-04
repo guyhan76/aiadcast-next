@@ -12,7 +12,7 @@ test('scope action to the depicted person and to the current card',()=>{
  assert.equal(motionCard(scene('운동장',{actionType:'action'})).kind,'action');
  assert.equal(motionCard(scene('달리는 선수',{modelPolicy:'none',actionType:'run'})),null);
  assert.equal(motionCard({...base,brief:'running shoes for runners'}),null);
- assert.equal(motionCard({...base,brief:'달리는 남자를 표현해주세요.'}).kind,'run');
+ assert.equal(motionCard({...base,brief:'달리는 남자를 표현해주세요.',output:{...base.output,exactText:{version:2}}}).kind,'run');
  assert.equal(motionCard({...base,brief:'작업자가 상자를 들고 계단을 오른다.'}).kind,'carry');
  assert.equal(motionCard({...base,brief:'모델이 춤추는 장면'}).kind,'action');
  assert.equal(motionCard({...base,brief:'러너가 달리는 모습',output:{...base.output,showDimensions:true}}),null);
