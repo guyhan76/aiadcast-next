@@ -1,3 +1,4 @@
+import {adFields} from '../src/ad-fields.ts';
 import {reviewVenueAddress,matchRoomPhotos} from '../src/carousel-brief.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -350,4 +351,55 @@ test('hotel comparison uses both photographed rooms and the room closing uses a 
   assert.match(result.cards[2].scene,/나란히/);assert.equal(result.cards[2].composition,'comparison');
   assert.deepEqual(matchRoomPhotos(board,{...brief,authorPrompt:'원본 유지'},'ko'),board);
   assert.deepEqual(matchRoomPhotos(board,{...brief,product:'TV'},'ko'),board);
+});
+
+test('each selectable field gets a distinct automatic story and preserves user-authored and approved copy',()=>{
+  const directions=new Set();
+  for(const field of adFields){
+    const brief={version:1,product:'Sample',advertiser:{kind:field.kind,field:{id:field.id},industry:{category:field.items[0].category,detail:field.items[0].ko}}};
+    const guide=extra=>carouselPlanningPayload({...raw,brief:JSON.stringify({...brief,...extra})}).messages[0].content;
+    const line=guide({}).split('\n').find(line=>line.startsWith('Industry direction for this automatic storyboard:'));
+    assert.ok(line,field.id);
+    assert.ok(!directions.has(line),field.id);
+    directions.add(line);
+    for(const extra of [{authorPrompt:'custom'},{approvedCopy:{title:'approved'}}])assert.ok(!guide(extra).includes(line));
+  }
+});
+
+test('the automatic brief scopes visual evidence and street transcription to the actual campaign',()=>{
+  const cases=[
+    ['product','electronics','electronics','LG 86인치 TV','',/varying on-screen content/,false],
+    ['service','travel','lodging','한옥호텔 담','호텔·숙박',/actual rooms/,true],
+    ['service','recruitment','corporate','호텔 직원 채용','직원 채용',/inviting an application/,false],
+    ['service','dining','restaurant','출장 케이터링','케이터링',/headcount inquiry/,false],
+    ['service','dining','cafe','동네 카페','',/featured dish or drink/,true],
+    ['service','digital','services','클라우드 구독','',/actual interface/,false],
+    ['product','fashion','shoes','보메로 18','',/medial and lateral/,false],
+    ['product','packaging','boxes','택배 상자','',/packed use/,false],
+    ['service','health','hospital','치과 진료','',/consultation process/,true]
+  ];
+  for(const [kind,id,category,product,detail,match,address] of cases){
+    const brief={version:1,product,advertiser:{kind,field:{id},industry:{category,detail}}};
+    const payload=carouselPlanningPayload({...raw,brief:JSON.stringify(brief)});
+    assert.match(payload.messages[0].content,match);
+    const schema=payload.response_format.json_schema.schema;
+    assert.equal(schema.required.includes('venueLocation'),address,product);
+    if(address)assert.deepEqual(schema.properties.venueLocation.anyOf[1].properties.referenceId.enum,[a,b]);
+  }
+});
+
+test('venue OCR is private and survives a missing caption address without another planning call',async()=>{
+  const brief=JSON.stringify({version:1,product:'한옥호텔 담',questions:{},advertiser:{kind:'service',field:{id:'travel'},industry:{category:'lodging'}}});
+  const req={...raw,count:4,brief};
+  const street='서울특별시 종로구 율곡로6길 19';
+  const original=plan(4);
+  original.referenceRoles[0].role='mixed';
+  original.cards.at(-1).body='체크인 15:00 · 체크아웃 11:00';
+  const run=async(location,request=req)=>(await assistCopy({request,apiKey:'mock-key',fetchImpl:async()=>response({...original,venueLocation:location})})).plan;
+  const result=await run({referenceId:a,streetLine:street});
+  assert.ok(!('venueLocation' in result));
+  assert.equal(result.cards.at(-1).body,street+'\n'+original.cards.at(-1).body);
+  assert.deepEqual(result.cards.slice(0,-1),original.cards.slice(0,-1));
+  assert.deepEqual(result.referenceRoles,original.referenceRoles);
+  for(const value of [null,{referenceId:c,streetLine:street},{referenceId:a,streetLine:'010-1234-5678'}])assert.deepEqual(await run(value),original);
 });
