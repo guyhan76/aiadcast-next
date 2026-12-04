@@ -63,11 +63,11 @@ export function allowsAutomaticOfferCopy(text:string){
 type Brief={product:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown;authorPrompt?:string};
 export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,emptyPhoneField=false,serviceType=''):StoryPlan{
   if(plan.version!==3||brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
-  plan=cleanGeneratedCardBodies(plan,brief);
-  if(locale!=='ko')return plan;
   const {introduction,emphasis,action}=brief.questions;
   const input=[brief.product,introduction,emphasis,action].join('\n');
   if(!allowsAutomaticOfferCopy(input))return plan;
+  plan=cleanGeneratedCardBodies(plan,brief);
+  if(locale!=='ko')return plan;
   const cards=plan.cards.map(card=>({...card}));
   const source=introduction.split(/\r?\n/).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
   // Keep qualifications and exceptions with their original offer. Complex price lists
