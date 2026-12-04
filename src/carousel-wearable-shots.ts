@@ -30,7 +30,8 @@ export function balanceRunningShots(plan:StoryPlan,brief:WearableBrief,locale:st
   if(!plan.referenceRoles?.some(ref=>ref.role==='subject')||plan.referenceRoles.some(ref=>!['subject','style'].includes(ref.role))||
      plan.cards.some(card=>card.protectedRegions?.length||card.modelPolicy==='none'||!person.test(card.scene)))return plan;
   if(input.split(/[.!?。\n]/).some(sentence=>placement.test(sentence)&&person.test(sentence)))return plan;
-  const detail=plan.cards.findIndex((card,i)=>i>0&&i<plan.cards.length-1&&['benefit','evidence','explain'].includes(card.purpose??''));
+  const benefit=plan.cards.findIndex((card,i)=>i>0&&i<plan.cards.length-1&&['benefit','evidence','explain'].includes(card.purpose??''));
+  const detail=benefit>=0?benefit:plan.cards.length-2;
   return {...plan,cards:plan.cards.map((card,i)=>{
     if(i===plan.cards.length-1)return productShot(card,true,locale);
     if(plan.cards.length>=4&&i===detail)return productShot(card,false,locale);

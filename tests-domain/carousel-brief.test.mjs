@@ -305,6 +305,8 @@ test('vary runner shots before approval while preserving copy, environment and e
   const output=balanceRunningShots(plan,brief,'ko');
   assert.deepEqual(output.cards.map(c=>c.modelPolicy),['new','new','none','none']);
   assert.equal(output.cards[2].composition,'detail');assert.equal(output.cards[3].composition,'closing');
+  const scenic={...plan,cards:plan.cards.map(card=>({...card,purpose:'scene'}))};
+  assert.equal(balanceRunningShots(scenic,brief,'ko').cards[2].modelPolicy,'none');
   assert.deepEqual(output.cards.map(c=>[c.caption,c.body]),plan.cards.map(c=>[c.caption,c.body]));
   assert.deepEqual(output.cards.map(c=>c.scene.split(' — ')[0]),locations);
   assert.equal(output.cards[3].motion,'');assert.equal(plan.cards[3].modelPolicy,'new');
