@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { ApiFailure, GenerationService } from './generation-service.mjs';
-import { OpenAIImageAdapter } from './openai-image-adapter.mjs';
+import { MotionImageAdapter } from './motion-image-adapter.mjs';
 import { assistCopy } from './text-assistant.mjs';
 
 export const DEFAULT_ORIGINS = ['http://localhost:5180','http://127.0.0.1:5180','http://localhost:4180','http://127.0.0.1:4180','http://localhost:5173','http://127.0.0.1:5173','http://localhost:4173','http://127.0.0.1:4173'];
@@ -102,7 +102,7 @@ export function localServerConfiguration(env = process.env) {
 }
 async function main() {
   const config = localServerConfiguration();
-  const service = new GenerationService({ databasePath:config.databasePath,enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:config.budgetMicros,providerConfigured:Boolean(config.apiKey),adapter:new OpenAIImageAdapter({ apiKey:config.apiKey }),assistantAdapter:options => assistCopy({ ...options,apiKey:config.apiKey }) });
+  const service = new GenerationService({ databasePath:config.databasePath,enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:config.budgetMicros,providerConfigured:Boolean(config.apiKey),adapter:new MotionImageAdapter({ apiKey:config.apiKey }),assistantAdapter:options => assistCopy({ ...options,apiKey:config.apiKey }) });
   const http = createGenerationHttpServer({ service,allowedOrigins:config.allowedOrigins });
   http.listen(config.port,config.host,() => { console.log(`aiadcast local development API started on port ${config.port}; commercial billing disabled; generation ${service.status().generation.enabled ? 'explicitly enabled' : 'disabled'}.`); });
   let closing = false;

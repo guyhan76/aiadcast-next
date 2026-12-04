@@ -58,7 +58,12 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
     return t('이야기 전개','Story');
   };
   function edit<K extends keyof StoryCard>(index:number,field:K,value:StoryCard[K]){
-    onChange({...plan,cards:plan.cards.map((card,i)=>i===index?{...card,[field]:value}:card)});
+    onChange({...plan,cards:plan.cards.map((card,i)=>{
+      if(i!==index)return card;
+      const updated={...card,[field]:value};
+      if(field==='scene')delete updated.actionType;
+      return updated;
+    })});
   }
   function crop(index:number,regionIndex:number,value:StoryCrop){
     edit(index,'protectedRegions',plan.cards[index].protectedRegions?.map((region,i)=>i===regionIndex?{...region,crop:value}:region));

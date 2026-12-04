@@ -34,7 +34,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   }
   signal?.throwIfAborted();
   const groupProductViews=planningBrief.advertiser.kind==='product'&&references.filter(ref=>ref.purpose==='subject').length>1;
-  const input={...(groupProductViews?{groupProductViews:true}:{}),kind:'carousel-plan',planVersion:3,campaignArtwork:true,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
+  const input={...(groupProductViews?{groupProductViews:true}:{}),classifyMotion:true,kind:'carousel-plan',planVersion:3,campaignArtwork:true,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
   const key='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
   signal?.throwIfAborted();
   const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
