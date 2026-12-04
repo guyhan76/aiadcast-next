@@ -10,7 +10,11 @@ import {creativeSettings} from './creative';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,matchRoomPhotos} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
-export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format']){
+export class UnconfirmedCarouselPlan extends Error {
+  constructor(readonly requestId:string){super('CAROUSEL_PLAN_UNCONFIRMED');}
+}
+
+export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format'],retryOf?:string){
   signal?.throwIfAborted();
   const count=requestedCount??project.requestedImageCount??carouselCount,style=project.carouselStyle??'auto';
   if(count!=='auto'&&!isCarouselPlanCount(count))throw Error('INVALID_IMAGE_COUNT');
@@ -41,10 +45,13 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const legacy=sessionStorage.getItem(legacyKey)!==null;
   const key=legacy?legacyKey:legacyKey+'.motion';
   signal?.throwIfAborted();
-  const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
+  const previous=sessionStorage.getItem(key);
+  if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
+  const requestId=previous && retryOf===undefined?previous:crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
   const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),requestId},requestSignal).catch(error=>{
+    if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;
   });
