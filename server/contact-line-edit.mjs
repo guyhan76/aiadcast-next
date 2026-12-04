@@ -1,7 +1,8 @@
 import {execFile} from 'node:child_process';
 import sharp from 'sharp';
-import {OpenAIImageAdapter,validateImage,IMAGE_MODEL} from './openai-image-adapter.mjs';
+import {OpenAIImageAdapter,validateImage,IMAGE_MODEL,ProviderFailure} from './openai-image-adapter.mjs';
 import {verifyPreparedSelectiveInput} from './selective-image-edit.mjs';
+import {cardReferenceIds,unexpectedCardCopy} from './carousel-card-policy.mjs';
 import {letteringPanel} from './offer-lettering.mjs';
 
 export function requestedContactLine(prompt){
@@ -37,6 +38,22 @@ export async function addContactLine(source,line,words){
   return null;
 }
 export class ContactLineImageAdapter extends OpenAIImageAdapter{
+  async generateResponse(options){
+    const request=options.request,slot=request.batchDirection;
+    if(slot?.storyVersion!==3)return super.generateResponse(options);
+    const referenceIds=cardReferenceIds(request,slot,slot.referenceRoles);
+    const card={...request,batchDirection:{...slot,referenceIds}};
+    const result=await super.generateResponse({...options,request:card});
+    // Original documentary material and physical labels can carry authentic copy.
+    // Audit newly illustrated service pages without modifying source pixels.
+    if(card.subjectType==='service'&&!referenceIds.length&&!slot.protectedRegions?.length){
+      const failure=()=>new ProviderFailure('CAROUSEL_COPY_REVIEW_FAILED',{uncertain:!result.cost,knownCostMicros:result.cost?.microUsd});
+      let words;
+      try{words=await readWords(result.bytes);}catch{throw failure();}
+      if(unexpectedCardCopy(card,words.map(word=>word.text).join(' ')))throw failure();
+    }
+    return result;
+  }
   async editRegion(options){
     const {source,mask,prompt}=options;
     const line=mask?.scene&&!mask.regionHints?.length&&this.selectiveEditReady&&requestedContactLine(prompt);
