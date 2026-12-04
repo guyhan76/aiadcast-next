@@ -24,7 +24,12 @@ export function carouselRequests(request,plan) {
   return plan.cards.map((card,index)=>{
     if(plan.version===2||plan.version===3){
       const directed=plan.version===3;
-      const referenceIds=directed?cardReferenceIds(request,card,plan.referenceRoles):undefined;
+      const selectedIds=directed?cardReferenceIds(request,card,plan.referenceRoles):undefined;
+      const logoId=plan.campaignLogo?.referenceId;
+      // The compositor reads the original logo crop; the image provider must
+      // not see the whole style poster just because it contains that logo.
+      const referenceIds=logoId&&plan.referenceRoles?.some(ref=>ref.referenceId===logoId&&ref.role==='style')
+        ?selectedIds?.filter(id=>id!==logoId):selectedIds;
       const layout=card.layout==='editorial'
         ?'Use an editorial split: a spacious text column beside one large visual region. Keep headline and body in the text column; do not overlay small paragraphs on the product. '
         :'Use an immersive dominant visual with the headline and optional short body on a quiet high-contrast area. Keep the real product and its label unobscured. ';
