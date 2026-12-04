@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import {ContactLineImageAdapter} from '../server/contact-line-edit.mjs';
+import {GenerationService} from '../server/generation-service.mjs';
+import {batchPrice} from '../src/batch-price.ts';
 import {motionCard,motionGuide} from '../server/motion-card.mjs';
 import {carouselPlanningPayload} from '../server/story-carousel.mjs';
 
@@ -90,4 +92,32 @@ test('a moving service gets only the pose review; static cosmetics keep their or
  await run({calls,product:false,first:{...body,visibleWornShoes:0,products:[]}});
  assert.deepEqual(calls,['image','review_generated_action']);calls.length=0;
  await run({calls,product:false,brief:'서 있는 모델이 세럼을 소개한다.'});assert.deepEqual(calls,['image']);
+});
+
+test('a real batch receipt releases only the failed action card and a retry cannot spend again',async t=>{
+ const id='ads-'+'9'.repeat(64);
+ const bytes=await sharp({create:{width:1024,height:1280,channels:3,background:'gray'}}).png().toBuffer();
+ let draws=0,inspections=0;
+ const adapter=new ContactLineImageAdapter({apiKey:'fixture',fetchImpl:async url=>{
+  if(url.includes('/images/')){
+   draws++;
+   return Response.json({data:[{b64_json:bytes.toString('base64')}],usage});
+  }
+  inspections++;
+  return Response.json({usage:{prompt_tokens:100,completion_tokens:10},choices:[{finish_reason:'stop',message:{content:JSON.stringify({...body,limbsConnected:false})}}]});
+ }});
+ const service=new GenerationService({enabled:true,testCredits:0,providerConfigured:true,budgetMicros:8000000,adapter});
+ t.after(()=>service.close());
+ service.recordTestPurchase({purchaseId:'motion-batch',credits:20,unit:'credit-v2'});
+ const request={...base,version:1,operation:'image-ad-creative',output:{...base.output,format:'4:5'}};
+ const storyPlan={continuity:'같은 계절',cards:[{caption:'첫 장',scene:'눈이 내리는 도심'},{caption:'둘째 장',scene:'남자가 달리는 순간'},{caption:'마지막 장',scene:'조용한 공원'}]};
+ const submission={requestId:id,projectId:id,request,batch:{id,count:3,quote:batchPrice(service.wallet(),3),storyPlan}};
+ await service.create(submission);await service.waitForIdle();
+ const receipt=service.batchSummary(id);
+ assert.deepEqual(receipt.jobs.map(j=>j.state),['ready','failed','ready']);
+ assert.equal(receipt.jobs[1].errorCode,'MOTION_POSE_HELD');
+ assert.equal(receipt.jobs[1].creditCaptured,false);
+ assert.deepEqual(receipt.wallet.credits,{available:10,reserved:0});
+ assert.equal((await service.create(submission)).reused,true);
+ assert.equal(draws,3);assert.equal(inspections,1);
 });
