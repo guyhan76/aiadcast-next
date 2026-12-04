@@ -1,5 +1,5 @@
 import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
-import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
+import {normalizeCarouselPlanning,carouselPlanningPayload,applyVenueAddress} from './story-carousel.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
 import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,photoShotDirections} from './video-prompt-assistant.mjs';
@@ -147,6 +147,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     return {kind:request.kind,requestId:request.requestId,issues:proposal.issues,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='carousel-plan'){
+    if(request.planVersion===3)proposal=applyVenueAddress(proposal,request);
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
     if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
       (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
