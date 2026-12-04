@@ -1,3 +1,5 @@
+import {trimBusinessDetails} from '../src/business-details.ts';
+import {carouselEvidencePrompt} from '../server/carousel-evidence.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {newProject,importProject} from '../src/model.ts';
@@ -100,7 +102,7 @@ test('three questions combine the actual selected field, industry and enabled bu
   const english=carouselPlanningBrief(p);
   assert.equal(english.advertiser.field.label,'Healthcare & biotech');
   assert.equal(english.advertiser.industry.label,'Hospitals & clinics');
-  assert.deepEqual(english.business.company,{display:true,value:''});
+  assert.deepEqual(english.business.company,{display:false});
 });
 
 test('project imports preserve the separate action and legacy description/request without adding default facts',async()=>{
@@ -268,5 +270,23 @@ test('an offer-led plan renders approved price and delivery only on the opening 
     for(const term of [price,delivery])assert.equal(prompt.includes(term),index===0,term);
     assert.equal(rendered.creativeDirection.direction.callToAction,index===3?action:'');
     assert.equal(prompt.includes(action),index===3);
+  }
+});
+
+test('checked blank company fields stay absent from single ads and carousel planning',()=>{
+  for(const storyCarousel of [false,true]){
+    const source={...makeProject(),storyCarousel};
+    source.footer={company:true,contact:true,email:true,website:true};
+    Object.assign(source.copy.ko,{company:' 셀업랩스 ',contact:'  ',email:'',website:'\t'});
+    source.productProfile.material='모든 이사 무료 상담\n상담전화 1588-0000';
+    const project=trimBusinessDetails(prepareCampaign(source));
+    const brief=carouselPlanningBrief(project);
+    assert.deepEqual(brief.business,{company:{display:true,value:'셀업랩스'},contact:{display:false},email:{display:false},website:{display:false}});
+    const request=buildGenerationRequest(project);
+    assert.deepEqual([request.copy.company,request.copy.contact,request.copy.email,request.copy.website],['셀업랩스','','','']);
+    assert.match(carouselEvidencePrompt(request),/Unfilled advertiser fields: contact, email, website/);
+    assert.match(request.productProfile.material,/상담전화 1588-0000/);
+    project.copy.ko.company='  ';
+    assert.deepEqual(carouselPlanningBrief(project).business.company,{display:false});
   }
 });

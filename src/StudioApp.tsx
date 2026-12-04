@@ -24,6 +24,7 @@ import {CreditsPage} from './CreditsPage';
 import {apiIdentity} from './api-origin';
 import {readSession} from './account-client';
 import {CheckoutReturnPage} from './CheckoutReturnPage';
+import {trimBusinessDetails} from './business-details';
 import {creativeCampaignDraft} from './consumer-campaign';
 import {MaterialStudio} from './MaterialStudio';
 import {DemoNotice,OfflineDemoControls} from './OfflineDemoControls';
@@ -211,8 +212,14 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   try{const changed=JSON.stringify(current)!==JSON.stringify(seed);const snapshot=changed?{...current,updatedAt:new Date().toISOString()}:current;if(changed)await saveProject(snapshot);if(preferIncoming&&p.id===current.id&&JSON.stringify(p)!==JSON.stringify(current))await saveProject({...snapshot,id:crypto.randomUUID(),resultSet:undefined,name:(snapshot.name+' '+(language==='ko'?'기기 보관본':'local copy')).slice(0,80)});const next=changed&&p.id===current.id&&!preferIncoming?snapshot:p;setSeed(next);setCurrent(next);setEditorKey(k=>k+1);setSwitchError('');go('studio');return true;}
   catch{setSwitchError(text('현재 편집 내용을 저장하지 못해 작업 전환을 멈췄습니다. 편집기로 돌아가 프로젝트 파일을 백업해주세요.'));return false;}
  }
- async function ready(p:Project,price?:BatchPrice){if(price){const submit=page==='image-carousel'?submitCarouselBatch:submitAdBatch;const batch=await submit(p,price,storageNamespace());if(!await open(batch,true))throw Error('OPEN_FAILED');submittedWizard.current=p.id;setGenerationIntent(undefined);return;}const submittedId=p.id,owner=storageNamespace();const check=()=>{if(owner!==storageNamespace())throw Error('OWNER_CHANGED');};if(p.id===current.id&&current.generated)p=creativeCampaignDraft(p);const set=await createResultSet(p,p.dimensionControl?1:p.requestedImageCount??1);check();if(set.length===1){await saveProject(set[0],owner);p=set[0];}else{p=(await saveProjectSet(set,owner))[0];}check();if(!await open(p,true))throw Error(text('현재 작업 저장 실패'));check();submittedWizard.current=submittedId;setGenerationIntent(crypto.randomUUID());}
- function editDetails(){screenHistory.checkpoint();submittedWizard.current=undefined;setWizardSeed({project:current,step:0});setWizard({project:current,step:0});setWizardKey(k=>k+1);setGenerationIntent(undefined);go('create');}
+ async function ready(p:Project,price?:BatchPrice){p=trimBusinessDetails(p);if(price){const submit=page==='image-carousel'?submitCarouselBatch:submitAdBatch;const batch=await submit(p,price,storageNamespace());if(!await open(batch,true))throw Error('OPEN_FAILED');submittedWizard.current=p.id;setGenerationIntent(undefined);return;}const submittedId=p.id,owner=storageNamespace();const check=()=>{if(owner!==storageNamespace())throw Error('OWNER_CHANGED');};if(p.id===current.id&&current.generated)p=creativeCampaignDraft(p);const set=await createResultSet(p,p.dimensionControl?1:p.requestedImageCount??1);check();if(set.length===1){await saveProject(set[0],owner);p=set[0];}else{p=(await saveProjectSet(set,owner))[0];}check();if(!await open(p,true))throw Error(text('현재 작업 저장 실패'));check();submittedWizard.current=submittedId;setGenerationIntent(crypto.randomUUID());}
+ function editDetails(){
+  screenHistory.checkpoint();
+  submittedWizard.current=undefined;
+  const draft={project:current.storyCarousel?{...current,id:crypto.randomUUID(),adBatch:undefined,generated:undefined,resultSet:undefined,storyPlan:undefined}:current,step:0};
+  setWizardSeed(draft);setWizard(draft);setWizardKey(k=>k+1);setGenerationIntent(undefined);
+  go(current.storyCarousel?'image-carousel':'create');
+ }
  async function createCreativeDraft(){
   screenHistory.checkpoint();
   const next=creativeCampaignDraft(current);submittedWizard.current=undefined;
@@ -296,6 +303,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    {(page==='checkout'||page==='plans')&&<div className="app-page"><CheckoutPage key={page} preserve={preserve} returnPage={videoCheckout.current?'video':returnPage}/></div>}
    {/* Still-image results end with review, precision editing and export. Video starts from saved projects or the separate motion workspace. */}
    {simpleStudio?<div className="app-page">
+    {current.storyCarousel&&current.adBatch&&<button type="button" onClick={()=>requestPreviewLeave(editDetails)}>{t('입력 내용 보기·수정','View or edit inputs')}</button>}
     {current.storyCarousel&&current.adBatch&&<CarouselCopyReview key={current.adBatch.id} batchId={current.adBatch.id}/>}
     {current.storyCarousel&&current.adBatch&&<p className="carousel-plan-hint">{t('카드 한 장을 선택하면 정밀 편집할 수 있어요. 수정본은 사본으로 저장됩니다.','Select one card for a precision edit. Edits are saved as copies.')}</p>}
     <OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin(current.storyCarousel?'image-carousel':'create'))} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider></div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}

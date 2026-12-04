@@ -98,6 +98,11 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
 }
 
 export function carouselEvidencePrompt(request){
+  const absent=request.copy?['company','contact','email','website'].filter(field=>!request.copy[field]?.trim()):[];
+  const business=absent.length?'\nUnfilled advertiser fields: '+absent.join(', ')+'. Omit these footer entries and their icons entirely. Never infer them from a reference, the brand name, an example, or prior artwork. Customer-written contact instructions in the approved ad copy can appear on their assigned page.':'';
+  return business+evidenceLayoutPrompt(request);
+}
+function evidenceLayoutPrompt(request){
   const regions=regionsFor(request);
   if(!regions.length){
     const lines=carouselLettering(request);

@@ -13,10 +13,11 @@ export function carouselPlanningBrief(project:Project){
   const profile=project.productProfile,settings=creativeSettings(project),copy=project.copy[project.locale];
   const selected=findAdField(profile.category,profile.industryDetail),group=industryGroupFor(profile.category);
   const businessField=(field:FooterField)=>{
-    const display=project.footer?.[field]??true;
+    const value=copy[field]?.trim()??'';
+    const display=!!value&&(project.footer?.[field]??true);
     // A hidden contact is not sent to the planner where it could become public
     // caption/body/scene text. The explicit flag also forbids screenshot fallback.
-    return display?{display,value:copy[field]??''}:{display};
+    return display?{display,value}:{display};
   };
   return {
     version:1,
