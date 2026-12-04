@@ -1,3 +1,4 @@
+import {keepAuthoredLines,reviewOpeningCopy} from '../src/carousel-authoring.ts';
 import {adFields} from '../src/ad-fields.ts';
 import {reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from '../src/carousel-brief.ts';
 import assert from 'node:assert/strict';
@@ -419,4 +420,46 @@ test('title-only venue source is carried into the final action; private and no-C
   }
   const vacancy={...brief,product:'개발자 모집',advertiser:{field:{id:'recruitment'},industry:{category:'corporate'}}};
   assert.equal(reviewIndustryClosing(draft,vacancy,'en').cards.at(-1).caption,'Check the role requirements');
+});
+
+test('TV opening pairs a sourced benefit and shot; the approved second card gets its own camera direction',()=>{
+  const brief=JSON.stringify({version:1,product:'LG 86인치 TV',advertiser:{kind:'product',field:{id:'electronics'},industry:{category:'electronics'}}});
+  const guide=carouselPlanningPayload({...raw,brief}).messages[0].content;
+  assert.match(guide,/three headline-and-shot pairs/);
+  assert.match(guide,/second card will add/);
+  assert.match(guide,/permitted accent-color uses/);
+  const board=plan(4);
+  const title='우리 집 거실이 86인치 영화관으로';
+  const notes='1장 — “'+title+'”를 크게 넣어 주세요. 소파와 TV가 함께 보이는 전경.\n2장 — “물방울 하나까지 선명한 4K”를 제목으로 써주세요.';
+  Object.assign(board.cards[0],{scene:'소파와 벽걸이 TV가 함께 보이는 거실 전경',caption:'자동 생성된 제목',body:''});
+  Object.assign(board.cards[1],{scene:'TV 테두리 한쪽만 보이도록 가까이 촬영. 화면에는 초록 잎 위 물방울.',caption:'물방울 하나까지 선명한 4K'});
+  for(const reviewed of [keepAuthoredLines(board,notes),reviewOpeningCopy(board,notes)]){
+    assert.equal(reviewed.cards[0].caption,title);
+    assert.equal(reviewed.cards[1].scene,board.cards[1].scene);
+    assert.ok(validStoryPlan(reviewed,4));
+    const cards=carouselRequests({...generation,subjectType:'physical-product'},reviewed).map(withCarouselCopy);
+    assert.equal(cards[0].copy.title,title);
+    assert.match(cards[1].batchDirection.direction,/frame the physical unit/);
+    assert.ok(cards[1].batchDirection.direction.includes(board.cards[1].scene));
+    assert.ok(!cards[1].batchDirection.direction.includes(board.cards[0].scene));
+    assert.equal(cards[1].creativeDirection.ctaPolicy,'omit');
+  }
+});
+
+test('automatic opening review preserves explicit wording, unique support and the closing in a two-card story',()=>{
+  const board=plan(2);
+  Object.assign(board.cards[0],{caption:'A closer look',body:'A closer look.'});
+  const reviewed=reviewOpeningCopy(board,'');
+  assert.equal(reviewed.cards[0].body,'');
+  assert.deepEqual(reviewed.cards[1],board.cards[1]);
+  assert.equal(board.cards[0].body,'A closer look.');
+  board.cards[0].body='Size and finish shown together.';
+  assert.equal(reviewOpeningCopy(board,'2장 — “다른 제목”을 크게 넣어 주세요.'),board);
+  assert.equal(reviewOpeningCopy(board,'1장 — “기존 제목”을 크게 넣지 마세요.'),board);
+  assert.equal(reviewOpeningCopy(board,'1장 — “제품 A” 표지판을 테이블에 놓으세요.'),board);
+  const en=reviewOpeningCopy(board,'Card 1\nHeadline: Your living room, in 4K\nCard 2 — Choose your size');
+  assert.equal(en.cards[0].caption,'Your living room, in 4K');
+  assert.equal(en.cards[0].body,board.cards[0].body);
+  const userEdit={...en,cards:en.cards.map((card,i)=>i===0?{...card,caption:'My final edit'}:card)};
+  assert.equal(withCarouselCopy(carouselRequests(generation,userEdit)[0]).copy.title,'My final edit');
 });
