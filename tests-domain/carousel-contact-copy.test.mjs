@@ -86,7 +86,9 @@ test('an empty company phone leaves the explicitly written consultation line on 
   const preview={version:3,cards:[{caption:'원룸이사',scene:'원룸이사 현장',body:''},
     {caption:'모든 이사 무료 상담',scene:'포장이사 마무리',body:'이사비용 8만원부터.'}]};
   const output=preserveCarouselOffers(preview,source,'ko',true,'이사');
-  assert.deepEqual(output.cards[1].body.split('\n'),['포장이사','이사비용 8만원부터.','상담전화 1588-0000']);
+  assert.equal(output.cards[0].caption,'이사비용 8만원부터');
+  assert.ok(output.cards[0].body.includes('모든 이사 무료 상담'));
+  assert.deepEqual(output.cards[1].body.split('\n'),['포장이사','상담전화 1588-0000']);
   assert.ok(!output.cards[0].body.includes('1588'));
   assert.deepEqual(preserveCarouselOffers(output,source,'ko',true,'이사'),output);
 });
