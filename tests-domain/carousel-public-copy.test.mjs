@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import {cleanGeneratedCardBodies,offerLine,preserveCarouselOffers} from '../src/carousel-offers.ts';
+import {offerLine,preserveCarouselOffers} from '../src/carousel-offers.ts';
 import {unexpectedCardCopy} from '../server/carousel-card-policy.mjs';
 import {carouselLettering,typesetCarouselOffers} from '../server/offer-lettering.mjs';
 
@@ -19,20 +19,19 @@ const request={subjectType:'physical-product',output:{locale:'ko',format:'4:5'},
   batchDirection:{role:'story',storyVersion:3,position:5,count:5,caption:plan.cards[4].caption,body:price,reserveOfferSpace:true}};
 
 test('clean the generated copy before review and keep the actual price once through offer assembly',()=>{
-  const clean=cleanGeneratedCardBodies(plan,JSON.stringify(brief));
-  const cards=preserveCarouselOffers(clean,brief,'ko').cards;
+  const cards=preserveCarouselOffers(plan,brief,'ko').cards;
   assert.deepEqual(cards.map(c=>c.body),[plan.cards[0].body,'','현미 35%.','',price]);
   assert.equal(offerLine(note),false);
   assert.deepEqual(carouselLettering({...request,batchDirection:{...request.batchDirection,body:note+'\n'+price}}),[price]);
 });
 test('manual copy, individual supplied wording, legacy plans and distinct qualified prices survive',()=>{
   for(const field of [{approvedCopy:{title:'직접 작성'}},{authorPrompt:'본문 직접 작성'}]){
-    assert.equal(cleanGeneratedCardBodies(plan,JSON.stringify({...brief,...field})),plan);
+    assert.equal(preserveCarouselOffers(plan,{...brief,...field},'ko'),plan);
   }
-  assert.equal(cleanGeneratedCardBodies({...plan,version:2},'').version,2);
+  assert.equal(preserveCarouselOffers({...plan,version:2},brief,'ko').version,2);
   const qualified='정상가 62,000원 · 회원가 56,050원';
-  assert.equal(cleanGeneratedCardBodies({...plan,cards:[{caption:'회원 혜택',body:qualified}]},'').cards[0].body,qualified);
-  assert.equal(cleanGeneratedCardBodies(plan,JSON.stringify({...brief,questions:{emphasis:note}})).cards[4].body,note);
+  assert.equal(preserveCarouselOffers({...plan,cards:[{caption:'회원 혜택',body:qualified}]},{...brief,questions:{...brief.questions,introduction:''}},'ko').cards[0].body,qualified);
+  assert.equal(preserveCarouselOffers(plan,{...brief,questions:{...brief.questions,introduction:'',emphasis:note}},'ko').cards[4].body,note);
 });
 test('OCR detects additional price occurrences or direction on products without rejecting authentic markings',()=>{
   assert.equal(unexpectedCardCopy(request,'HACCP '+price),'');

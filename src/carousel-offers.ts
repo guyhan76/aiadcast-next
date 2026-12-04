@@ -16,12 +16,8 @@ export const singleSalePrice=/^(?:(?:판매\s*(?:가|가격)|가격)\s*[:：]?\s
 const amountKey=(s:string)=>s.replace(/[,\s]/gu,'').match(/\d+원/u)?.[0];
 
 // This pass runs on the AI proposal, before the advertiser can edit or approve it.
-export function cleanGeneratedCardBodies(plan:StoryPlan,briefText:string):StoryPlan{
-  if(plan.version!==3)return plan;
-  let brief;
-  try{brief=JSON.parse(briefText);}catch{/* Legacy plain-language brief. */}
-  if(brief?.approvedCopy||brief?.authorPrompt!==undefined)return plan;
-  const supplied=brief?.questions?Object.values(brief.questions).filter(v=>typeof v==='string').join('\n'):briefText;
+function cleanGeneratedCardBodies(plan:StoryPlan,brief:Brief):StoryPlan{
+  const supplied=Object.values(brief.questions).join('\n');
   const priceLines=supplied.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line));
   return {...plan,cards:plan.cards.map(card=>{
     const parts=(card.body??'').split(/\n|(?<=[.!?。])\s+/u).map(line=>line.trim()).filter(Boolean);
@@ -64,16 +60,15 @@ export function allowsAutomaticOfferCopy(text:string){
     return offerOrCopy.test(instruction)||!visual.test(instruction);
   });
 }
-type Brief={product:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown};
+type Brief={product:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown;authorPrompt?:string};
 export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,emptyPhoneField=false,serviceType=''):StoryPlan{
-  if(plan.version!==3||locale!=='ko'||brief.approvedCopy)return plan;
+  if(plan.version!==3||brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
+  plan=cleanGeneratedCardBodies(plan,brief);
+  if(locale!=='ko')return plan;
   const {introduction,emphasis,action}=brief.questions;
   const input=[brief.product,introduction,emphasis,action].join('\n');
   if(!allowsAutomaticOfferCopy(input))return plan;
   const cards=plan.cards.map(card=>({...card}));
-  for(const card of cards){
-    if(card.body&&productionNarration(card.body))card.body=card.body.split(/\n|(?<=[.!?。])\s+/u).filter(line=>!productionNarration(line)||input.includes(line)).join('\n');
-  }
   const source=introduction.split(/\r?\n/).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
   // Keep qualifications and exceptions with their original offer. Complex price lists
   // and instructions with explicit card assignments remain with the planner.
