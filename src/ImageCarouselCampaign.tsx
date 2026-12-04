@@ -1,6 +1,6 @@
 import {carouselPromptLimit,promptCardCount} from './carousel-authoring';
 import {CarouselEditor} from './CarouselEditor';
-import {planCarousel} from './carousel-planner';
+import {planCarousel,UnconfirmedCarouselPlan} from './carousel-planner';
 import {validStoryPlan,validStoryReferences,isCarouselFormat,carouselFormat,carouselFormats} from './story-carousel';
 import {referenceAssets} from './model';
 import {photoRole} from './photo-roles';
@@ -52,6 +52,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  const submitting=useRef(false),photoImporting=useRef(false),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
+ const [unconfirmedId,setUnconfirmedId]=useState<string>();
  const [submissionSlow,setSubmissionSlow]=useState(false);
  const [chosen,setChosen]=useState(draft?.industryChosen ?? !!draft),[error,setError]=useState(''),[submittingBusy,setSubmittingBusy]=useState(false),[photosBusy,setPhotosBusy]=useState(false),[photoImportIssue,setPhotoImportIssue]=useState('');
  const [kind,setKind]=useState<IndustryKind|undefined>(() => {
@@ -70,7 +71,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const aiDimensionChoice=!project.dimensionControl&&project.generation.mode==='creative';
  const dimensionsVisible=aiDimensionChoice?(project.dimensionAnnotation?.mode??'none')!=='none':project.dimensions.visible;
- function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(p=>({...fn(p),storyPlan:undefined}));setConfirmation(undefined);setError('');}
+ function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(p=>({...fn(p),storyPlan:undefined}));setConfirmation(undefined);setError('');setUnconfirmedId(undefined);}
  function photoBusyChanged(value:boolean){photoImporting.current=value;setPhotosBusy(value);}
  function setCopy(field:'title'|'description'|FooterField,value:string){change(p=>({...p,copy:{...p.copy,[p.locale]:{...p.copy[p.locale],[field]:value}}}));}
  function setDimensionUse(on:boolean){
@@ -87,7 +88,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    return {...p,dimensionAnnotation:{method:'ai',mode,snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
   });
  }
- async function submit(){
+ async function submit(retryOf?:string){
   if(submitting.current||photoImporting.current||busy)return;
   const basicProduct=!kind&&project.productProfile.category==='other'&&referenceAssets(project).some(photo=>photoRole(project,photo.sha256)==='subject');
   if(!chosen&&!basicProduct){setError(t('광고 분야를 선택해주세요.','Choose your industry.'));document.getElementById(id+'-industry')?.focus();return;}
@@ -112,16 +113,19 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
     setConfirmation({project:prepared,price:batchPrice(status.wallet,prepared.storyPlan.cards.length),token});return;
    }
    if(status.assistant?.available===false)throw Error(status.assistant.reason??'ASSISTANT_DISABLED');
-   const storyPlan=await planCarousel(prepared,undefined,count,prepared.format);
+   const storyPlan=await planCarousel(prepared,undefined,count,prepared.format,retryOf);
    if(token!==betaSession()?.token||!live.current)return;
+   setUnconfirmedId(undefined);
    const resolved=storyPlan.cards.length;
    setProject(p=>({...p,storyPlan,requestedImageCount:resolved}));
    setConfirmation({project:{...prepared,storyPlan,requestedImageCount:resolved},price:batchPrice(status.wallet,resolved),token});
-  }catch(e){showError(e);}finally{submitting.current=false;setSubmittingBusy(false);}
+  }catch(e){if(token===betaSession()?.token&&live.current){setUnconfirmedId(e instanceof UnconfirmedCarouselPlan?e.requestId:undefined);showError(e);}}finally{submitting.current=false;setSubmittingBusy(false);}
  }
  function showError(e:unknown){
   const code=e instanceof Error?e.message:'';
   const message:Record<string,[string,string]>={
+   CAROUSEL_PLAN_UNCONFIRMED:['구성안이 저장되지 않았습니다. 이미지는 아직 생성되지 않았습니다. 새로 분석하면 추가 비용이 발생할 수 있습니다.','The plan was not saved. Image generation has not started. A new analysis may incur another charge.'],
+   CAROUSEL_PLAN_CHANGED:['이전 요청이 바뀌었습니다. 현재 입력으로 구성 상태를 확인해주세요.','The previous request changed. Check the current plan status.'],
    CAROUSEL_PROMPT_LINE_TOO_LONG:['장별 직접 문구는 제목 60자, 본문 140자, 장면 360자까지 입력해주세요.','Use up to 60 characters for each caption, 140 for body copy and 360 for the scene.'],
    INVALID_IMAGE_COUNT:['캐러셀은 2~10장으로 만들 수 있어요. 추가 요청의 장수를 확인해주세요.','Request between 2 and 10 carousel cards.'],
    BUDGET_NOT_AVAILABLE:['생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.','Generation budget is unavailable. Contact your administrator.'],
@@ -197,7 +201,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
-   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):t('캐러셀 구성 만들기','Plan carousel')}</button></div>
+   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):unconfirmedId?t('기존 요청 확인','Check existing request'):t('캐러셀 구성 만들기','Plan carousel')}</button>
+    {unconfirmedId&&<button className="secondary-action" type="button" disabled={busy||!regulatoryOk} onClick={()=>void submit(unconfirmedId)}>{t('새 구성 분석 요청','Request a new analysis')}</button>}</div>
   </form>
   {confirmation&&confirmation.token===betaSession()?.token&&<BatchConfirmation price={confirmation.price} format={confirmation.project.format} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
    {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>{setProject(p=>({...p,storyPlan}));setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current);}}/>}
