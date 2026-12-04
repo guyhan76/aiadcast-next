@@ -7,7 +7,7 @@ import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
-import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers} from './carousel-brief';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format']){
@@ -54,6 +54,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
   const balanced=balanceRunningShots(result.plan,planningBrief,project.locale);
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
-  return preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
+  const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
+  return reviewVenueAddress(offered,references,planningBrief);
 }

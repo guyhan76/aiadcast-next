@@ -1,3 +1,4 @@
+import type {StoryPlan,StoryReferenceInput} from './story-carousel.ts';
 import type {FooterField,Project} from './model.ts';
 import {creativeSettings,carouselText} from './creative.ts';
 import {findAdField} from './ad-fields.ts';
@@ -36,3 +37,41 @@ export function carouselPlanningBrief(project:Project){
 }
 
 export {preserveCarouselOffers} from './carousel-offers.ts';
+
+export function allowsVenueAddress(brief:{authorPrompt?:unknown;approvedCopy?:unknown;questions?:object}){
+  const directions=Object.values(brief.questions??{}).filter(value=>typeof value==='string').join('\n');
+  return brief.authorPrompt===undefined&&!brief.approvedCopy&&
+    !/(?:주소|위치\s*정보|모든\s*문구|텍스트|글씨)(?:를|는|은|도)?\s*(?:표시하지|넣지|제외|숨김|빼|없이|금지)|(?:omit|hide|exclude|no|without)\s+(?:the\s+)?(?:street\s+address|address|text|lettering)\b/iu.test(directions);
+}
+const venueLine=/^\s*(?:방문\s*주소|Visit\s+address)\s*[:：]\s*/iu;
+
+// Carry a legible venue address from a matching source into the editable closing body.
+// Remove the private transcription before the plan is shown, saved or sent for rendering.
+export function reviewVenueAddress(draft:StoryPlan,inputs:readonly StoryReferenceInput[],brief:ReturnType<typeof carouselPlanningBrief>):StoryPlan {
+  if(!draft.referenceRoles?.some(ref=>ref.summary.split(/\r?\n/).some(line=>venueLine.test(line))))return draft;
+  const addresses=new Set<string>();
+  const referenceRoles=draft.referenceRoles.map(ref=>{
+    const lines=ref.summary.split(/\r?\n/);
+    const visible=lines.filter(line=>!venueLine.test(line));
+    if(visible.length===lines.length)return ref;
+    if((ref.role==='subject'||ref.role==='mixed')&&inputs.some(input=>input.id===ref.referenceId&&input.purpose==='subject')){
+      for(const line of lines.filter(line=>venueLine.test(line))){
+        const street=line.replace(venueLine,'').trim().replace(/[ \t]+/g,' ')
+          .replace(/^대한민국\s+(?=[가-힣])/u,'')
+          .replace(/^([가-힣]+(?:시|도)\s+[가-힣]+(?:구|군|시))\s+\1\s+/u,'$1 ');
+        if(street&&street.length<=100&&!/[@]|https?:|www\.|(?:\+82|0\d{1,2})[- )]\d{3,4}[- ]\d{4}/iu.test(street))addresses.add(street);
+      }
+    }
+    return {...ref,summary:visible.join('\n').trim()||'Venue reference'};
+  });
+  const plan={...draft,referenceRoles};
+  if(!allowsVenueAddress(brief)||addresses.size!==1)return plan;
+  // A typed location takes precedence over a transcription from a photo.
+  if(Object.values(brief.questions??{}).some(value=>/(?:주소|address)\s*[:：]/iu.test(value)))return plan;
+  const [address]=addresses;
+  const last=plan.cards[plan.cards.length-1],body=last.body??'';
+  const compact=(value:string)=>value.normalize('NFC').replace(/\s+/gu,'');
+  if(compact(last.caption+'\n'+body).includes(compact(address)))return plan;
+  const combined=[address,body].filter(Boolean).join('\n');
+  return combined.length<=140?{...plan,cards:[...plan.cards.slice(0,-1),{...last,body:combined}]}:plan;
+}
