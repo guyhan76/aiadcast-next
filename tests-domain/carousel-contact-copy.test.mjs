@@ -5,6 +5,7 @@ import {preserveCarouselOffers} from '../src/carousel-offers.ts';
 import {carouselLettering,typesetCarouselOffers} from '../server/offer-lettering.mjs';
 import {withCarouselCopy} from '../server/story-carousel.mjs';
 import {requestedContactLine,addContactLine} from '../server/contact-line-edit.mjs';
+import {cardReferenceIds} from '../server/carousel-card-policy.mjs';
 import {compositeCarouselEvidence,carouselEvidencePrompt} from '../server/carousel-evidence.mjs';
 
 const facts=['모든 이사 무료 상담','이사비용 8만원부터','상담전화 1588-0000'];
@@ -112,4 +113,41 @@ test('the source CTA at the bottom centre remains above the typeset footer at ev
     assert.ok(centre.lastIndexOf('255,0,255')>0);
     assert.ok(centre.lastIndexOf('255,0,255')<centre.indexOf('19,38,69'));
   }
+});
+
+test('a weather-led running shoe retains exact checkout terms in the finished card',async()=>{
+  const terms=['판매가 144,370원','배송 안내: 당일로켓배송'];
+  const running={...brief,product:'나이키 보메로 18 GORE-TEX',questions:{
+    introduction:['비 오는 날에도 눈이 오는 날에도 화창한 날씨에도','도심, 강변, 공원에서 어떠한 날씨와 장소 가리지 않고','러닝을 즐기고 싶은 사람을 위한 러닝화입니다.','GORE-TEX의 생활방수와 통기성, 풍부한 쿠셔닝과 부드러운 착화감',...terms].join('\n'),
+    emphasis:'라임색은 강조할 곳에만 써주세요. 첨부한 운동화의 형태·색상·로고를 유지하고 4계절 모두 착용가능한 GORE-TEX 기능이 중요합니다. 각각의 이미지마다 날씨, 계절, 장소를 다양하게 표현해주세요. 20대 초반 남성이 착용합니다.',action:''}};
+  const captions=['비 오는 도심','눈 내리는 강변','화창한 공원','나이키 보메로 18 GORE-TEX 살펴보기'];
+  for(const previous of ['',terms.join(' · '),'144,370원 · 당일로켓배송','러닝을 시작하세요.']){
+    const input={version:3,cards:captions.map((caption,i)=>({caption,body:i===3?previous:''}))};
+    const result=preserveCarouselOffers(input,running,'ko');
+    assert.deepEqual(result.cards.slice(0,3),input.cards.slice(0,3));
+    const final=result.cards.at(-1);
+    assert.equal(final.caption,captions[3]);assert.deepEqual(final.body.split('\n').slice(-2),terms);
+    assert.deepEqual(preserveCarouselOffers(result,running,'ko'),result);
+    const ad=request(final.body);ad.subjectType='physical-product';
+    ad.productProfile={material:running.questions.introduction};ad.creativeDirection={additionalInstructions:running.questions.emphasis};
+    Object.assign(ad.batchDirection,{caption:final.caption,direction:'approved',primary:'adcreative',accents:[],referenceIds:[],referenceRoles:[],composition:'closing',modelPolicy:'none'});
+    assert.deepEqual(carouselLettering(ad),terms);
+    assert.match(withCarouselCopy(ad).batchDirection.direction,/PRODUCT TRADEMARK CONTINUITY/);
+    const png=await sharp({create:{width:512,height:640,channels:3,background:'#557588'}}).png().toBuffer();
+    const output=await compositeCarouselEvidence({request:ad,bytes:png,prepared:null});
+    assert.notDeepEqual(output.bytes,png);assert.equal((await sharp(output.bytes).metadata()).height,640);
+  }
+  const omit={...running,questions:{...running.questions,emphasis:'가격과 배송 문구는 넣지 마세요.'}};
+  assert.equal(preserveCarouselOffers(plan,omit,'ko'),plan);
+});
+test('product identity can follow a single uploaded subject without borrowing another variant or logo',()=>{
+  const src={sha256:'shoe',purpose:'subject'},style={sha256:'style',purpose:'style'};
+  const ad={subjectType:'physical-product',source:src,references:[style]};
+  const roles=[{referenceId:'shoe',role:'subject'},{referenceId:'style',role:'style'}];
+  for(const chosen of [[],['style'],['shoe']]){
+    const refs=cardReferenceIds(ad,{referenceIds:chosen},roles);
+    assert.equal(refs.filter(id=>id==='shoe').length,1);assert.equal(refs.includes('style'),chosen.includes('style'));
+  }
+  assert.deepEqual(cardReferenceIds({...ad,references:[{sha256:'second',purpose:'subject'}]},{referenceIds:[]},roles),[]);
+  assert.deepEqual(cardReferenceIds(ad,{referenceIds:[],protectedRegions:[{referenceId:'shoe'}]},roles),[]);
 });

@@ -3,6 +3,15 @@
 const poster = /(?:광고|홍보)\s*(?:용\s*)?(?:포스터|전단|배너|시안|이미지)|(?:완성된|완성형)\s*(?:광고|포스터)|(?:advertising|promotional|finished|completed)\s+(?:ad(?:vertisement)?|poster|flyer|banner)|\bad\s+(?:poster|flyer|creative)\b/i;
 const identity = /실제\s*(?:직원|담당자|현장|시설|매장|상품|제품)|원본\s*(?:인물|로고)|actual\s+(?:staff|premises|product)|documentary/i;
 export function cardReferenceIds(request,card,roles){
+  if(request.subjectType==='physical-product'&&Array.isArray(card.referenceIds)&&!card.protectedRegions?.length){
+    // A single uploaded product is an identity reference across scenes. Do not
+    // pick a variant for a multi-product campaign or promote a style photograph.
+    const subjects=[request.source,...request.references??[]].filter(ref=>ref&&(ref.purpose??'subject')==='subject');
+    if(subjects.length===1&&roles?.some(ref=>ref.referenceId===subjects[0].sha256&&['subject','mixed'].includes(ref.role))&&
+       !card.referenceIds.includes(subjects[0].sha256)){
+      return [subjects[0].sha256,...card.referenceIds];
+    }
+  }
   if(request.subjectType!=='service'||!card.referenceIds?.length)return card.referenceIds;
   const protectedIds=new Set(card.protectedRegions?.map(region=>region.referenceId));
   return card.referenceIds.filter(id=>{
