@@ -1,4 +1,4 @@
-import {keepAuthoredLines} from './carousel-authoring';
+import {keepAuthoredLines,reviewOpeningCopy} from './carousel-authoring';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import {dimensionInputHash} from './ai-dimension-display';
 import {betaSession} from './beta-session';
@@ -65,5 +65,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
   const matched=matchRoomPhotos(offered,planningBrief,project.locale);
   const located=reviewVenueAddress(matched,references,planningBrief);
-  return reviewIndustryClosing(located,planningBrief,project.locale);
+  const reviewed=reviewIndustryClosing(located,planningBrief,project.locale);
+  if(planningBrief.approvedCopy)return reviewed;
+  return reviewOpeningCopy(reviewed,[planningBrief.questions.introduction,planningBrief.questions.emphasis].join('\n'));
 }
