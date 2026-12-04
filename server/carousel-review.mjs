@@ -12,5 +12,6 @@ export function carouselBatchReview(jobs){
   const comparison=compareCarouselSignatures(a.carousel.visualSignature,b.carousel.visualSignature);
   if(comparison.nearDuplicate)similarPairs.push({first:left+1,second:right+1,kind:comparison.exactDuplicate?'identical':'similar'});
  }
- return {version:1,method:'coarse-image-comparison',similarPairs,review:'human-review-required'};
+ const copyIssues=jobs.flatMap((job,index)=>job.carousel?.copyReview?[{position:index+1,reason:job.carousel.copyReview}]:[]);
+ return {...(copyIssues.length?{copyIssues}:{}),version:1,method:'coarse-image-comparison',similarPairs,review:'human-review-required'};
 }

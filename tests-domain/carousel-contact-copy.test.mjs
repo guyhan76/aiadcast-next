@@ -90,3 +90,9 @@ test('an empty company phone leaves the explicitly written consultation line on 
   assert.ok(!output.cards[0].body.includes('1588'));
   assert.deepEqual(preserveCarouselOffers(output,source,'ko',true,'이사'),output);
 });
+
+test('a closing price inside generated prose becomes an exact typeset line',()=>{
+  const body='지금 바로 문의하세요. 이사비용 8만원부터.';
+  const result=preserveCarouselOffers({version:3,cards:[{caption:facts[0],body}]},brief,'ko');
+  assert.deepEqual(carouselLettering(request(result.cards[0].body)),facts.slice(1));
+});

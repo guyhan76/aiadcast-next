@@ -7,6 +7,8 @@ import {starterProject,prepareCampaign} from '../src/consumer-campaign.ts';
 import {buildGenerationRequest} from '../src/generation.ts';
 import {normalizeGenerationRequest} from '../server/generation-service.mjs';
 
+import {reviewServiceCard} from '../server/contact-line-edit.mjs';
+import {carouselBatchReview} from '../server/carousel-review.mjs';
 const id='a'.repeat(64);
 const contact='1588-0000',price='이사비용 8만원부터',title='모든 이사 무료 상담';
 const poster={referenceId:id,role:'subject',summary:'서비스 항목과 가격이 기재된 완성 광고 포스터.'};
@@ -60,4 +62,21 @@ test('output audit rejects the leaked contact strip and repeated campaign headli
   assert.equal(unexpectedCardCopy(second,'원룸이사 · 소형이사'),'');
   assert.equal(unexpectedCardCopy(last,'이사비용 8만원부터 상담전화 1588-0000'),'');
   assert.equal(unexpectedCardCopy({...last,batchDirection:{...last.batchDirection,body:'www.example.com'}},'www.example.com'),'contact');
+});
+
+test('OCR problems retain each original and its supplier cost for human review without regeneration',async()=>{
+  const result={bytes:Buffer.from('unchanged artwork'),cost:{microUsd:64500},carousel:{version:3}};
+  const request=requests()[1];
+  const read=async text=>reviewServiceCard(request,result,async()=>[{text}]);
+  assert.equal(await read('원룸이사 · 소형이사'),result);
+  const failed=await reviewServiceCard(request,result,async()=>{throw Error('OCR unavailable');});
+  const flagged=await read('010-5635-6211');
+  for(const output of [failed,flagged]){
+    assert.equal(output.bytes,result.bytes);
+    assert.equal(output.cost,result.cost);
+  }
+  assert.equal(failed.carousel.copyReview,'unreadable');
+  assert.equal(flagged.carousel.copyReview,'contact');
+  const summary=carouselBatchReview([{state:'running'},{state:'ready',carousel:flagged.carousel}]);
+  assert.deepEqual(summary.copyIssues,[{position:2,reason:'contact'}]);
 });

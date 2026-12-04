@@ -30,6 +30,13 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
     const facts=[...new Set(source.filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
     const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact))));
     const last=cards[cards.length-1];
+    // Put a complete trailing price sentence on its own line so the existing
+    // typesetter can print the exact digits without asking the model to draw them.
+    for(const line of facts.filter(fact=>price.test(fact))){
+      const body=last.body??'';
+      const tail=body.endsWith(line+'.')?line+'.':line;
+      if(body.endsWith(tail)&&body.slice(0,-tail.length).endsWith('. '))last.body=body.slice(0,-tail.length).trimEnd()+'\n'+line;
+    }
     const combined=[last.body,...missing].filter(Boolean).join('\n');
     if(combined.length<=140)last.body=combined;
     else if(missing.length&&missing.join('\n').length<=140&&!source.some(line=>last.body?.includes(line)))last.body=missing.join('\n');

@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import sharp from 'sharp';
-import {OpenAIImageAdapter,validateImage,IMAGE_MODEL,ProviderFailure} from './openai-image-adapter.mjs';
+import {OpenAIImageAdapter,validateImage,IMAGE_MODEL} from './openai-image-adapter.mjs';
 import {verifyPreparedSelectiveInput} from './selective-image-edit.mjs';
 import {cardReferenceIds,unexpectedCardCopy} from './carousel-card-policy.mjs';
 import {letteringPanel} from './offer-lettering.mjs';
@@ -13,7 +13,7 @@ export function requestedContactLine(prompt){
 }
 async function readWords(bytes){
   const tsv=await new Promise((resolve,reject)=>{
-    const child=execFile('tesseract',['stdin','stdout','-l','kor+eng','--psm','11','tsv'],{timeout:15000,maxBuffer:2*1024*1024},
+    const child=execFile('tesseract',['stdin','stdout','-l','kor+eng','--psm','11','tsv'],{timeout:30000,maxBuffer:2*1024*1024,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
       (error,stdout)=>error?reject(error):resolve(stdout));
     child.stdin.on('error',reject);
     child.stdin.end(bytes);
@@ -37,6 +37,17 @@ export async function addContactLine(source,line,words){
   }
   return null;
 }
+export async function reviewServiceCard(card,result,recognize=readWords){
+  let issue;
+  try{
+    const words=await recognize(result.bytes);
+    issue=words.length?unexpectedCardCopy(card,words.map(word=>word.text).join(' ')):'unreadable';
+  }catch{issue='unreadable';}
+  if(!issue)return result;
+  // Keep the original bytes, cost and visual signature. The owner must be able
+  // to examine the purchased output even when OCR cannot read it.
+  return {...result,carousel:{...result.carousel,copyReview:issue}};
+}
 export class ContactLineImageAdapter extends OpenAIImageAdapter{
   async generateResponse(options){
     const request=options.request,slot=request.batchDirection;
@@ -47,10 +58,7 @@ export class ContactLineImageAdapter extends OpenAIImageAdapter{
     // Original documentary material and physical labels can carry authentic copy.
     // Audit newly illustrated service pages without modifying source pixels.
     if(card.subjectType==='service'&&!referenceIds.length&&!slot.protectedRegions?.length){
-      const failure=()=>new ProviderFailure('CAROUSEL_COPY_REVIEW_FAILED',{uncertain:!result.cost,knownCostMicros:result.cost?.microUsd});
-      let words;
-      try{words=await readWords(result.bytes);}catch{throw failure();}
-      if(unexpectedCardCopy(card,words.map(word=>word.text).join(' ')))throw failure();
+      return reviewServiceCard(card,result);
     }
     return result;
   }
