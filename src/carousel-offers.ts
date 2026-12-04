@@ -6,8 +6,49 @@ const benefit = /무료\s*(?:상담|견적|배송|체험|설치)|(?:상담|견�
 const exclusions = /제외|제거|삭제|금지|없이|빼|빼고|생략|없는|없게|미표[기시]|미노출|가려|비공개|안\s*(?:보이|넣|나오)|숨[기겨김]|말아|마세요|않|노출하지|쓰지|넣지|만\s*(?:표시|사용|노출|적어|넣)|제한|표기\s*[x×]|(?:only|without|omit|exclude|hide|do not|don't|no)\b/i;
 const delivery = /^(?:(?:배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*)?(?:당일\s*(?:로켓\s*)?(?:배송|출고|발송)|로켓\s*배송|익일\s*(?:배송|출고|발송)|무료\s*배송))$/;
 const planningNarration = /(?:상담\s*(?:포인트|흐름)|(?:고객에게|상황에)\s*맞춘\s*안내\s*카드|(?:혜택|서비스|특징|문구)(?:을|를)\s*(?:간단히|직관적으로|효과적으로)?\s*(?:전달한다|보여준다|강조한다))/;
+// Match the author's voice describing the advertisement. A product can itself
+// "show" something, so a verb on its own is not a production instruction.
+export function productionNarration(text:string){
+  return planningNarration.test(text) ||
+    /(?:함께\s*보여(?:준다|주며)|장점의\s*이유를\s*분명히\s*한다|(?:주문|구매|예약|상담)\s*흐름을\s*이어간다|(?:장면보다\s*)?원료와\s*설계\s*설명으로\s*확인한다|(?:this (?:card|slide) (?:shows|highlights)|(?:guide|move) the (?:viewer|customer) (?:toward|through) the))/iu.test(text);
+}
+export const singleSalePrice=/^(?:(?:판매\s*(?:가|가격)|가격)\s*[:：]?\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)\s*원$/u;
+const amountKey=(s:string)=>s.replace(/[,\s]/gu,'').match(/\d+원/u)?.[0];
+
+// This pass runs on the AI proposal, before the advertiser can edit or approve it.
+export function cleanGeneratedCardBodies(plan:StoryPlan,briefText:string):StoryPlan{
+  if(plan.version!==3)return plan;
+  let brief;
+  try{brief=JSON.parse(briefText);}catch{/* Legacy plain-language brief. */}
+  if(brief?.approvedCopy||brief?.authorPrompt!==undefined)return plan;
+  const supplied=brief?.questions?Object.values(brief.questions).filter(v=>typeof v==='string').join('\n'):briefText;
+  const priceLines=supplied.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line));
+  return {...plan,cards:plan.cards.map(card=>{
+    const parts=(card.body??'').split(/\n|(?<=[.!?。])\s+/u).map(line=>line.trim()).filter(Boolean);
+    const kept=parts.filter(line=>!productionNarration(line)||supplied.includes(line));
+    // A rejected creative note may also contain the only occurrence of an
+    // approved offer. Recover only a complete, unconditional supplied price.
+    for(const line of priceLines){
+      const key=amountKey(line);
+      if(!key||!allowsAutomaticOfferCopy(supplied)||/(?:조건|경우|별도|한정|쿠폰|이상\s*(?:주문|구매)|회원가)/u.test(supplied))continue;
+      const contains=(s:string)=>Array.from(s.replace(/[,\s]/gu,'').matchAll(/\d+원/gu),m=>m[0]).includes(key);
+      if(parts.some(s=>!kept.includes(s)&&contains(s))&&![card.caption,...kept].some(contains)&&[...kept,line].join('\n').length<=140)kept.push(line);
+    }
+    const used=new Set<string>();
+    for(const match of card.caption.replace(/[,\s]/gu,'').matchAll(/\d+원/gu))used.add(match[0]);
+    const distinct=kept.filter(line=>{
+      if(!singleSalePrice.test(line))return true;
+      const key=amountKey(line)!;
+      if(used.has(key))return false;
+      used.add(key);
+      return true;
+    });
+    if(distinct.length===parts.length&&distinct.every((line,i)=>line===parts[i]))return card;
+    return {...card,body:distinct.join('\n')};
+  })};
+}
 export function offerLine(line:string){
-  if(!line||line.length>48||exclusions.test(line)||/(?:주세요|해줘|넣어|기재해|표시해|보여준다|전달한다|예시|예를 들어)/.test(line))return false;
+  if(!line||productionNarration(line)||line.length>48||exclusions.test(line)||/(?:주세요|해줘|넣어|기재해|표시해|보여준다|전달한다|예시|예를 들어)/.test(line))return false;
   if(phone.test(line))return /^(?:(?:상담\s*전화|예약\s*문의|상담\s*문의|전화\s*문의|문의\s*전화|고객센터|대표\s*번호|예약|문의|연락처|전화번호|전화)\s*[:：]?\s*)?(?:0\d{1,2}[- ]\d{3,4}[- ]\d{4}|1[568]\d{2}[- ]\d{4})$/.test(line);
   return price.test(line)||benefit.test(line)||delivery.test(line);
 }
@@ -31,7 +72,7 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   if(!allowsAutomaticOfferCopy(input))return plan;
   const cards=plan.cards.map(card=>({...card}));
   for(const card of cards){
-    if(card.body&&planningNarration.test(card.body)&&!input.includes(card.body))card.body='';
+    if(card.body&&productionNarration(card.body))card.body=card.body.split(/\n|(?<=[.!?。])\s+/u).filter(line=>!productionNarration(line)||input.includes(line)).join('\n');
   }
   const source=introduction.split(/\r?\n/).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
   // Keep qualifications and exceptions with their original offer. Complex price lists
@@ -67,7 +108,8 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
         closing.body=remaining&&remaining.length+1+reserved.length<=140?remaining+'\n'+reserved:reserved;
       }
     }
-    const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact))));
+    const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact)||
+      singleSalePrice.test(fact)&&copy.split('\n').some(line=>singleSalePrice.test(line)&&amountKey(line)===amountKey(fact)))));
     const last=cards[cards.length-1];
     // Put a complete trailing price sentence on its own line so the existing
     // typesetter can print the exact digits without asking the model to draw them.

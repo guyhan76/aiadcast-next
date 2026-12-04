@@ -1,3 +1,4 @@
+import {productionNarration} from '../src/carousel-offers.ts';
 // A finished service advertisement can describe a visual style without serving
 // as the background plate for every new card. Keep documentary inputs intact.
 const poster = /(?:광고|홍보)\s*(?:용\s*)?(?:포스터|전단|배너|시안|이미지)|(?:완성된|완성형)\s*(?:광고|포스터)|(?:advertising|promotional|finished|completed)\s+(?:ad(?:vertisement)?|poster|flyer|banner)|\bad\s+(?:poster|flyer|creative)\b/i;
@@ -60,6 +61,14 @@ const compact=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s,·:�
 export function unexpectedCardCopy(request,reading){
   const slot=request.batchDirection;
   const approved=[slot.caption,slot.body].join('\n');
+  if(productionNarration(reading)&&!productionNarration(approved))return 'production';
+  const readAmounts=(value)=>Array.from(String(value??'').normalize('NFKC').replace(/(\d)\s*[,，]\s*(?=\d)/gu,'$1').matchAll(/\d+(?:\.\d+)?\s*(?:만|천)?\s*원/gu),m=>m[0].replace(/\s/gu,''));
+  const approvedAmounts=readAmounts(approved),visibleAmounts=readAmounts(reading);
+  for(const amount of new Set(approvedAmounts)){
+    if(visibleAmounts.filter(item=>item===amount).length>approvedAmounts.filter(item=>item===amount).length)return 'price';
+  }
+  // With real photos, legitimate source lettering can include its own contact or list.
+  if(request.subjectType!=='service'||slot.referenceIds?.length||slot.protectedRegions?.length)return '';
   const source=[request.productProfile?.material,request.creativeDirection?.additionalInstructions,request.creativeDirection?.carouselIntent?.action,request.copy?.title,request.copy?.description,request.copy?.contact,request.copy?.email,request.copy?.website].join('\n');
   const allowed=contacts(approved),provided=contacts(source);
   if(slot.position===slot.count){

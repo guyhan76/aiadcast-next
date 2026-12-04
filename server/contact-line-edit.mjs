@@ -57,8 +57,8 @@ export class ContactLineImageAdapter extends MotionImageAdapter{
     const card={...request,batchDirection:{...slot,referenceIds}};
     const result=await super.generateResponse({...options,request:card});
     // Original documentary material and physical labels can carry authentic copy.
-    // Audit newly illustrated service pages without modifying source pixels.
-    if(card.subjectType==='service'&&!referenceIds.length&&!slot.protectedRegions?.length){
+    // Review added lettering across categories; skip protected documentary crops.
+    if(!slot.protectedRegions?.length){
       return reviewServiceCard(card,result);
     }
     return result;

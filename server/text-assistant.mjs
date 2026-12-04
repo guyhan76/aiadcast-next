@@ -1,3 +1,4 @@
+import {cleanGeneratedCardBodies} from '../src/carousel-offers.ts';
 import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
 import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
@@ -150,7 +151,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
     if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
       (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
-    return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
+    return {kind:request.kind,requestId:request.requestId,plan:cleanGeneratedCardBodies(proposal,request.brief),usage,cost:textUsageCost(usage),model};
   }
   if(video){
     let shots=['opening','detail','closing'].map(key=>proposal?.[key]);
