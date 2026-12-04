@@ -8,7 +8,7 @@ import ts from 'typescript-compiler';
 // No test can call the provider, mutate persistent storage or spend credits.
 let source=await readFile(new URL('../src/carousel-planner.ts',import.meta.url),'utf8');
 source=source
-  .replace("import {apiRequest,ApiRequestFailure} from './generation-client';",`class ApiRequestFailure extends Error {code='';}
+  .replace("import {apiRequest,ApiRequestFailure} from './generation-client';",`class ApiRequestFailure extends Error {code=this.message;} globalThis.carouselApiFailure=ApiRequestFailure;
     const apiRequest=(path,body,signal)=>globalThis.carouselPlanningClient.api(path,body,signal);`)
   .replace("import {dimensionInputHash} from './ai-dimension-display';","const dimensionInputHash=value=>globalThis.carouselPlanningClient.hash(value);")
   .replace("import {betaSession} from './beta-session';","const betaSession=()=>({user:{id:globalThis.carouselPlanningClient.owner}});")
@@ -191,4 +191,20 @@ test('canceling before or during planning prevents result application while reta
   state.api=async(_path,body,signal)=>{during.abort();assert.equal(signal.aborted,true);return {requestId:body.requestId,plan:approved()};};
   await assert.rejects(planCarousel(project(),during.signal),error=>error.name==='AbortError');
   assert.equal(state.storage.size,1);
+});
+
+test('an uncertain plan replays the same ID until the customer opts into one fresh analysis',async()=>{
+  const state=globalThis.carouselPlanningClient,original=state.api,p=project(),ids=[];
+  state.api=async(_path,body)=>{ids.push(body.requestId);throw new globalThis.carouselApiFailure('PROVIDER_UNCERTAIN');};
+  const unknown=await planCarousel(p).catch(error=>error);
+  assert.equal(unknown.message,'CAROUSEL_PLAN_UNCONFIRMED');
+  assert.equal(unknown.requestId,ids[0]);
+  await assert.rejects(planCarousel(p),{message:'CAROUSEL_PLAN_UNCONFIRMED'});
+  assert.deepEqual(ids,[unknown.requestId,unknown.requestId]);
+  state.api=original;
+  await planCarousel(p,undefined,4,undefined,unknown.requestId);
+  assert.equal(state.calls.length,1);
+  assert.notEqual(state.calls[0].body.requestId,unknown.requestId);
+  await assert.rejects(planCarousel(p,undefined,4,undefined,unknown.requestId),/CAROUSEL_PLAN_CHANGED/);
+  assert.equal(state.calls.length,1);
 });
