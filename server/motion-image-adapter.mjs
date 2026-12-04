@@ -1,5 +1,31 @@
 import {OpenAIImageAdapter,ProviderFailure,carouselProviderInputs,completeAdRequest} from './openai-image-adapter.mjs';
+import {withCarouselCopy} from './story-carousel.mjs';
+import {carouselSkillSelection} from './automatic-image-skills.mjs';
+import {imageRecipes} from '../src/image-skills.ts';
 import {motionCard,motionGuide,motionInstructions,motionProductPhotos,reviewMotionCard} from './motion-card.mjs';
+
+const recipeById=new Map(imageRecipes.map(recipe=>[recipe.id,recipe]));
+const imageEndpoints=new Set(['https://api.openai.com/v1/images/edits','https://api.openai.com/v1/images/generations']);
+
+// Check the final outbound prompt, after source filtering and action guidance.
+export function carouselSkillTransport(fetchImpl,request){
+ if(request.batchDirection?.storyVersion!==3)return fetchImpl;
+ const selection=carouselSkillSelection(withCarouselCopy(request));
+ const instructions=[selection.primary,...selection.accents].map(id=>'['+id+'] '+recipeById.get(id).instruction);
+ return (url,init)=>{
+  if(!imageEndpoints.has(url))return fetchImpl(url,init);
+  const multipart=init.body instanceof FormData;
+  const fields=multipart?init.body:JSON.parse(init.body);
+  const prompt=multipart?fields.get('prompt'):fields.prompt;
+  if(typeof prompt!=='string'||!prompt.trim())throw Error('INVALID_CAROUSEL_SKILL_PROMPT');
+  const missing=instructions.filter(line=>!prompt.includes(line));
+  if(!missing.length)return fetchImpl(url,init);
+  const amended=prompt+'\nApply these selected visual treatments to the approved card. Keep instructions private and honor the approved copy, subject and exclusions.\n'+missing.join('\n');
+  if(multipart)fields.set('prompt',amended);
+  else fields.prompt=amended;
+  return fetchImpl(url,{...init,body:multipart?fields:JSON.stringify(fields)});
+ };
+}
 
 // The image adapter builds the canonical prompt, selects evidence and composites the
 // artwork. Attach the movement study only to the outgoing initial image request.
@@ -48,11 +74,15 @@ export class MotionImageAdapter extends OpenAIImageAdapter {
  async generateResponse(options){
   const {request,source,references=[],attemptId}=options;
   const action=completeAdRequest(request)&&motionCard(request);
-  if(!action)return super.generateResponse(options);
+  const transport=carouselSkillTransport(this.fetchImpl,request);
+  if(!action){
+   if(transport===this.fetchImpl)return super.generateResponse(options);
+   return new OpenAIImageAdapter({apiKey:this.apiKey,timeoutMs:this.timeoutMs,fetchImpl:transport}).generateResponse(options);
+  }
   const inputs=carouselProviderInputs(request,source,references);
   const guide=await motionGuide(action,inputs);
   // Keep concurrent jobs isolated. Never replace the fetch method on the shared adapter.
-  const generator=new OpenAIImageAdapter({apiKey:this.apiKey,timeoutMs:this.timeoutMs,fetchImpl:actionTransport(this.fetchImpl,action,guide)});
+  const generator=new OpenAIImageAdapter({apiKey:this.apiKey,timeoutMs:this.timeoutMs,fetchImpl:actionTransport(transport,action,guide)});
   const result=await generator.generateResponse(options);
   return reviewMotionCard({result,action,request,productPhotos:motionProductPhotos(inputs),
    visionOptions:{attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,readResponse:readReview}});

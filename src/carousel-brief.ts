@@ -75,3 +75,40 @@ export function reviewVenueAddress(draft:StoryPlan,inputs:readonly StoryReferenc
   const combined=[address,body].filter(Boolean).join('\n');
   return combined.length<=140?{...plan,cards:[...plan.cards.slice(0,-1),{...last,body:combined}]}:plan;
 }
+
+const roomView=/(?:객실\s*(?:내부|전경|사진)|침구|침대|\bbedroom\b|\bguest\s*room\b|\bbeds?\b)/iu;
+const lodging=/호텔|숙박|숙소|펜션|한옥스테이|\b(?:hotel|lodging|guesthouse|hostel)\b/iu;
+
+// Match newly drafted room scenes to the photographed space before the user reviews them.
+export function matchRoomPhotos(plan:StoryPlan,brief:ReturnType<typeof carouselPlanningBrief>,locale:string):StoryPlan{
+  if(brief.authorPrompt!==undefined||plan.compositionPolicy==='fixed'||!lodging.test([brief.product,brief.advertiser.industry.detail].join(' ')))return plan;
+  const refs=plan.referenceRoles??[];
+  // Use the visual part of the source description. An article about bedrooms may show a sign.
+  const rooms=refs.filter(ref=>ref.role==='subject'&&roomView.test(ref.summary.split(/\n|소개\s*문단|설명\s*문단|accompanying text/iu)[0])&&
+    !/간판|입구|중정|외관|평면도|signage|entrance|courtyard|exterior|floor\s*plan/iu.test(ref.summary.split('\n')[0]));
+  if(!rooms.length)return plan;
+  const changed=plan.cards.map(card=>{
+    if(card.protectedRegions?.length||!card.referenceIds?.length)return card;
+    const comparison=/(?:객실마다|객실\s*(?:비교|종류)|compare\s+(?:the\s+)?rooms|room\s+(?:options|types))/iu.test(card.caption);
+    const roomScene=/객실|침구|침대|bedroom|guest\s*room/iu.test(card.scene);
+    if(!roomScene)return card;
+    const current=card.referenceIds;
+    const roomIds=rooms.filter(ref=>current.includes(ref.referenceId)).map(ref=>ref.referenceId);
+    const other=current.filter(id=>!refs.some(ref=>ref.referenceId===id&&ref.role==='subject'));
+    if(comparison&&rooms.length>=2&&roomIds.length<2){
+      const pair=[...new Set([...roomIds,...rooms.map(ref=>ref.referenceId)])].slice(0,2);
+      const note=locale==='ko'?'선택한 객실 사진 두 장을 나란히 배치하고 각 사진의 실제 구조를 보존한다.':'Place both selected room photos side by side and preserve the actual room layouts.';
+      const scene=card.scene+' '+note;
+      if(scene.length>360)return card;
+      return {...card,referenceIds:[...pair,...other],scene,composition:'comparison' as const};
+    }
+    if(!roomIds.length&&!other.length&&rooms.length===1)return {...card,referenceIds:[rooms[0].referenceId]};
+    if(!roomIds.length&&!other.length&&rooms.length>1){
+      const used=new Set(plan.cards.filter(item=>item!==card).flatMap(item=>item.referenceIds??[]));
+      const candidate=rooms.filter(ref=>!used.has(ref.referenceId));
+      if(candidate.length===1)return {...card,referenceIds:[candidate[0].referenceId]};
+    }
+    return card;
+  });
+  return changed.some((card,i)=>card!==plan.cards[i])?{...plan,cards:changed}:plan;
+}
