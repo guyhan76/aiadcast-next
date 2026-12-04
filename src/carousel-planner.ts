@@ -45,5 +45,6 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   requestSignal.throwIfAborted();
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
-  return preserveCarouselOffers(result.plan,planningBrief,project.locale);
+  return preserveCarouselOffers(result.plan,planningBrief,project.locale,!copy.contact?.trim(),
+    planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
 }

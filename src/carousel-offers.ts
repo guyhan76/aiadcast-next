@@ -14,7 +14,7 @@ export function allowsAutomaticOfferCopy(text:string){
   return !exclusions.test(text);
 }
 type Brief={product:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown};
-export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):StoryPlan{
+export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,emptyPhoneField=false,serviceType=''):StoryPlan{
   if(plan.version!==3||locale!=='ko'||brief.approvedCopy)return plan;
   const {introduction,emphasis,action}=brief.questions;
   const input=[brief.product,introduction,emphasis,action].join('\n');
@@ -27,11 +27,22 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string)
   // Keep qualifications and exceptions with their original offer. Complex price lists
   // and instructions with explicit card assignments remain with the planner.
   if(!/(?:경우|조건|별도|별도요금|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문)|(?:첫|마지막|\d+)\s*(?:장|카드).*(?:가격|금액|전화|상담|배송)|(?:가격|금액|전화|상담|배송).*(?:첫|마지막|\d+)\s*(?:장|카드))/.test(input)){
-    const facts=[...new Set(source.filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display)))];
+    const facts=[...new Set(source.filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
     const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact))));
     const last=cards[cards.length-1];
     const combined=[last.body,...missing].filter(Boolean).join('\n');
     if(combined.length<=140)last.body=combined;
+    else if(missing.length&&missing.join('\n').length<=140&&!source.some(line=>last.body?.includes(line)))last.body=missing.join('\n');
+    // If a named service is pictured but its name is missing from public copy,
+    // label that card. This also works for other families of named services.
+    if(serviceType.length>=2){
+      const labels=source.filter(line=>line!==serviceType&&line.endsWith(serviceType)&&line.length<=18&&!/\s/.test(line));
+      for(const label of new Set(labels)){
+        if(cards.some(card=>[card.caption,card.body].some(copy=>copy?.includes(label))))continue;
+        const card=cards.find(card=>card.scene?.includes(label));
+        if(card&&[label,card.body].filter(Boolean).join('\n').length<=140)card.body=[label,card.body].filter(Boolean).join('\n');
+      }
+    }
   }
   return {...plan,cards};
 }
