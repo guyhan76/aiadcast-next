@@ -52,7 +52,8 @@ export function isVisitCampaign(brief){
   const subject=String(brief.product??'');
   const description=subject+' '+String(brief.questions?.introduction??'');
   if(ad?.kind==='product'||/온라인\s*전용|배달\s*전문|delivery.only|online.only/iu.test(description))return false;
-  if(['lodging','restaurant','cafe','hospital'].includes(ad?.industry?.category))return item!=='catering';
+  if(['logistics','recruitment','digital','finance','fortune','professional','lease-rental'].includes(ad?.field?.id))return false;
+  if(['lodging','restaurant','cafe','hospital'].includes(ad?.industry?.category))return item!=='catering' && !/케이터링|출장\s*뷔페|\bcatering\b/iu.test(description);
   if(['catering','flights','staffing','saas'].includes(item))return false;
   return /호텔|게스트하우스|숙소|펜션|한옥스테이|식당|카페|매장\s*방문|오프라인\s*(?:매장|행사)|\b(?:hotel|guesthouse|restaurant|café|cafe|visit our store)\b/iu.test(description);
 }
