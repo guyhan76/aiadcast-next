@@ -1,4 +1,4 @@
-import {reviewVenueAddress} from '../src/carousel-brief.ts';
+import {reviewVenueAddress,matchRoomPhotos} from '../src/carousel-brief.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {cardReferenceIds} from '../server/carousel-card-policy.mjs';
@@ -333,4 +333,21 @@ test('a matched venue address reaches the editable final card and approved gener
   const edited=structuredClone(approved);
   edited.cards.at(-1).body='체크인 15:00';
   assert.equal(withCarouselCopy(carouselRequests(generation,edited).at(-1)).copy.description,'체크인 15:00');
+});
+
+test('hotel comparison uses both photographed rooms and the room closing uses a room instead of an entrance',()=>{
+  const board=plan(4),fourth='d'.repeat(64);
+  board.referenceRoles=[{referenceId:a,role:'subject',summary:'호텔 외관과 DAAM 간판, 위치 정보'},
+    {referenceId:b,role:'subject',summary:'한옥 마루와 정원 통로'},{referenceId:c,role:'subject',summary:'객실 내부와 숙소 소개 문단'},
+    {referenceId:fourth,role:'subject',summary:'침구가 정리된 객실 사진과 조식 설명'}];
+  const scenes=['골목 입구','중정 통로','침구가 정돈된 객실 내부','아침빛이 들어오는 고요한 객실'];
+  const ids=[a,b,fourth,a];
+  board.cards.forEach((card,i)=>Object.assign(card,{scene:scenes[i],referenceIds:[ids[i]],protectedRegions:[]}));
+  board.cards[2].caption='객실마다 다른 매력';
+  const brief={product:'한옥호텔 담',advertiser:{industry:{detail:''}}};
+  const result=matchRoomPhotos(board,brief,'ko');
+  assert.deepEqual(result.cards.map(card=>card.referenceIds),[[a],[b],[fourth,c],[c]]);
+  assert.match(result.cards[2].scene,/나란히/);assert.equal(result.cards[2].composition,'comparison');
+  assert.deepEqual(matchRoomPhotos(board,{...brief,authorPrompt:'원본 유지'},'ko'),board);
+  assert.deepEqual(matchRoomPhotos(board,{...brief,product:'TV'},'ko'),board);
 });

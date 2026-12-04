@@ -1,3 +1,4 @@
+import {carouselSkillTransport} from '../server/motion-image-adapter.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -228,4 +229,29 @@ test('visual signatures flag exact or near-duplicate images as advisory and dist
   const changed=await sharp(left).png({compressionLevel:1}).toBuffer(),c=await carouselVisualSignature(changed);
   assert.equal(compareCarouselSignatures(a,c).nearDuplicate,true);
   assert.equal(compareCarouselSignatures({...a,luma:'invalid'},b).nearDuplicate,false);
+});
+
+test('the outbound image request carries each resolved treatment even when an upstream prompt omitted one',async()=>{
+  const request=requestFor(null,{primary:'editorial-spread',accents:['natural-wood','calm-serene']});
+  request.output={format:'4:5'};
+  const entries=[request.batchDirection.primary,...request.batchDirection.accents]
+    .map(id=>'['+id+'] '+imageRecipes.find(recipe=>recipe.id===id).instruction);
+  const sent=[];
+  const dispatch=carouselSkillTransport(async(url,init)=>sent.push(init.body),request);
+  const original='Original approved prompt.\n'+entries[0];
+  await dispatch('https://api.openai.com/v1/images/generations',{body:JSON.stringify({prompt:original,n:1})});
+  const first=JSON.parse(sent[0]);
+  assert.equal(first.n,1);
+  const upload=new FormData();
+  upload.set('prompt',original);upload.set('image',new Blob(['photo']),'original.png');
+  await dispatch('https://api.openai.com/v1/images/edits',{body:upload});
+  assert.equal(sent[1].get('image').name,'original.png');
+  for(const prompt of [first.prompt,sent[1].get('prompt')]){
+    assert.ok(prompt.startsWith(original));
+    for(const line of entries)assert.equal(prompt.split(line).length,2);
+  }
+  await dispatch('https://api.openai.com/v1/images/generations',{body:JSON.stringify(first)});
+  assert.equal(JSON.parse(sent[2]).prompt,first.prompt);
+  assert.throws(()=>dispatch('https://api.openai.com/v1/images/generations',{body:'{}'}),/INVALID_CAROUSEL_SKILL_PROMPT/);
+  assert.equal(sent.length,3);
 });
