@@ -37,6 +37,7 @@ test('bundled motion references decode and uploaded action references have prior
 });
 
 const body={actionVisible:true,limbsConnected:true,handsAndFeetCoherent:true,supportAndContactPlausible:true,visibleWornShoes:2,
+ wornFeet:[{wearer:1,foot:'left',face:'outer',boxIndex:0},{wearer:1,foot:'right',face:'inner',boxIndex:1}],
  products:[{x:0,y:500,w:550,h:430},{x:680,y:280,w:210,h:200}]};
 const item={outlineAndPanels:'match',colorsAndMaterials:'match',logoSideAndOrientation:'match',markingsAndPlacement:'match',visibleWornShoes:2,
  shoeFaces:[{expected:'outer',observed:'outer'},{expected:'inner',observed:'inner'}]};
@@ -82,6 +83,10 @@ test('the distant shoe alone can hold an image, without retrying the supplier',a
  await assert.rejects(run({calls,second}),e=>e.code==='MOTION_PRODUCT_HELD'&&e.knownCostMicros===283);
  assert.equal(calls.filter(c=>c==='image').length,1);
 });
+test('two shoes cannot belong to the same leg and independent camera-side checks must agree',async()=>{
+ await assert.rejects(run({calls:[],first:{...body,wornFeet:[body.wornFeet[0],{...body.wornFeet[1],foot:'left'}]}}),{code:'MOTION_PRODUCT_HELD'});
+ await assert.rejects(run({calls:[],first:{...body,wornFeet:[body.wornFeet[0],{...body.wornFeet[1],face:'outer'}]}}),{code:'MOTION_PRODUCT_HELD'});
+});
 test('broken pose stops before the detail review; failed inspection never passes',async()=>{
  const calls=[];await assert.rejects(run({calls,first:{...body,handsAndFeetCoherent:false}}),e=>e.code==='MOTION_POSE_HELD'&&e.knownCostMicros===163);
  assert.deepEqual(calls,['image','review_generated_action']);
@@ -89,7 +94,7 @@ test('broken pose stops before the detail review; failed inspection never passes
 });
 test('a moving service gets only the pose review; static cosmetics keep their original path',async()=>{
  const calls=[];
- await run({calls,product:false,first:{...body,visibleWornShoes:0,products:[]}});
+ await run({calls,product:false,first:{...body,visibleWornShoes:0,products:[],wornFeet:[]}});
  assert.deepEqual(calls,['image','review_generated_action']);calls.length=0;
  await run({calls,product:false,brief:'서 있는 모델이 세럼을 소개한다.'});assert.deepEqual(calls,['image']);
 });
