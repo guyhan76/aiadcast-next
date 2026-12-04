@@ -1,3 +1,4 @@
+import {shoeReferenceFace} from '../server/carousel-card-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {productEditDescriptors,productReviewPasses} from '../server/edit-product-evidence.mjs';
@@ -19,4 +20,11 @@ test('both worn shoes must match their own camera-facing surface',()=>{
  assert.equal(productReviewPasses({...report,shoeFaces:[front]}),false);
  assert.equal(productReviewPasses({...report,shoeFaces:[front,{expected:'inner',observed:'unclear'}]}),false);
  assert.equal(productReviewPasses({...report,shoeFaces:[front,{expected:'inner',observed:'inner'}]}),true);
+});
+
+test('a verified shoe photo view travels with its own reference ID only',()=>{
+ assert.equal(shoeReferenceFace('[medial] small mark on inner black panel'),'medial');
+ assert.equal(shoeReferenceFace('[lateral] large mark, lettering on heel'),'lateral');
+ assert.equal(shoeReferenceFace('[undetermined] frontal crop'),'undetermined');
+ assert.equal(shoeReferenceFace('toe faces left'),undefined);
 });

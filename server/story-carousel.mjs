@@ -1,5 +1,5 @@
 import {validStoryPlan,validStoryReferences,isCarouselCount,isCarouselPlanCount,isCarouselStyle,carouselStyles,storyCardPurposes,storyCompositions,storyReferenceRoles,carouselRecipeIds,carouselCount,carouselFormat,isCarouselFormat} from '../src/story-carousel.ts';
-import {cardReferenceIds,cardSubjectName,visualContinuity} from './carousel-card-policy.mjs';
+import {cardReferenceIds,cardSubjectName,visualContinuity,shoeReferenceFace} from './carousel-card-policy.mjs';
 import {carouselLettering} from './offer-lettering.mjs';
 import {carouselSkillSelection} from './automatic-image-skills.mjs';
 import {imageRecipes,imageSkills} from '../src/image-skills.ts';
@@ -113,7 +113,10 @@ function renderDirectedCard(request,slot,final,cta,actionNote){
     card.continuity=visualContinuity(card.continuity);
     delete card.motion; // Future animation notes may describe a different stride phase.
     card.referenceIds=slot.referenceIds;
-    const roles=referenceRoles.filter(ref=>slot.referenceIds.includes(ref.referenceId)).map(({referenceId,role})=>({referenceId,role}));
+    const roles=referenceRoles.filter(ref=>slot.referenceIds.includes(ref.referenceId)).map(({referenceId,role,summary})=>{
+      const shoeFace=request.subjectType==='physical-product'&&role==='subject'?shoeReferenceFace(summary):undefined;
+      return shoeFace?{referenceId,role,shoeFace}:{referenceId,role};
+    });
     return start+JSON.stringify({...card,referenceRoles:roles})+end;
   });
   // A CTA caption is also the provider's action label. Give it one visible location.
@@ -317,7 +320,7 @@ Do not output image data, invented URLs, screenshot UI, private planning directi
       {type:'text',text:JSON.stringify({referenceId:ref.id,purpose:ref.purpose})},
       {type:'image_url',image_url:{url:ref.image,detail:'high'}}])];
   payload.messages[0].content+=' For stills with people, plan exactly one camera distance and one instant. For a running scene show the whole stride at natural eye or waist height in side profile. Keep hands relaxed and feet at normal perspective. Move shoe details and logo close-ups to the product cards. Do not combine a stationary pose with a motion instruction, a foot close-up with a full body, or two phases of the same stride. Keep motion empty for still-only requests.';
-  if(request.groupProductViews)payload.messages[0].content+=' Compare the actual product photos before assigning productGroup. Assign the same integer only to verified views of the same model AND colorway. Distinct variants get different numbers. Use null for uncertain matches, posters, style, people and all non-subject roles. For footwear, record medial (inner), lateral (outer), top, sole or undetermined in each actual shoe photo summary, using construction and explicit customer labels. Describe distinguishing panels, logo scale and heel lettering. Toe direction alone cannot identify a side. For a worn or in-use product select the documented angle of the advertised variant in referenceIds. Choose framing that shows the documented side naturally.';
+  if(request.groupProductViews)payload.messages[0].content+=' Compare the actual product photos before assigning productGroup. Assign the same integer only to verified views of the same model AND colorway. Distinct variants get different numbers. Use null for uncertain matches, posters, style, people and all non-subject roles. For actual footwear photos start the summary with exactly one view label: [medial], [lateral], [top], [sole] or [undetermined]. Determine the physical surface using construction and explicit customer labels. Describe distinguishing panels, logo scale and heel lettering. Toe direction alone cannot identify a side. For a worn or in-use product select the documented angle of the advertised variant in referenceIds. Choose framing that shows the documented side naturally.';
   if(request.campaignArtwork&&ids.length)payload.messages[0].content+=' Set campaignLogo once for the entire series. When the uploaded material provides the advertised brand’s clearly separate logo artwork (including the header of its own matching advertisement), identify a tight rectangle around that whole mark alone in the original image. Coordinates are integers from 0 to 1000. The application will reproduce those exact pixels on every card. Never crop a logo off a shoe, clothing or packaging, a certification badge, competitor mark, contact or headline. Match the advertised identity to the brief; when ambiguous, prohibited, or only product markings are visible, return null. Do not reuse the rest of the reference advertisement.';
   return payload;
 }
