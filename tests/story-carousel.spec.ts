@@ -505,3 +505,18 @@ for (const [format,note,count] of [['1:1','상담 예약으로 마무리해주�
   }
  });
 }
+
+test('a completed carousel opens its filled inputs without submitting again',async({page})=>{
+  const {submissions}=await carouselFixture(page);
+  const form=await openCarousel(page);
+  await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('2');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
+  await expect(page.locator('.batch-grid img')).toHaveCount(2);
+  await page.getByRole('button',{name:'입력 내용 보기·수정'}).click();
+  await expect(page).toHaveURL(/#image-carousel$/);
+  const restored=page.locator('.consumer-create:visible');
+  await expect(restored.locator('input[value="피자 이야기"]')).toBeVisible();
+  await expect(restored.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('친구 둘이 마지막 피자 한 조각을 두고 한 판 더 주문해요.');
+  expect(submissions).toHaveLength(1);
+});

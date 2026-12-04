@@ -12,7 +12,7 @@ import {captureKakaoReturn,clearKakao,kakaoDestination,pendingKakao,pollKakao,st
 
 export function KakaoButton({intent,disabled=false}:{intent:KakaoIntent;disabled?:boolean}) {
   const {t}=useUiLanguage();
-  const [available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const [available,setAvailable]=useState<boolean | undefined>(undefined),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const locked=useRef(false), mounted=useRef(false);
   useEffect(()=>{
     mounted.current=true;
@@ -23,11 +23,20 @@ export function KakaoButton({intent,disabled=false}:{intent:KakaoIntent;disabled
     if(locked.current)return;
     const route=location.hash;
     locked.current=true;setBusy(true);setFailed(false);
-    try { await startKakao(intent,()=>mounted.current&&location.hash===route); }
+    try {
+      if(available!==true){
+        const capabilities=await prepareGoogleConnection();
+        if(!mounted.current||location.hash!==route)return;
+        const enabled=capabilities.kakao?.enabled===true;
+        setAvailable(enabled);
+        if(!enabled)return;
+      }
+      await startKakao(intent,()=>mounted.current&&location.hash===route);
+    }
     catch { if(mounted.current)setFailed(true); }
     finally {locked.current=false;if(mounted.current)setBusy(false);}
   }
-  if(!available)return null;
+  if(!kakaoDestination()||available===false||(intent!=='login'&&available!==true))return null;
   const recent=intent==='login'&&lastLoginProvider()==='kakao';
   const label=intent==='link'?t('이 계정에 카카오 연결','Link Kakao to this account'):intent==='signup'?t('카카오로 새 계정 만들기','Create an account with Kakao'):t('카카오로 계속하기','Continue with Kakao');
   return <><button className={intent==='login'?'kakao-continue social-login-button':'kakao-continue'} type="button" aria-describedby={recent?'recent-kakao':undefined} onClick={()=>void open()} disabled={disabled||busy}>{intent==='login'&&<img src={kakaoSymbol} alt="" width="20" height="20"/>}{label}{recent&&<span id="recent-kakao" className="last-login-badge" aria-hidden="true">{t('최근 로그인','Last used')}</span>}</button>{failed&&<p role="alert">{t('카카오 로그인을 열지 못했습니다. 다시 시도해 주세요.','Could not open Kakao. Please try again.')}</p>}</>;

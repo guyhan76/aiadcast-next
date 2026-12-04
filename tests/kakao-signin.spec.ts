@@ -28,6 +28,21 @@ async function api(page:Page,enabled:boolean,status:'verified'|'unknown'|'cancel
   });
   return {starts,polls};
 }
+test('both login choices appear before provider readiness completes',async({page})=>{
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await api(page,true);
+  await page.route('**/api/account/capabilities',async route=>{
+    await gate;
+    await route.fulfill({json:{google:{enabled:true},kakao:{enabled:true}}});
+  });
+  try{
+    await page.goto('/#login',{waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('button',{name:'Google로 계속하기'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'카카오로 계속하기'})).toBeVisible();
+  }finally{release();}
+});
+
 test('Google and Kakao share button bounds and show their own brand symbols',async({page})=>{
   await api(page,true);
   await page.goto('/#login');
