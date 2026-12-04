@@ -757,4 +757,13 @@ for(const native of [false,true])test('image carousel offers automatic count and
  await expect(ratio).toHaveValue('4:5');
  expect(await ratio.locator('option').evaluateAll(items=>items.map(item=>(item as HTMLOptionElement).value).sort())).toEqual(['1:1','4:5','9:16']);
  await expect(form.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
+ const modes=form.getByRole('group',{name:'프롬프트 작성 방식'});
+ await expect(modes.getByRole('button',{name:'AI 자동 작성'})).toHaveAttribute('aria-pressed','true');
+ await modes.getByRole('button',{name:'프롬프트 직접 입력'}).click();
+ const prompt=form.getByLabel('내 프롬프트',{exact:true});
+ await prompt.fill('1장 — 호수\n2장 — 우주 영화');
+ await modes.getByRole('button',{name:'AI 자동 작성'}).click();
+ await expect(prompt).toHaveCount(0);
+ await modes.getByRole('button',{name:'프롬프트 직접 입력'}).click();
+ await expect(prompt).toHaveValue('1장 — 호수\n2장 — 우주 영화');
 });

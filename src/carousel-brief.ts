@@ -21,6 +21,7 @@ export function carouselPlanningBrief(project:Project){
   };
   return {
     version:1,
+    ...(settings.carouselPrompt!==undefined?{authorPrompt:settings.carouselPrompt}:{}),
     product:project.productName,
     objective:settings.directionId==='brand'?'auto':settings.directionId,
     advertiser:{

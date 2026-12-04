@@ -73,6 +73,39 @@ test('chosen trust objective and square placement reach the image carousel plann
   expect(submissions).toHaveLength(0);
 });
 
+test('a photo and a custom carousel prompt can be reviewed, edited, reopened and submitted once',async({page})=>{
+ const {plans,submissions}=await carouselFixture(page);
+ await page.goto('/#image-carousel');
+ const form=page.locator('.consumer-create:visible');
+ await form.getByLabel('상품명',{exact:true}).fill('화덕 피자');
+ await form.getByLabel('상세설명',{exact:true}).fill('점심 피자를 소개합니다.');
+ const buffer=await sharp({create:{width:160,height:160,channels:3,background:'#eec'}}).png().toBuffer();
+ await form.getByLabel('참조사진 추가').setInputFiles({name:'pizza.png',mimeType:'image/png',buffer});
+ const review=form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true});
+ await review.click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(6);
+ expect(JSON.parse(plans[0].brief).authorPrompt).toBeUndefined();
+ await dialog.getByRole('button',{name:'취소',exact:true}).click();
+ await form.getByRole('button',{name:'프롬프트 직접 입력',exact:true}).click();
+ const prompt='1장 — 소개\n제목: 점심에 만나는 피자\n2장 — 문의\n장면: 오븐에서 나온 피자';
+ await form.getByLabel('내 프롬프트',{exact:true}).fill(prompt);
+ await review.click();
+ await expect(dialog.getByLabel('이미지에 넣을 문구').first()).toHaveValue('점심에 만나는 피자');
+ expect(plans[0].references).toHaveLength(1);
+ expect(JSON.parse(plans[1].brief).authorPrompt).toBe(prompt);
+ const scene='피자 한 조각의 단면';
+ await dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/}).fill(scene);
+ await dialog.getByRole('button',{name:'취소',exact:true}).click();
+ await review.click();
+ await expect(dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/})).toHaveValue(scene);
+ expect(plans).toHaveLength(2);
+ expect(submissions).toHaveLength(0);
+ await dialog.getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
+ await expect.poll(()=>submissions.length).toBe(1);
+ expect(submissions[0].batch.storyPlan.cards[1].scene).toBe(scene);
+});
+
 async function openCarousel(page:Page){
   await page.goto('/#carousel');
   const form=page.locator('.consumer-create');
