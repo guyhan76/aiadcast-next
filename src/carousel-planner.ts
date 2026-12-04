@@ -4,7 +4,7 @@ import {betaSession} from './beta-session';
 import {photoRole} from './photo-roles';
 import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
-import {balanceRunningShots} from './carousel-wearable-shots';
+import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
@@ -33,7 +33,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     references.push({id:asset.sha256,purpose:photoRole(project,asset.sha256),image});
   }
   signal?.throwIfAborted();
-  const input={kind:'carousel-plan',planVersion:3,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
+  const input={kind:'carousel-plan',planVersion:3,campaignArtwork:true,targetLocale:project.locale,count,style,brief,references,...(outputFormat?{format:outputFormat}:{})};
   const key='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
   signal?.throwIfAborted();
   const requestId=sessionStorage.getItem(key)??crypto.randomUUID();
@@ -46,7 +46,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   requestSignal.throwIfAborted();
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
-  const board=balanceRunningShots(result.plan,planningBrief,project.locale);
+  const balanced=balanceRunningShots(result.plan,planningBrief,project.locale);
+  const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   return preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
 }

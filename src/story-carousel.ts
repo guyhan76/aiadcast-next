@@ -12,6 +12,7 @@ export const storyReferenceRoles = ['subject','identity','model','before-after',
 export type StoryReferenceRole = typeof storyReferenceRoles[number];
 export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string};
 export type StoryCrop = {x:number;y:number;width:number;height:number};
+export type CampaignLogo = {referenceId:string;crop:StoryCrop};
 export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document';crop:StoryCrop};
 export type StoryReferenceInput = {id:string;purpose:'subject'|'style'};
 export type StoryModelPolicy = 'preserve'|'new'|'none';
@@ -21,7 +22,7 @@ export type StoryCard = {scene:string; caption:string; body?:string; purpose?:St
   primarySkill?:string;accentSkills?:string[];composition?:StoryComposition;modelPolicy?:StoryModelPolicy;
   referenceIds?:string[];protectedRegions?:StoryProtectedRegion[]};
 export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2|3; style?:ResolvedCarouselStyle;
-  referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed'};
+  referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed';campaignLogo?:CampaignLogo|null};
 export const carouselRecipeIds = imageRecipes.map(recipe=>recipe.id);
 const recipeIds = new Set(carouselRecipeIds);
 const referenceId = (value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -75,6 +76,7 @@ export function validStoryReferences(plan:StoryPlan,references:readonly StoryRef
     new Set(references.map(ref=>ref.id)).size!==references.length||
     !Array.isArray(plan.referenceRoles)||plan.referenceRoles.length!==references.length)return false;
   const inputs=new Map(references.map(ref=>[ref.id,ref]));
+  if(plan.campaignLogo&&!inputs.has(plan.campaignLogo.referenceId))return false;
   if(plan.referenceRoles.some(ref=>!inputs.has(ref.referenceId)||
     (inputs.get(ref.referenceId)?.purpose==='style'&&ref.role!=='style')))return false;
   return plan.cards.every(card=>(card.referenceIds??[]).every(id=>inputs.has(id))&&
@@ -115,7 +117,7 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
   const v3=plan.version===3,richer=plan.version===2||v3,validCount=richer?isCarouselPlanCount:isCarouselCount;
   if(expectedCount==='auto'&&v3)expectedCount=undefined;
   if((expectedCount!==undefined&&!validCount(expectedCount)) ||
-    !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy']:richer?['version','style','continuity','cards']:['continuity','cards']) ||
+    !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy',...(Object.hasOwn(plan,'campaignLogo')?['campaignLogo']:[])]:richer?['version','style','continuity','cards']:['continuity','cards']) ||
     (expectedStyle!==undefined&&(!richer||(expectedStyle!=='auto'&&plan.style!==expectedStyle))) ||
     (richer&&(!isCarouselStyle(style)||style==='auto')) ||
     !shortText(plan.continuity,320) || !Array.isArray(plan.cards) || !validCount(plan.cards.length) ||
@@ -125,6 +127,11 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
       !referenceId(ref.referenceId)||!storyReferenceRoles.some(role=>role===ref.role)||!shortText(ref.summary,180))||
     new Set(plan.referenceRoles.map(ref=>ref.referenceId)).size!==plan.referenceRoles.length))return false;
   const references=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref])??[]);
+  if(plan.campaignLogo!=null){
+    const logo=plan.campaignLogo;
+    if(typeof logo!=='object'||!exactKeys(logo,['referenceId','crop'])||!validStoryCrop(logo.crop)||
+       !['subject','mixed','style'].includes(references.get(logo.referenceId)?.role??''))return false;
+  }
   return plan.cards.every((card,index)=>{
     if(!card || typeof card!=='object' || Array.isArray(card) ||
       !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions']:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||

@@ -10,9 +10,9 @@ function sourceRect(asset:Asset,crop:StoryCrop){
   return {x,y,width,height};
 }
 
-function OriginalPhoto({asset,region,cardNumber,photoNumber,onChange}:{asset:Asset;region:StoryProtectedRegion;cardNumber:number;photoNumber:number;onChange:(crop:StoryCrop)=>void}){
+function OriginalPhoto({asset,region,cardNumber,photoNumber,onChange}:{asset:Asset;region:StoryProtectedRegion|{kind:'logo';crop:StoryCrop};cardNumber:number;photoNumber:number;onChange:(crop:StoryCrop)=>void}){
   const {t}=useUiLanguage(),crop=region.crop,rect=sourceRect(asset,crop);
-  const kind=region.kind==='before-after'?t('비포·애프터','Before and after'):region.kind==='identity'?t('인물 사진','Portrait'):t('안내 자료','Document');
+  const kind=region.kind==='logo'?t('모든 카드에 표시할 로고','Logo on every card'):region.kind==='before-after'?t('비포·애프터','Before and after'):region.kind==='identity'?t('인물 사진','Portrait'):t('안내 자료','Document');
   function adjust(field:keyof StoryCrop,value:number){
     const max=field==='x'?1000-crop.width:field==='y'?1000-crop.height:field==='width'?1000-crop.x:1000-crop.y;
     const next={...crop,[field]:Math.min(max,Math.max(field==='width'||field==='height'?20:0,Math.round(value)))};
@@ -20,7 +20,7 @@ function OriginalPhoto({asset,region,cardNumber,photoNumber,onChange}:{asset:Ass
   }
   return <figure className="carousel-original">
     <figcaption><strong>{t('원본 사진 사용','Original photo used')}</strong><span>{kind}</span></figcaption>
-    <svg className="carousel-original-preview" viewBox={`${rect.x} ${rect.y} ${rect.width} ${rect.height}`} role="img" aria-label={t(`${cardNumber}번 카드 원본 사진 ${photoNumber}`,`Card ${cardNumber} original photo ${photoNumber}`)}>
+    <svg className="carousel-original-preview" viewBox={`${rect.x} ${rect.y} ${rect.width} ${rect.height}`} role="img" aria-label={region.kind==='logo'?kind:t(`${cardNumber}번 카드 원본 사진 ${photoNumber}`,`Card ${cardNumber} original photo ${photoNumber}`)}>
       <image href={asset.data} width={asset.width} height={asset.height}/>
     </svg>
     {region.kind==='before-after'&&<p className="carousel-photo-help">{t('전후 사진은 이 범위를 그대로 넣습니다.','This part of the before-and-after photo is placed unchanged.')}</p>}
@@ -47,6 +47,7 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
   const count=plan.cards.length,richer=(plan.version??1)>=2;
   const assets=project?referenceAssets(project):[],photos=new Map(assets.map((asset,index)=>[asset.sha256,{asset,number:index+1}]));
   const referenceRoles=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref.role])??[]);
+  const logo=plan.campaignLogo,logoPhoto=logo&&photos.get(logo.referenceId);
   const warnings=carouselPlanWarnings(plan);
   const label=(index:number)=>{
     if(index===0)return t('첫 장 · 관심 끌기','Opening · hook');
@@ -64,6 +65,10 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
   }
   const shared=<label>{t('공통 연출','Shared visual direction')}<textarea value={plan.continuity} maxLength={320} onChange={e=>onChange({...plan,continuity:e.target.value})}/></label>;
   return <fieldset disabled={busy} className="carousel-editor">
+    {logo&&logoPhoto&&<details className="carousel-direction"><summary>{t('모든 카드에 표시할 로고','Logo on every card')}</summary>
+      <OriginalPhoto asset={logoPhoto.asset} region={{kind:'logo',crop:logo.crop}} cardNumber={1} photoNumber={logoPhoto.number} onChange={crop=>onChange({...plan,campaignLogo:{...logo,crop}})}/>
+      <button type="button" onClick={()=>onChange({...plan,campaignLogo:null})}>{t('로고 제외','Omit logo')}</button>
+    </details>}
     {richer?<details className="carousel-direction"><summary>{t('전체 연출 조정','Adjust shared direction')}</summary>{shared}</details>:shared}
     {warnings.includes('repeated-composition')&&<p className="carousel-plan-hint" role="status">{t('비슷한 구성이 반복됩니다. 장면을 조정할 수 있어요.','Some compositions repeat. You can adjust the scenes.')}</p>}
     {warnings.includes('repeated-copy')&&<p className="carousel-plan-hint" role="status">{t('같은 본문이나 구매 조건이 여러 장에 들어갔습니다. 생성 전에 각 장의 문구를 확인해 주세요.','Some cards repeat body copy or purchase terms. Review their wording before generating.')}</p>}

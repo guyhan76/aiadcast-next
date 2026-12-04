@@ -24,14 +24,20 @@ export function carouselRequests(request,plan) {
   return plan.cards.map((card,index)=>{
     if(plan.version===2||plan.version===3){
       const directed=plan.version===3;
-      const referenceIds=directed?cardReferenceIds(request,card,plan.referenceRoles):undefined;
+      const selectedIds=directed?cardReferenceIds(request,card,plan.referenceRoles):undefined;
+      const logoId=plan.campaignLogo?.referenceId;
+      // The compositor reads the original logo crop; the image provider must
+      // not see the whole style poster just because it contains that logo.
+      const referenceIds=logoId&&plan.referenceRoles?.some(ref=>ref.referenceId===logoId&&ref.role==='style')
+        ?selectedIds?.filter(id=>id!==logoId):selectedIds;
       const layout=card.layout==='editorial'
         ?'Use an editorial split: a spacious text column beside one large visual region. Keep headline and body in the text column; do not overlay small paragraphs on the product. '
         :'Use an immersive dominant visual with the headline and optional short body on a quiet high-contrast area. Keep the real product and its label unobscured. ';
       return {...request,batchDirection:{position:index+1,count:plan.cards.length,role:'story',locked:true,
         storyVersion:plan.version,style:plan.style,caption:card.caption,body:card.body,purpose:card.purpose,layout:card.layout,motion:card.motion,
         ...(directed?{primary:card.primarySkill,accents:card.accentSkills,composition:card.composition,modelPolicy:card.modelPolicy,
-          referenceIds,protectedRegions:card.protectedRegions,referenceRoles:plan.referenceRoles,compositionPolicy:plan.compositionPolicy}:{}),
+          referenceIds,protectedRegions:card.protectedRegions,referenceRoles:plan.referenceRoles,compositionPolicy:plan.compositionPolicy,
+          reserveOfferSpace:true,...(Object.hasOwn(plan,'campaignLogo')?{campaignLogo:plan.campaignLogo}:{})}:{}),
         direction:'Create one still Instagram feed carousel card, not a video or a contact sheet. '+layout+
           'Preserve the identical advertised product shape, proportions, materials, colors, label and supplied brand identity. '+
           (directed?'Coordinate brand colors and typography; use the assigned composition and portrait policy for this card. Reference advertising models are not automatically recurring characters. ':'Coordinate palette, typography and recurring characters using continuity; settings and props may change only as this approved scene specifies. ')+
@@ -105,6 +111,7 @@ function renderDirectedCard(request,slot,final,cta,actionNote){
   let cardDirection=slot.direction.replace(/(Approved storyboard data: )([^\n]+)(\nV3 SOURCE RULES:)/,(_match,start,encoded,end)=>{
     const {sequence,referenceRoles,...card}=JSON.parse(encoded);
     card.continuity=visualContinuity(card.continuity);
+    delete card.motion; // Future animation notes may describe a different stride phase.
     card.referenceIds=slot.referenceIds;
     const roles=referenceRoles.filter(ref=>slot.referenceIds.includes(ref.referenceId)).map(({referenceId,role})=>({referenceId,role}));
     return start+JSON.stringify({...card,referenceRoles:roles})+end;
@@ -127,7 +134,7 @@ function renderDirectedCard(request,slot,final,cta,actionNote){
 
   return {...request,productName:cardSubjectName(request,slot),copy,attributes:[],productProfile:{...request.productProfile,material:boardGrade},
     brief:cardRenderBrief,
-    batchDirection:{...slot,direction:cardDirection,primary:selected.primary,accents:selected.accents},
+    batchDirection:{...slot,motion:'',direction:cardDirection,primary:selected.primary,accents:selected.accents},
     creativeDirection:{...direction,...(final&&carouselIntent?{carouselIntent}:{}),copyMode:'manual',
       additionalInstructions:instructions,ctaPolicy:cta?'customer-requested':'omit',
       visual:{...creative.visual,composition:[
@@ -152,7 +159,7 @@ export function normalizeCarouselPlanning(body){
         typeof ref.id!=='string'||!/^[a-f0-9]{64}$/.test(ref.id)||!['subject','style'].includes(ref.purpose)||
         typeof ref.image!=='string'||ref.image.length>260000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(ref.image))||
       new Set(references.map(ref=>ref.id)).size!==references.length||references.reduce((sum,ref)=>sum+ref.image.length,0)>2600000)throw Error('INVALID_ASSISTANT_REQUEST');
-    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.format?{format:body.format}:{}),
+    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.campaignArtwork===true?{campaignArtwork:true}:{}),...(body.format?{format:body.format}:{}),
       references:references.map(({id,purpose,image})=>({id,purpose,image}))};
   }
   if(references!==undefined)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -260,6 +267,10 @@ function directedPlanningPayload(request,count){
   schema.properties.referenceRoles={type:'array',minItems:ids.length,maxItems:ids.length,items:{type:'object',additionalProperties:false,
     required:['referenceId','role','summary'],properties:{referenceId:idSchema,role:{type:'string',enum:[...storyReferenceRoles]},summary:{type:'string',minLength:1,maxLength:180}}}};
   const card=schema.properties.cards.items;
+  if(request.campaignArtwork&&ids.length){
+    schema.required.push('campaignLogo');
+    schema.properties.campaignLogo={anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['referenceId','crop'],properties:{referenceId:idSchema,crop}}]};
+  }
   card.required.push('primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions');
   Object.assign(card.properties,{
     primarySkill:{type:'string',enum:carouselRecipeIds},
@@ -300,5 +311,7 @@ Do not output image data, invented URLs, screenshot UI, private planning directi
     references:inputs.map(({id,purpose})=>({id,purpose}))})},...inputs.flatMap(ref=>[
       {type:'text',text:JSON.stringify({referenceId:ref.id,purpose:ref.purpose})},
       {type:'image_url',image_url:{url:ref.image,detail:'high'}}])];
+  payload.messages[0].content+=' For stills with people, plan exactly one camera distance and one instant. For a running scene show the whole stride at natural eye or waist height in side profile. Keep hands relaxed and feet at normal perspective. Move shoe details and logo close-ups to the product cards. Do not combine a stationary pose with a motion instruction, a foot close-up with a full body, or two phases of the same stride. Keep motion empty for still-only requests.';
+  if(request.campaignArtwork&&ids.length)payload.messages[0].content+=' Set campaignLogo once for the entire series. When the uploaded material provides the advertised brand’s clearly separate logo artwork (including the header of its own matching advertisement), identify a tight rectangle around that whole mark alone in the original image. Coordinates are integers from 0 to 1000. The application will reproduce those exact pixels on every card. Never crop a logo off a shoe, clothing or packaging, a certification badge, competitor mark, contact or headline. Match the advertised identity to the brief; when ambiguous, prohibited, or only product markings are visible, return null. Do not reuse the rest of the reference advertisement.';
   return payload;
 }

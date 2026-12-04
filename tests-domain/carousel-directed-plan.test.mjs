@@ -25,6 +25,22 @@ const generation={mode:'creative',subjectType:'service',source:{sha256:a,purpose
   output:{format:'4:5'},copy:{title:'Original copy',description:'Original description'},creativeDirection:{copyMode:'ai',direction:{id:'brand'},ctaPolicy:'omit'}};
 const response=proposal=>Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(proposal)}}],usage:{prompt_tokens:120,completion_tokens:100}});
 
+test('shared logo is negotiated, bound to an upload and applied independently of each image reference list',()=>{
+  const approved=plan(4);
+  approved.campaignLogo={referenceId:c,crop:{x:40,y:20,width:220,height:80}};
+  const properties=request=>carouselPlanningPayload(normalizeCarouselPlanning(request)).response_format.json_schema.schema.properties;
+  assert.equal(properties(raw).campaignLogo,undefined);
+  assert.ok(properties({...raw,campaignArtwork:true}).campaignLogo);
+  assert.ok(validCarouselBatch(approved,generation,4));
+  for(const {batchDirection} of carouselRequests(generation,approved)){
+    assert.deepEqual(batchDirection.campaignLogo,approved.campaignLogo);
+    assert.equal(batchDirection.referenceIds.includes(c),false);
+    assert.ok(batchDirection.reserveOfferSpace);
+  }
+  assert.equal(validCarouselBatch({...approved,campaignLogo:{...approved.campaignLogo,referenceId:foreign}},generation,4),false);
+  assert.equal(validCarouselBatch({...approved,campaignLogo:null},generation,4),true);
+});
+
 test('v3 accepts every supported card count and binds all input references before generation',()=>{
   assert.equal(carouselRecipeIds.length,180);assert.equal(new Set(carouselRecipeIds).size,180);
   for(let count=2;count<=10;count++){
