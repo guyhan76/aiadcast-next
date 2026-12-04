@@ -1,5 +1,6 @@
 // DO NOT regenerate these hashes to make a failing build pass.
 // Owner-approved functional baseline: 2026-11-30, 13:40 KST.
+// Candidate update for owner-requested original-product edit routing and final review.
 // Git blob IDs are pinned to the exact verified live source revision.
 // Owner-approved Veo video channel update changes only the two generation service entries.
 import {createHash} from 'node:crypto';
@@ -9,11 +10,11 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "720454ea4c466588768a7d9ff0d9cfd9dd3b7cac",
+  "scripts/build-cloud-variants.mjs": "abc054847f226fd342b3f30b80c2451de8398b3f",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "e751a5d8107d9c3d31bf1f980b11d714fb68ad87",
   "server/cloud/beta.mjs": "4a6be9276be2f3c18345ec44a8a90b03888b7862",
-  "server/cloud/generation-base.mjs": "1fdd1a1148d3120526e8358bc661c8007803ae87",
+  "server/cloud/generation-base.mjs": "8ba0ea77cc670c8205688a0115f1be5a698b500e",
   "server/cloud/http-base.mjs": "13c21305a919567a5eda9fd26fba86699341eade",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -22,22 +23,22 @@ export const approvedFiles=Object.freeze({
   "server/dimension-landmark-assistant.mjs": "c4857e877d30385ba5dc2f2b12d0be4bb3bc8718",
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
-  "server/edit-vision.mjs": "96e2f68bfc3403f29f2ae46293e91acc1a317363",
-  "server/generation-service.mjs": "4cb55f15288f26b582da531d463586075694689e",
+  "server/edit-vision.mjs": "8f68677cc0a2e4ea8344a2b35544f1e653c733b9",
+  "server/generation-service.mjs": "a62b8c18caa186fc49559c087bd306f4f4e01eab",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
-  "server/openai-image-adapter.mjs": "49bc65b7054090b7bca33317210ac19450b84ac8",
-  "server/selective-image-edit.mjs": "d0e569cbd7aea8aed3d16be7775067b6b22b50bf",
+  "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
+  "server/selective-image-edit.mjs": "f14b24ff9d13518933aa588ee3381c2186260f85",
   "server/text-assistant.mjs": "99c073b1b4bce981f0b43e22e9c11c0f6871f260",
-  "src/BatchResults.tsx": "118ec8e326de4f08360ded792bee4489c9b272b5",
+  "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
   "src/CreateCampaign.tsx": "dbd910c6a932184a1f46f0ae655a96ea1b039010",
   "src/DimensionDisplayChoice.tsx": "bf401adb198dd590d79133111517ed0caf7e1b10",
   "src/DimensionInputs.tsx": "ad722a9393121c4c248de3d767a1468b8958b6ba",
-  "src/GenerationPanel.tsx": "c9971bbce853d6ef064bfa7a382cb5229b76542d",
+  "src/GenerationPanel.tsx": "1d81f03981cd8a59cce9e8594e03832cfcd351cd",
   "src/ManualDimensionPanel.tsx": "e220cba85f81e8769bbaf646c5abda946e535882",
   "src/PrecisionEditAction.tsx": "ab904f0628c53de9dfad41dfe2718dd131e2bdd9",
   "src/SelectiveComparison.tsx": "ed78a788fd62dad976bd759726800300885a87fc",
   "src/SelectiveImageEditor.tsx": "b8245433bbd02ec602047ca8e82664a09db4f145",
-  "src/SimpleAdResult.tsx": "06e6796390a24e99023e24eac47e6a881ae3372b",
+  "src/SimpleAdResult.tsx": "b6755f8ada3c11ce5f9d755b03bc274280897bb7",
   "src/ad-batch.css": "ac4286579ebf257f444884e50a9792658f59f775",
   "src/ai-dimension-display.ts": "0e63278d87b3c804a8e4b5efc1d0fe9f398e6e2d",
   "src/automatic-dimension-placement.ts": "90c6e44d071fc683b18956bc93d57cf78895e2a7",

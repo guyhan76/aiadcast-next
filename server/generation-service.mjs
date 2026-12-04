@@ -1,3 +1,4 @@
+import {productEditDescriptors} from './edit-product-evidence.mjs';
 import {checkoutOffers,billingAnniversary,imageCredits} from '../src/pricing.ts';
 import {activeVideoProvider} from './higgsfield-video.mjs';
 import {quotedVideoProvider} from './quoted-video.mjs';
@@ -627,7 +628,7 @@ export class GenerationService {
       if(!row)fail('INVALID_EDIT_SOURCE',409);
       request=JSON.parse(row.request_json);
     }
-    const descriptors=request.selectiveEdit?.productReferences??[request.source,...request.references??[]].filter(r=>r&&(r.purpose??'subject')==='subject');
+    const descriptors=productEditDescriptors(request, request.selectiveEdit?.productReferences??[request.source,...request.references??[]].filter(r=>r&&(r.purpose??'subject')==='subject'));
     if(!Array.isArray(descriptors)||descriptors.length>10)fail('INVALID_EDIT_SOURCE',409);
     const references=[],seen=new Set([sourceHash]);
     for(const descriptor of descriptors){
@@ -665,7 +666,7 @@ export class GenerationService {
     let prepared;try{prepared=await prepareSelectiveEdit(original.artifact,body.mask,interactive);}catch(error){fail(error.message,400);}
     prepared.references=await this.selectiveProductReferences(request,prepared.source.sha256);
     let providerInput;try{this.adapter.validateSelectiveInput?.(prepared);providerInput=await this.adapter.prepareSelectiveInput?.(prepared);}catch(error){fail(['UNSUPPORTED_EDIT_MODEL','UNSUPPORTED_EDIT_SIZE','INVALID_EDIT_MASK'].includes(error.code)?error.code:'INVALID_EDIT_REQUEST',400);}
-    const region={...prepared,providerInput,prompt:body.prompt.trim(),sourceJobId:original.id,sourceProjectId:original.projectId,sourceHash:original.artifactId};
+    const region={...prepared,reviewProduct:request.subjectType==='physical-product',providerInput,prompt:body.prompt.trim(),sourceJobId:original.id,sourceProjectId:original.projectId,sourceHash:original.artifactId};
     const ref={sha256:prepared.source.sha256,width:prepared.source.width,height:prepared.source.height,purpose:'subject'};
     const normalized={...request,mode:'creative',operation:request.subjectType==='service'?'image-ad-creative':'image-product-concept',source:ref,references:[]};
     delete normalized.inputMode;delete normalized.dimensionPlan;
@@ -706,7 +707,7 @@ export class GenerationService {
       ? "(j.status IN ('reserved','running','uncertain','ready','accepted') OR (g.error_code='PROVIDER_UNCERTAIN' AND NOT (j.status='released' AND j.reason='system_error' AND j.artifact_id IS NULL)))"
       : "(j.status IN ('reserved','running','uncertain','ready') OR g.error_code='PROVIDER_UNCERTAIN')";
     const compoundScene = region?.mask.scene === true;
-    const modelRevision = compoundScene ? IMAGE_REVISION + '/whole-scene-v2-camera' : IMAGE_REVISION;
+    const modelRevision = compoundScene && region.reviewProduct && region.references.length ? IMAGE_REVISION + '/whole-scene-v3-product' : compoundScene ? IMAGE_REVISION + '/whole-scene-v2-camera' : IMAGE_REVISION;
     const reviewFilter = compoundScene ? " AND (j.status NOT IN ('ready','accepted') OR j.model_revision=?)" : "";
     const matchSql = `SELECT g.id FROM generation_records g JOIN jobs j ON j.id=g.id WHERE g.fingerprint=? AND ${reusableJobs}${reviewFilter} ORDER BY g.created_at DESC LIMIT 1`;
     const matchArgs = compoundScene ? [fingerprint, modelRevision] : [fingerprint];

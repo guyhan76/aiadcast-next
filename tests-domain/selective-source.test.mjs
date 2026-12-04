@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {newProject} from '../src/model.ts';
-import {acceptedEditSourceMatches,isEditableCarouselProduct} from '../src/selective-source.ts';
+import {acceptedEditSourceMatches,isEditableReferencedProduct} from '../src/selective-source.ts';
 import {completeAdKey} from '../src/complete-ad.ts';
 import {generatedCompatibilityKey} from '../src/generated.ts';
 import {generationSourceHash} from '../src/generation-input.ts';
@@ -19,19 +19,19 @@ test('local text overlays and unverified input changes cannot edit a stale saved
  const {p,job}=fixture();for(const change of [{textEdit:{}},{exactTextVersion:1},{productName:'Changed product'}])assert.equal(acceptedEditSourceMatches({...p,...change},job),false);
 });
 
-test('a standard product carousel can edit the precise delivered card through its stored job',()=>{
+for (const carousel of [true, false]) test(`a ${carousel?'carousel':'one-page'} product opens its own stored job for editing`,()=>{
  const {p,job}=fixture();
- p.storyCarousel=true;p.format='9:16';
+ p.storyCarousel=carousel;p.format='9:16';
  p.product={...p.generated.asset,sha256:'b'.repeat(64)};
  p.generated.sourceHash=job.sourceHash=generationSourceHash(p);
  p.generated.specificationKey=generatedCompatibilityKey(p);
  p.generated.compositionKey=job.compositionKey=completeAdKey(p);
- assert.equal(isEditableCarouselProduct(p),true);
+ assert.equal(isEditableReferencedProduct(p),true);
  const ready={...job,state:'ready',creditUnit:'credit-v2'};
  assert.equal(acceptedEditSourceMatches(p,ready,true),true);
  assert.equal(acceptedEditSourceMatches(p,{...ready,creditUnit:'legacy-ticket',creditCost:1},true),false);
  assert.equal(acceptedEditSourceMatches(p,{...ready,projectId:'wrong-card'},true),false);
- assert.equal(isEditableCarouselProduct({...p,textEdit:{layers:[]}}),false);
+ assert.equal(isEditableReferencedProduct({...p,textEdit:{layers:[]}}),false);
  const parent={jobId:'prior-card',projectId:'prior-project',artifactId:'c'.repeat(64)};
  p.generated.editParent=parent;
  const edited={...job,sourceHash:parent.artifactId,selectiveEdit:{sourceJobId:parent.jobId,sourceProjectId:parent.projectId,sourceHash:parent.artifactId}};

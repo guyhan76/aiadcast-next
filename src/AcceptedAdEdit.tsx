@@ -3,10 +3,10 @@ import type {Project} from './model';
 import {apiRequest,type ApiStatus,type GenerationJob,type CreditQuote} from './generation-client';
 import {storageNamespace} from './beta-session';
 import {SelectiveImageEditor} from './SelectiveImageEditor';
-import {acceptedEditSourceMatches,isEditableCarouselProduct} from './selective-source';
+import {acceptedEditSourceMatches,isEditableReferencedProduct} from './selective-source';
 import {useUiLanguage} from './ui-language';
 
-export function AcceptedAdEdit({project,carousel=false,disabled=false}:{project:Project;carousel?:boolean;disabled?:boolean}){
+export function AcceptedAdEdit({project,referencedProduct=false,disabled=false}:{project:Project;referencedProduct?:boolean;disabled?:boolean}){
  const {t}=useUiLanguage(),latest=useRef(project);latest.current=project;
  const request=useRef<AbortController|null>(null),alive=useRef(true),lock=useRef(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState<{source:GenerationJob;quote:CreditQuote}>();
@@ -19,10 +19,10 @@ export function AcceptedAdEdit({project,carousel=false,disabled=false}:{project:
    const [status,result]=await Promise.all([apiRequest<ApiStatus>('/api/status',undefined,controller.signal),apiRequest<{job:GenerationJob}>(`/api/generations/${encodeURIComponent(source.generated!.jobId)}`,undefined,controller.signal)]);
    if(!valid())return;
    if(!status.generation.selectiveEdit||status.generation.selectiveEditProofVersion!==1||!status.generation.creditQuote){setMessage(t('부분수정 연결을 준비 중입니다. 원본은 보관되어 있습니다.','Area editing is not available yet. Your original is preserved.'));return;}
-   if(!acceptedEditSourceMatches(source,result.job,carousel&&isEditableCarouselProduct(source)))throw Error('SOURCE_MISMATCH');
+   if(!acceptedEditSourceMatches(source,result.job,referencedProduct&&isEditableReferencedProduct(source)))throw Error('SOURCE_MISMATCH');
    setEditing({source:result.job,quote:status.generation.creditQuote});
   }catch{if(valid())setMessage(t('수정할 원본을 확인하지 못했습니다. 원본은 변경하지 않았습니다.','Could not verify this original. It has not been changed.'));}
   finally{lock.current=false;if(alive.current)setBusy(false);}
  }
- return <><button type="button" className={carousel?'precision-launch':undefined} disabled={busy||disabled} onClick={()=>void open()}>{carousel?t('정밀 편집','Precision edit'):t('부분수정','Edit selected area')}</button>{message&&<p role="status">{message}</p>}{editing&&<SelectiveImageEditor source={editing.source} quote={editing.quote} project={project} onClose={()=>setEditing(undefined)}/>}</>;
+ return <><button type="button" className={referencedProduct?'precision-launch':undefined} disabled={busy||disabled} onClick={()=>void open()}>{referencedProduct?t('정밀 편집','Precision edit'):t('부분수정','Edit selected area')}</button>{message&&<p role="status">{message}</p>}{editing&&<SelectiveImageEditor source={editing.source} quote={editing.quote} project={project} onClose={()=>setEditing(undefined)}/>}</>;
 }

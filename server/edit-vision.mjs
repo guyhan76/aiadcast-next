@@ -1,3 +1,4 @@
+import {productReviewPasses,productReviewRules,productReviewSchema} from './edit-product-evidence.mjs';
 import sharp from 'sharp';
 import {cameraViews,selectedCameraView} from '../src/edit-camera.ts';
 import {ProviderFailure} from './openai-image-adapter.mjs';
@@ -155,9 +156,16 @@ export async function reviewPoseResult(options,original,final){
   const checks=options.scene?sceneChecks:reviewChecks;
   const differences=[];
   const insetRemoval=options.scene&&requestsInsetRemoval(options.prompt);
-  const verdict=options.scene
-   ?sceneVerdict(await vision.ask('review_full_scene',insetRemoval?sceneRules+' '+insetRules:sceneRules,insetRemoval?insetSceneSchema:sceneSchema,images,3200),differences,options.prompt,insetRemoval)
-   :await vision.ask('review_composited_pose',reviewRules,reviewSchema,images,1600);
+  const refs=options.productReferences??[];
+  for(const ref of refs){
+   images.push(await sharp(ref.bytes).autoOrient().resize({width:1024,height:1024,fit:'inside',withoutEnlargement:true}).flatten({background:'white'}).png().toBuffer());
+  }
+  const schema=insetRemoval?insetSceneSchema:options.scene?sceneSchema:reviewSchema;
+  const rules=options.scene?(insetRemoval?sceneRules+' '+insetRules:sceneRules):reviewRules;
+  const report=await vision.ask(options.scene?'review_full_scene':'review_composited_pose',
+   refs.length?rules+' '+productReviewRules:rules,refs.length?productReviewSchema(schema):schema,images,options.scene?3200:1600);
+  const verdict=options.scene?sceneVerdict(report,differences,options.prompt,insetRemoval):report;
+  if(verdict&&refs.length&&!productReviewPasses(report.product))verdict.unrelatedContentPreserved=false;
   if(!checks.every(key=>typeof verdict?.[key]==='boolean'))throw new ProviderFailure('EDIT_POSE_QUALITY_FAILED',{uncertain:false});
   const failedChecks=checks.filter(key=>!verdict[key]);
   if(failedChecks.length){
