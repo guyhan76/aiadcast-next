@@ -30,12 +30,19 @@ export async function letteringPanel(lines,width){
   const data=await sharp({create:{width:panelWidth,height:panelHeight,channels:4,background:'#132645'}}).composite(text).png().toBuffer();
   return {data,width:panelWidth,height:panelHeight};
 }
-export function reservedBottom(format){return format==='9:16'?.24:.04;}
 export async function typesetCarouselOffers(request,bytes){
   const lines=carouselLettering(request);
   if(!lines.length)return bytes;
   const {width,height}=await sharp(bytes).metadata();
   const panel=await letteringPanel(lines,width);
-  const top=height-Math.round(height*reservedBottom(request.output.format))-panel.height;
-  return sharp(bytes).composite([{input:panel.data,top,left:Math.round((width-panel.width)/2)}]).png().toBuffer();
+  // Give the lettering its own pixels, even if the image model put the CTA
+  // or product at the very bottom of the artwork.
+  const inset=Math.round(width*.012);
+  const safeBottom=request.output.format==='9:16'?Math.round(height*.12):inset;
+  const artHeight=height-panel.height-inset-safeBottom;
+  const artwork=await sharp(bytes).resize({width,height:artHeight,fit:'contain',background:'#ffffff'}).png().toBuffer();
+  return sharp({create:{width,height,channels:4,background:'#132645'}}).composite([
+    {input:artwork,top:0,left:0},
+    {input:panel.data,top:artHeight+inset,left:Math.round((width-panel.width)/2)}
+  ]).png().toBuffer();
 }

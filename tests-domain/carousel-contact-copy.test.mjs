@@ -96,3 +96,18 @@ test('a closing price inside generated prose becomes an exact typeset line',()=>
   const result=preserveCarouselOffers({version:3,cards:[{caption:facts[0],body}]},brief,'ko');
   assert.deepEqual(carouselLettering(request(result.cards[0].body)),facts.slice(1));
 });
+
+test('the source CTA at the bottom centre remains above the typeset footer at every aspect ratio',async()=>{
+  for(const [format,height] of [['1:1',512],['4:5',640],['9:16',910]]){
+    const width=512;
+    const cta=await sharp({create:{width:200,height:20,channels:4,background:'#ff00ff'}}).png().toBuffer();
+    const input=await sharp({create:{width,height,channels:4,background:'white'}}).composite([{input:cta,left:156,top:height-20}]).png().toBuffer();
+    const req=request(facts.slice(1).join('\n'));
+    req.output.format=format;
+    const {data,info}=await sharp(await typesetCarouselOffers(req,input)).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    assert.deepEqual([info.width,info.height],[width,height]);
+    const centre=Array.from({length:height},(_,y)=>Array.from(data.subarray((y*width+256)*4,(y*width+256)*4+3)).join(','));
+    assert.ok(centre.lastIndexOf('255,0,255')>0);
+    assert.ok(centre.lastIndexOf('255,0,255')<centre.indexOf('19,38,69'));
+  }
+});
