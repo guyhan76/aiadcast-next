@@ -1,5 +1,5 @@
 import {adFields} from '../src/ad-fields.ts';
-import {reviewVenueAddress,matchRoomPhotos} from '../src/carousel-brief.ts';
+import {reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from '../src/carousel-brief.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {cardReferenceIds} from '../server/carousel-card-policy.mjs';
@@ -383,23 +383,40 @@ test('the automatic brief scopes visual evidence and street transcription to the
     const payload=carouselPlanningPayload({...raw,brief:JSON.stringify(brief)});
     assert.match(payload.messages[0].content,match);
     const schema=payload.response_format.json_schema.schema;
-    assert.equal(schema.required.includes('venueLocation'),address,product);
-    if(address)assert.deepEqual(schema.properties.venueLocation.anyOf[1].properties.referenceId.enum,[a,b]);
+    const pattern=schema.properties.referenceRoles.items.properties.summary.pattern;
+    assert.equal(!!pattern,address,product);
+    if(address){
+      const check=new RegExp(pattern);
+      assert.ok(check.test('서울 입구 사진\n방문 주소: 서울특별시 종로구 율곡로6길 19'));
+      assert.ok(check.test('Courtyard\nVisit address:'));
+      assert.ok(!check.test('Courtyard'));
+    }
   }
 });
 
-test('venue OCR is private and survives a missing caption address without another planning call',async()=>{
-  const brief=JSON.stringify({version:1,product:'한옥호텔 담',questions:{},advertiser:{kind:'service',field:{id:'travel'},industry:{category:'lodging'}}});
-  const req={...raw,count:4,brief};
+
+test('title-only venue source is carried into the final action; private and no-CTA plans keep their intent',async()=>{
+  const brief={version:1,objective:'auto',product:'한옥호텔 담',questions:{introduction:'',emphasis:'',action:''},
+    advertiser:{kind:'service',field:{id:'travel'},industry:{category:'lodging'}}};
   const street='서울특별시 종로구 율곡로6길 19';
   const original=plan(4);
   original.referenceRoles[0].role='mixed';
-  original.cards.at(-1).body='체크인 15:00 · 체크아웃 11:00';
-  const run=async(location,request=req)=>(await assistCopy({request,apiKey:'mock-key',fetchImpl:async()=>response({...original,venueLocation:location})})).plan;
-  const result=await run({referenceId:a,streetLine:street});
-  assert.ok(!('venueLocation' in result));
-  assert.equal(result.cards.at(-1).body,street+'\n'+original.cards.at(-1).body);
-  assert.deepEqual(result.cards.slice(0,-1),original.cards.slice(0,-1));
-  assert.deepEqual(result.referenceRoles,original.referenceRoles);
-  for(const value of [null,{referenceId:c,streetLine:street},{referenceId:a,streetLine:'010-1234-5678'}])assert.deepEqual(await run(value),original);
+  original.referenceRoles[0].summary+='\n방문 주소: '+street;
+  original.referenceRoles[1].summary+='\n방문 주소:';
+  original.referenceRoles[2].summary+='\n방문 주소: 서울 다른길 123';
+  const last=original.cards.at(-1);
+  Object.assign(last,{purpose:'closing',caption:'따뜻하게 쉬고 싶은 밤',body:'체크인 15:00 · 체크아웃 11:00'});
+  const {plan:draft}=await assistCopy({request:{...raw,count:4,brief:JSON.stringify(brief)},apiKey:'mock-key',fetchImpl:async()=>response(original)});
+  const located=reviewVenueAddress(draft,inputs,brief);
+  const final=reviewIndustryClosing(located,brief,'ko');
+  assert.equal(final.cards.at(-1).body,street+'\n'+last.body);
+  assert.equal(final.cards.at(-1).caption,'머물 날짜를 확인해 보세요');
+  assert.deepEqual(final.cards.slice(0,-1),original.cards.slice(0,-1));
+  assert.ok(final.referenceRoles.every(ref=>!ref.summary.includes('방문 주소')));
+  assert.equal(withCarouselCopy(carouselRequests(generation,final).at(-1)).creativeDirection.ctaPolicy,'customer-requested');
+  for(const extra of [{product:'한옥호텔 담 홍보'},{authorPrompt:'직접 작성'},{approvedCopy:{title:'승인'}},{objective:'trust'},{questions:{action:'CTA 없이'}}]){
+    assert.deepEqual(reviewIndustryClosing(located,{...brief,...extra},'ko'),located);
+  }
+  const vacancy={...brief,product:'개발자 모집',advertiser:{field:{id:'recruitment'},industry:{category:'corporate'}}};
+  assert.equal(reviewIndustryClosing(draft,vacancy,'en').cards.at(-1).caption,'Check the role requirements');
 });
