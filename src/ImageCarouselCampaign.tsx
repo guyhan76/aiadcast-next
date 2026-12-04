@@ -89,7 +89,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  }
  async function submit(){
   if(submitting.current||photoImporting.current||busy)return;
-  if(!chosen){setError(t('광고 분야를 선택해주세요.','Choose your industry.'));document.getElementById(id+'-industry')?.focus();return;}
+  const basicProduct=!kind&&project.productProfile.category==='other'&&referenceAssets(project).some(photo=>photoRole(project,photo.sha256)==='subject');
+  if(!chosen&&!basicProduct){setError(t('광고 분야를 선택해주세요.','Choose your industry.'));document.getElementById(id+'-industry')?.focus();return;}
   if(!regulatoryOk){setError(t('1번 광고 분야의 법규 안내를 확인해주세요.','Review the industry notice in step 1.'));return;}
   if(!project.productName.trim()||!project.productProfile.material.trim()){setError(t('상품·서비스 이름과 상세설명을 입력해주세요.','Enter the name and description.'));document.getElementById(id+(!project.productName.trim()?'-name':'-description'))?.focus();return;}
   if(settings.copyMode==='manual'&&!copy.title.trim()){setError(t('직접 사용할 광고 제목을 입력해주세요.','Enter your advertising headline.'));document.getElementById(id+'-headline')?.focus();return;}
@@ -156,6 +157,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
   <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
    <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <section className="creation-section" data-order="1"><h2><span>1</span>{t('광고할 분야','Your industry')}</h2>
+    {!chosen&&!kind&&<p className="help">{t('상품은 사진과 기본 정보만으로 시작할 수 있어요.','For products, a photo, name and short description are enough.')}</p>}
     <AdFieldPicker id={id+'-industry'} kind={kind} onKind={setKind} project={project} chosen={chosen} onChosen={setChosen} change={change}/>
     
     <RegulatoryNotice category={project.productProfile.category} material={noticeContext} confirmed={regulatoryOk} onConfirm={confirmRegulatory}/>
