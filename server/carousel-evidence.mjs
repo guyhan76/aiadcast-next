@@ -14,6 +14,7 @@ const binding=request=>hash(Buffer.from(JSON.stringify({
   referenceIds:request.batchDirection?.referenceIds,
   protectedRegions:request.batchDirection?.protectedRegions,
   referenceRoles:request.batchDirection?.referenceRoles,
+  ...(request.batchDirection?.campaignLogo?{campaignLogo:request.batchDirection.campaignLogo}:{}),
   sources:[request.source,...request.references??[]].filter(Boolean).map(({sha256,purpose})=>({sha256,purpose:purpose??'subject'})),
 })));
 
@@ -65,7 +66,17 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
   }
   const selected=request.batchDirection.referenceIds;
   if(expected.size!==assets.size||!Array.isArray(selected)||selected.length>10||new Set(selected).size!==selected.length||selected.some(id=>!expected.has(id)))fail();
-  if(!regions.length)return null;
+  const logo=request.batchDirection.campaignLogo;
+  let logoPixels;
+  if(logo){
+    const asset=assets.get(logo.referenceId);
+    if(!asset||!validCarouselRect(logo.crop)||!request.batchDirection.referenceRoles?.some(
+      ref=>ref.referenceId===logo.referenceId&&['subject','style','mixed'].includes(ref.role)))fail();
+    const oriented=await sharp(asset.bytes,{limitInputPixels:MAX_PIXELS}).autoOrient().png().toBuffer({resolveWithObject:true});
+    const crop=carouselPixelRect(logo.crop,oriented.info.width,oriented.info.height);
+    logoPixels=await sharp(oriented.data).extract(crop).png().toBuffer();
+  }
+  if(!regions.length&&!logoPixels)return null;
   const decoded=new Map(),prepared=[];
   for(const region of regions){
     const descriptor=expected.get(region.referenceId),asset=assets.get(region.referenceId);
@@ -93,21 +104,25 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
       bytes:patch,patchHash:hash(patch),
     });
   }
-  return {version:1,binding:binding(request),regions:prepared,
+  return {version:1,binding:binding(request),regions:prepared,logoPixels,
     protectedReferenceIds:[...new Set(prepared.map(region=>region.referenceId))]};
 }
 
 export function carouselEvidencePrompt(request){
   const absent=request.copy?['company','contact','email','website'].filter(field=>!request.copy[field]?.trim()):[];
   const business=absent.length?'\nUnfilled advertiser fields: '+absent.join(', ')+'. Omit these footer entries and their icons entirely. Never infer them from a reference, the brand name, an example, or prior artwork. Customer-written contact instructions in the approved ad copy can appear on their assigned page.':'';
-  return business+evidenceLayoutPrompt(request);
+  const logo=request.batchDirection?.campaignLogo
+    ? '\nThe compositor places the supplied brand mark at x=4%, y=4%, within 20% width and 8% height of this canvas. Reserve this upper-left area as quiet background. Start the headline below it or to its right. Do not draw a second standalone mark. Preserve genuine markings on the depicted product.'
+    : Object.hasOwn(request.batchDirection??{},'campaignLogo')?'\nNo separate campaign logo was selected. Omit corner logos and floating marks on every card, including the closing card. Retain the markings physically visible on the product.':'';
+  return business+logo+evidenceLayoutPrompt(request);
 }
 function evidenceLayoutPrompt(request){
   const regions=regionsFor(request);
   if(!regions.length){
     const lines=carouselLettering(request);
     if(!lines.length)return '';
-    return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines. Keep the approved headline, CTA, faces and company marks legible inside the artwork.';
+    if(!request.batchDirection.reserveOfferSpace)return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines.';
+    return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face, price headline and any CTA above it. Do not draw those exact lines or an empty footer bar.';
   }
   const slots=carouselEvidenceSlots(request.batchDirection);
   const boxes=slots.map((slot,i)=>`Region ${i+1}: left ${slot.x/10}%, top ${slot.y/10}%, width ${slot.width/10}%, height ${slot.height/10}% (${regions[i].kind}).`).join(' ');
@@ -128,8 +143,13 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
     if(!canvas.width||!canvas.height||(canvas.pages??1)!==1||canvas.width*canvas.height>MAX_PIXELS)fail();
   }catch{fail();}
   const width=canvas.width,height=canvas.height,regions=regionsFor(request);
+  if(request.batchDirection.campaignLogo){
+    if(!prepared?.logoPixels||prepared.binding!==binding(request))fail();
+    const logo=await sharp(prepared.logoPixels).resize(Math.round(width*.20),Math.round(height*.08),{fit:'inside'}).png().toBuffer();
+    bytes=await sharp(bytes).composite([{input:logo,left:Math.round(width*.04),top:Math.round(height*.04)}]).png().toBuffer();
+  }
   if(!regions.length){
-    if(prepared)fail();
+    if(prepared&&!request.batchDirection.campaignLogo)fail();
     return {bytes:await typesetCarouselOffers(request,bytes),width,height,report:null};
   }
   if(!prepared||prepared.version!==1||prepared.binding!==binding(request)||prepared.regions?.length!==regions.length)fail();

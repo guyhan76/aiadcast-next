@@ -9,6 +9,30 @@ import {imageRecipes} from '../src/image-skills.ts';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const png=async(width,height,background='#eee')=>sharp({create:{width,height,channels:4,background}}).png().toBuffer();
+test('every card uses the same original logo; closing lettering leaves the edges full bleed',async()=>{
+  const blue=await png(40,20,'#14245b'),red=await png(13,20,'#ff2100');
+  const mark=await sharp(blue).composite([{input:red,left:0,top:0}]).png().toBuffer();
+  const poster=await asset(await sharp(await png(200,160)).composite([{input:mark,left:20,top:16}]).png().toBuffer(),'style');
+  const base=await png(500,625,'#087f53');
+  for(const position of [1,2,3,4]){
+    const req=requestFor(poster,{regions:[]});
+    req.output={locale:'ko',format:'4:5'};
+    Object.assign(req.batchDirection,{position,count:4,reserveOfferSpace:true,body:'배송 안내: 당일로켓배송',referenceIds:[],
+      referenceRoles:[{referenceId:poster.sha256,role:'style',summary:'Advertiser logo on poster'}],
+      campaignLogo:{referenceId:poster.sha256,crop:{x:100,y:100,width:200,height:125}}});
+    const prepared=await prepareCarouselEvidence({request:req,source:poster});
+    const result=await compositeCarouselEvidence({request:req,bytes:base,prepared});
+    const read=(bytes,rect)=>sharp(bytes).extract(rect).ensureAlpha().raw().toBuffer();
+    const expected=await sharp(mark).resize(100,50).ensureAlpha().raw().toBuffer();
+    assert.deepEqual(await read(result.bytes,{left:20,top:25,width:100,height:50}),expected);
+    for(const left of [0,499]){
+      const edge={left,top:0,width:1,height:625};
+      assert.deepEqual(await read(result.bytes,edge),await read(base,edge));
+    }
+    const center={left:100,top:566,width:300,height:59};
+    assert.equal((await read(result.bytes,center)).equals(await read(base,center)),position!==4);
+  }
+});
 async function asset(bytes,purpose='subject'){
   const {width,height}=await sharp(bytes).metadata();
   return {bytes,width,height,sha256:hash(bytes),mime:'image/png',purpose};

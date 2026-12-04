@@ -1,4 +1,4 @@
-import {balanceRunningShots} from '../src/carousel-wearable-shots.ts';
+import {balanceRunningShots,separateStrideFromDetail} from '../src/carousel-wearable-shots.ts';
 import {trimBusinessDetails} from '../src/business-details.ts';
 import {carouselEvidencePrompt} from '../server/carousel-evidence.mjs';
 import assert from 'node:assert/strict';
@@ -290,6 +290,20 @@ test('checked blank company fields stay absent from single ads and carousel plan
     project.copy.ko.company='  ';
     assert.deepEqual(carouselPlanningBrief(project).business.company,{display:false});
   }
+});
+
+test('a still never asks for a running close-up and a second stride phase',()=>{
+  const plan=planned(4);
+  Object.assign(plan.cards[0],{scene:'가을 강변 — 20대 초반 남성이 출발 직전 서 있다. 옆면 로고를 낮은 각도에서 촬영한다.',modelPolicy:'new',motion:'러너가 앞으로 발을 내딛는다.'});
+  Object.assign(plan.cards[2],{scene:'봄 공원 — 러너가 달리며 뒤꿈치 쿠셔닝을 보여준다. 클로즈업된 한쪽 발이 바닥을 찬다.',modelPolicy:'new',motion:'다른 발이 착지한다.',accentSkills:['motion-blur']});
+  const brief={product:'러닝화',advertiser:{kind:'product',industry:{detail:'신발'}},questions:{introduction:'남성 러닝화',emphasis:'야외에서 달리는 20대 남성',action:''}};
+  const board=separateStrideFromDetail(plan,brief,'ko');
+  for(const i of [0,2]){
+    assert.equal(board.cards[i].motion,'');assert.doesNotMatch(board.cards[i].scene,/클로즈업|낮은 각도|뒤꿈치 쿠셔닝/);
+    assert.equal(board.cards[i].caption,plan.cards[i].caption);
+  }
+  assert.match(board.cards[0].scene,/출발 전/);assert.match(board.cards[2].scene,/봄 공원.*옆에서 전신/);
+  assert.equal(board.cards[2].accentSkills.includes('motion-blur'),false);
 });
 
 test('vary runner shots before approval while preserving copy, environment and explicit casting',()=>{

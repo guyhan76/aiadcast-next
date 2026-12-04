@@ -96,6 +96,7 @@ export function carouselProviderInputs(request,source,references=[]){
  const assets=new Map([...(source?[source]:[]),...references].map(asset=>[asset.sha256,asset]));
  const chosen=descriptors.map(descriptor=>({descriptor,asset:assets.get(descriptor.sha256)})).filter(({descriptor,asset})=>{
   const role=roles.get(descriptor.sha256);
+  if(descriptor.sha256===slot.campaignLogo?.referenceId&&descriptor.purpose==='style')return false;
   return asset&&selected.has(descriptor.sha256)&&!protectedIds.has(descriptor.sha256)&&role!=='before-after'&&role!=='identity'&&
    !(slot.modelPolicy!=='preserve'&&(role==='model'||role==='mixed'&&request.subjectType!=='physical-product'));
  });
