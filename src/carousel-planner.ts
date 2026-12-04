@@ -7,7 +7,7 @@ import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
-import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,matchRoomPhotos} from './carousel-brief';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from './carousel-brief';
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export class UnconfirmedCarouselPlan extends Error {
@@ -63,5 +63,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
-  return reviewVenueAddress(matchRoomPhotos(offered,planningBrief,project.locale),references,planningBrief);
+  const matched=matchRoomPhotos(offered,planningBrief,project.locale);
+  const located=reviewVenueAddress(matched,references,planningBrief);
+  return reviewIndustryClosing(located,planningBrief,project.locale);
 }
