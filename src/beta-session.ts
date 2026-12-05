@@ -5,8 +5,10 @@ export function betaSession():BetaSession|null {try{const s=JSON.parse(sessionSt
 export function setBetaSession(s:BetaSession|null,returnPage='home',resumeDraft=false){
  if(s){
   const previous=betaSession();
+  // The dedicated recovery page explicitly resumes this account’s saved work.
+  const freshLogin=returnPage==='home'&&!resumeDraft&&location.hash!=='#account-recovery';
   const formSession=previous?.user.id===s.user.id ? previous.formSession :
-   returnPage==='home'&&!resumeDraft ? crypto.randomUUID() : undefined;
+   freshLogin ? crypto.randomUUID() : undefined;
   sessionStorage.setItem(key,JSON.stringify({...s,origin:apiIdentity(),formSession}));
  }else sessionStorage.removeItem(key);
  window.dispatchEvent(new CustomEvent('aiadcast-session-change',{detail:{returnPage}}));
