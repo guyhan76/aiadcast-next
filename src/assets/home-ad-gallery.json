@@ -1,0 +1,338 @@
+[
+  {
+    "key": "smart-tv",
+    "kind": "product",
+    "label": [
+      "스마트 TV",
+      "Smart TV"
+    ],
+    "alt": [
+      "스마트 TV 광고 예시",
+      "Smart TV ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "workstation",
+    "kind": "product",
+    "label": [
+      "워크스테이션",
+      "Workstation"
+    ],
+    "alt": [
+      "워크스테이션 광고 예시",
+      "Workstation ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "gift-bag",
+    "kind": "product",
+    "label": [
+      "선물 쇼핑백",
+      "Gift bag"
+    ],
+    "alt": [
+      "선물 쇼핑백 광고 예시",
+      "Gift bag ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "curved-monitor",
+    "kind": "product",
+    "label": [
+      "커브드 모니터",
+      "Curved monitor"
+    ],
+    "alt": [
+      "커브드 모니터 광고 예시",
+      "Curved monitor ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "air-purifier",
+    "kind": "product",
+    "label": [
+      "공기청정기",
+      "Air purifier"
+    ],
+    "alt": [
+      "공기청정기 광고 예시",
+      "Air purifier ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "vacuum",
+    "kind": "product",
+    "label": [
+      "무선 청소기",
+      "Cordless vacuum"
+    ],
+    "alt": [
+      "무선 청소기 광고 예시",
+      "Cordless vacuum ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "mini-pc",
+    "kind": "product",
+    "label": [
+      "미니 PC",
+      "Mini PC"
+    ],
+    "alt": [
+      "미니 PC 광고 예시",
+      "Mini PC ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "office-chair",
+    "kind": "product",
+    "label": [
+      "사무용 의자",
+      "Office chair"
+    ],
+    "alt": [
+      "사무용 의자 광고 예시",
+      "Office chair ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "produce-box",
+    "kind": "product",
+    "label": [
+      "토마토 포장 박스",
+      "Tomato carton"
+    ],
+    "alt": [
+      "토마토 포장 박스 광고 예시",
+      "Tomato carton ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "smile-stickers",
+    "kind": "product",
+    "label": [
+      "스마일 스티커",
+      "Smiley stickers"
+    ],
+    "alt": [
+      "스마일 스티커 광고 예시",
+      "Smiley stickers ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "beef-soup",
+    "kind": "product",
+    "label": [
+      "순살 갈비탕",
+      "Boneless beef soup"
+    ],
+    "alt": [
+      "순살 갈비탕 광고 예시",
+      "Boneless beef soup ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "bakery",
+    "kind": "product",
+    "label": [
+      "베이커리",
+      "Bakery"
+    ],
+    "alt": [
+      "베이커리 광고 예시",
+      "Bakery ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "red-crab",
+    "kind": "product",
+    "label": [
+      "박달홍게",
+      "Red snow crab"
+    ],
+    "alt": [
+      "박달홍게 광고 예시",
+      "Red snow crab ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "sundae-soup",
+    "kind": "product",
+    "label": [
+      "순대국밥",
+      "Sundae soup"
+    ],
+    "alt": [
+      "순대국밥 광고 예시",
+      "Sundae soup ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "down-coat",
+    "kind": "product",
+    "label": [
+      "다운 코트",
+      "Down coat"
+    ],
+    "alt": [
+      "다운 코트 광고 예시",
+      "Down coat ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "running-shoe",
+    "kind": "product",
+    "label": [
+      "러닝화",
+      "Running shoe"
+    ],
+    "alt": [
+      "러닝화 광고 예시",
+      "Running shoe ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "smart-glasses",
+    "kind": "product",
+    "label": [
+      "스마트 안경",
+      "Smart glasses"
+    ],
+    "alt": [
+      "스마트 안경 광고 예시",
+      "Smart glasses ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "boracay",
+    "kind": "service",
+    "label": [
+      "보라카이 여행",
+      "Boracay travel"
+    ],
+    "alt": [
+      "보라카이 여행 광고 예시",
+      "Boracay travel ad example"
+    ],
+    "width": 358,
+    "height": 642
+  },
+  {
+    "key": "drone-training",
+    "kind": "service",
+    "label": [
+      "드론 직업교육",
+      "Drone training"
+    ],
+    "alt": [
+      "드론 직업교육 광고 예시",
+      "Drone training ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "warehouse-recruitment",
+    "kind": "service",
+    "label": [
+      "물류 채용",
+      "Warehouse recruitment"
+    ],
+    "alt": [
+      "물류 채용 광고 예시",
+      "Warehouse recruitment ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "moving-service",
+    "kind": "service",
+    "label": [
+      "이사 서비스",
+      "Moving service"
+    ],
+    "alt": [
+      "이사 서비스 광고 예시",
+      "Moving service ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "debt-counseling",
+    "kind": "service",
+    "label": [
+      "채무 상담",
+      "Debt counseling"
+    ],
+    "alt": [
+      "채무 상담 광고 예시",
+      "Debt counseling ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "mobile-car-wash",
+    "kind": "service",
+    "label": [
+      "출장 세차",
+      "Mobile car wash"
+    ],
+    "alt": [
+      "출장 세차 광고 예시",
+      "Mobile car wash ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "rental-app",
+    "kind": "service",
+    "label": [
+      "렌탈 관리 앱",
+      "Rental tracking app"
+    ],
+    "alt": [
+      "렌탈 관리 앱 광고 예시",
+      "Rental tracking app ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  }
+]

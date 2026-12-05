@@ -1,8 +1,11 @@
+import {retireLegacyRestorationReviews} from './restoration-cache-upgrade.mjs';
+import {readProductImport} from './product-import.mjs';
+import {ShortformFailure,shortformCapability,sendShortformRender} from './shortform-render.mjs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { ApiFailure, GenerationService } from './generation-service.mjs';
-import { OpenAIImageAdapter } from './openai-image-adapter.mjs';
+import { MotionImageAdapter } from './motion-image-adapter.mjs';
 import { assistCopy } from './text-assistant.mjs';
 
 export const DEFAULT_ORIGINS = ['http://localhost:5180','http://127.0.0.1:5180','http://localhost:4180','http://127.0.0.1:4180','http://localhost:5173','http://127.0.0.1:5173','http://localhost:4173','http://127.0.0.1:4173'];
@@ -26,9 +29,8 @@ function sendJson(res, status, value, origin) {
   res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8','Content-Length':Buffer.byteLength(payload),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin', ...(origin ? { 'Access-Control-Allow-Origin':origin, 'Vary':'Origin' } : {}) });
   res.end(payload);
 }
-async function readJson(req) {
+async function readJson(req,max=14_100_000) {
   if (!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] ?? '')) throw new ApiFailure('JSON_REQUIRED', 415);
-  const max = 14_100_000;
   if (Number(req.headers['content-length'] ?? 0) > max) throw new ApiFailure('REQUEST_TOO_LARGE', 413);
   let length = 0; const parts = [];
   for await (const part of req) {
@@ -55,28 +57,37 @@ export function createGenerationHttpServer({ service, allowedOrigins = DEFAULT_O
         res.writeHead(204, { 'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,X-Aiadcast-Client','Access-Control-Max-Age':'600','Vary':'Origin' }); res.end(); return;
       }
       const url = new URL(req.url, ownOrigin);
+      if(req.method==='GET'&&url.pathname==='/api/shortform/capability'){sendJson(res,200,await shortformCapability(),origin);return;}
       if (req.method === 'GET' && url.pathname === '/api/status') { sendJson(res, 200, service.status(), origin); return; }
+      const batch=/^\/api\/ad-batches\/(ads-[a-f0-9]{64})$/.exec(url.pathname);
+      if(req.method==='GET'&&batch){sendJson(res,200,service.batchSummary(batch[1]),origin);return;}
       if (req.method === 'GET' && url.pathname === '/api/generations') { sendJson(res, 200, service.history(url.searchParams.has('projectId') ? url.searchParams.get('projectId') : undefined), origin); return; }
-      const route = /^\/api\/generations\/([A-Za-z0-9_-]{8,100})(?:\/(accept|reject))?$/.exec(url.pathname);
+      const requestLookup = /^\/api\/generation-requests\/([A-Za-z0-9_-]{8,100})$/.exec(url.pathname);
+      if (req.method === 'GET' && requestLookup) { sendJson(res, 200, service.requestStatus(requestLookup[1],url.searchParams.get('projectId')), origin); return; }
+      const route = /^\/api\/generations\/([A-Za-z0-9_-]{8,100})(?:\/(accept|reject|report))?$/.exec(url.pathname);
       if (req.method === 'GET' && route && !route[2]) { sendJson(res, 200, { job:service.job(route[1]),wallet:service.wallet() }, origin); return; }
       if (req.method === 'POST') {
         if (req.headers['x-aiadcast-client'] !== 'local-studio') throw new ApiFailure('CLIENT_HEADER_REQUIRED', 403);
+        if(url.pathname==='/api/shortform/render'){await sendShortformRender(req,res,{readBody:readJson,origin});return;}
         if (inFlightBodies >= 2) throw new ApiFailure('TOO_MANY_REQUESTS', 429);
         let body;
         inFlightBodies++;
         try { body = await readJson(req); } finally { inFlightBodies--; }
+        if (url.pathname === '/api/generations' && body?.request?.output?.exactText !== undefined) throw new ApiFailure('PAID_TRIAL_NOT_APPROVED',403);
         if (url.pathname === '/api/generations') { sendJson(res, 202, await service.create(body), origin); return; }
-        if (route?.[2] === 'accept') { sendJson(res, 200, service.accept(route[1], body?.artifactId), origin); return; }
+        if (route?.[2] === 'accept') { sendJson(res, 200, service.accept(route[1], body?.artifactId, body?.dimensionReview), origin); return; }
+        if (route?.[2] === 'report') { sendJson(res, 200, service.reportDefect(route[1], body), origin); return; }
         if (route?.[2] === 'reject') { sendJson(res, 200, service.reject(route[1]), origin); return; }
+        if (url.pathname === '/api/product-import') { sendJson(res,200,await readProductImport(body),origin); return; }
         if (url.pathname === '/api/assistant' && typeof service.assist === 'function') { sendJson(res, 200, await service.assist(body), origin); return; }
       }
       throw new ApiFailure('NOT_FOUND', 404);
     } catch (error) {
-      const known = error instanceof ApiFailure;
+      const known = error instanceof ApiFailure || error instanceof ShortformFailure;
       const code = known ? error.code : 'INTERNAL_ERROR';
       // Never put stack traces, request bodies, filesystem paths or upstream errors in HTTP responses.
-      if (!res.headersSent) sendJson(res, known ? error.status : 500, { error: { code, message: errorLabels[code] ?? '요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해주세요.' } }, origin && allowed.has(origin) ? origin : null);
-      else res.end();
+      if (!res.destroyed && !res.headersSent) sendJson(res, known ? error.status : 500, { error: { code, message: errorLabels[code] ?? '요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해주세요.' } }, origin && allowed.has(origin) ? origin : null);
+      else if(!res.destroyed)res.end();
     }
   });
   http.requestTimeout = 30_000; http.headersTimeout = 10_000; http.keepAliveTimeout = 5_000;
@@ -92,7 +103,8 @@ export function localServerConfiguration(env = process.env) {
 }
 async function main() {
   const config = localServerConfiguration();
-  const service = new GenerationService({ databasePath:config.databasePath,enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:config.budgetMicros,providerConfigured:Boolean(config.apiKey),adapter:new OpenAIImageAdapter({ apiKey:config.apiKey }),assistantAdapter:options => assistCopy({ ...options,apiKey:config.apiKey }) });
+  const service = new GenerationService({ databasePath:config.databasePath,enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:config.budgetMicros,providerConfigured:Boolean(config.apiKey),adapter:new MotionImageAdapter({ apiKey:config.apiKey }),assistantAdapter:options => assistCopy({ ...options,apiKey:config.apiKey }) });
+  await retireLegacyRestorationReviews(service.db);
   const http = createGenerationHttpServer({ service,allowedOrigins:config.allowedOrigins });
   http.listen(config.port,config.host,() => { console.log(`aiadcast local development API started on port ${config.port}; commercial billing disabled; generation ${service.status().generation.enabled ? 'explicitly enabled' : 'disabled'}.`); });
   let closing = false;

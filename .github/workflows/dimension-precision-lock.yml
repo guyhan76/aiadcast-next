@@ -1,0 +1,38 @@
+name: Dimension and precision protection
+on:
+  pull_request:
+    branches: [feat/patent-product-generation-20261011]
+  push:
+    branches: [feat/patent-product-generation-20261011]
+permissions:
+  contents: read
+jobs:
+  integrity:
+    name: Approved dimension and precision source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check approved files without updating hashes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          guard=scripts/check-dimension-precision-lock.mjs
+          if [[ "$EVENT_NAME" == pull_request ]] && git cat-file -e "$BASE_SHA:$guard" 2>/dev/null; then
+            # Execute the existing trusted base-branch guard against the merge
+            # candidate. Reject changes to the gate itself as well.
+            git diff --exit-code "$BASE_SHA" HEAD -- "$guard" scripts/check-dimension-precision-lock.test.mjs .github/workflows/dimension-precision-lock.yml .github/CODEOWNERS Dockerfile.beta .dockerignore
+            git show "$BASE_SHA:$guard" > "$RUNNER_TEMP/dimension-precision-lock.mjs"
+            node "$RUNNER_TEMP/dimension-precision-lock.mjs" "$PWD"
+          else
+            node "$guard"
+          fi
+          node --test scripts/check-dimension-precision-lock.test.mjs
