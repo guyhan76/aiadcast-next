@@ -122,7 +122,7 @@ function evidenceLayoutPrompt(request){
     const lines=carouselLettering(request);
     if(!lines.length)return '';
     if(!request.batchDirection.reserveOfferSpace)return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines.';
-    return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face, price headline and any CTA above it. Do not draw those exact lines or an empty footer bar.';
+    return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face and approved non-reserved copy above it. The application handles the reserved terms. Do not draw their amounts anywhere else, add an offer badge, or draw an empty footer bar.';
   }
   const slots=carouselEvidenceSlots(request.batchDirection);
   const boxes=slots.map((slot,i)=>`Region ${i+1}: left ${slot.x/10}%, top ${slot.y/10}%, width ${slot.width/10}%, height ${slot.height/10}% (${regions[i].kind}).`).join(' ');
