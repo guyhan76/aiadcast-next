@@ -1,3 +1,4 @@
+import {retireLegacyRestorationReviews} from './restoration-cache-upgrade.mjs';
 import {readProductImport} from './product-import.mjs';
 import {ShortformFailure,shortformCapability,sendShortformRender} from './shortform-render.mjs';
 import { createServer } from 'node:http';
@@ -103,6 +104,7 @@ export function localServerConfiguration(env = process.env) {
 async function main() {
   const config = localServerConfiguration();
   const service = new GenerationService({ databasePath:config.databasePath,enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:config.budgetMicros,providerConfigured:Boolean(config.apiKey),adapter:new MotionImageAdapter({ apiKey:config.apiKey }),assistantAdapter:options => assistCopy({ ...options,apiKey:config.apiKey }) });
+  await retireLegacyRestorationReviews(service.db);
   const http = createGenerationHttpServer({ service,allowedOrigins:config.allowedOrigins });
   http.listen(config.port,config.host,() => { console.log(`aiadcast local development API started on port ${config.port}; commercial billing disabled; generation ${service.status().generation.enabled ? 'explicitly enabled' : 'disabled'}.`); });
   let closing = false;

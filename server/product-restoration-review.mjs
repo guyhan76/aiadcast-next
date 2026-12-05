@@ -22,14 +22,6 @@ export function restorationRequest(prompt) {
  if (!items.length) return null;
  return {items, cta:cta.test(text) && (!omitCTA.test(text) || negativeCTA.test(text))};
 }
-// Only completed edits reviewed under the same contract can satisfy a fresh
-// submission. Transport retries still use the original request ID and receipt.
-export function precisionReviewRevision(base, region) {
- if (!region?.mask.scene) return base;
- if (region.reviewProduct !== false && restorationRequest(region.prompt)) return base + '/original-items-cta-v1';
- return base + (region.reviewProduct && region.references.length ? '/whole-scene-v3-product' : '/whole-scene-v2-camera');
-}
-
 export function withRestorationReview(request, referenceCount, visibleText, review) {
  return reviewContext.run({...request,referenceCount,visibleText},review);
 }

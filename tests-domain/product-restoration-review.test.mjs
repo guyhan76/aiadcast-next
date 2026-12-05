@@ -117,8 +117,10 @@ test('legacy plans may recover a documented accessory only from an unambiguous c
   {referenceId:'poster',role:'style',summary:'shopping bag style'},
   {referenceId:'second-watch',role:'subject',productGroup:2,summary:'different watch'}
  ];
- const pick=(count,restore)=>productEditDescriptors({subjectType:'physical-product',batchDirection:{referenceIds:['watch'],referenceRoles:roles.slice(0,count)}},photos.slice(0,count),restore).map(p=>p.sha256);
- assert.deepEqual(pick(4,undefined),['watch']);
- assert.deepEqual(pick(4,restorationRequest(prompt)),['watch','bag','paper']);
- assert.deepEqual(pick(5,restorationRequest(prompt)),['watch']);
+ const pick=(count,position)=>productEditDescriptors({subjectType:'physical-product',batchDirection:{position,count:4,referenceIds:['watch'],referenceRoles:roles.slice(0,count)}},photos.slice(0,count)).map(p=>p.sha256);
+ assert.deepEqual(pick(4,1),['watch']);
+ assert.deepEqual(pick(4,4),['watch','bag','paper']);
+ assert.deepEqual(pick(5,4),['watch']);
+ const closing={position:4,count:4,referenceIds:['bag'],referenceRoles:roles.slice(0,4)};
+ assert.deepEqual(productEditDescriptors({subjectType:'physical-product',batchDirection:closing},photos.slice(0,4)).map(p=>p.sha256),['watch','bag','paper']);
 });

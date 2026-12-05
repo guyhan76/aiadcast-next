@@ -1,7 +1,7 @@
 import {restorationFields,restorationPasses} from './product-restoration-review.mjs';
 // Only assets owned by the source job are eligible. Where a card has a plan,
 // prefer its actual product views and retain complementary views of that variant.
-export function productEditDescriptors(request, descriptors, restoration) {
+export function productEditDescriptors(request, descriptors) {
  const card = request.batchDirection;
  if (request.subjectType !== 'physical-product' || !Array.isArray(card?.referenceRoles) || !Array.isArray(descriptors)) return descriptors;
  const roles = new Map(card.referenceRoles.map(role => [role.referenceId, role]));
@@ -14,17 +14,15 @@ export function productEditDescriptors(request, descriptors, restoration) {
  const evidenceIds = new Set((card.protectedRegions ?? []).filter(region =>
   ['product','accessory','document','package'].includes(region.kind)).map(region => region.referenceId));
  const documentedGroups = new Set(views.map(asset => roles.get(asset.sha256).productGroup).filter(Number.isInteger));
- const requestedAccessory = summary => Boolean(
-  restoration?.items.includes('shoppingBag') && /쇼핑\s*백|\bshopping bag\b/iu.test(summary) ||
-  restoration?.items.includes('certificate') && /보증(?:서|\s*카드)|\b(?:warranty|authenticity) card\b/iu.test(summary) ||
-  restoration?.items.includes('packaging') && /(?:전용|선물)\s*(?:박스|케이스)|packaging|presentation box/iu.test(summary));
+ const closingCard = Number.isInteger(card.count) && card.count >= 2 && card.position === card.count;
+ const accessorySummary = /쇼핑\s*백|보증(?:서|\s*카드)|(?:전용|선물)\s*(?:박스|케이스)|\b(?:shopping bag|warranty card|authenticity card|presentation box)\b/iu;
  const evidence = eligible.filter(asset => {
   const role = roles.get(asset.sha256)?.role;
   // Old plans need not have selected every separately photographed accessory.
   // Only expand to an unassigned accessory in a campaign with one identified variant.
   const ref = roles.get(asset.sha256);
-  const documentedAccessory = documentedGroups.size === 1 && ref?.productGroup == null &&
-   ['subject','mixed'].includes(role) && requestedAccessory(ref.summary ?? '');
+  const documentedAccessory = closingCard && documentedGroups.size === 1 && ref?.productGroup == null &&
+   ['subject','mixed'].includes(role) && accessorySummary.test(ref.summary ?? '');
   return documentedAccessory || (role === 'mixed' && selected.has(asset.sha256)) ||
    (['subject','mixed'].includes(role) && evidenceIds.has(asset.sha256));
  });
@@ -37,6 +35,9 @@ export function productEditDescriptors(request, descriptors, restoration) {
   return includeEvidence([...anchors,...views.filter(asset => groups.has(roles.get(asset.sha256).productGroup))]);
  }
  if (anchors.length) return includeEvidence(anchors);
+ if (evidence.length && documentedGroups.size === 1) {
+  return includeEvidence(views.filter(asset => documentedGroups.has(roles.get(asset.sha256).productGroup)));
+ }
  if (evidence.length) return evidence;
  const group = roles.get(views[0]?.sha256)?.productGroup;
  if (views.length === 1 || Number.isInteger(group) && views.every(asset => roles.get(asset.sha256).productGroup === group)) return views;
