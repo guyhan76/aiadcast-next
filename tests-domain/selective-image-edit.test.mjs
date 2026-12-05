@@ -549,3 +549,29 @@ test('a referenced product edit is withheld when lettering moves to a different 
  const retry=await s.createSelectiveEdit({...input,requestId:randomUUID(),projectId:randomUUID()});await s.waitForIdle();
  assert.equal(s.job(retry.job.id).state,'ready');assert.equal(reviews,2);
 });
+
+test('a fresh restoration bypasses pre-fix results while replays retain the original receipt',async t=>{
+ const parent={...result,bytes:editBytes,sha256:hashBytes(editBytes)};
+ const {s,body}=await fixture(t,parent);
+ const input={...body,mask:{mode:'scene'},prompt:'첨부한 제품과 보증서를 원본대로 복원하고 CTA를 추가해 주세요.',creditQuote:s.creditQuote()};
+ let edits=0;
+ s.adapter.editRegion=async()=>{edits++;return result;};
+ s.adapter.reviewPose=async(_region,final)=>final;
+ const first=await s.createSelectiveEdit(input);await s.waitForIdle();
+ assert.equal(s.job(first.job.id).state,'ready');
+ const revision=s.db.prepare('SELECT model_revision FROM jobs WHERE id=?').get(first.job.id).model_revision;
+ assert.ok(revision.endsWith('/original-items-cta-v1'));
+ s.db.prepare('UPDATE jobs SET model_revision=? WHERE id=?').run(revision.replace('/original-items-cta-v1','/whole-scene-v3-product'),first.job.id);
+ s.accept(first.job.id,s.job(first.job.id).artifactId);
+ assert.equal((await s.createSelectiveEdit(input)).job.id,first.job.id);
+ const fresh=()=>s.createSelectiveEdit({...input,requestId:randomUUID(),projectId:randomUUID()});
+ const next=await fresh();await s.waitForIdle();
+ assert.notEqual(first.job.id,next.job.id);assert.equal(s.job(next.job.id).state,'ready');
+ assert.equal((await fresh()).job.id,next.job.id);assert.equal(edits,2);
+ await assert.rejects(s.createSelectiveEdit({...input,prompt:input.prompt+' 가격 삭제'}),/IDEMPOTENCY_CONFLICT/);
+ const oldChild={selectiveEdit:{sourceJobId:body.sourceJobId,productReferences:[]}};
+ assert.deepEqual(await s.selectiveProductReferences(oldChild,parent.sha256),[]);
+ const recovered=await s.selectiveProductReferences(oldChild,parent.sha256,{items:['product','certificate']});
+ assert.deepEqual(recovered.map(ref=>ref.sha256),[sha]);
+ assert.deepEqual(await s.selectiveProductReferences({selectiveEdit:{sourceJobId:'upload-'+sha},source:{sha256:sha}},parent.sha256,{items:['product']}),[]);
+});

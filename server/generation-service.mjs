@@ -1,3 +1,4 @@
+import {precisionReviewRevision,restorationRequest} from './product-restoration-review.mjs';
 import {productEditDescriptors} from './edit-product-evidence.mjs';
 import {checkoutOffers,billingAnniversary,imageCredits} from '../src/pricing.ts';
 import {activeVideoProvider} from './higgsfield-video.mjs';
@@ -616,19 +617,23 @@ export class GenerationService {
     if(job.selectiveEdit?.sourceJobId!==sourceJobId)fail('REQUEST_PROJECT_MISMATCH',409);
     return {state:'found',jobId:job.id,projectId:job.projectId};
   }
-  async selectiveProductReferences(request,sourceHash) {
+  async selectiveProductReferences(request,sourceHash,restoration) {
     // Derive evidence only from this tenant's immutable job history. The edit
     // client cannot add arbitrary URLs, hashes or another project's photographs.
     const visited=new Set();
-    while(request.selectiveEdit&&!Array.isArray(request.selectiveEdit.productReferences)){
+    while(request.selectiveEdit && (restoration || !Array.isArray(request.selectiveEdit.productReferences))){
+      // Uploaded jobs have no parent with product photographs. A historical
+      // job whose parent expired may only use its own saved reference manifest.
+      if(restoration && request.selectiveEdit.sourceJobId?.startsWith('upload-'))return [];
       const id=request.selectiveEdit.sourceJobId;
       if(!identifier(id)||visited.has(id)||visited.size>=32)fail('INVALID_EDIT_SOURCE',409);
       visited.add(id);
       const row=this.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(id);
+      if(!row && restoration && Array.isArray(request.selectiveEdit.productReferences))break;
       if(!row)fail('INVALID_EDIT_SOURCE',409);
       request=JSON.parse(row.request_json);
     }
-    const descriptors=productEditDescriptors(request, request.selectiveEdit?.productReferences??[request.source,...request.references??[]].filter(r=>r&&(r.purpose??'subject')==='subject'));
+    const descriptors=productEditDescriptors(request, request.selectiveEdit?.productReferences??[request.source,...request.references??[]].filter(r=>r&&(r.purpose??'subject')==='subject'),restoration);
     if(!Array.isArray(descriptors)||descriptors.length>10)fail('INVALID_EDIT_SOURCE',409);
     const references=[],seen=new Set([sourceHash]);
     for(const descriptor of descriptors){
@@ -664,7 +669,8 @@ export class GenerationService {
     const request=JSON.parse(row.request_json);
     if(!['ready','accepted'].includes(original.state)||!original.artifact||original.artifactId!==body.sourceHash||original.composition!=='complete-ad'||request.inputMode==='text-example'||request.output.manualDimensionBase||request.output.exactText||request.proportionControl||request.dimensionDisplay||body.projectId===original.projectId)fail('INVALID_EDIT_SOURCE',409);
     let prepared;try{prepared=await prepareSelectiveEdit(original.artifact,body.mask,interactive);}catch(error){fail(error.message,400);}
-    prepared.references=await this.selectiveProductReferences(request,prepared.source.sha256);
+    const restoration=request.subjectType==='physical-product' && prepared.mask.scene && restorationRequest(body.prompt);
+    prepared.references=await this.selectiveProductReferences(request,prepared.source.sha256,restoration);
     let providerInput;try{this.adapter.validateSelectiveInput?.(prepared);providerInput=await this.adapter.prepareSelectiveInput?.(prepared);}catch(error){fail(['UNSUPPORTED_EDIT_MODEL','UNSUPPORTED_EDIT_SIZE','INVALID_EDIT_MASK'].includes(error.code)?error.code:'INVALID_EDIT_REQUEST',400);}
     const region={...prepared,reviewProduct:request.subjectType==='physical-product',providerInput,prompt:body.prompt.trim(),sourceJobId:original.id,sourceProjectId:original.projectId,sourceHash:original.artifactId};
     const ref={sha256:prepared.source.sha256,width:prepared.source.width,height:prepared.source.height,purpose:'subject'};
@@ -697,7 +703,17 @@ export class GenerationService {
     submissionStage('request_deduplication');
     const previous = this.db.prepare('SELECT * FROM generation_keys WHERE request_id=?').get(body.requestId);
     if (previous) {
-      if (previous.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', 409);
+      if (previous.fingerprint !== fingerprint) {
+        // Recovered references can improve after release. A transport replay
+        // still belongs to its original receipt only if all other inputs match.
+        if (!region?.mask.scene || !restorationRequest(region.prompt)) fail('IDEMPOTENCY_CONFLICT', 409);
+        const stored=this.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(previous.job_id);
+        const previousEdit=stored && JSON.parse(stored.request_json).selectiveEdit;
+        if (!previousEdit) fail('IDEMPOTENCY_CONFLICT', 409);
+        const priorRequest={...request,selectiveEdit:{...request.selectiveEdit,productReferences:previousEdit.productReferences}};
+        const priorFingerprint=hashBytes(JSON.stringify({projectId:region.sourceJobId,request:priorRequest,sourceHash:source?.sha256??null,revision:IMAGE_REVISION}));
+        if (previous.fingerprint !== priorFingerprint) fail('IDEMPOTENCY_CONFLICT', 409);
+      }
       submissionStage('existing_response');
       return { job: this.job(previous.job_id), wallet: this.wallet(), reused: true };
     }
@@ -707,7 +723,7 @@ export class GenerationService {
       ? "(j.status IN ('reserved','running','uncertain','ready','accepted') OR (g.error_code='PROVIDER_UNCERTAIN' AND NOT (j.status='released' AND j.reason='system_error' AND j.artifact_id IS NULL)))"
       : "(j.status IN ('reserved','running','uncertain','ready') OR g.error_code='PROVIDER_UNCERTAIN')";
     const compoundScene = region?.mask.scene === true;
-    const modelRevision = compoundScene && region.reviewProduct && region.references.length ? IMAGE_REVISION + '/whole-scene-v3-product' : compoundScene ? IMAGE_REVISION + '/whole-scene-v2-camera' : IMAGE_REVISION;
+    const modelRevision = precisionReviewRevision(IMAGE_REVISION,region);
     const reviewFilter = compoundScene ? " AND (j.status NOT IN ('ready','accepted') OR j.model_revision=?)" : "";
     const matchSql = `SELECT g.id FROM generation_records g JOIN jobs j ON j.id=g.id WHERE g.fingerprint=? AND ${reusableJobs}${reviewFilter} ORDER BY g.created_at DESC LIMIT 1`;
     const matchArgs = compoundScene ? [fingerprint, modelRevision] : [fingerprint];

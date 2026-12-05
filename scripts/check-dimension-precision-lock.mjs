@@ -1,7 +1,8 @@
 // DO NOT regenerate these hashes to make a failing build pass.
 // Owner-approved functional baseline: 2026-11-30, 13:40 KST.
 // Git blob IDs are pinned to the exact verified live source revision.
-// Owner-approved Veo video channel update changes only the two generation service entries.
+// Approved exceptions to the baseline: Veo service routing and, on 2026-12-05,
+// restoration evidence retrieval and receipt reuse in the local/cloud services and their generator.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -9,11 +10,11 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "abc054847f226fd342b3f30b80c2451de8398b3f",
+  "scripts/build-cloud-variants.mjs": "8382faa2072992ea7e6e3c57e0b897ffc8c33bb3",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "e751a5d8107d9c3d31bf1f980b11d714fb68ad87",
   "server/cloud/beta.mjs": "4a6be9276be2f3c18345ec44a8a90b03888b7862",
-  "server/cloud/generation-base.mjs": "8ba0ea77cc670c8205688a0115f1be5a698b500e",
+  "server/cloud/generation-base.mjs": "bb783a63aaf310849a1c7b17f35aad1f259608e8",
   "server/cloud/http-base.mjs": "13c21305a919567a5eda9fd26fba86699341eade",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -23,7 +24,7 @@ export const approvedFiles=Object.freeze({
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "8f68677cc0a2e4ea8344a2b35544f1e653c733b9",
-  "server/generation-service.mjs": "a62b8c18caa186fc49559c087bd306f4f4e01eab",
+  "server/generation-service.mjs": "8c0e48469d1f0f6b572f34904557f4008a8642d4",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",

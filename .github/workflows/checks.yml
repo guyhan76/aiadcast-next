@@ -20,7 +20,7 @@ jobs:
       - name: Install the actual media renderer
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-kor
       - run: npm run check:isolation
       - run: npm run check:cloud
       - run: npm run typecheck

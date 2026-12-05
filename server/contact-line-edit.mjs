@@ -1,4 +1,4 @@
-import {execFile} from 'node:child_process';
+import {readWords} from './image-words.mjs';
 import sharp from 'sharp';
 import {MotionImageAdapter} from './motion-image-adapter.mjs';
 import {validateImage,IMAGE_MODEL} from './openai-image-adapter.mjs';
@@ -11,16 +11,6 @@ export function requestedContactLine(prompt){
   // and camera requests need the existing editor.
   const match=/^(?:이미지\s*)?(?:맨\s*)?하단에?\s*["'“‘]?\s*((?:(?:상담\s*전화|상담\s*문의|문의\s*전화|연락처|전화번호|전화)\s*[:：]?\s*)?(?:0\d{1,2}[- ]\d{3,4}[- ]\d{4}|1[568]\d{2}[- ]\d{4}))\s*["'”’]?\s*(?:을|를)?\s*(?:추가|넣어|넣|표시|적어|기재)(?:해\s*주세요|해줘|어?\s*주세요|어?\s*줘|하기|해|주세요)?[.!]?$/.exec((prompt??'').trim());
   return match?.[1];
-}
-async function readWords(bytes){
-  const tsv=await new Promise((resolve,reject)=>{
-    const child=execFile('tesseract',['stdin','stdout','-l','kor+eng','--psm','11','tsv'],{timeout:30000,maxBuffer:2*1024*1024,env:{...process.env,OMP_THREAD_LIMIT:'1'}},
-      (error,stdout)=>error?reject(error):resolve(stdout));
-    child.stdin.on('error',reject);
-    child.stdin.end(bytes);
-  });
-  return tsv.split(/\r?\n/).slice(1).map(row=>row.split('\t')).filter(cell=>cell[0]==='5'&&cell[11]?.trim())
-    .map(cell=>({x:Number(cell[6]),y:Number(cell[7]),w:Number(cell[8]),h:Number(cell[9]),text:cell[11]}));
 }
 export async function addContactLine(source,line,words){
   const {width,height}=source;

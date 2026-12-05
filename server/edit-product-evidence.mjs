@@ -1,19 +1,43 @@
+import {restorationFields,restorationPasses} from './product-restoration-review.mjs';
 // Only assets owned by the source job are eligible. Where a card has a plan,
 // prefer its actual product views and retain complementary views of that variant.
-export function productEditDescriptors(request, descriptors) {
+export function productEditDescriptors(request, descriptors, restoration) {
  const card = request.batchDirection;
  if (request.subjectType !== 'physical-product' || !Array.isArray(card?.referenceRoles) || !Array.isArray(descriptors)) return descriptors;
  const roles = new Map(card.referenceRoles.map(role => [role.referenceId, role]));
  const selected = new Set(card.referenceIds ?? []);
- const views = descriptors.filter(asset => roles.get(asset.sha256)?.role === 'subject');
+ const eligible = descriptors.filter(asset => asset.purpose !== 'style');
+ const views = eligible.filter(asset => roles.get(asset.sha256)?.role === 'subject');
  const anchors = views.filter(asset => selected.has(asset.sha256));
- const groups = new Set(anchors.map(asset => roles.get(asset.sha256).productGroup));
- if (groups.size === 1 && Number.isInteger([...groups][0])) {
-  return views.filter(asset => groups.has(roles.get(asset.sha256).productGroup));
+ // A mixed sales sheet or a separate ungrouped document may be the only photo
+ // of an accessory. Keep card-specific evidence even when the watch has views.
+ const evidenceIds = new Set((card.protectedRegions ?? []).filter(region =>
+  ['product','accessory','document','package'].includes(region.kind)).map(region => region.referenceId));
+ const documentedGroups = new Set(views.map(asset => roles.get(asset.sha256).productGroup).filter(Number.isInteger));
+ const requestedAccessory = summary => Boolean(
+  restoration?.items.includes('shoppingBag') && /쇼핑\s*백|\bshopping bag\b/iu.test(summary) ||
+  restoration?.items.includes('certificate') && /보증(?:서|\s*카드)|\b(?:warranty|authenticity) card\b/iu.test(summary) ||
+  restoration?.items.includes('packaging') && /(?:전용|선물)\s*(?:박스|케이스)|packaging|presentation box/iu.test(summary));
+ const evidence = eligible.filter(asset => {
+  const role = roles.get(asset.sha256)?.role;
+  // Old plans need not have selected every separately photographed accessory.
+  // Only expand to an unassigned accessory in a campaign with one identified variant.
+  const ref = roles.get(asset.sha256);
+  const documentedAccessory = documentedGroups.size === 1 && ref?.productGroup == null &&
+   ['subject','mixed'].includes(role) && requestedAccessory(ref.summary ?? '');
+  return documentedAccessory || (role === 'mixed' && selected.has(asset.sha256)) ||
+   (['subject','mixed'].includes(role) && evidenceIds.has(asset.sha256));
+ });
+ const includeEvidence = subjects => {
+  const included = new Set([...subjects,...evidence]);
+  return eligible.filter(asset => included.has(asset));
+ };
+ const groups = new Set(anchors.map(asset => roles.get(asset.sha256).productGroup).filter(Number.isInteger));
+ if (groups.size === 1) {
+  return includeEvidence([...anchors,...views.filter(asset => groups.has(roles.get(asset.sha256).productGroup))]);
  }
- if (anchors.length) return anchors;
- const mixed = descriptors.filter(asset => selected.has(asset.sha256) && roles.get(asset.sha256)?.role === 'mixed');
- if (mixed.length) return mixed;
+ if (anchors.length) return includeEvidence(anchors);
+ if (evidence.length) return evidence;
  const group = roles.get(views[0]?.sha256)?.productGroup;
  if (views.length === 1 || Number.isInteger(group) && views.every(asset => roles.get(asset.sha256).productGroup === group)) return views;
  // A planned card with several unidentifiable subjects cannot be verified.
@@ -29,17 +53,18 @@ const shoeSchema = {type:'object', additionalProperties:false, properties:{
  }, required:['expected','observed']};
 
 export function productReviewSchema(base) {
+ const extra = restorationFields();
  const product = {type:'object', additionalProperties:false,
   properties:{...Object.fromEntries(features.map(key => [key, {type:'string', enum:outcomes}])),
-   visibleWornShoes:{type:'integer',minimum:0}, shoeFaces:{type:'array',items:shoeSchema}},
-  required:[...features,'visibleWornShoes','shoeFaces']};
+   visibleWornShoes:{type:'integer',minimum:0}, shoeFaces:{type:'array',items:shoeSchema}, ...extra},
+  required:[...features,'visibleWornShoes','shoeFaces',...Object.keys(extra)]};
  return {...base, properties:{...base.properties, product}, required:[...base.required, 'product']};
 }
 export function productReviewPasses(product) {
  if (!Number.isInteger(product?.visibleWornShoes) || !Array.isArray(product.shoeFaces) ||
      product.shoeFaces.length !== product.visibleWornShoes ||
      !product.shoeFaces.every(face => face && ['inner','outer','other'].includes(face.expected) && face.expected === face.observed)) return false;
- return features.every(key => ['match','occluded','requested_change'].includes(product?.[key])) &&
+ return restorationPasses(product.restoration) && features.every(key => ['match','occluded','requested_change'].includes(product?.[key])) &&
   features.some(key => product[key] !== 'occluded');
 }
 export const productReviewRules = [
