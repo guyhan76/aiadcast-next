@@ -553,3 +553,33 @@ test('a completed carousel opens its filled inputs without submitting again',asy
   await expect(restored.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('친구 둘이 마지막 피자 한 조각을 두고 한 판 더 주문해요.');
   expect(submissions).toHaveLength(1);
 });
+
+test('carousel distinguishes a disconnected readiness check from a lost plan response',async({page})=>{
+  const {submissions}=await carouselFixture(page);
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create:visible');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  await form.getByLabel('상세설명',{exact:true}).fill('주방에서 준비하는 점심 메뉴입니다.');
+  const ids:string[]=[];
+  await page.route('**/api/assistant',async route=>{
+    const body=route.request().postDataJSON();ids.push(body.requestId);
+    if(ids.length===1)return route.abort('connectionreset');
+    return route.fulfill({json:{requestId:body.requestId,plan:storyPlan(4,body.style,body.references)}});
+  });
+  await page.route('**/api/status',route=>route.abort('connectionreset'));
+  const create=form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true});
+  await create.click();
+  await expect(form.getByRole('alert')).toContainText('이번에는 구성 분석을 요청하지 않았습니다');
+  expect(ids).toHaveLength(0);
+  await page.route('**/api/status',route=>route.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
+  await create.click();
+  await expect(form.getByRole('alert')).toContainText('기존 요청 확인');
+  await expect(form.getByRole('button',{name:'새 구성 분석 요청'})).toHaveCount(0);
+  await form.getByRole('button',{name:'기존 요청 확인',exact:true}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(ids).toHaveLength(2);expect(ids[0]).toEqual(ids[1]);
+  expect(submissions).toHaveLength(0);
+});

@@ -1,5 +1,6 @@
 import {keepAuthoredLines,reviewOpeningCopy} from './carousel-authoring';
 import {apiRequest,ApiRequestFailure} from './generation-client';
+import type {ApiStatus} from './generation-client';
 import {dimensionInputHash} from './ai-dimension-display';
 import {betaSession} from './beta-session';
 import {photoRole} from './photo-roles';
@@ -11,7 +12,31 @@ import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCar
 import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export class UnconfirmedCarouselPlan extends Error {
-  constructor(readonly requestId:string){super('CAROUSEL_PLAN_UNCONFIRMED');}
+  constructor(readonly requestId:string,readonly mayRestart=true){
+    super(mayRestart?'CAROUSEL_PLAN_UNCONFIRMED':'CAROUSEL_PLAN_RECEIPT_PENDING');
+  }
+}
+
+function connectionInterrupted(error:unknown){
+  if(error instanceof ApiRequestFailure){
+    return ['API_UNAVAILABLE','INTERNAL_ERROR','SERVICE_UNAVAILABLE'].includes(error.code)&&[408,500,502,503,504].includes(error.status);
+  }
+  return error instanceof TypeError||error instanceof Error&&(error.name==='TimeoutError'||error.message==='API_UNAVAILABLE');
+}
+
+// A cold server may still be initializing the account when the first GET expires.
+// Retry only this read. Starting a plan or creating images has a separate boundary.
+export async function carouselReadiness(signal:AbortSignal):Promise<ApiStatus>{
+  for(const timeoutMs of [45_000,45_000]){
+    signal.throwIfAborted();
+    try{
+      return await apiRequest<ApiStatus>('/api/status',undefined,AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]));
+    }catch(error){
+      signal.throwIfAborted();
+      if(!connectionInterrupted(error))throw error;
+    }
+  }
+  throw Error('CAROUSEL_READINESS_UNAVAILABLE');
 }
 
 export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format'],retryOf?:string){
@@ -51,6 +76,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
   const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),requestId},requestSignal).catch(error=>{
+    signal?.throwIfAborted();
+    if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;

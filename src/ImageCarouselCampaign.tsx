@@ -1,6 +1,6 @@
 import {carouselPromptLimit,promptCardCount} from './carousel-authoring';
 import {CarouselEditor} from './CarouselEditor';
-import {planCarousel,UnconfirmedCarouselPlan} from './carousel-planner';
+import {carouselReadiness,planCarousel,UnconfirmedCarouselPlan} from './carousel-planner';
 import {validStoryPlan,validStoryReferences,isCarouselFormat,carouselFormat,carouselFormats} from './story-carousel';
 import {referenceAssets} from './model';
 import {photoRole} from './photo-roles';
@@ -8,7 +8,6 @@ import {BatchConfirmation} from './BatchConfirmation';
 import {batchPrice,type BatchPrice} from './batch-price';
 import './ad-batch.css';
 import './result-set.css';
-import {apiRequest,type ApiStatus} from './generation-client';
 import {DimensionDisplayChoice} from './DimensionDisplayChoice';
 import {InputExampleGuide} from './InputExampleGuide';
 import {AdFieldPicker} from './AdFieldPicker';
@@ -50,9 +49,16 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  });
  const inactivePrompt=useRef(draft?.inactiveCarouselPrompt??'');
  const submitting=useRef(false),photoImporting=useRef(false),live=useRef(true);
- useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const planning=useRef<AbortController|null>(null);
+ useEffect(()=>{
+  live.current=true;
+  const cancel=()=>planning.current?.abort();
+  window.addEventListener('aiadcast-session-change',cancel);
+  return()=>{live.current=false;cancel();window.removeEventListener('aiadcast-session-change',cancel);};
+ },[]);
  const [confirmation,setConfirmation]=useState<{project:Project;price:BatchPrice;token:string|undefined}>();
- const [unconfirmedId,setUnconfirmedId]=useState<string>();
+ const [receipt,setReceipt]=useState<UnconfirmedCarouselPlan>();
+ const [checkingServer,setCheckingServer]=useState(false);
  const [submissionSlow,setSubmissionSlow]=useState(false);
  const [chosen,setChosen]=useState(draft?.industryChosen ?? !!draft),[error,setError]=useState(''),[submittingBusy,setSubmittingBusy]=useState(false),[photosBusy,setPhotosBusy]=useState(false),[photoImportIssue,setPhotoImportIssue]=useState('');
  const [kind,setKind]=useState<IndustryKind|undefined>(() => {
@@ -71,7 +77,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  const axes=dimensionAxes(project.productProfile),settings=creativeSettings(project),copy=project.copy[project.locale];
  const aiDimensionChoice=!project.dimensionControl&&project.generation.mode==='creative';
  const dimensionsVisible=aiDimensionChoice?(project.dimensionAnnotation?.mode??'none')!=='none':project.dimensions.visible;
- function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(p=>({...fn(p),storyPlan:undefined}));setConfirmation(undefined);setError('');setUnconfirmedId(undefined);}
+ function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(p=>({...fn(p),storyPlan:undefined}));setConfirmation(undefined);setError('');setReceipt(undefined);}
  function photoBusyChanged(value:boolean){photoImporting.current=value;setPhotosBusy(value);}
  function setCopy(field:'title'|'description'|FooterField,value:string){change(p=>({...p,copy:{...p.copy,[p.locale]:{...p.copy[p.locale],[field]:value}}}));}
  function setDimensionUse(on:boolean){
@@ -99,11 +105,13 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
   const prepared=prepareCampaign(photoGenerationDraft(project)),issues=newGenerationIssues(prepared);
   if(issues.length){setError(!prepared.product&&photoImportIssue?photoImportIssue:issues.map(text).join(' '));if(!prepared.product)document.getElementById(id+'-photos')?.focus();return;}
   submitting.current=true;setSubmittingBusy(true);setError('');
-  const token=betaSession()?.token;
+  const token=betaSession()?.token,controller=new AbortController();
+  planning.current=controller;setCheckingServer(true);
   try{
    const extra=carouselText(project,'request');
    const count=settings.carouselPrompt===undefined?carouselQuantity(extra):promptCardCount(settings.carouselPrompt,extra);
-   const status=await apiRequest<ApiStatus>('/api/status');
+   const status=await carouselReadiness(controller.signal);
+   controller.signal.throwIfAborted();setCheckingServer(false);
    if(token!==betaSession()?.token||!live.current)return;
    if(status.generation.batchVersion!==1)throw Error('BATCH_UNAVAILABLE');
    if(!status.generation.enabled&&status.generation.reason!=='NO_TEST_CREDITS')throw Error(status.generation.reason??'GENERATION_DISABLED');
@@ -113,18 +121,28 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
     setConfirmation({project:prepared,price:batchPrice(status.wallet,prepared.storyPlan.cards.length),token});return;
    }
    if(status.assistant?.available===false)throw Error(status.assistant.reason??'ASSISTANT_DISABLED');
-   const storyPlan=await planCarousel(prepared,undefined,count,prepared.format,retryOf);
+   const storyPlan=await planCarousel(prepared,controller.signal,count,prepared.format,retryOf);
    if(token!==betaSession()?.token||!live.current)return;
-   setUnconfirmedId(undefined);
+   setReceipt(undefined);
    const resolved=storyPlan.cards.length;
    setProject(p=>({...p,storyPlan,requestedImageCount:resolved}));
    setConfirmation({project:{...prepared,storyPlan,requestedImageCount:resolved},price:batchPrice(status.wallet,resolved),token});
-  }catch(e){if(token===betaSession()?.token&&live.current){setUnconfirmedId(e instanceof UnconfirmedCarouselPlan?e.requestId:undefined);showError(e);}}finally{submitting.current=false;setSubmittingBusy(false);}
+  }catch(e){
+   if(!controller.signal.aborted&&token===betaSession()?.token&&live.current){
+    if(e instanceof UnconfirmedCarouselPlan)setReceipt(e);
+    else if(!(e instanceof Error&&e.message==='CAROUSEL_READINESS_UNAVAILABLE'))setReceipt(undefined);
+    showError(e);
+   }
+  }finally{planning.current=null;submitting.current=false;if(live.current){setCheckingServer(false);setSubmittingBusy(false);}}
  }
  function showError(e:unknown){
   const code=e instanceof Error?e.message:'';
   const message:Record<string,[string,string]>={
    CAROUSEL_PLAN_UNCONFIRMED:['구성안이 저장되지 않았습니다. 이미지는 아직 생성되지 않았습니다. 새로 분석하면 추가 비용이 발생할 수 있습니다.','The plan was not saved. Image generation has not started. A new analysis may incur another charge.'],
+   CAROUSEL_READINESS_UNAVAILABLE:['서버 준비 상태를 확인하지 못했습니다. 이번에는 구성 분석을 요청하지 않았습니다. 다시 눌러주세요.','Could not check server readiness. No plan was requested this time. Please retry.'],
+   CAROUSEL_PLAN_RECEIPT_PENDING:['구성안 응답을 확인하지 못했습니다. ‘기존 요청 확인’을 눌러주세요.','The plan result is pending. Check the existing request again.'],
+   INVALID_WALLET:['이용권 잔액을 확인하지 못해 구성 분석을 시작하지 않았습니다. 다시 눌러주세요.','Could not verify your balance. No plan was requested. Please retry.'],
+   INVALID_ASSISTANT_REQUEST:['구성안에 보낼 입력을 확인해주세요. 설명 길이와 첨부 사진을 확인한 뒤 다시 시도해주세요.','Check the description length and attached photos before requesting a plan.'],
    CAROUSEL_PLAN_CHANGED:['이전 요청이 바뀌었습니다. 현재 입력으로 구성 상태를 확인해주세요.','The previous request changed. Check the current plan status.'],
    CAROUSEL_PROMPT_LINE_TOO_LONG:['장별 직접 문구는 제목 60자, 본문 140자, 장면 360자까지 입력해주세요.','Use up to 60 characters for each caption, 140 for body copy and 360 for the scene.'],
    INVALID_IMAGE_COUNT:['캐러셀은 2~10장으로 만들 수 있어요. 추가 요청의 장수를 확인해주세요.','Request between 2 and 10 carousel cards.'],
@@ -201,8 +219,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
-   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):unconfirmedId?t('기존 요청 확인','Check existing request'):t('캐러셀 구성 만들기','Plan carousel')}</button>
-    {unconfirmedId&&<button className="secondary-action" type="button" disabled={busy||!regulatoryOk} onClick={()=>void submit(unconfirmedId)}>{t('새 구성 분석 요청','Request a new analysis')}</button>}</div>
+   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):checkingServer?t('서버 준비 확인 중…','Checking server…'):submittingBusy?t('준비 중…','Preparing…'):receipt?t('기존 요청 확인','Check existing request'):t('캐러셀 구성 만들기','Plan carousel')}</button>
+    {receipt?.mayRestart&&<button className="secondary-action" type="button" disabled={busy||!regulatoryOk} onClick={()=>void submit(receipt.requestId)}>{t('새 구성 분석 요청','Request a new analysis')}</button>}</div>
   </form>
   {confirmation&&confirmation.token===betaSession()?.token&&<BatchConfirmation price={confirmation.price} format={confirmation.project.format} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
    {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>{setProject(p=>({...p,storyPlan}));setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current);}}/>}
