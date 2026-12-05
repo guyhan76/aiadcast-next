@@ -21,7 +21,7 @@ source=source
   .replace("from './carousel-brief'",`from ${JSON.stringify(new URL('../src/carousel-brief.ts',import.meta.url).href)}`)
   .replace("from './story-carousel'",`from ${JSON.stringify(new URL('../src/story-carousel.ts',import.meta.url).href)}`);
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {planCarousel}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {planCarousel,carouselReadiness}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const approved=(count=4,style='story',references=[])=>({version:3,style,continuity:'Same actual serum bottle and readable dark lettering.',
   compositionPolicy:'varied',referenceRoles:references.map(ref=>({referenceId:ref.id,role:ref.purpose==='style'?'style':'subject',summary:'Supplied reference.'})),
   cards:Array.from({length:count},(_,i)=>({scene:`Scene ${i+1}.`,caption:`Headline ${i+1}.`,body:'',
@@ -207,4 +207,40 @@ test('an uncertain plan replays the same ID until the customer opts into one fre
   assert.notEqual(state.calls[0].body.requestId,unknown.requestId);
   await assert.rejects(planCarousel(p,undefined,4,undefined,unknown.requestId),/CAROUSEL_PLAN_CHANGED/);
   assert.equal(state.calls.length,1);
+});
+
+test('readiness retries GET only, and a lost planning response reuses the stored request ID',async()=>{
+  const state=globalThis.carouselPlanningClient,methods=[],ids=[],input=project(),signal=new AbortController().signal;
+  let reads=0;
+  state.api=async(path,body)=>{
+    methods.push([path,body===undefined?'GET':'POST']);
+    if(path==='/api/status'){
+      if(++reads===1)throw new DOMException('Timed out','TimeoutError');
+      return {generation:{enabled:true}};
+    }
+    ids.push(body.requestId);
+    if(ids.length===1)throw new TypeError('Network connection lost');
+    return {requestId:body.requestId,plan:approved(4,body.style==='auto'?'story':body.style,body.references)};
+  };
+  assert.equal((await carouselReadiness(signal)).generation.enabled,true);
+  const pending=await planCarousel(input,signal).catch(e=>e);
+  assert.equal(pending.message,'CAROUSEL_PLAN_RECEIPT_PENDING');
+  assert.equal(pending.mayRestart,false);
+  assert.equal(ids.length,1);
+  await planCarousel(input,signal);
+  assert.deepEqual(ids,[pending.requestId,pending.requestId]);
+  assert.deepEqual(methods,[['/api/status','GET'],['/api/status','GET'],['/api/assistant','POST'],['/api/assistant','POST']]);
+});
+
+test('a failed readiness check is bounded, respects cancellation and never starts analysis',async()=>{
+  const state=globalThis.carouselPlanningClient,calls=[];
+  state.api=async(path,body)=>{calls.push([path,body]);throw new TypeError('offline');};
+  await assert.rejects(carouselReadiness(new AbortController().signal),/CAROUSEL_READINESS_UNAVAILABLE/);
+  assert.deepEqual(calls,[['/api/status',undefined],['/api/status',undefined]]);
+  const controller=new AbortController();
+  state.api=async()=>{controller.abort();throw new TypeError('offline');};
+  await assert.rejects(carouselReadiness(controller.signal),{name:'AbortError'});
+  state.api=async()=>{throw new globalThis.carouselApiFailure('AUTH_REQUIRED');};
+  await assert.rejects(carouselReadiness(new AbortController().signal),/AUTH_REQUIRED/);
+  assert.equal(state.storage.size,0);
 });
