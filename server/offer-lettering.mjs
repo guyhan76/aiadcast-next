@@ -11,7 +11,7 @@ export function carouselLettering(request){
   return lines.length<=3?[...new Set(lines)]:[];
 }
 const escapeMarkup=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-export async function letteringPanel(lines,width,plainInk){
+export async function letteringPanel(lines,width,plainInk,outline=false){
   const pad=Math.round(width*.019),gap=Math.max(3,Math.round(width*.007)),maxWidth=Math.floor(width*.80);
   const words=[];
   for(const line of lines){
@@ -27,7 +27,16 @@ export async function letteringPanel(lines,width,plainInk){
     top+=word.info.height+gap;
     return at;
   });
-  const data=await sharp({create:{width:panelWidth,height:panelHeight,channels:4,background:plainInk?'#00000000':'#132645'}}).composite(text).png().toBuffer();
+  const layers=[];
+  if(outline){
+    const glyph=text[0];
+    const dark=await sharp(glyph.input).linear([0,0,0,1],[32,32,32,0]).png().toBuffer();
+    const radius=Math.max(1,Math.round(width*.0015));
+    for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+      layers.push({input:dark,left:glyph.left+dx*radius,top:glyph.top+dy*radius});
+    }
+  }
+  const data=await sharp({create:{width:panelWidth,height:panelHeight,channels:4,background:plainInk?'#00000000':'#132645'}}).composite([...layers,...text]).png().toBuffer();
   return {data,width:panelWidth,height:panelHeight};
 }
 export async function typesetCarouselOffers(request,bytes){
@@ -37,16 +46,16 @@ export async function typesetCarouselOffers(request,bytes){
   const inset=Math.round(width*.012);
   const safeBottom=request.output.format==='9:16'?Math.round(height*.12):inset;
   // Put a lone retail price directly on the reserved photographic margin.
-  // Use an opaque panel on busy backgrounds where a single ink is illegible.
-  let plainInk;
+  // Mixed backgrounds need contrast at the glyph edges while the photo stays visible.
+  let plainInk,outline=false;
   if(request.batchDirection.reserveOfferSpace&&lines.length===1&&singleSalePrice.test(lines[0])){
     const stripHeight=Math.max(1,Math.min(height-safeBottom,Math.ceil(width*.10)));
     const strip=sharp(bytes).extract({left:Math.floor(width*.10),top:height-safeBottom-stripHeight,width:Math.max(1,Math.floor(width*.80)),height:stripHeight}).greyscale();
     const {channels}=await sharp(await strip.png().toBuffer()).stats();
-    if(channels[0].min>150)plainInk='#27211e';
-    else if(channels[0].max<100)plainInk='#ffffff';
+    plainInk=channels[0].min>150?'#27211e':'#ffffff';
+    outline=channels[0].min<=150&&channels[0].max>=100;
   }
-  const panel=await letteringPanel(lines,width,plainInk);
+  const panel=await letteringPanel(lines,width,plainInk,outline);
   // A previously queued card has no reserved text area. Keep all original
   // pixels visible when recovering those older requests.
   if(!request.batchDirection.reserveOfferSpace){

@@ -46,3 +46,43 @@ test('a single sale price on a quiet background is typeset without a solid foote
   assert.deepEqual([...data.subarray(offset,offset+3)],[250,250,250]);
   assert.ok(data.some(value=>value<100));
 });
+
+test('checkout assembly counts the sale price already shown in a headline or a sentence',()=>{
+  for(const [caption,body] of [
+    ['56,050원에 만나보세요',''],
+    ['구매하기','한 포대를 56050 원에 만나보세요.'],
+    ['당일로켓배송으로 준비하세요','한 포대를 56,050원에 만나보세요.\n판매가격 56,050원'],
+    ['사료 구매하기','56050 원']
+  ]){
+    const cards=preserveCarouselOffers({...plan,cards:[plan.cards[0],{caption,body}]},brief,'ko').cards;
+    const copy=[cards[1].caption,cards[1].body].join('\n');
+    assert.equal(copy.match(/56,?050\s*원/gu)?.length,1);
+    assert.equal(copy.match(/당일로켓배송/gu)?.length,1);
+    assert.equal(cards[1].caption,caption);
+  }
+  for(const caption of ['다른 용량 156,050원','회원가 56,050원']){
+    const cards=preserveCarouselOffers({...plan,cards:[plan.cards[0],{caption,body:''}]},brief,'ko').cards;
+    assert.ok(cards[1].body.includes(price));
+  }
+});
+
+test('a mixed light and dark photo retains its pixels around the outlined price',async()=>{
+  const width=512,height=640;
+  const photo=await sharp({create:{width,height,channels:3,background:'#fafafa'}})
+    .composite([{input:{create:{width:width/2,height,channels:3,background:'#101010'}},left:width/2,top:0}]).png().toBuffer();
+  const result=await typesetCarouselOffers(request,photo);
+  const {data,info}=await sharp(result).removeAlpha().raw().toBuffer({resolveWithObject:true});
+  let darkEdges=0,lightLetters=0;
+  for(let y=height-64;y<height;y++)for(let x=0;x<width;x++){
+    const offset=(y*width+x)*info.channels;
+    const [r,g,b]=data.subarray(offset,offset+3);
+    assert.equal(r,g);
+    assert.equal(g,b);
+    if(x<width/2&&r<80)darkEdges++;
+    if(x>=width/2&&r>200)lightLetters++;
+  }
+  assert.ok(darkEdges>10&&lightLetters>10);
+  for(const x of [211,300]){
+    assert.equal(data[((height-9)*width+x)*info.channels],x<width/2?250:16);
+  }
+});

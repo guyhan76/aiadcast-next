@@ -15,6 +15,19 @@ export function productionNarration(text:string){
 export const singleSalePrice=/^(?:(?:판매\s*(?:가|가격)|가격)\s*[:：]?\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)\s*원$/u;
 const amountKey=(s:string)=>s.replace(/[,\s]/gu,'').match(/\d+원/u)?.[0];
 
+// An unconditional offer can already be part of a sentence. Compare whole
+// amounts without confusing a list price, shipping fee or order minimum with it.
+function includesOffer(copy:string,fact:string){
+  if(!singleSalePrice.test(fact))return copy.includes(fact);
+  const amount=amountKey(fact);
+  return copy.split('\n').some(line=>{
+    if(singleSalePrice.test(line.trim()))return amountKey(line)===amount;
+    if(/정상가|정가|회원가|할인가|쿠폰|배송비|이상\s*(?:구매|주문)|(?:구매|주문)\s*시/u.test(line))return false;
+    return Array.from(line.normalize('NFKC').matchAll(/(?<![\d.,])\d+(?:,\d{3})*\s*원/gu))
+      .some(match=>amountKey(match[0])===amount);
+  });
+}
+
 // This pass runs on the AI proposal, before the advertiser can edit or approve it.
 function cleanGeneratedCardBodies(plan:StoryPlan,brief:Brief):StoryPlan{
   const supplied=Object.values(brief.questions).join('\n');
@@ -31,11 +44,11 @@ function cleanGeneratedCardBodies(plan:StoryPlan,brief:Brief):StoryPlan{
       if(parts.some(s=>!kept.includes(s)&&contains(s))&&![card.caption,...kept].some(contains)&&[...kept,line].join('\n').length<=140)kept.push(line);
     }
     const used=new Set<string>();
-    for(const match of card.caption.replace(/[,\s]/gu,'').matchAll(/\d+원/gu))used.add(match[0]);
+    const descriptions=[card.caption,...kept.filter(line=>!singleSalePrice.test(line))];
     const distinct=kept.filter(line=>{
       if(!singleSalePrice.test(line))return true;
       const key=amountKey(line)!;
-      if(used.has(key))return false;
+      if(used.has(key)||descriptions.some(copy=>includesOffer(copy,line)))return false;
       used.add(key);
       return true;
     });
@@ -93,18 +106,18 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
     const shipping=facts.filter(line=>delivery.test(line));
     if(prices.length===1&&shipping.length===1&&facts.filter(line=>price.test(line)).length===1){
       const terms=[prices[0],shipping[0]];
-      const values=[terms[0].match(/[\d,]+\s*원$/)![0],terms[1].replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/,'')];
+      const shippingCopy=terms[1].replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/,'');
       const closing=cards[cards.length-1];
-      const earlier=cards.slice(0,-1).flatMap(card=>[card.caption,card.body??'']).join('\n');
-      if(!values.some(value=>earlier.includes(value)||closing.caption.includes(value))){
-        const remaining=(closing.body??'').split(/\n|\s+[·|]\s+/)
-          .map(line=>line.trim()).filter(line=>line&&!terms.includes(line)&&!values.includes(line)).join('\n');
+      const otherCopy=[...cards.slice(0,-1).flatMap(card=>[card.caption,card.body??'']),closing.caption];
+      const bodyLines=(closing.body??'').split(/\n|\s+[·|]\s+/).map(line=>line.trim());
+      const inlinePrice=bodyLines.some(line=>!singleSalePrice.test(line)&&includesOffer(line,prices[0]));
+      if(!inlinePrice&&!otherCopy.some(copy=>includesOffer(copy,prices[0])||copy.includes(shippingCopy))){
+        const remaining=bodyLines.filter(line=>line&&!includesOffer(line,prices[0])&&line!==terms[1]&&line!==shippingCopy).join('\n');
         const reserved=terms.join('\n');
         closing.body=remaining&&remaining.length+1+reserved.length<=140?remaining+'\n'+reserved:reserved;
       }
     }
-    const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>copy.includes(fact)||
-      singleSalePrice.test(fact)&&copy.split('\n').some(line=>singleSalePrice.test(line)&&amountKey(line)===amountKey(fact)))));
+    const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>includesOffer(copy,fact))));
     const last=cards[cards.length-1];
     // Put a complete trailing price sentence on its own line so the existing
     // typesetter can print the exact digits without asking the model to draw them.
