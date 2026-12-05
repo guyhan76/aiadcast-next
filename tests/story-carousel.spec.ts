@@ -574,7 +574,7 @@ test('carousel distinguishes a disconnected readiness check from a lost plan res
   await create.click();
   await expect(form.getByRole('alert')).toContainText('이번에는 구성 분석을 요청하지 않았습니다');
   expect(ids).toHaveLength(0);
-  await page.route('**/api/status',route=>route.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:100,reserved:0},budget:{limitMicros:1000000},assistant:{available:true}}}));
+  await page.route('**/api/status',route=>route.fulfill({json:{generation:{enabled:true,batchVersion:1},wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:1000000},assistant:{available:true}}}));
   await create.click();
   await expect(form.getByRole('alert')).toContainText('기존 요청 확인');
   await expect(form.getByRole('button',{name:'새 구성 분석 요청'})).toHaveCount(0);

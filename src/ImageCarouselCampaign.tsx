@@ -141,6 +141,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    CAROUSEL_PLAN_UNCONFIRMED:['구성안이 저장되지 않았습니다. 이미지는 아직 생성되지 않았습니다. 새로 분석하면 추가 비용이 발생할 수 있습니다.','The plan was not saved. Image generation has not started. A new analysis may incur another charge.'],
    CAROUSEL_READINESS_UNAVAILABLE:['서버 준비 상태를 확인하지 못했습니다. 이번에는 구성 분석을 요청하지 않았습니다. 다시 눌러주세요.','Could not check server readiness. No plan was requested this time. Please retry.'],
    CAROUSEL_PLAN_RECEIPT_PENDING:['구성안 응답을 확인하지 못했습니다. ‘기존 요청 확인’을 눌러주세요.','The plan result is pending. Check the existing request again.'],
+   INVALID_WALLET:['이용권 잔액을 확인하지 못해 구성 분석을 시작하지 않았습니다. 다시 눌러주세요.','Could not verify your balance. No plan was requested. Please retry.'],
    INVALID_ASSISTANT_REQUEST:['구성안에 보낼 입력을 확인해주세요. 설명 길이와 첨부 사진을 확인한 뒤 다시 시도해주세요.','Check the description length and attached photos before requesting a plan.'],
    CAROUSEL_PLAN_CHANGED:['이전 요청이 바뀌었습니다. 현재 입력으로 구성 상태를 확인해주세요.','The previous request changed. Check the current plan status.'],
    CAROUSEL_PROMPT_LINE_TOO_LONG:['장별 직접 문구는 제목 60자, 본문 140자, 장면 360자까지 입력해주세요.','Use up to 60 characters for each caption, 140 for body copy and 360 for the scene.'],
