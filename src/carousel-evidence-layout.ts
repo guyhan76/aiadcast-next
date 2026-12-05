@@ -26,6 +26,8 @@ export function carouselEvidenceSlots(slot:EvidenceSlotInput):CarouselRect[] {
     {x:60,y:630,width:880,height:245},
   ];
   const kind=regions[0].kind;
+  // Leave room for the offer below and for callouts on either side of a packshot.
+  if(kind==='package')return [{x:235,y:225,width:530,height:425}];
   if(kind==='identity')return slot.composition==='editorial' || slot.composition==='closing'
     ?[{x:540,y:310,width:400,height:570}]
     :[{x:190,y:370,width:620,height:510}];

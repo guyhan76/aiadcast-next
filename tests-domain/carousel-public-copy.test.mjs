@@ -86,3 +86,44 @@ test('a mixed light and dark photo retains its pixels around the outlined price'
     assert.equal(data[((height-9)*width+x)*info.channels],x<width/2?250:16);
   }
 });
+
+test('a targeted retail offer can open or close and keeps shipping with an assigned price',()=>{
+  const product={...brief,advertiser:{kind:'product'},product:'전용 사료 12kg',questions:{...brief.questions,introduction:'56,050원\n로켓당일배송'}};
+  const cards=[{caption:'견종 전용 12kg',body:''},{caption:'원료 살펴보기',body:''},{caption:'한 포대 골라보세요',body:''}];
+  const draft={version:3,cards};
+  for(const [campaign,index] of [[product,0],[{...product,objective:'trust'},2]]){
+    const result=preserveCarouselOffers(draft,campaign,'ko');
+    assert.equal(result.cards[index].body,'56,050원\n로켓당일배송');
+    assert.equal(result.cards.filter(c=>c.body.includes('56,050원')).length,1);
+    assert.deepEqual(preserveCarouselOffers(result,campaign,'ko'),result);
+  }
+  const staged={...draft,cards:cards.map((c,i)=>i===1?{...c,body:'56,050원'}:c)};
+  assert.equal(preserveCarouselOffers(staged,product,'ko').cards[1].body,'56,050원\n로켓당일배송');
+  for(const emphasis of ['가격은 마지막 페이지에 표시','3번 카드에서 배송 강조','회원가 조건 적용']){
+    assert.deepEqual(preserveCarouselOffers(draft,{...product,questions:{...product.questions,emphasis}},'ko'),draft);
+  }
+});
+
+test('paired retail lettering keeps the photograph visible with a dominant price and a separate delivery line',async()=>{
+  for(const [format,height,background] of [['1:1',512,'#f7f7f7'],['4:5',640,'#121212'],['9:16',910,'#ececec']]){
+    const ad={...request,output:{locale:'ko',format},batchDirection:{...request.batchDirection,position:1,body:'56,050원\n당일로켓배송'}};
+    const base=await sharp({create:{width:512,height,channels:3,background}}).png().toBuffer();
+    const result=await typesetCarouselOffers(ad,base);
+    const {data,info}=await sharp(result).removeAlpha().raw().toBuffer({resolveWithObject:true});
+    const original=await sharp(base).raw().toBuffer();
+    const bands=[];
+    let previous=-2;
+    for(let y=0;y<height;y++){
+      const row=y*info.width*3;
+      if(data.subarray(row,row+info.width*3).equals(original.subarray(row,row+info.width*3)))continue;
+      if(y>previous+1)bands.push([]);
+      bands.at(-1).push(y);previous=y;
+      assert.ok(data.subarray(row,row+30*3).equals(original.subarray(row,row+30*3)));
+      assert.ok(data.subarray(row+400*3,row+512*3).equals(original.subarray(row+400*3,row+512*3)));
+    }
+    assert.equal(bands.length,2);
+    assert.ok(bands[0].length>bands[1].length*1.5);
+    assert.ok(bands[0][0]>height*.65);
+    assert.ok(bands[1].at(-1)<height-(format==='9:16'?height*.16:12));
+  }
+});

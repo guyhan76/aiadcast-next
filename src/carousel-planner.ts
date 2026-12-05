@@ -68,14 +68,18 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const legacyKey='aiadcast.carousel.'+await dimensionInputHash(JSON.stringify([betaSession()?.user.id,project.id,input]));
   // Reopen a plan submitted before action labels existed with its original payload and request ID.
   const legacy=sessionStorage.getItem(legacyKey)!==null;
-  const key=legacy?legacyKey:legacyKey+'.motion';
+  const motionKey=legacyKey+'.motion';
+  const protectPackaging=planningBrief.advertiser.kind==='product'&&!project.exactTextVersion&&
+    (!project.dimensionAnnotation||project.dimensionAnnotation.mode==='none')&&references.some(ref=>ref.purpose==='subject')&&
+    !legacy&&sessionStorage.getItem(motionKey)===null;
+  const key=legacy?legacyKey:protectPackaging?motionKey+'.package':motionKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
   const requestId=previous && retryOf===undefined?previous:crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
-  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),requestId},requestSignal).catch(error=>{
+  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),requestId},requestSignal).catch(error=>{
     signal?.throwIfAborted();
     if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);

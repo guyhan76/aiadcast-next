@@ -6,7 +6,7 @@ import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const MAX_PIXELS=30_000_000,MAX_SOURCE_BYTES=10*1024*1024;
 const shaPattern=/^[a-f0-9]{64}$/;
-const kinds=new Set(['before-after','identity','document']);
+const kinds=new Set(['before-after','identity','document','package']);
 const fail=()=>{throw Error('INVALID_CAROUSEL_EVIDENCE');};
 const binding=request=>hash(Buffer.from(JSON.stringify({
   position:request.batchDirection?.position,count:request.batchDirection?.count,
@@ -83,6 +83,7 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
     if(!descriptor||descriptor.purpose==='style'||!asset||asset.purpose==='style'||!selected.includes(region.referenceId))fail();
     const role=request.batchDirection.referenceRoles?.find(r=>r.referenceId===region.referenceId)?.role;
     if(!['subject','identity','before-after','mixed'].includes(role))fail();
+    if(region.kind==='package'&&(request.subjectType!=='physical-product'||regions.length!==1||!['subject','mixed'].includes(role)))fail();
     let oriented=decoded.get(region.referenceId);
     if(!oriented){
       try{
@@ -118,12 +119,20 @@ export function carouselEvidencePrompt(request){
 }
 function evidenceLayoutPrompt(request){
   const regions=regionsFor(request);
-  if(!regions.length){
-    const lines=carouselLettering(request);
-    if(!lines.length)return '';
-    if(!request.batchDirection.reserveOfferSpace)return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines.';
-    return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face and approved non-reserved copy above it. The application handles the reserved terms. Do not draw their amounts anywhere else, add an offer badge, or draw an empty footer bar.';
+  if(!regions.length)return offerLayoutPrompt(request);
+  if(regions.length===1&&regions[0].kind==='package'){
+    const [slot]=carouselEvidenceSlots(request.batchDirection);
+    return offerLayoutPrompt(request)+"\nThe application places the original package photograph at left "+slot.x/10+'%, top '+slot.y/10+'%, width '+slot.width/10+'%, height '+slot.height/10+'%. Leave this area clear. Compose the photograph, typography and feature callouts around it. Do not draw any package, brand label, placeholder or second product in the generated background.';
   }
+  return originalEvidencePrompt(request,regions);
+}
+function offerLayoutPrompt(request){
+  const lines=carouselLettering(request);
+  if(!lines.length)return '';
+  if(!request.batchDirection.reserveOfferSpace)return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines.';
+  return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face and approved non-reserved copy above it. The application handles the reserved terms. Do not draw their amounts anywhere else, add an offer badge, or draw an empty footer bar.';
+}
+function originalEvidencePrompt(request,regions){
   const slots=carouselEvidenceSlots(request.batchDirection);
   const boxes=slots.map((slot,i)=>`Region ${i+1}: left ${slot.x/10}%, top ${slot.y/10}%, width ${slot.width/10}%, height ${slot.height/10}% (${regions[i].kind}).`).join(' ');
   return '\nORIGINAL SOURCE COMPOSITING: The application will place the approved original photographs into these reserved canvas rectangles AFTER generation. '+
@@ -178,6 +187,7 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
   }
   let output;
   try{output=await sharp(bytes,{limitInputPixels:MAX_PIXELS,failOn:'warning'}).ensureAlpha().composite(overlays).png().toBuffer();}catch{fail();}
+  if(regions[0].kind==='package')output=await typesetCarouselOffers(request,output);
   return {bytes:output,width,height,report:{version:1,method:'original-crop-contain',
     binding:prepared.binding,regions:reports,outputHash:hash(output),review:'source-crop-and-labels-require-human-review'}};
 }
