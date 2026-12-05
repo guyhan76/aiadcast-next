@@ -3,6 +3,9 @@
 export type CarouselRect = {x:number; y:number; width:number; height:number};
 type EvidenceSlotInput = {
   composition?:string;
+  photoLayout?:string;
+  position?:number;
+  count?:number;
   protectedRegions?:readonly {kind:string}[];
 };
 
@@ -18,6 +21,18 @@ export function validCarouselRect(value:unknown):value is CarouselRect {
 export function carouselEvidenceSlots(slot:EvidenceSlotInput):CarouselRect[] {
   const regions=slot.protectedRegions??[];
   if(regions.length===0)return [];
+  if(slot.photoLayout==='original'||slot.photoLayout==='silent'){
+    if(regions.length>4)throw Error('INVALID_CAROUSEL_EVIDENCE');
+    const closing=slot.position===slot.count;
+    const top=closing?150:310, height=closing?510:430;
+    if(regions.length===1)return [{x:55,y:top,width:890,height}];
+    // The first source anchors the spread. Every supporting item gets a separate slot.
+    const gap=18,rows=regions.length-1;
+    const rowHeight=Math.floor((height-gap*(rows-1))/rows);
+    return [{x:55,y:top,width:540,height},...regions.slice(1).map((_,index)=>({
+      x:625,y:top+index*(rowHeight+gap),width:320,height:rowHeight
+    }))];
+  }
   if(regions.length>2)throw Error('INVALID_CAROUSEL_EVIDENCE');
   // Keep complete pairs wide. Stacking also keeps two evidence regions separated,
   // with the top30% available for approved headline/body and bottom10% for contacts.

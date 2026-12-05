@@ -4,7 +4,7 @@ import {offerLine,allowsAutomaticOfferCopy,singleSalePrice,delivery} from '../sr
 export function carouselLettering(request){
   const slot=request.batchDirection;
   if(slot?.role!=='story'||slot.storyVersion!==3||request.output?.locale!=='ko'||
-     slot.protectedRegions?.some(region=>region.kind!=='package')||request.output.exactText||request.output.showDimensionLines||request.output.coordinateDimensionLayout)return [];
+     slot.protectedRegions?.some(region=>!['package','product','accessory'].includes(region.kind))||request.output.exactText||request.output.showDimensionLines||request.output.coordinateDimensionLayout)return [];
   const instructions=[request.productProfile?.material,request.creativeDirection?.additionalInstructions,request.creativeDirection?.carouselIntent?.action].filter(Boolean).join('\n');
   if(!allowsAutomaticOfferCopy(instructions)||/(?:상단|왼쪽|좌측|우측|오른쪽|중앙).*(?:가격|전화|상담)|(?:가격|전화|상담).*(?:상단|왼쪽|좌측|우측|오른쪽|중앙)/.test(instructions))return [];
   const lines=(slot.body??'').split(/\r?\n/).map(line=>line.trim()).filter(line=>offerLine(line)&&(!/\d[\d,]*\s*원/u.test(line)||singleSalePrice.test(line)||/부터$/.test(line)));

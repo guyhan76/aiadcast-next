@@ -1,3 +1,4 @@
+import {isOriginalSpread,spreadBackground,spreadLettering} from './carousel-original-spread.mjs';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {carouselLettering,typesetCarouselOffers} from './offer-lettering.mjs';
@@ -6,11 +7,12 @@ import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const MAX_PIXELS=30_000_000,MAX_SOURCE_BYTES=10*1024*1024;
 const shaPattern=/^[a-f0-9]{64}$/;
-const kinds=new Set(['before-after','identity','document','package']);
+const kinds=new Set(['before-after','identity','document','package','product','accessory']);
 const fail=()=>{throw Error('INVALID_CAROUSEL_EVIDENCE');};
 const binding=request=>hash(Buffer.from(JSON.stringify({
   position:request.batchDirection?.position,count:request.batchDirection?.count,
   composition:request.batchDirection?.composition,
+  ...(request.batchDirection?.photoLayout?{photoLayout:request.batchDirection.photoLayout}:{}),
   referenceIds:request.batchDirection?.referenceIds,
   protectedRegions:request.batchDirection?.protectedRegions,
   referenceRoles:request.batchDirection?.referenceRoles,
@@ -21,7 +23,14 @@ const binding=request=>hash(Buffer.from(JSON.stringify({
 function regionsFor(request){
   if(request.batchDirection?.storyVersion!==3)return [];
   const regions=request.batchDirection.protectedRegions;
-  if(!Array.isArray(regions)||regions.length>2)fail();
+  const layout=request.batchDirection.photoLayout;
+  const original=layout==='original'||layout==='silent';
+  if(!Array.isArray(regions)||regions.length>(original?4:2))fail();
+  if(layout&&(request.subjectType!=='physical-product'||!['original','silent','type','scene'].includes(layout)||
+     layout==='scene'&&request.batchDirection.position===request.batchDirection.count||
+     layout==='type'&&regions.length))fail();
+  if(original&&(!regions.length||!regions.every(region=>['product','accessory'].includes(region?.kind))))fail();
+  if(!original&&regions.some(region=>['product','accessory'].includes(region?.kind)))fail();
   for(const region of regions){
     if(!region||typeof region!=='object'||Array.isArray(region)||Object.keys(region).length!==3||
        !shaPattern.test(region.referenceId)||!kinds.has(region.kind)||!validCarouselRect(region.crop))fail();
@@ -83,6 +92,7 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
     if(!descriptor||descriptor.purpose==='style'||!asset||asset.purpose==='style'||!selected.includes(region.referenceId))fail();
     const role=request.batchDirection.referenceRoles?.find(r=>r.referenceId===region.referenceId)?.role;
     if(!['subject','identity','before-after','mixed'].includes(role))fail();
+    if(['product','accessory'].includes(region.kind)&&!['subject','mixed'].includes(role))fail();
     if(region.kind==='package'&&(request.subjectType!=='physical-product'||regions.length!==1||!['subject','mixed'].includes(role)))fail();
     let oriented=decoded.get(region.referenceId);
     if(!oriented){
@@ -119,6 +129,10 @@ export function carouselEvidencePrompt(request){
 }
 function evidenceLayoutPrompt(request){
   const regions=regionsFor(request);
+  if(isOriginalSpread(request.batchDirection))return '\nSupply only an abstract full-bleed background color and lighting study following the approved art direction. The compositor draws all approved lettering, original subjects, accessories and logo.';
+  if(regions.some(region=>region.kind==='product'||region.kind==='accessory')){
+    return offerLayoutPrompt(request)+originalEvidencePrompt(request,regions)+' Leave all photographed products, packaging, certificates and accessories to the original-source compositor. Do not draw any others. Use the approved design and feature callouts around the reserved subjects.';
+  }
   if(!regions.length)return offerLayoutPrompt(request);
   if(regions.length===1&&regions[0].kind==='package'){
     const [slot]=carouselEvidenceSlots(request.batchDirection);
@@ -152,6 +166,8 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
     if(!canvas.width||!canvas.height||(canvas.pages??1)!==1||canvas.width*canvas.height>MAX_PIXELS)fail();
   }catch{fail();}
   const width=canvas.width,height=canvas.height,regions=regionsFor(request);
+  const spread=isOriginalSpread(request.batchDirection);
+  if(spread)bytes=await spreadBackground(bytes,width,height,prepared?.regions?.[0]);
   if(request.batchDirection.campaignLogo){
     if(!prepared?.logoPixels||prepared.binding!==binding(request))fail();
     const logo=await sharp(prepared.logoPixels).resize(Math.round(width*.20),Math.round(height*.08),{fit:'inside'}).png().toBuffer();
@@ -159,7 +175,7 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
   }
   if(!regions.length){
     if(prepared&&!request.batchDirection.campaignLogo)fail();
-    return {bytes:await typesetCarouselOffers(request,bytes),width,height,report:null};
+    return {bytes:spread?await spreadLettering(request,bytes,width,height):await typesetCarouselOffers(request,bytes),width,height,report:null};
   }
   if(!prepared||prepared.version!==1||prepared.binding!==binding(request)||prepared.regions?.length!==regions.length)fail();
   const slots=carouselEvidenceSlots(request.batchDirection),overlays=[],reports=[];
@@ -187,7 +203,8 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
   }
   let output;
   try{output=await sharp(bytes,{limitInputPixels:MAX_PIXELS,failOn:'warning'}).ensureAlpha().composite(overlays).png().toBuffer();}catch{fail();}
-  if(regions[0].kind==='package')output=await typesetCarouselOffers(request,output);
+  if(spread)output=await spreadLettering(request,output,width,height);
+  else if(['package','product','accessory'].includes(regions[0].kind))output=await typesetCarouselOffers(request,output);
   return {bytes:output,width,height,report:{version:1,method:'original-crop-contain',
     binding:prepared.binding,regions:reports,outputHash:hash(output),review:'source-crop-and-labels-require-human-review'}};
 }

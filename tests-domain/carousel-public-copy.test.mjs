@@ -127,3 +127,11 @@ test('paired retail lettering keeps the photograph visible with a dominant price
     assert.ok(bands[1].at(-1)<height-(format==='9:16'?height*.16:12));
   }
 });
+
+test('a photographed product can quote the sole supplied price on a middle decision card',()=>{
+  const draft={version:3,cards:Array.from({length:4},(_,i)=>({caption:'카드 '+i,body:'',photoLayout:'original'}))};
+  const campaign={...brief,advertiser:{kind:'product'},product:'투톤 시계',questions:{introduction:'판매가 1,511,190원',emphasis:'',action:''}};
+  const result=preserveCarouselOffers(draft,campaign,'ko');
+  assert.equal(result.cards[2].body,'판매가 1,511,190원');
+  assert.equal(result.cards[3].body,'');
+});

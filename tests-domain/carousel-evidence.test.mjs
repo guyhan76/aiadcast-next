@@ -255,3 +255,36 @@ test('the outbound image request carries each resolved treatment even when an up
   assert.throws(()=>dispatch('https://api.openai.com/v1/images/generations',{body:'{}'}),/INVALID_CAROUSEL_SKILL_PROMPT/);
   assert.equal(sent.length,3);
 });
+
+test('a retail closing uses only the approved original pixels for the item and its three accessories',async()=>{
+  const assets=[];
+  for(const [index,base] of ['#dab45a','#b7b7bc','#684336','#ecece8'].entries()){
+    // Asymmetric marks stand in for a date window, directional logos and seals.
+    const bytes=await sharp(await png(90,130,base)).composite([{input:await png(14,8,'#282525'),left:15+index,top:105}]).png().toBuffer();
+    assets.push(await asset(bytes));
+  }
+  const regions=assets.map((a,index)=>({referenceId:a.sha256,kind:index?'accessory':'product',crop:{x:0,y:0,width:1000,height:1000}}));
+  const request=requestFor(assets[0],{regions});
+  request.subjectType='physical-product';
+  request.references=assets.slice(1).map(a=>({sha256:a.sha256,purpose:'subject'}));
+  request.output={format:'4:5',locale:'ko'};
+  Object.assign(request.batchDirection,{count:4,position:4,photoLayout:'original',caption:'시계 구매하기',body:'판매가 1,511,190원',
+    referenceIds:assets.map(a=>a.sha256),referenceRoles:assets.map(a=>({referenceId:a.sha256,role:'subject',summary:'Original photo'}))});
+  const prepared=await prepareCarouselEvidence({request,source:assets[0],references:assets.slice(1)});
+  const background=await sharp(await png(600,750)).composite([{input:await png(30,30,'#030000'),left:560,top:125}]).png().toBuffer();
+  const result=await compositeCarouselEvidence({request,prepared,bytes:background});
+  assert.equal(result.report.regions.length,4);
+  for(const [index,report] of result.report.regions.entries()){
+    const rect=report.placedRect;
+    const actual=await sharp(result.bytes).extract(rect).ensureAlpha().raw().toBuffer();
+    const expected=await sharp(assets[index].bytes).resize(report.reservedRect.width,report.reservedRect.height,{fit:'inside'}).ensureAlpha().raw().toBuffer();
+    assert.ok(actual.equals(expected),'photographed identifying marks survive the final export');
+  }
+  const leaked=await sharp(result.bytes).extract({left:560,top:125,width:30,height:30}).removeAlpha().raw().toBuffer();
+  assert.ok(Math.min(...leaked)>100,'a generated phantom object cannot survive the color background');
+  const zone={left:30,top:600,width:540,height:65};
+  const withCTA=await sharp(result.bytes).extract(zone).png().toBuffer();
+  const alternate=await compositeCarouselEvidence({request:{...request,batchDirection:{...request.batchDirection,caption:'전시 일정 확인하기'}},prepared,bytes:background});
+  assert.equal(withCTA.equals(await sharp(alternate.bytes).extract(zone).png().toBuffer()),false,'edited approved CTA changes the visible text');
+  await assert.rejects(prepareCarouselEvidence({request:{...request,batchDirection:{...request.batchDirection,protectedRegions:[]}},source:assets[0],references:assets.slice(1)}),/INVALID_CAROUSEL_EVIDENCE/);
+});

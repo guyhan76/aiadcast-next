@@ -129,3 +129,42 @@ export function reviewIndustryClosing(plan:StoryPlan,brief:ReturnType<typeof car
   if(!action)return plan;
   return {...plan,cards:[...plan.cards.slice(0,-1),{...last,purpose:'cta',caption:action}]};
 }
+
+// Private candidate headlines are consumed once, before the editable plan is shown.
+export function resolveCarouselCopy(draft:StoryPlan,brief:ReturnType<typeof carouselPlanningBrief>,locale:string):StoryPlan{
+  const {copyChoice,...plan}=draft;
+  if(!copyChoice)return draft;
+  if(brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
+  const cards=plan.cards.map(card=>({...card}));
+  cards[0].caption=copyChoice[copyChoice.lead].trim();
+  const last=cards[cards.length-1];
+  let goal=copyChoice.goal;
+  const instructions=[brief.product,...Object.values(brief.questions)].join('\n');
+  const forbid=/(?:CTA|행동\s*유도|구매\s*유도|버튼|모든\s*문구|텍스트|글씨)(?:을|를|는|은|도)?\s*(?:없이|제외|금지|생략|빼|넣지|표시하지)|(?:no|omit|without|exclude)\s+(?:any\s+)?(?:cta|call to action|text|lettering)|(?:브랜드\s*인지도|brand awareness)\s*(?:전용|만|only)/iu.test(instructions);
+  const brandOnly=/브랜드\s*(?:인지도|스토리)|브랜딩|awareness|brand story/iu.test(instructions);
+  const retail=brief.advertiser?.kind==='product'&&/(?:[₩$]\s*\d|\d[\d,.]*\s*원)/u.test(instructions);
+  if(goal==='awareness'&&retail&&brief.objective!=='trust'&&!brandOnly&&!brief.questions.action.trim())goal='buy';
+  if(forbid||goal==='awareness'){
+    if(last.purpose==='cta'){
+      last.purpose='closing';
+      if(last.caption.trim()===copyChoice.invitation.trim()||forbid)last.caption=brief.product.trim().slice(0,60)||cards[0].caption;
+    }
+    return {...plan,cards};
+  }
+  const actions={
+    buy:['구매하기','Shop this product',/구매|주문|구입|\b(?:buy|shop|order)\b/iu],
+    consult:['상담 신청하기','Request a consultation',/상담|문의|견적|\b(?:consultation|enquire|inquire|quote|contact)\b/iu],
+    donate:['후원하기','Donate',/후원|기부|\b(?:donate|donation|give|support)\b/iu],
+    book:['예약하기','Book a visit',/예약|날짜|\b(?:book|reserve|dates)\b/iu],
+    apply:['지원하기','Apply',/지원|신청|\bapply\b/iu]
+  } as const;
+  const invitation=copyChoice.invitation.trim();
+  const action=goal==='other'?undefined:actions[goal];
+  const caption=action&&(!action[2].test(invitation)||!/(?:하기|보기|하세요|보세요|주세요|해요|신청|예약|문의|\b(?:buy|shop|order|request|enquire|inquire|get|contact|donate|give|support|book|reserve|check|apply|choose|explore|schedule)\b)/iu.test(invitation))
+    ?action[locale==='ko'?0:1]:invitation;
+  if(!caption)return {...plan,cards};
+  last.purpose='cta';
+  last.caption=caption;
+  if(last.body)last.body=last.body.split('\n').filter(line=>line.trim()!==caption).join('\n');
+  return {...plan,cards};
+}
