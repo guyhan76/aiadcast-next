@@ -1,4 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
+import {createHash} from 'node:crypto';
+import {starterProject} from '../src/consumer-campaign';
+import {restoreOwnedWorkspace} from './helpers/owned-workspace';
 import {openWorkspaceMenu} from './helpers/workspace-menu';
 const account={token:'a'.repeat(43),expires:Date.now()+86400000,user:{id:'google-user-123',label:'member@example.com',role:'member'}};
 async function setup(page:Page,{signed=false,enabled=true}={}){
@@ -10,6 +13,7 @@ async function setup(page:Page,{signed=false,enabled=true}={}){
   if(p==='/api/auth/google/start'){starts++;return r.fulfill({json:{state:'s'.repeat(43),proof:'p'.repeat(43),expires:Date.now()+600000,url:'https://accounts.google.com/o/oauth2/v2/auth?prompt=select_account'}});}
   if(p==='/api/auth/google/finish'){finishes++;return r.fulfill({json:account});}
   if(p==='/api/auth/logout')return r.fulfill({json:{signedOut:true}});
+  if(p==='/api/membership/downloads')return r.fulfill({json:{downloads:[]}});
   if(p==='/api/projects')return r.fulfill({json:{projects:[]}});
   return r.fulfill({json:{generation:{enabled:false},wallet:{available:0,reserved:0},budget:{limitMicros:0}}});
  });return {starts:()=>starts,finishes:()=>finishes};
@@ -32,6 +36,54 @@ test('verified callback enters home; logout and a fresh Google sign-in return to
  await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toHaveAccessibleDescription('최근 로그인');
  await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=fresh-code');await expect(page.getByRole('link',{name:'피드 광고 만들기',exact:true})).toBeVisible();expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aiadcast.beta-session')!).user.id)).toBe(account.user.id);
 });
+for(const format of ['create','carousel'] as const){
+ test(`fresh login opens an empty ${format} form and keeps the saved ad`,async({page})=>{
+  await setup(page);
+  await page.goto('/#login');
+  await page.evaluate(session=>sessionStorage.setItem('aiadcast.beta-session',JSON.stringify(session)),account);
+  await page.reload();
+  const prior=starterProject('food');
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPcUAAAAASUVORK5CYII=';
+  prior.product={name:'prior.png',width:1,height:1,data:'data:image/png;base64,'+png,sha256:createHash('sha256').update(Buffer.from(png,'base64')).digest('hex')};
+  prior.productName='지난 광고의 상품';
+  prior.productProfile.material='이전 광고의 설명';
+  const batchId='ads-'+'1'.repeat(64);
+  const saved={...prior,id:batchId,name:'저장한 이전 광고',adBatch:{id:batchId,count:2}};
+  // Older APKs have an account draft with no login identifier.
+  await restoreOwnedWorkspace(page,saved,account.user.id,'create',undefined,{project:prior,step:0,industryChosen:true});
+  await expect(page.getByLabel('상품명',{exact:true})).toHaveValue(prior.productName);
+  await expect(page.locator('.create-page:visible .reference-photos img')).toHaveCount(1);
+  await openWorkspaceMenu(page);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'로그아웃',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Google로 계속하기'})).toBeVisible();
+  await seedCallback(page);
+  await page.goto('/?google=1&state='+'s'.repeat(43)+'&code=fresh-code');
+  await expect(page.locator('.creation-choices')).toBeVisible();
+  await page.reload(); // A WebView reload after the callback must still start fresh.
+  await page.locator(`.creation-choices a[href="#${format}"]`).click();
+  const form=page.locator('.create-page:visible');
+  const name=form.getByLabel('상품명',{exact:true});
+  await expect(name).toHaveValue('');
+  await expect(form.getByRole('button',{name:'상품',exact:true})).toHaveAttribute('aria-pressed','false');
+  await expect(form.locator('.reference-photos img')).toHaveCount(0);
+  await name.fill('이번 로그인에서 작성한 광고');
+  await form.getByRole('button',{name:'상품',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('food');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('food-other');
+  const custom=form.getByLabel('세부 항목 직접 입력 (선택)',{exact:true});
+  await custom.fill('강아지사료');
+  const notice=form.getByRole('alert').filter({hasText:'식품 광고 규제'});
+  const inputBox=await custom.boundingBox(),noticeBox=await notice.boundingBox();
+  expect(noticeBox!.y-inputBox!.y-inputBox!.height).toBeGreaterThanOrEqual(16);
+  await page.reload();
+  await expect(name).toHaveValue('이번 로그인에서 작성한 광고');
+  await expect(custom).toHaveValue('강아지사료');
+  await page.locator('.mobile-app-nav a[href="#projects"]').click();
+  await page.getByRole('button',{name:/저장한 이전 광고/}).click();
+  await expect(page).toHaveURL(/#studio$/);
+ });
+}
 test('valid existing session opens home; mismatched callback never calls token exchange',async({page})=>{
  const state=await setup(page,{signed:true});await page.goto('/');await expect(page.locator('.home-page')).toBeVisible();expect(state.starts()).toBe(0);
  await page.evaluate(()=>sessionStorage.removeItem('aiadcast.beta-session'));await seedCallback(page,'different');await page.goto('/?google=1&state=wrong&code=untrusted');await expect(page.getByRole('alert')).toContainText('다시 시작');expect(state.finishes()).toBe(0);

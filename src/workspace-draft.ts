@@ -2,7 +2,7 @@ import {saveProject} from './storage';
 import {storageNamespace} from './beta-session';
 import type {IndustryKind} from './industry';
 import type {Project} from './model';
-export type WizardDraft={project:Project;step:number;industryChosen?:boolean;industryKind?:IndustryKind;carouselPlanReviewed?:boolean;inactiveCarouselPrompt?:string};
+export type WizardDraft={project:Project;step:number;formSession?:string;industryChosen?:boolean;industryKind?:IndustryKind;carouselPlanReviewed?:boolean;inactiveCarouselPrompt?:string};
 export type WorkspaceDraft={wizard?:WizardDraft;editor:Project;returnPage:'create'|'studio'|'editor'|'home'};
 let connection:Promise<IDBDatabase>|undefined;
 function database(){
@@ -37,8 +37,8 @@ export async function loadWorkspace(scope=storageNamespace()):Promise<WorkspaceD
 }
 // Only the guest's current work can cross into the newly authenticated account.
 // Work belonging to another signed-in account stays in its own namespace.
-export async function carryGuestWorkspace(userId:string,assertCurrent=()=>{}){assertCurrent();if(storageNamespace()!=='guest')return;const draft=await loadWorkspace('guest');assertCurrent();
- if(!draft||draft.returnPage==='home')return;
+export async function carryGuestWorkspace(userId:string,assertCurrent=()=>{}){assertCurrent();if(storageNamespace()!=='guest')return false;const draft=await loadWorkspace('guest');assertCurrent();
+ if(!draft||draft.returnPage==='home')return false;
  const previous=await loadWorkspace(userId);assertCurrent();
  if(previous){const project=previous.returnPage==='create'?previous.wizard?.project:(previous.returnPage==='studio'||previous.returnPage==='editor')?previous.editor:undefined;if(project)await saveProject({...project,id:crypto.randomUUID(),name:project.name||project.productName||'이전 작업'},userId);}
- assertCurrent();await saveWorkspace(draft,userId);assertCurrent();}
+ assertCurrent();await saveWorkspace(draft,userId);assertCurrent();return true;}
