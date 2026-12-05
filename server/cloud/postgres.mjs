@@ -1,5 +1,6 @@
 import {readinessMeasure} from '../readiness-observation.mjs';
 import pg from 'pg';
+import {retireLegacyRestorationReviews} from '../restoration-cache-upgrade.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {readFileSync} from 'node:fs';
 // All app amounts/timestamps are explicitly bounded below Number.MAX_SAFE_INTEGER.
@@ -62,14 +63,18 @@ export class PostgresDatabase {
    }catch(error){await scope.tail;await client.query('ROLLBACK');throw error;}
   });
  }
- async protectTables(){await this.using(async c=>{
+ async protectTables(){const generationSchema=await this.using(async c=>{
   const {rows}=await c.query("SELECT c.relname AS tablename,c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind IN ('r','p')",[this.schema]);
   for(const r of rows){if(!/^[a-z_]+$/.test(r.tablename))throw Error('INVALID_TABLE');if(r.relrowsecurity!==true)await c.query(`ALTER TABLE "${this.schema}"."${r.tablename}" ENABLE ROW LEVEL SECURITY`);}
   const result=await c.query("SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')");
   const roles=['PUBLIC',...result.rows.map(r=>'"'+r.rolname+'"')].join(',');
   await c.query(`REVOKE ALL ON ALL TABLES IN SCHEMA "${this.schema}" FROM ${roles}`);
   await c.query(`REVOKE ALL ON ALL FUNCTIONS IN SCHEMA "${this.schema}" FROM ${roles}`);
- });}
+  const tables=new Set(rows.map(row=>row.tablename));
+  return this.schema.startsWith('aiadcast_user_') && ['generation_records','jobs','local_development_meta'].every(name=>tables.has(name));
+ });
+ if(generationSchema)await retireLegacyRestorationReviews(this);
+ }
  async close(){} // The shared pool and instance lock are owned by the server lifecycle.
 }
 export async function acquireInstanceLock(pool,onLost,{onStandby,waitMs=300000,retryMs=1000}={}){

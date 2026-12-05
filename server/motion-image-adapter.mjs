@@ -1,3 +1,5 @@
+import {readWords} from './image-words.mjs';
+import {restorationRequest,restorationEditGuidance,withRestorationReview} from './product-restoration-review.mjs';
 import {OpenAIImageAdapter,ProviderFailure,carouselProviderInputs,completeAdRequest} from './openai-image-adapter.mjs';
 import {withCarouselCopy} from './story-carousel.mjs';
 import {carouselSkillSelection} from './automatic-image-skills.mjs';
@@ -71,6 +73,22 @@ async function readReview(response,limit){
 }
 
 export class MotionImageAdapter extends OpenAIImageAdapter {
+ async editRegion(options){
+  const request=options.reviewProduct!==false && options.mask?.scene && restorationRequest(options.prompt);
+  if(!request)return super.editRegion(options);
+  if(!options.references?.length)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,knownCostMicros:0});
+  const directions=[options.prompt,restorationEditGuidance];
+  if(request.cta)directions.push('Add a legible, explicit call to action in the language of the ad, appropriate to the requested goal. Typeset the invitation in the ad itself; a price alone cannot serve as the invitation.');
+  return super.editRegion({...options,prompt:directions.join('\n')});
+ }
+ async reviewPose(region,final,attemptId){
+  const request=region.reviewProduct!==false && region.mask?.scene && restorationRequest(region.prompt);
+  if(!request)return super.reviewPose(region,final,attemptId);
+  if(!region.reviewProduct || !region.references?.length)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false});
+  const words=request.cta?await readWords(final.bytes).catch(()=>[]):[];
+  return withRestorationReview(request,region.references.length,words.map(word=>word.text).join(' '),
+   ()=>super.reviewPose(region,final,attemptId));
+ }
  async generateResponse(options){
   const {request,source,references=[],attemptId}=options;
   const action=completeAdRequest(request)&&motionCard(request);
