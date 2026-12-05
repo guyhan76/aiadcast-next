@@ -41,7 +41,7 @@ import {AccountBar} from './AccountBar';
 import {WorkspaceHeader} from './WorkspaceHeader';
 import {TestConnection} from './TestConnection';
 import {useUiLanguage} from './ui-language';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {BookOpen,Clapperboard,FolderOpen,House,Image as MediaImage,Layers,ShieldCheck,Ticket} from 'lucide-react';
 import Editor from './App';
 import {SimpleAdResult} from './SimpleAdResult';
@@ -133,7 +133,16 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   window.addEventListener('aiadcast-session-change',clear);
   return()=>window.removeEventListener('aiadcast-session-change',clear);
  },[]);
- const submittedWizard=useRef<string|undefined>(restored?.returnPage==='studio'?restored?.wizard?.project.id:undefined);
+ // Project history belongs to the account. Only resume form inputs from this login
+ // (or an explicit continuation such as checkout). A home visit alone keeps the stored draft.
+ const [formSession]=useState(()=>betaSession()?.formSession);
+ const [storedWizard,setStoredWizard]=useState(restored?.wizard);
+ const wizard=!formSession||storedWizard?.formSession===formSession ? storedWizard : undefined;
+ const [wizardSeed,setWizardSeed]=useState(wizard);
+ const setWizard=useCallback((next:WizardDraft|undefined)=>{
+  setStoredWizard(next&&{...next,formSession});
+ },[formSession]);
+ const submittedWizard=useRef<string|undefined>(restored?.returnPage==='studio'?wizard?.project.id:undefined);
  const libraryRead=useRef(0);
  const [wizardKey,setWizardKey]=useState(0),[items,setItems]=useState<Project[]>([]),[libraryError,setLibraryError]=useState('');
  const [,setDraftSaving]=useState(false),[draftError,setDraftError]=useState(false);
@@ -145,14 +154,14 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   const timer=setTimeout(clear,Math.max(0,60000-(Date.now()-paymentNotice.confirmedAt)));return()=>clearTimeout(timer);
  },[page,paymentNotice]);
  const [switchError,setSwitchError]=useState('');const [generationIntent,setGenerationIntent]=useState<string|undefined>();
- const [wizard,setWizard]=useState<WizardDraft|undefined>(restored?.wizard),[wizardSeed,setWizardSeed]=useState(restored?.wizard);
+
  const [returnPage,setReturnPage]=useState<WorkspaceDraft['returnPage']>(restored?.returnPage??'home');
  useEffect(()=>{if(creating||page==='image-carousel')setReturnPage('create');else if(page==='studio'||page==='editor')setReturnPage(page);},[page,creating]);
  const snapshot:WorkspaceDraft={wizard,editor:current,returnPage};
  const screenHistory=useWorkspaceHistory(workspaceScope,snapshot,draft=>{setGenerationIntent(undefined);setCurrent(draft.editor);setSeed(draft.editor);setWizard(draft.wizard);setWizardSeed(draft.wizard);setWizardKey(k=>k+1);setReturnPage(draft.returnPage);submittedWizard.current=undefined;});
- async function preserve(){await saveWorkspace(snapshot,workspaceScope);}
+ async function preserve(){await saveWorkspace({...snapshot,wizard:storedWizard},workspaceScope);}
  // Persist every committed edit immediately: a debounce discarded photos on quick reloads.
- useLayoutEffect(()=>{let active=true;setDraftSaving(true);void saveWorkspace({wizard,editor:current,returnPage},workspaceScope).then(()=>{if(active){setDraftSaving(false);setDraftError(false);}}).catch(()=>{if(active){setDraftSaving(false);setDraftError(true);}});return()=>{active=false;};},[wizard,current,returnPage,workspaceScope]);
+ useLayoutEffect(()=>{let active=true;setDraftSaving(true);void saveWorkspace({wizard:storedWizard,editor:current,returnPage},workspaceScope).then(()=>{if(active){setDraftSaving(false);setDraftError(false);}}).catch(()=>{if(active){setDraftSaving(false);setDraftError(true);}});return()=>{active=false;};},[storedWizard,current,returnPage,workspaceScope]);
  useEffect(()=>{const onHash=()=>{const next=currentPage();if(next!=='studio')setGenerationIntent(undefined);if(next==='credits'&&priorPage.current!=='credits')creditsBack.current=priorPage.current;if(next==='checkout'||next==='plans')videoCheckout.current=priorPage.current==='video'||(priorPage.current==='credits'&&creditsBack.current==='video');priorPage.current=next;setPage(next);window.scrollTo(0,0);};window.addEventListener('hashchange',onHash);return()=>window.removeEventListener('hashchange',onHash);},[]);
  useEffect(()=>{
   if(page!=='projects')return;
@@ -202,6 +211,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  }
  function openCarouselForm(event:React.MouseEvent<HTMLAnchorElement>){
   event.preventDefault();
+  if(!wizard&&current===seed){go('image-carousel');return;}
   if(wizard&&wizard.project.id!==submittedWizard.current){
    const next={...wizard,project:{...wizard.project,storyCarousel:true,format:wizard.project.storyCarousel?wizard.project.format:'4:5' as const,requestedImageCount:wizard.project.storyCarousel?wizard.project.requestedImageCount:carouselCount,storyPlan:undefined,resultSet:undefined}};
    setWizardSeed(next);setWizard(next);setWizardKey(key=>key+1);go('image-carousel');
@@ -234,7 +244,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   const deleted=new Set(ids),empty={...newProject(),locale:language};
   screenHistory.forgetProjects(deleted,empty);
   if(deleted.has(current.id)){setCurrent(empty);setSeed(empty);setGenerationIntent(undefined);setEditorKey(k=>k+1);}
-  if(wizard&&deleted.has(wizard.project.id)){setWizard(undefined);setWizardSeed(undefined);setWizardKey(k=>k+1);}
+  if(storedWizard&&deleted.has(storedWizard.project.id)){setWizard(undefined);setWizardSeed(undefined);setWizardKey(k=>k+1);}
   if(submittedWizard.current&&deleted.has(submittedWizard.current))submittedWizard.current=undefined;
   setItems(list=>list.filter(p=>!deleted.has(p.id)));
   window.dispatchEvent(new Event('aiadcast-project-copy-saved'));
