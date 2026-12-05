@@ -153,3 +153,34 @@ test('v3 planning reserves and releases its larger bounded allowance without cha
  await service.assist({kind:'carousel-plan',requestId:'legacy-plan-fixture',targetLocale:'ko',brief:'Legacy',count:4,style:'story'});
  assert.deepEqual(holds,[70000,70000,30000]);
 });
+
+test('the initial product diagram receives the original printed pack after generation',async()=>{
+ const f=await fixture(4);
+ const {request,plan,pair:pack,style}=f;
+ const descriptor=(photo,purpose)=>({sha256:photo.sha256,role:'visual-reference',purpose});
+ Object.assign(request,{subjectType:'physical-product',productName:'Retail pack',source:descriptor(style,'style'),references:[descriptor(pack,'subject')]});
+ plan.referenceRoles=[{referenceId:pack.sha256,role:'subject',summary:'Original printed package'},plan.referenceRoles[2]];
+ const crop={x:100,y:0,width:800,height:1000};
+ for(const [i,card] of plan.cards.entries()){
+  card.referenceIds=[style.sha256,pack.sha256];
+  card.protectedRegions=i===2?[{referenceId:pack.sha256,kind:'package',crop}]:[];
+ }
+ const cards=carouselRequests(request,plan);
+ const uploaded=[];
+ const adapter=new OpenAIImageAdapter({apiKey:'fixture',fetchImpl:async(url,{body})=>{
+  const files=[...body.entries()].filter(([key])=>key==='image'||key==='image[]');
+  uploaded.push(await Promise.all(files.map(async([,file])=>hashBytes(Buffer.from(await file.arrayBuffer())))));
+  if(uploaded.length===2)assert.match(body.get('prompt'),/Do not draw any package/);
+  return providerResponse(f.generated);
+ }});
+ const options={source:style,references:[pack],attemptId:'pack-fixture'};
+ await adapter.generate({...options,request:cards[0]});
+ const result=await adapter.generate({...options,request:cards[2]});
+ assert.deepEqual(uploaded,[[style.sha256,pack.sha256],[style.sha256]]);
+ const [region]=result.carousel.evidence.regions;
+ assert.equal(region.referenceId,pack.sha256);
+ const rect=region.placedRect;
+ const expected=await sharp(pack.bytes).extract(region.sourceRect).resize(rect.width,rect.height).ensureAlpha().raw().toBuffer();
+ const actual=await sharp(result.bytes).extract(rect).ensureAlpha().raw().toBuffer();
+ assert.deepEqual(actual,expected);
+});

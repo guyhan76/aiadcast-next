@@ -12,7 +12,7 @@ function sourceRect(asset:Asset,crop:StoryCrop){
 
 function OriginalPhoto({asset,region,cardNumber,photoNumber,onChange}:{asset:Asset;region:StoryProtectedRegion|{kind:'logo';crop:StoryCrop};cardNumber:number;photoNumber:number;onChange:(crop:StoryCrop)=>void}){
   const {t}=useUiLanguage(),crop=region.crop,rect=sourceRect(asset,crop);
-  const kind=region.kind==='logo'?t('모든 카드에 표시할 로고','Logo on every card'):region.kind==='before-after'?t('비포·애프터','Before and after'):region.kind==='identity'?t('인물 사진','Portrait'):t('안내 자료','Document');
+  const kind=region.kind==='logo'?t('모든 카드에 표시할 로고','Logo on every card'):region.kind==='before-after'?t('비포·애프터','Before and after'):region.kind==='identity'?t('인물 사진','Portrait'):region.kind==='package'?t('제품 포장','Product packaging'):t('안내 자료','Document');
   function adjust(field:keyof StoryCrop,value:number){
     const max=field==='x'?1000-crop.width:field==='y'?1000-crop.height:field==='width'?1000-crop.x:1000-crop.y;
     const next={...crop,[field]:Math.min(max,Math.max(field==='width'||field==='height'?20:0,Math.round(value)))};

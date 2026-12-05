@@ -463,3 +463,18 @@ test('automatic opening review preserves explicit wording, unique support and th
   const userEdit={...en,cards:en.cards.map((card,i)=>i===0?{...card,caption:'My final edit'}:card)};
   assert.equal(withCarouselCopy(carouselRequests(generation,userEdit)[0]).copy.title,'My final edit');
 });
+
+test('only a package-aware planner can propose an original product crop from an actual product photo',()=>{
+ const kinds=options=>carouselPlanningPayload(normalizeCarouselPlanning({...raw,...options})).response_format.json_schema.schema
+   .properties.cards.items.properties.protectedRegions.items.properties.kind.enum;
+ assert.ok(kinds({protectPackaging:true}).includes('package'));
+ assert.ok(!kinds({}).includes('package'));
+ assert.ok(!kinds({protectPackaging:true,references:raw.references.filter(ref=>ref.purpose==='style')}).includes('package'));
+ const board=plan(4),region=board.cards[0].protectedRegions[0];
+ board.referenceRoles[0].role='subject';
+ region.kind='package';
+ assert.equal(validCarouselBatch(board,{...generation,subjectType:'physical-product'},4),true);
+ assert.equal(validCarouselBatch(board,generation,4),false);
+ board.referenceRoles[0].role='style';
+ assert.equal(validStoryPlan(board,4),false);
+});

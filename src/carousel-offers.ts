@@ -4,7 +4,7 @@ const phone = /(?:^|[^\d])(?:0\d{1,2}[- ]\d{3,4}[- ]\d{4}|1[568]\d{2}[- ]\d{4})(
 const price = /(?:\d[\d,.]*\s*(?:만|천)?\s*원|₩\s*\d)/;
 const benefit = /무료\s*(?:상담|견적|배송|체험|설치)|(?:상담|견적|배송|체험|설치)\s*무료/;
 const exclusions = /제외|제거|삭제|금지|없이|빼|빼고|생략|없는|없게|미표[기시]|미노출|가려|비공개|안\s*(?:보이|넣|나오)|숨[기겨김]|말아|마세요|않|노출하지|쓰지|넣지|만\s*(?:표시|사용|노출|적어|넣)|제한|표기\s*[x×]|(?:only|without|omit|exclude|hide|do not|don't|no)\b/i;
-const delivery = /^(?:(?:배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*)?(?:당일\s*(?:로켓\s*)?(?:배송|출고|발송)|로켓\s*배송|익일\s*(?:배송|출고|발송)|무료\s*배송))$/;
+export const delivery = /^(?:(?:배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*)?(?:당일\s*(?:로켓\s*)?(?:배송|출고|발송)|로켓\s*(?:당일\s*)?배송|익일\s*(?:배송|출고|발송)|무료\s*배송))$/;
 const planningNarration = /(?:상담\s*(?:포인트|흐름)|(?:고객에게|상황에)\s*맞춘\s*안내\s*카드|(?:혜택|서비스|특징|문구)(?:을|를)\s*(?:간단히|직관적으로|효과적으로)?\s*(?:전달한다|보여준다|강조한다))/;
 // Match the author's voice describing the advertisement. A product can itself
 // "show" something, so a verb on its own is not a production instruction.
@@ -18,6 +18,7 @@ const amountKey=(s:string)=>s.replace(/[,\s]/gu,'').match(/\d+원/u)?.[0];
 // An unconditional offer can already be part of a sentence. Compare whole
 // amounts without confusing a list price, shipping fee or order minimum with it.
 function includesOffer(copy:string,fact:string){
+  if(delivery.test(fact))return copy.includes(fact.replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/u,''));
   if(!singleSalePrice.test(fact))return copy.includes(fact);
   const amount=amountKey(fact);
   return copy.split('\n').some(line=>{
@@ -73,7 +74,7 @@ export function allowsAutomaticOfferCopy(text:string){
     return offerOrCopy.test(instruction)||!visual.test(instruction);
   });
 }
-type Brief={product:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown;authorPrompt?:string};
+type Brief={product:string;advertiser?:{kind:string};objective?:string;questions:{introduction:string;emphasis:string;action:string};business:{contact:{display:boolean}};approvedCopy?:unknown;authorPrompt?:string};
 export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,emptyPhoneField=false,serviceType=''):StoryPlan{
   if(plan.version!==3||brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
   const {introduction,emphasis,action}=brief.questions;
@@ -85,8 +86,11 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   const source=introduction.split(/\r?\n/).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
   // Keep qualifications and exceptions with their original offer. Complex price lists
   // and instructions with explicit card assignments remain with the planner.
-  if(!/(?:경우|조건|별도|별도요금|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문)|(?:첫|마지막|\d+)\s*(?:장|카드).*(?:가격|금액|전화|상담|배송)|(?:가격|금액|전화|상담|배송).*(?:첫|마지막|\d+)\s*(?:장|카드))/.test(input)){
-    const facts=[...new Set(source.filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
+  const assignedCard=/(?:첫|마지막|중간|오프닝|엔딩|\d+)\s*(?:번째|번)?\s*(?:페이지|장|카드|번)|카드\s*\d+/u;
+  const specificPlacement=input.split(/\n|(?<=[.!?。])\s+/).some(line=>assignedCard.test(line)&&/(?:가격|금액|판매가|원|전화|상담|배송)/u.test(line));
+  if(!specificPlacement&&!/(?:경우|조건|별도|쿠폰|회원가|정상가|할인가|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문))/u.test(input)){
+    const retailEmphasis=brief.advertiser?.kind==='product'?emphasis.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line)||delivery.test(line)):[];
+    const facts=[...new Set([...source,...retailEmphasis].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
     // A public benefit used as the campaign name and a single starting rate
     // identify an offer-led brief. Keep bespoke sequencing and qualified prices.
     const rates=facts.filter(line=>price.test(line)&&line.endsWith('부터'));
@@ -100,21 +104,29 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
       first.body=leadBenefit;
       if([leadBenefit,rate].includes(closing.caption))closing.caption=serviceType+' 상담하기';
     }
-    // A normal retail closing reserves the two supplied checkout terms as whole
-    // lines. A separate offer-led opening or an explicit card assignment wins.
-    const prices=facts.filter(line=>/^(?:판매가|판매\s*가격|가격)\s*[:：]?\s*[\d,]+\s*원$/.test(line));
+    // Complete an existing card assignment first. When both terms are unassigned,
+    // a targeted retail offer can lead, while a demonstration can earn the price later.
+    const prices=facts.filter(line=>singleSalePrice.test(line));
     const shipping=facts.filter(line=>delivery.test(line));
     if(prices.length===1&&shipping.length===1&&facts.filter(line=>price.test(line)).length===1){
       const terms=[prices[0],shipping[0]];
       const shippingCopy=terms[1].replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/,'');
-      const closing=cards[cards.length-1];
-      const otherCopy=[...cards.slice(0,-1).flatMap(card=>[card.caption,card.body??'']),closing.caption];
-      const bodyLines=(closing.body??'').split(/\n|\s+[·|]\s+/).map(line=>line.trim());
-      const inlinePrice=bodyLines.some(line=>!singleSalePrice.test(line)&&includesOffer(line,prices[0]));
-      if(!inlinePrice&&!otherCopy.some(copy=>includesOffer(copy,prices[0])||copy.includes(shippingCopy))){
-        const remaining=bodyLines.filter(line=>line&&!includesOffer(line,prices[0])&&line!==terms[1]&&line!==shippingCopy).join('\n');
-        const reserved=terms.join('\n');
-        closing.body=remaining&&remaining.length+1+reserved.length<=140?remaining+'\n'+reserved:reserved;
+      const mentions=(card:StoryPlan['cards'][number])=>terms.some(fact=>includesOffer([card.caption,card.body].join('\n'),fact));
+      const assigned=cards.filter(mentions);
+      const opener=cards[0];
+      const targeted=/전용|맞춤|만을 위한|을 위한|를 위한/u.test([brief.product,opener.caption].join(' '));
+      const quantity=/\d+(?:[.,]\d+)?\s*(?:kg|ml|g|리터|포대|개입|인분)/iu.test([brief.product,opener.caption,introduction].join(' '));
+      const commercialFocus=/(?:가격|판매가|가성비|당일\s*(?:로켓)?배송|로켓\s*(?:당일)?배송)/u.test(emphasis);
+      const storyFirst=brief.objective==='trust'||/스토리|사용기|경험담|원료\s*중심|기능\s*중심/u.test(emphasis);
+      const lead=brief.advertiser?.kind==='product'&&!storyFirst&&(brief.objective==='offer'||targeted&&(quantity||commercialFocus));
+      const target=assigned.length===1?assigned[0]:lead?opener:cards[cards.length-1];
+      if(assigned.length<=1){
+        const body=(target.body??'').split(/\n|\s+[·|]\s+/).map(line=>line.trim()).filter(Boolean);
+        const prose=body.filter(line=>!(singleSalePrice.test(line)&&includesOffer(line,prices[0]))&&line!==terms[1]&&line!==shippingCopy);
+        const remaining=[target.caption,...prose].join('\n');
+        const additions=terms.filter(fact=>!includesOffer(remaining,fact));
+        const complete=[...prose,...additions].join('\n');
+        if(complete.length<=140)target.body=complete;
       }
     }
     const missing=facts.filter(fact=>!cards.some(card=>[card.caption,card.body??''].some(copy=>includesOffer(copy,fact))));

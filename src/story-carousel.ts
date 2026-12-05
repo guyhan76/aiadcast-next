@@ -13,7 +13,7 @@ export type StoryReferenceRole = typeof storyReferenceRoles[number];
 export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string;productGroup?:number|null};
 export type StoryCrop = {x:number;y:number;width:number;height:number};
 export type CampaignLogo = {referenceId:string;crop:StoryCrop};
-export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document';crop:StoryCrop};
+export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document'|'package';crop:StoryCrop};
 export type StoryReferenceInput = {id:string;purpose:'subject'|'style'};
 export type StoryModelPolicy = 'preserve'|'new'|'none';
 // New fields stay optional in the TS shape so saved v1/v2 plans remain editable.
@@ -156,8 +156,9 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
         card.protectedRegions.filter(region=>region?.kind==='before-after').length)return false;
     return card.protectedRegions.every(region=>{
       if(!region||typeof region!=='object'||Array.isArray(region)||!exactKeys(region,['referenceId','kind','crop'])||
-        !card.referenceIds?.includes(region.referenceId)||!['before-after','identity','document'].includes(region.kind)||!validStoryCrop(region.crop))return false;
+        !card.referenceIds?.includes(region.referenceId)||!['before-after','identity','document','package'].includes(region.kind)||!validStoryCrop(region.crop))return false;
       const role=references.get(region.referenceId)?.role;
+      if(region.kind==='package')return card.protectedRegions?.length===1&&(role==='subject'||role==='mixed');
       return role!=='style'&&role!=='model'&&(region.kind!=='before-after'||role==='before-after'||role==='mixed');
     });
   }) && new Set(plan.cards.map(card=>card.scene.trim())).size===plan.cards.length;
