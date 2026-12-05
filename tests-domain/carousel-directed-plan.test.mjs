@@ -478,3 +478,37 @@ test('only a package-aware planner can propose an original product crop from an 
  board.referenceRoles[0].role='style';
  assert.equal(validStoryPlan(board,4),false);
 });
+
+test('product originals and separate brand and benefit hooks are negotiated with the planner',async()=>{
+  const request=normalizeCarouselPlanning({...raw,copyDirection:true,originalProducts:true,count:4});
+  const payload=carouselPlanningPayload(request);
+  const schema=payload.response_format.json_schema.schema;
+  assert.ok(schema.required.includes('copyChoice'));
+  assert.ok(schema.properties.cards.items.required.includes('photoLayout'));
+  assert.ok(schema.properties.cards.items.properties.protectedRegions.items.properties.kind.enum.includes('accessory'));
+  const approved=plan(4);
+  approved.referenceRoles[0].role='subject';
+  approved.referenceRoles[1].role='mixed';
+  for(const card of approved.cards){
+    card.photoLayout='original';
+    card.referenceIds=[a,b];
+    card.protectedRegions=[{referenceId:a,kind:'product',crop:{x:120,y:220,width:500,height:660}},{referenceId:b,kind:'accessory',crop:{x:520,y:550,width:410,height:320}}];
+  }
+  approved.copyChoice={signature:'베르사체의 열두 시',benefit:'셔츠 소매 아래 드러나는 투톤',lead:'signature',goal:'buy',invitation:'마지막 선택만 남는다'};
+  const answer=await assistCopy({request,apiKey:'test',fetchImpl:async()=>response(approved)});
+  const {resolveCarouselCopy}=await import('../src/carousel-brief.ts');
+  const brief={product:'남성 시계',questions:{introduction:'1,511,190원',emphasis:'',action:''}};
+  for(const [goal,action] of [['buy','구매하기'],['consult','상담 신청하기'],['donate','후원하기']]){
+    const source={...answer.plan,copyChoice:{...approved.copyChoice,goal}};
+    const reviewed=resolveCarouselCopy(source,brief,'ko');
+    assert.equal(reviewed.cards[0].caption,'베르사체의 열두 시');
+    assert.equal(reviewed.cards.at(-1).caption,action);
+    assert.equal(reviewed.copyChoice,undefined);
+    assert.equal(validCarouselBatch(reviewed,{...generation,subjectType:'physical-product'},4),true);
+    assert.equal(validCarouselBatch(reviewed,generation,4),false);
+  }
+  for(const change of [{photoLayout:'scene'}, {protectedRegions:[]}, {protectedRegions:[{...approved.cards[0].protectedRegions[0],referenceId:c}]}]){
+    const invalid=structuredClone(approved);Object.assign(invalid.cards.at(-1),change);
+    assert.equal(validStoryPlan(invalid,4),false);
+  }
+});

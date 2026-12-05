@@ -244,3 +244,19 @@ test('a failed readiness check is bounded, respects cancellation and never start
   await assert.rejects(carouselReadiness(new AbortController().signal),/AUTH_REQUIRED/);
   assert.equal(state.storage.size,0);
 });
+
+test('title, description and photos enable original handling without an additional prompt and resume old receipts',async()=>{
+  const p=project();p.campaign.creative.note='';
+  const state=globalThis.carouselPlanningClient;
+  const result=await planCarousel(p);
+  const sent=state.calls[0].body;
+  assert.equal(sent.originalProducts,true);assert.equal(sent.copyDirection,true);
+  assert.equal(result.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64),'never pick the style source');
+  const key=[...state.storage.keys()][0];
+  state.storage.delete(key);
+  state.storage.set(key.replace(/\.direction2$/,''),'older-packaging-receipt');
+  await planCarousel(p);
+  const resumed=state.calls.at(-1).body;
+  assert.equal(resumed.requestId,'older-packaging-receipt');
+  assert.equal(resumed.originalProducts,undefined);assert.equal(resumed.copyDirection,undefined);
+});

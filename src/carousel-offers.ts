@@ -119,7 +119,8 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
       const commercialFocus=/(?:가격|판매가|가성비|당일\s*(?:로켓)?배송|로켓\s*(?:당일)?배송)/u.test(emphasis);
       const storyFirst=brief.objective==='trust'||/스토리|사용기|경험담|원료\s*중심|기능\s*중심/u.test(emphasis);
       const lead=brief.advertiser?.kind==='product'&&!storyFirst&&(brief.objective==='offer'||targeted&&(quantity||commercialFocus));
-      const target=assigned.length===1?assigned[0]:lead?opener:cards[cards.length-1];
+      const decision=cards.at(-1)?.photoLayout&&!storyFirst&&cards.length>2?cards[cards.length-2]:cards[cards.length-1];
+      const target=assigned.length===1?assigned[0]:lead?opener:decision;
       if(assigned.length<=1){
         const body=(target.body??'').split(/\n|\s+[·|]\s+/).map(line=>line.trim()).filter(Boolean);
         const prose=body.filter(line=>!(singleSalePrice.test(line)&&includesOffer(line,prices[0]))&&line!==terms[1]&&line!==shippingCopy);
@@ -137,6 +138,17 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
       const body=last.body??'';
       const tail=body.endsWith(line+'.')?line+'.':line;
       if(body.endsWith(tail)&&body.slice(0,-tail.length).endsWith('. '))last.body=body.slice(0,-tail.length).trimEnd()+'\n'+line;
+    }
+    // On a source-bound product story use the final detail card for unassigned
+    // purchase terms. Keep an explicit placement or an existing assignment intact.
+    if(cards.at(-1)?.photoLayout&&cards.length>2&&brief.objective!=='trust'){
+      const decision=cards[cards.length-2];
+      const terms=missing.filter(fact=>singleSalePrice.test(fact)||delivery.test(fact));
+      const body=[decision.body,...terms].filter(Boolean).join('\n');
+      if(terms.length&&body.length<=140){
+        decision.body=body;
+        for(const term of terms)missing.splice(missing.indexOf(term),1);
+      }
     }
     const combined=[last.body,...missing].filter(Boolean).join('\n');
     if(combined.length<=140)last.body=combined;

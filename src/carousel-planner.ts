@@ -8,8 +8,8 @@ import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
-import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from './carousel-brief';
-import {validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,resolveCarouselCopy,matchRoomPhotos} from './carousel-brief';
+import {protectProductDraft,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 export class UnconfirmedCarouselPlan extends Error {
   constructor(readonly requestId:string,readonly mayRestart=true){
@@ -72,14 +72,17 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const protectPackaging=planningBrief.advertiser.kind==='product'&&!project.exactTextVersion&&
     (!project.dimensionAnnotation||project.dimensionAnnotation.mode==='none')&&references.some(ref=>ref.purpose==='subject')&&
     !legacy&&sessionStorage.getItem(motionKey)===null;
-  const key=legacy?legacyKey:protectPackaging?motionKey+'.package':motionKey;
+  const priorKey=legacy?legacyKey:protectPackaging?motionKey+'.package':motionKey;
+  const copyDirection=!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined&&!legacy&&sessionStorage.getItem(priorKey)===null;
+  const originalProducts=copyDirection&&protectPackaging;
+  const key=copyDirection?priorKey+'.direction2':priorKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
   const requestId=previous && retryOf===undefined?previous:crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
-  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),requestId},requestSignal).catch(error=>{
+  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),...(copyDirection?{copyDirection:true}:{}),...(originalProducts?{originalProducts:true}:{}),requestId},requestSignal).catch(error=>{
     signal?.throwIfAborted();
     if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);
@@ -90,7 +93,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
-  const balanced=balanceRunningShots(result.plan,planningBrief,project.locale);
+  const draft=originalProducts?protectProductDraft(result.plan):result.plan;
+  const balanced=balanceRunningShots(resolveCarouselCopy(draft,planningBrief,project.locale),planningBrief,project.locale);
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
