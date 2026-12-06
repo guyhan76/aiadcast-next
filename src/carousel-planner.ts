@@ -11,6 +11,9 @@ import {creativeSettings} from './creative';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,resolveCarouselCopy,matchRoomPhotos} from './carousel-brief';
 import {protectProductDraft,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
+import {retailPageFromImage,protectRetailPagePlan} from './retail-reference-page';
+import type {StoryCrop} from './story-carousel';
+
 export class UnconfirmedCarouselPlan extends Error {
   constructor(readonly requestId:string,readonly mayRestart=true){
     super(mayRestart?'CAROUSEL_PLAN_UNCONFIRMED':'CAROUSEL_PLAN_RECEIPT_PENDING');
@@ -54,9 +57,14 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const assets=referenceAssets(project);
   if(assets.length>10||new Set(assets.map(asset=>asset.sha256)).size!==assets.length)throw Error('INVALID_ASSISTANT_REQUEST');
   const references:{id:string;purpose:'subject'|'style';image:string}[]=[];
+  const retailPages=new Map<string,StoryCrop[]>();
   for(const asset of assets){
     signal?.throwIfAborted();
     const visual=await loadImage(asset.data);
+    if(planningBrief.advertiser.kind==='product' && photoRole(project,asset.sha256)==='subject'){
+      const panels=retailPageFromImage(visual);
+      if(panels)retailPages.set(asset.sha256,panels);
+    }
     let image=referenceJpeg(visual,768);
     for(const edge of [640,512,448]){if(image.length<=240000)break;image=referenceJpeg(visual,edge);}
     if(image.length>240000)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -93,7 +101,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
-  const draft=originalProducts?protectProductDraft(result.plan):result.plan;
+  const draft=originalProducts?protectRetailPagePlan(protectProductDraft(result.plan),retailPages):result.plan;
+  if(!validStoryPlan(draft,count,style)||!validStoryReferences(draft,references))throw Error('INVALID_STORY_PLAN');
   const balanced=balanceRunningShots(resolveCarouselCopy(draft,planningBrief,project.locale),planningBrief,project.locale);
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),

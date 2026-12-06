@@ -1,5 +1,6 @@
 import {isOriginalSpread,spreadBackground,spreadLettering} from './carousel-original-spread.mjs';
 import {createHash} from 'node:crypto';
+import {retailPagePanels,photoCropInPage} from './retail-reference-page.mjs';
 import sharp from 'sharp';
 import {carouselLettering,typesetCarouselOffers} from './offer-lettering.mjs';
 import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/carousel-evidence-layout.ts';
@@ -103,7 +104,13 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
       }catch{fail();}
       decoded.set(region.referenceId,oriented);
     }
-    const crop=carouselPixelRect(region.crop,oriented.width,oriented.height);
+    let selectedCrop=region.crop;
+    if (['product','package','accessory'].includes(region.kind)) {
+      if (!('pagePanels' in oriented)) oriented.pagePanels=await retailPagePanels(asset.bytes);
+      selectedCrop=photoCropInPage(region.crop,oriented.pagePanels);
+      if (!selectedCrop) fail();
+    }
+    const crop=carouselPixelRect(selectedCrop,oriented.width,oriented.height);
     let patch;
     try{
       patch=await sharp(oriented.bytes,{raw:{width:oriented.width,height:oriented.height,channels:4}})
@@ -111,6 +118,7 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
     }catch{fail();}
     prepared.push({
       referenceId:region.referenceId,kind:region.kind,crop:{...region.crop},sourceRect:crop,
+      fromRetailPage:Array.isArray(oriented.pagePanels),
       sourceWidth:oriented.width,sourceHeight:oriented.height,
       bytes:patch,patchHash:hash(patch),
     });
@@ -158,6 +166,20 @@ function originalEvidencePrompt(request,regions){
     'Generate only the new advertising design around the reserved original content. Protected source identity takes precedence over every stylistic effect.\n';
 }
 
+// Check the exported pixels after lettering and offers have also been painted.
+async function verifyRetailPhoto(output,overlay,placedRect) {
+  const [actual,expected]=await Promise.all([
+    sharp(output).extract(placedRect).ensureAlpha().raw().toBuffer(),
+    sharp(overlay.input).ensureAlpha().raw().toBuffer(),
+  ]);
+  if(actual.equals(expected))return;
+  // Transparent edges blend with the canvas. Every opaque source pixel is invariant.
+  for(let i=0;i<expected.length;i+=4){
+    if(expected[i+3]===255 && (actual[i]!==expected[i] || actual[i+1]!==expected[i+1] ||
+        actual[i+2]!==expected[i+2] || actual[i+3]!==255))fail();
+  }
+}
+
 export async function compositeCarouselEvidence({request,bytes,prepared}){
   if(!Buffer.isBuffer(bytes)||!bytes.length)fail();
   let canvas;
@@ -166,7 +188,7 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
     if(!canvas.width||!canvas.height||(canvas.pages??1)!==1||canvas.width*canvas.height>MAX_PIXELS)fail();
   }catch{fail();}
   const width=canvas.width,height=canvas.height,regions=regionsFor(request);
-  const spread=isOriginalSpread(request.batchDirection);
+  const spread=isOriginalSpread(request.batchDirection,prepared);
   if(spread)bytes=await spreadBackground(bytes,width,height,prepared?.regions?.[0]);
   if(request.batchDirection.campaignLogo){
     if(!prepared?.logoPixels||prepared.binding!==binding(request))fail();
@@ -205,6 +227,9 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
   try{output=await sharp(bytes,{limitInputPixels:MAX_PIXELS,failOn:'warning'}).ensureAlpha().composite(overlays).png().toBuffer();}catch{fail();}
   if(spread)output=await spreadLettering(request,output,width,height);
   else if(['package','product','accessory'].includes(regions[0].kind))output=await typesetCarouselOffers(request,output);
+  if(spread && prepared.regions.some(region=>region.fromRetailPage)){
+    for(const [index,overlay] of overlays.entries())await verifyRetailPhoto(output,overlay,reports[index].placedRect);
+  }
   return {bytes:output,width,height,report:{version:1,method:'original-crop-contain',
     binding:prepared.binding,regions:reports,outputHash:hash(output),review:'source-crop-and-labels-require-human-review'}};
 }
