@@ -67,6 +67,13 @@ export function unexpectedCardCopy(request,reading){
   for(const amount of new Set(approvedAmounts)){
     if(visibleAmounts.filter(item=>item===amount).length>approvedAmounts.filter(item=>item===amount).length)return 'price';
   }
+  if(slot.storyVersion===3&&request.subjectType==='physical-product'&&!slot.protectedRegions?.length){
+    const supplied=readAmounts(request.productProfile?.material);
+    if(visibleAmounts.some(amount=>supplied.includes(amount)&&!approvedAmounts.includes(amount)))return 'price';
+    const deliveries=value=>Array.from(String(value??'').matchAll(/무료\s*배송|배송비?\s*무료/gu));
+    const visible=deliveries(reading).length,assigned=deliveries(approved).length;
+    if(visible>assigned&&(assigned||deliveries(request.productProfile?.material).length))return 'delivery';
+  }
   // With real photos, legitimate source lettering can include its own contact or list.
   if(request.subjectType!=='service'||slot.referenceIds?.length||slot.protectedRegions?.length)return '';
   const source=[request.productProfile?.material,request.creativeDirection?.additionalInstructions,request.creativeDirection?.carouselIntent?.action,request.copy?.title,request.copy?.description,request.copy?.contact,request.copy?.email,request.copy?.website].join('\n');

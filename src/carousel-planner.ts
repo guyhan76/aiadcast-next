@@ -8,7 +8,7 @@ import {loadImage,referenceAssets,type Project} from './model';
 import {referenceJpeg} from './reference-jpeg';
 import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
-import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,resolveCarouselCopy,matchRoomPhotos} from './carousel-brief';
+import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,arrangeCarouselOffers,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,resolveCarouselCopy,matchRoomPhotos} from './carousel-brief';
 import {protectProductDraft,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 import {retailPageFromImage,protectRetailPagePlan} from './retail-reference-page';
@@ -79,9 +79,12 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   // New campaigns use the full-scene planner. Recover an outstanding directed
   // plan with its original flags so a reconnect cannot submit a second paid plan.
   const directedKey=priorKey+'.direction2';
-  const copyDirection=!legacy&&sessionStorage.getItem(priorKey)===null&&sessionStorage.getItem(directedKey)!==null;
-  const originalProducts=copyDirection&&protectPackaging;
-  const key=copyDirection?directedKey:priorKey;
+  const pendingPrior=sessionStorage.getItem(priorKey)!==null;
+  const pendingDirected=!pendingPrior&&sessionStorage.getItem(directedKey)!==null;
+  const freshCopy=!pendingPrior&&!pendingDirected&&!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined;
+  const copyDirection=pendingDirected||freshCopy;
+  const originalProducts=pendingDirected&&protectPackaging;
+  const key=pendingDirected?directedKey:freshCopy?priorKey+'.copy-only':priorKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
@@ -116,7 +119,8 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);
-  const matched=matchRoomPhotos(offered,planningBrief,project.locale);
+  const arranged=freshCopy?arrangeCarouselOffers(offered,planningBrief,project.locale):offered;
+  const matched=matchRoomPhotos(arranged,planningBrief,project.locale);
   const located=reviewVenueAddress(matched,references,planningBrief);
   const reviewed=reviewIndustryClosing(located,planningBrief,project.locale);
   if(planningBrief.approvedCopy)return reviewed;

@@ -83,10 +83,21 @@ async function retailOffer(bytes,width,height,format,price,shipping){
   }
   return sharp(bytes).composite(layers).png().toBuffer();
 }
+export function supportingOfferLine(request,lines){
+  const slot=request.batchDirection;
+  return slot.position>1&&(slot.position<slot.count||slot.purpose==='cta')&&slot.reserveOfferSpace&&request.subjectType==='physical-product'&&
+    lines.length>0&&lines.every(line=>singleSalePrice.test(line)||delivery.test(line));
+}
 export async function typesetCarouselOffers(request,bytes){
   const lines=carouselLettering(request);
   if(!lines.length)return bytes;
   const {width,height}=await sharp(bytes).metadata();
+  if(supportingOfferLine(request,lines)){
+    // Preserve the exact figures, with the bottom action area left for the invitation.
+    const support=await letteringPanel([lines.join(' · ')],width,'#ffffff',true);
+    const top=request.batchDirection.position===request.batchDirection.count?Math.round(height*.70):height-support.height-Math.round(height*(request.output.format==='9:16'?.15:.045));
+    return sharp(bytes).composite([{input:support.data,top,left:Math.round((width-support.width)/2)}]).png().toBuffer();
+  }
   if(request.subjectType==='physical-product'&&request.batchDirection.reserveOfferSpace&&lines.length===2){
     const price=lines.find(line=>singleSalePrice.test(line)),shipping=lines.find(line=>delivery.test(line));
     if(price&&shipping)return retailOffer(bytes,width,height,request.output.format,price,shipping);

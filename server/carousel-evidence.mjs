@@ -2,7 +2,7 @@ import {isOriginalSpread,spreadBackground,spreadLettering} from './carousel-orig
 import {createHash} from 'node:crypto';
 import {retailPagePanels,photoCropInPage} from './retail-reference-page.mjs';
 import sharp from 'sharp';
-import {carouselLettering,typesetCarouselOffers} from './offer-lettering.mjs';
+import {carouselLettering,supportingOfferLine,typesetCarouselOffers} from './offer-lettering.mjs';
 import {carouselEvidenceSlots,carouselPixelRect,validCarouselRect} from '../src/carousel-evidence-layout.ts';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -152,6 +152,9 @@ function offerLayoutPrompt(request){
   const lines=carouselLettering(request);
   if(!lines.length)return '';
   if(!request.batchDirection.reserveOfferSpace)return '\nThe application adds a separate footer for '+JSON.stringify(lines)+' outside the artwork. Do not draw those exact lines.';
+  if(supportingOfferLine(request,lines)&&request.batchDirection.position===request.batchDirection.count){
+    return '\nReserve a clear narrow line at 70 to 77 percent of canvas height for the application to print the approved offer once. Keep the photographic background continuous. Set the approved closing action below that line, with safe margins and the strongest typographic emphasis. Do not draw the reserved offer or an empty price badge.';
+  }
   return '\nThe application typesets '+JSON.stringify(lines)+' inside the bottom of this canvas. Extend the photographed background all the way to every edge. Reserve the bottom '+(request.output.format==='9:16'?34:25)+'% as quiet background. Place the product, face and approved non-reserved copy above it. The application handles the reserved terms. Do not draw their amounts anywhere else, add an offer badge, or draw an empty footer bar.';
 }
 function originalEvidencePrompt(request,regions){

@@ -166,3 +166,53 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   }
   return {...plan,cards};
 }
+
+// Only complete, unconditional offer phrases are movable. Prices inside a
+// sentence (e.g. an order threshold) must stay attached to their explanation.
+const simpleWon=/^(?:(?:판매\s*(?:가|가격)|가격)\s*[:：]?\s*)?(?:₩\s*([\d,]+)|([\d,]+)\s*원)$/u;
+function termKey(value:string){
+  const text=value.normalize('NFKC').trim().replace(/[.!。]$/u,'');
+  const amount=simpleWon.exec(text);
+  if(amount)return (amount[1]??amount[2]).replaceAll(',','')+'원';
+  if(/^(?:배송비?\s*무료|무료\s*배송)$/u.test(text))return '무료배송';
+  return delivery.test(text)?text.replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/u,'').replace(/\s/gu,''):'';
+}
+
+export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):StoryPlan{
+  const cards=plan.cards;
+  if(locale!=='ko'||cards.length<2||plan.version!==3||plan.compositionPolicy==='fixed'||brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
+  const instructions=Object.values(brief.questions).join('\n');
+  // Preserve requested placement/repetition, comparisons and qualified terms.
+  const allCopy=[instructions,...cards.map(card=>[card.caption,card.body].join('\n'))].join('\n');
+  if(!allowsAutomaticOfferCopy(instructions)||/(?:쿠폰|회원가|정상가|할인가|정가\s*[:：]|도서산간|배송비\s*별도|원\s*이상|이상\s*(?:주문|구매)|(?:주문|구매)\s*시|조건부)/u.test(allCopy))return plan;
+  if(instructions.split(/[\n.!?。]/u).some(line=>/가격|금액|판매가|배송|\d\s*원/u.test(line)&&/(?:첫|마지막|중간|모든|각|매|\d+)\s*(?:번째|번)?\s*(?:페이지|장|카드)|카드\s*\d|반복|중복/u.test(line)))return plan;
+  const fields=cards.map(card=>(card.body??'').split(/\r?\n|(?<=[.!?。])\s+/u));
+  const parts=(line:string)=>line.split(/\s*[·|]\s*|\s+\/\s+/u);
+  const terms=new Map<string,string>();
+  for(const lines of fields)for(const line of lines)for(const part of parts(line)){
+    const key=termKey(part);
+    if(key&&!terms.has(key))terms.set(key,part.trim());
+  }
+  if(!terms.size||[...terms.keys()].filter(key=>/^\d/u.test(key)).length>1)return plan;
+  const mentions=(text:string,key:string)=>{
+    const compact=text.normalize('NFKC').replace(/[\s,]/gu,'').replace(/₩(\d+)/gu,'$1원').replace(/배송비?무료/gu,'무료배송');
+    return /^\d/u.test(key)?Array.from(compact.matchAll(/\d+원/gu),m=>m[0]).includes(key):compact.includes(key);
+  };
+  const cleaned=fields.map((lines,index)=>{
+    if(!lines.some(line=>parts(line).some(part=>terms.has(termKey(part)))))return cards[index].body??'';
+    return lines.map(line=>{
+      const fragments=parts(line);
+      return fragments.some(part=>terms.has(termKey(part)))?fragments.filter(part=>!terms.has(termKey(part))).join(' · ').trim():line;
+    }).filter(Boolean).join('\n');
+  });
+  const anchors=cards.map((card,i)=>card.caption+'\n'+cleaned[i]);
+  const add=[...terms].filter(([key])=>!anchors.some(text=>mentions(text,key))).map(([,value])=>value);
+  const hasTerm=(text:string)=>[...terms.keys()].some(key=>mentions(text,key));
+  const middle=cards.findIndex((card,i)=>i>0&&i<cards.length-1&&hasTerm([card.caption,card.body].join('\n')));
+  const offerLeads=hasTerm(anchors[0])||brief.objective==='offer'||(cards.length>2&&hasTerm(cards[0].body??'')&&!cards.slice(1).some(card=>hasTerm(card.body??'')||hasTerm(card.caption)));
+  const owner=offerLeads?0:middle>0?middle:Math.max(0,cards.length-2);
+  const updated=[cleaned[owner],...add].filter(Boolean).join('\n');
+  if(updated.length>140)return plan;
+  cleaned[owner]=updated;
+  return {...plan,cards:cards.map((card,i)=>cleaned[i]===(card.body??'')?card:{...card,body:cleaned[i]})};
+}

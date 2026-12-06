@@ -252,7 +252,7 @@ test('new watch campaigns keep all four photographic scenes and reuse their plan
   assert.equal(sent.protectPackaging,true);
   assert.equal(sent.classifyMotion,true);
   assert.equal(sent.originalProducts,undefined);
-  assert.equal(sent.copyDirection,undefined);
+  assert.equal(sent.copyDirection,true);
   assert.deepEqual(result.cards.map(c=>c.composition),['hero','editorial','detail','closing']);
   assert.ok(result.cards.every(c=>c.photoLayout===undefined && c.protectedRegions.length===0));
   await planCarousel(p);
@@ -263,12 +263,48 @@ test('a pre-restoration directed receipt reopens with its original identity and 
   const p=project(),state=globalThis.carouselPlanningClient;
   await planCarousel(p);
   const [key]=state.storage.keys();
-  assert.ok(key.endsWith('.motion.package'));
+  assert.ok(key.endsWith('.motion.package.copy-only'));
   state.storage.delete(key);
-  state.storage.set(key+'.direction2','existing-directed-receipt');
+  state.storage.set(key.slice(0,-'.copy-only'.length)+'.direction2','existing-directed-receipt');
   const resumed=await planCarousel(p),sent=state.calls.at(-1).body;
   assert.equal(sent.requestId,'existing-directed-receipt');
   assert.equal(sent.originalProducts,true);
   assert.equal(sent.copyDirection,true);
   assert.equal(resumed.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64));
+});
+
+test('restored full-scene receipts keep the old payload and request ID',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
+  await planCarousel(p);
+  const [key]=state.storage.keys();
+  state.storage.clear();state.storage.set(key.replace(/\.copy-only$/u,''),'restored-receipt');
+  await planCarousel(p);
+  const sent=state.calls.at(-1).body;
+  assert.equal(sent.requestId,'restored-receipt');
+  assert.equal(sent.copyDirection,undefined);
+  assert.equal(sent.originalProducts,undefined);
+});
+
+test('automatic perfume copy selects the hook and one product invitation, consolidating the photographed offer',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
+  p.productName='샤넬 N°5';p.productProfile.material='판매가 293,000원\n무료배송';p.campaign.creative.note='';
+  state.api=async(_path,body)=>{
+    assert.equal(body.copyDirection,true);assert.equal(body.originalProducts,undefined);
+    const plan=approved(4,'story',body.references);
+    plan.copyChoice={signature:'왜 하필 N°5였을까?',benefit:'꽃향이 남긴 잔향',lead:'signature',goal:'buy',invitation:'구매하기'};
+    plan.referenceRoles[1].summary='동일 제품 판매 페이지. 품절.';
+    Object.assign(plan.cards[0],{body:'알데하이드 플로랄 부케.\n293,000원 · 무료배송'});
+    Object.assign(plan.cards[1],{caption:'장미와 자스민',body:'앰버 바닐라의 잔향'});
+    Object.assign(plan.cards[2],{caption:'금빛 설산',body:'홀리데이 패키지'});
+    Object.assign(plan.cards[3],{body:'₩293000 · 무료 배송'});
+    return {requestId:body.requestId,plan};
+  };
+  const result=await planCarousel(p);
+  assert.equal(result.cards[0].caption,'왜 하필 N°5였을까?');
+  assert.equal(result.cards[0].body,'알데하이드 플로랄 부케.');
+  assert.equal(result.cards[1].body,'앰버 바닐라의 잔향');
+  assert.equal(result.cards[2].body,'홀리데이 패키지\n판매가 293,000원\n무료배송');
+  assert.equal(result.cards[3].caption,'제품 자세히 보기');
+  assert.equal(result.cards[3].body,'');
+  assert.ok(result.cards.every(card=>!card.photoLayout));
 });

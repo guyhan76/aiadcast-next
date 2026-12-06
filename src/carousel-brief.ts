@@ -36,7 +36,7 @@ export function carouselPlanningBrief(project:Project){
   };
 }
 
-export {preserveCarouselOffers} from './carousel-offers.ts';
+export {arrangeCarouselOffers,preserveCarouselOffers} from './carousel-offers.ts';
 
 export function allowsVenueAddress(brief:{authorPrompt?:unknown;approvedCopy?:unknown;questions?:object}){
   const directions=Object.values(brief.questions??{}).filter(value=>typeof value==='string').join('\n');
@@ -158,7 +158,12 @@ export function resolveCarouselCopy(draft:StoryPlan,brief:ReturnType<typeof caro
     book:['예약하기','Book a visit',/예약|날짜|\b(?:book|reserve|dates)\b/iu],
     apply:['지원하기','Apply',/지원|신청|\bapply\b/iu]
   } as const;
-  const invitation=copyChoice.invitation.trim();
+  const availability=[instructions,...(draft.referenceRoles??[]).filter(ref=>ref.role==='subject'||ref.role==='mixed').map(ref=>ref.summary)].join('\n');
+  const unavailable=/(?:품절(?!\s*(?:임박|예정|아님|아니))|판매\s*종료(?!\s*예정)|\bout of stock\b|\bsold out\b)/iu.test(availability);
+  const available=/재입고\s*완료|판매\s*재개|구매\s*가능|back in stock/iu.test(instructions);
+  const detailsOnly=goal==='buy'&&unavailable&&!available&&!brief.questions.action.trim();
+  if(detailsOnly)goal='other';
+  const invitation=detailsOnly?(locale==='ko'?'제품 자세히 보기':'View product details'):copyChoice.invitation.trim();
   const action=goal==='other'?undefined:actions[goal];
   const caption=action&&(!action[2].test(invitation)||!/(?:하기|보기|하세요|보세요|주세요|해요|신청|예약|문의|\b(?:buy|shop|order|request|enquire|inquire|get|contact|donate|give|support|book|reserve|check|apply|choose|explore|schedule)\b)/iu.test(invitation))
     ?action[locale==='ko'?0:1]:invitation;
