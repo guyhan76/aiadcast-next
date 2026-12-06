@@ -1,3 +1,4 @@
+import {planningLimitMessages} from './provider-failure-message';
 import {carouselPromptLimit,promptCardCount} from './carousel-authoring';
 import {CarouselEditor} from './CarouselEditor';
 import {carouselReadiness,planCarousel,UnconfirmedCarouselPlan} from './carousel-planner';
@@ -155,7 +156,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    ASSISTANT_DISABLED:['캐러셀 구성 기능을 준비 중입니다. 관리자에게 문의해주세요.','Carousel planning is not available yet. Contact your administrator.'],
    PROVIDER_NOT_CONFIGURED:['AI 연결을 준비 중입니다. 관리자에게 문의해주세요.','The AI connection is not ready. Contact your administrator.'],
    ASSISTANT_ALREADY_RUNNING:['구성안을 만들고 있습니다. 잠시 후 다시 확인해주세요.','Your plan is being prepared. Please check again shortly.'],
-   PROVIDER_RATE_LIMITED:['요청이 많아 잠시 지연되고 있습니다. 잠시 후 다시 시도해주세요.','The service is busy. Please retry shortly.'],
+   ...planningLimitMessages,
    PROVIDER_INVALID_RESPONSE:['구성안을 받지 못했습니다. 다시 시도해주세요.','Could not read the plan. Please retry.'],
    PROVIDER_INCOMPLETE_RESPONSE:['구성안이 완성되지 않았습니다. 다시 시도해주세요.','The plan was incomplete. Please retry.'],
    INVALID_STORY_PLAN:['장별 구성안을 확인하지 못했습니다. 다시 시도해주세요.','Could not validate the carousel plan. Please retry.'],

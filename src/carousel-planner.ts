@@ -92,7 +92,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     signal?.throwIfAborted();
     if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);
-    if(error instanceof ApiRequestFailure && error.code==='PROVIDER_RATE_LIMITED' && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
+    if(error instanceof ApiRequestFailure && ['PROVIDER_RATE_LIMITED','PROVIDER_QUOTA_EXHAUSTED','PROVIDER_TEMPORARY_RATE_LIMIT','PROVIDER_429_UNCLASSIFIED'].includes(error.code) && sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);
     throw error;
   });
   requestSignal.throwIfAborted();
