@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  domain:
+    name: Domain and build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,13 +17,87 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run check:isolation
-      - run: npm run test:domain
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - name: Browser checks
+      - name: Install the actual media renderer
         run: |
-          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
-          npm test
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-kor
+      - run: npm run check:isolation
+      - run: npm run check:cloud
+      - run: npm run typecheck
+      - run: npm run test:domain
+      - name: Render local dimension evaluation mock (no provider)
+        run: node scripts/vision-evaluation-evidence.mjs
+      - run: npm run build
+      - run: node native/prepare-android.mjs
       - name: Release readiness report (informational; does not publish)
         run: npm run release:status -- internal
+      - name: Upload dimension evaluation mock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-evaluation-mock
+          path: artifacts/showcase/vision-evaluation/
+          retention-days: 7
+          if-no-files-found: ignore
+  browser:
+    name: Browser shard ${{ matrix.shard }}/6
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install the actual media renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - run: npm run build
+      - run: node native/prepare-android.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Browser checks
+        timeout-minutes: 45
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          set -o pipefail
+          mkdir -p test-results
+          npm test -- --shard=${{ matrix.shard }}/6 2>&1 | tee "$RUNNER_TEMP/browser-checks.log"
+      - name: Upload reviewed campaign previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-previews-${{ matrix.shard }}
+          path: artifacts/showcase/
+          if-no-files-found: ignore
+      - name: Upload browser check evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-check-evidence-${{ matrix.shard }}
+          path: |
+            test-results/
+            ${{ runner.temp }}/browser-checks.log
+          retention-days: 7
+          if-no-files-found: ignore
+  verify:
+    # Preserve the original required check name; never pass an incomplete shard.
+    needs: [domain, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every domain and browser job to pass
+        env:
+          DOMAIN_RESULT: ${{ needs.domain.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          echo "Domain: $DOMAIN_RESULT; all browser shards: $BROWSER_RESULT"
+          test "$DOMAIN_RESULT" = success
+          test "$BROWSER_RESULT" = success

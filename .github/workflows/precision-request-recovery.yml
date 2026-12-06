@@ -1,0 +1,69 @@
+name: Precision edit recovery regression
+on:
+  pull_request:
+    paths:
+      - 'src/SelectiveImageEditor.tsx'
+      - 'scripts/check-dimension-precision-lock.mjs'
+      - 'tests/precision-request-recovery.spec.ts'
+      - '.github/workflows/precision-request-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  precision-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Verify exact owner-approved protected-file transition (PR 172 only)
+        if: github.event.pull_request.number == 172
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$BASE_SHA" = "9d536d0cfced1256f450a7594d4c5ce840dd6021"
+          git diff --exit-code "$BASE_SHA" HEAD -- scripts/check-dimension-precision-lock.test.mjs .github/workflows/dimension-precision-lock.yml .github/CODEOWNERS Dockerfile.beta .dockerignore
+          git show "$BASE_SHA:scripts/check-dimension-precision-lock.mjs" > "$RUNNER_TEMP/previous-precision-lock.mjs"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {resolve} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const prior=resolve(process.env.RUNNER_TEMP,'previous-precision-lock.mjs');
+          const current=resolve('scripts/check-dimension-precision-lock.mjs');
+          const before=await import(pathToFileURL(prior).href);
+          const after=await import(pathToFileURL(current).href);
+          const editor='src/SelectiveImageEditor.tsx',oldHash='d59325cd8121143cd1b10de25371379f1591d389',newHash='b8245433bbd02ec602047ca8e82664a09db4f145';
+          assert.equal(before.approvedFiles[editor],oldHash);
+          assert.equal(Object.keys(before.approvedFiles).length,73);
+          const expected={...before.approvedFiles,[editor]:newHash};
+          assert.equal(readFileSync(current,'utf8'),readFileSync(prior,'utf8').replace('"'+editor+'": "'+oldHash+'"','"'+editor+'": "'+newHash+'"'));
+          assert.deepEqual(after.approvedFiles,expected);
+          assert.equal(after.approvedCommit,before.approvedCommit);
+          assert.deepEqual(before.verifyProtectedFiles(process.cwd(),expected),[]);
+          assert.deepEqual(after.verifyProtectedFiles(process.cwd()),[]);
+          console.log('Approved transition verified: one exact editor blob changed; other 72 protected blobs unchanged.');
+          JS
+          node --test scripts/check-dimension-precision-lock.test.mjs
+      - run: npm ci --no-audit --no-fund
+      - name: Re-run existing dimension and coordinate preservation tests
+        run: node --experimental-strip-types --test tests-domain/dimension-landmarks.test.mjs tests-domain/dimension-axis-binding.test.mjs tests-domain/coordinate-dimension-generation.test.mjs tests-domain/manual-dimensions.test.mjs tests-domain/ai-dimension-display.test.mjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Run all precision recovery scenarios with mocked requests
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(node --input-type=module -e "import {chromium} from '@playwright/test'; process.stdout.write(chromium.executablePath())")"
+          npx playwright test tests/precision-request-recovery.spec.ts --project=desktop --project=mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: precision-recovery-evidence
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
