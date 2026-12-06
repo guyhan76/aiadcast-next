@@ -583,3 +583,71 @@ test('carousel distinguishes a disconnected readiness check from a lost plan res
   expect(ids).toHaveLength(2);expect(ids[0]).toEqual(ids[1]);
   expect(submissions).toHaveLength(0);
 });
+
+test('cancel and edit the brief or additional request opens a revised review with one plan per change',async({page})=>{
+  const {submissions}=await carouselFixture(page);
+  const calls:{requestId:string;brief:string}[]=[];
+  await page.route('**/api/assistant',async route=>{
+    const body=route.request().postDataJSON();
+    const {introduction,emphasis}=JSON.parse(body.brief).questions;
+    calls.push(body);
+    const plan=storyPlan(4,body.style,body.references);
+    plan.cards[0].caption=emphasis||introduction;
+    await route.fulfill({json:{requestId:body.requestId,plan}});
+  });
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create:visible');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  const description=form.getByLabel('상세설명',{exact:true}),extra=form.getByLabel('추가 요청',{exact:true});
+  const primary=form.locator('.wizard-actions button[type=submit]'),review=page.getByRole('dialog');
+  await description.fill('매일 굽는 호밀빵');
+  for (const [i,caption] of ['매일 굽는 호밀빵','오븐에서 막 나온 소금빵','주말 브런치 예약'].entries()){
+    if(i===1)await description.fill(caption);
+    if(i===2)await extra.fill(caption);
+    await primary.click();
+    await expect(review.getByLabel('이미지에 넣을 문구').first()).toHaveValue(caption);
+    await review.getByRole('button',{name:'취소',exact:true}).click();
+    await expect(review).toHaveCount(0);
+  }
+  await primary.click();
+  await expect(review.getByLabel('이미지에 넣을 문구').first()).toHaveValue('주말 브런치 예약');
+  expect(calls).toHaveLength(3);
+  expect(new Set(calls.map(body=>body.requestId)).size).toBe(3);
+  expect(JSON.parse(calls[2].brief).questions).toMatchObject({introduction:'오븐에서 막 나온 소금빵',emphasis:'주말 브런치 예약'});
+  expect(submissions).toHaveLength(0);
+});
+
+test('a terminal plan offers one fresh analysis and an edit discards its old receipt',async({page})=>{
+  const {submissions}=await carouselFixture(page),ids:string[]=[];
+  await page.route('**/api/assistant',async route=>{
+    const body=route.request().postDataJSON();
+    ids.push(body.requestId);
+    if(ids.length<=2)return route.fulfill({status:502,json:{error:{code:'PROVIDER_UNCERTAIN'}}});
+    expect(JSON.parse(body.brief).questions.emphasis).toBe('예약 안내');
+    return route.fulfill({json:{requestId:body.requestId,plan:storyPlan(4,body.style,body.references)}});
+  });
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create:visible');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  await form.getByLabel('상세설명',{exact:true}).fill('주말 점심');
+  const create=form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true});
+  const restart=form.getByRole('button',{name:'새 구성 분석 요청',exact:true});
+  await create.click();
+  await expect(restart).toBeVisible();
+  await expect(form.getByRole('button',{name:'기존 요청 확인'})).toHaveCount(0);
+  await restart.click();
+  await expect(form.getByRole('alert')).toContainText('이전 분석에서');
+  await form.getByLabel('추가 요청',{exact:true}).fill('예약 안내');
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await create.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(3);
+  expect(submissions).toHaveLength(0);
+});
