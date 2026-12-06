@@ -111,7 +111,7 @@ async function removeStudioPaper(image){
   }
   return sharp(data,{raw:{width,height,channels:4}}).png().toBuffer();
 }
-async function photoLayer(region,box){
+async function photoLayer(region,box,keepPhotoGround=false){
   if(digest(region.bytes)!==region.patchHash)throw Error('INVALID_CAROUSEL_EVIDENCE');
   const {data,info}=await sharp(region.bytes).flatten({background:'#fff'}).toColourspace('srgb').removeAlpha().raw().toBuffer({resolveWithObject:true});
   let x0=info.width,y0=info.height,x1=-1,y1=-1;
@@ -127,7 +127,7 @@ async function photoLayer(region,box){
   const crop={left,top,width:Math.min(info.width,x1+padding+1)-left,height:Math.min(info.height,y1+padding+1)-top};
   const image=await sharp(region.bytes).extract(crop).resize(box.width,box.height,{fit:'inside'}).png().toBuffer({resolveWithObject:true});
   const placedRect={left:box.left+Math.floor((box.width-image.info.width)/2),top:box.top+Math.floor((box.height-image.info.height)/2),width:image.info.width,height:image.info.height};
-  const input=await removeStudioPaper(image.data);
+  const input=keepPhotoGround?image.data:await removeStudioPaper(image.data);
   return {input,placedRect,report:{referenceId:region.referenceId,kind:region.kind,
     sourceRect:{...crop,left:region.sourceRect.left+left,top:region.sourceRect.top+top},
     sourceSize:{width:region.sourceWidth,height:region.sourceHeight},sourceCropHash:digest(await sharp(region.bytes).extract(crop).png().toBuffer()),
@@ -140,7 +140,8 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
   const theme=slot.photoTheme,accent=theme?.accent??'#526d70',dark=darkInk(theme?.ink??ink);
   const box=(x,y,w,h)=>rect(width,height,x,y,w,h);
   const silent=omitsCarouselLettering(request),closing=slot.purpose==='cta';
-  const detail=slot.referenceRoles.some(ref=>ref.referenceId===regions[0].referenceId&&ref.photoUse==='contents')||slot.composition==='detail';
+  const contents=slot.referenceRoles.some(ref=>ref.referenceId===regions[0].referenceId&&ref.photoUse==='contents');
+  const detail=contents||slot.composition==='detail';
   const split=!detail&&slot.purpose!=='hook'&&(slot.purpose==='benefit'||slot.composition==='editorial');
   const r=(x,y,w,h)=>box(x,y,w,h);
   let picture,headline,body,band,button;
@@ -169,6 +170,10 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
     const topLight=await sharp(plate).extract({left:0,top:0,width:192,height:60}).stats();
     if(topLight.channels.slice(0,3).some(channel=>channel.min<150))band=r(0,0,1,picture.top/height);
   }
+  // Ingredient photography includes soft shadows between pieces. Preserve
+  // the original paper ground as a full-width photographic spread.
+  const photoSpread=contents&&detail&&!silent&&!closing&&slot.purpose!=='hook';
+  if(photoSpread)fill(r(0,0,1,.68),'#ffffff');
   if(band)fill(band,closing?dark:tint(accent,.13));
   if(button)fill(button,'#ffffff');
   const premium=theme?theme.typeface==='serif':['jewelry','accessories'].includes(request.productProfile?.category)||slot.style==='editorial';
@@ -184,7 +189,7 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
   for(const [i,region] of regions.entries()){
     const spec=slot.protectedRegions[i];
     if(spec.referenceId!==region.referenceId||spec.kind!==region.kind)throw Error('INVALID_CAROUSEL_EVIDENCE');
-    const photo=await photoLayer(region,area(picture,regions.length,i));
+    const photo=await photoLayer(region,area(picture,regions.length,i),photoSpread);
     photos.push(photo);
     layers.push({input:photo.input,left:photo.placedRect.left,top:photo.placedRect.top});
   }
