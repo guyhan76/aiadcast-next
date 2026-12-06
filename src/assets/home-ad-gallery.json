@@ -334,5 +334,89 @@
     ],
     "width": 1080,
     "height": 1920
+  },
+  {
+    "key": "minisforum-ms-s1-max",
+    "kind": "product",
+    "label": [
+      "미니스포럼 MS-S1 MAX",
+      "MINISFORUM MS-S1 MAX"
+    ],
+    "alt": [
+      "미니스포럼 MS-S1 MAX 광고 예시",
+      "MINISFORUM MS-S1 MAX ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "jeju-citrus-carton",
+    "kind": "product",
+    "label": [
+      "제주감귤 포장 박스",
+      "Jeju mandarin carton"
+    ],
+    "alt": [
+      "제주감귤 포장 박스 광고 예시",
+      "Jeju mandarin carton ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "highland-cabbage",
+    "kind": "product",
+    "label": [
+      "강원도 고랭지 절임배추",
+      "Highland salted cabbage"
+    ],
+    "alt": [
+      "강원도 고랭지 절임배추 광고 예시",
+      "Highland salted cabbage ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "retriever-food",
+    "kind": "product",
+    "label": [
+      "골든리트리버 사료",
+      "Golden retriever food"
+    ],
+    "alt": [
+      "골든리트리버 사료 광고 예시",
+      "Golden retriever food ad example"
+    ],
+    "width": 1080,
+    "height": 1920
+  },
+  {
+    "key": "cosmetics-fridge",
+    "kind": "product",
+    "label": [
+      "화장품 냉장고",
+      "Cosmetics fridge"
+    ],
+    "alt": [
+      "화장품 냉장고 광고 예시",
+      "Cosmetics fridge ad example"
+    ],
+    "width": 1008,
+    "height": 1792
+  },
+  {
+    "key": "cosmetics-pouch",
+    "kind": "product",
+    "label": [
+      "화장품 파우치",
+      "Cosmetics pouch"
+    ],
+    "alt": [
+      "화장품 파우치 광고 예시",
+      "Cosmetics pouch ad example"
+    ],
+    "width": 1008,
+    "height": 1792
   }
 ]
