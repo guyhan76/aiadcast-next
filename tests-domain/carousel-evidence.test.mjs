@@ -329,3 +329,52 @@ test('retail page screenshots contribute a photo panel once and never put naviga
   Object.assign(legacy,{subjectType:'physical-product'});legacy.batchDirection.photoLayout='original';
   await assert.rejects(prepareCarouselEvidence({request:legacy,source:info}),/INVALID_CAROUSEL_EVIDENCE/);
 });
+
+test('automatic retail cards remove a duplicate generated pack and keep the original front artwork',async()=>{
+  const original=await asset(await sharp(await png(180,220,'#ffffff')).composite([
+    {input:await png(100,140,'#dfb12a'),left:40,top:40},
+    {input:await png(20,40,'#70192c'),left:105,top:124},
+  ]).png().toBuffer());
+  const request=requestFor(original,{composition:'hero',regions:[{referenceId:original.sha256,kind:'product',crop:{x:0,y:0,width:1000,height:1000}}]});
+  request.subjectType='physical-product';
+  Object.assign(request.batchDirection,{photoLayout:'original',purpose:'hook',position:1,caption:'실물 그대로',body:'12kg'});
+  request.batchDirection.referenceRoles[0].photoUse='product';
+  const prepared=await prepareCarouselEvidence({request,source:original});
+  const poisoned=await sharp(await png(480,600,'#ffffff')).composite([{input:await png(120,280,'#004488'),left:100,top:100}]).png().toBuffer();
+  const art=await compositeCarouselEvidence({request,prepared,bytes:poisoned});
+  assert.equal(art.report.backdrop,'source-studio');
+  assert.equal(art.report.regions.length,1);
+  const {sourceRect,placedRect,reservedRect}=art.report.regions[0];
+  const expected=await sharp(original.bytes).extract(sourceRect).resize(reservedRect.width,reservedRect.height,{fit:'inside'}).removeAlpha().raw().toBuffer();
+  const actual=await sharp(art.bytes).extract(placedRect).removeAlpha().raw().toBuffer();
+  // Exterior pure white can be transparent on a studio ground. Only the
+  // enclosed printed area is compared against the independently resized source.
+  const x0=Math.floor(placedRect.width*.20),x1=Math.ceil(placedRect.width*.80);
+  for(let y=Math.floor(placedRect.height*.2);y<placedRect.height*.8;y++){
+    const row=y*placedRect.width;
+    assert.deepEqual(actual.subarray(3*(row+x0),3*(row+x1)),expected.subarray(3*(row+x0),3*(row+x1)));
+  }
+  const clean=await compositeCarouselEvidence({request,prepared,bytes:await png(480,600,'#ffffff')});
+  assert.equal(clean.report.backdrop,'studio');
+  const other=await compositeCarouselEvidence({request,prepared,bytes:await png(480,600,'#2751af')});
+  assert.equal(other.report.outputHash,art.report.outputHash,'rejected synthetic foregrounds never reach the delivered source-only studio');
+  request.batchDirection.referenceRoles[0].photoUse='information';
+  await assert.rejects(prepareCarouselEvidence({request,source:original}),/INVALID_CAROUSEL_EVIDENCE/);
+});
+
+test('a screenshot contributes the whole selected photograph and a sales sheet cannot replace the pack',async()=>{
+  const {bindRetailPhotoCards}=await import('../src/retail-photo-cards.ts');
+  const ids=['1','2','3'].map(c=>c.repeat(64));
+  const referenceRoles=ids.map((referenceId,i)=>({referenceId,role:'subject',photoUse:['page','information','contents'][i],productGroup:1}));
+  const inputs=ids.map(id=>({id,purpose:'subject'}));
+  const panel={x:0,y:190,width:1000,height:440};
+  const crop={x:120,y:230,width:250,height:285};
+  const cards=['hook','benefit','cta'].map((purpose,i)=>({purpose,composition:'detail',referenceIds:[ids[[0,2,1][i]]],protectedRegions:[{kind:'product',referenceId:ids[[0,2,1][i]],crop}]}));
+  const plan=bindRetailPhotoCards({referenceRoles,cards},inputs,new Map([[ids[0],[panel]]]));
+  assert.deepEqual(plan.cards.map(c=>c.referenceIds),[[ids[0]],[ids[2]],[ids[0]]]);
+  assert.deepEqual(plan.cards[0].protectedRegions[0].crop,panel);
+  assert.deepEqual(plan.cards[2].protectedRegions[0].crop,panel);
+  const both={...cards[1],referenceIds:[ids[0],ids[2]],protectedRegions:[{referenceId:ids[0],kind:'product',crop},{referenceId:ids[2],kind:'product',crop}]};
+  assert.deepEqual(bindRetailPhotoCards({referenceRoles,cards:[cards[0],both,cards[2]]},inputs,new Map([[ids[0],[panel]]])).cards[1].referenceIds,[ids[2]]);
+  assert.throws(()=>bindRetailPhotoCards({referenceRoles,cards},inputs,new Map()),/INVALID_CAROUSEL_EVIDENCE/);
+});

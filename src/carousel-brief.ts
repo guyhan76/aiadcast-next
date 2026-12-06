@@ -136,7 +136,27 @@ export function resolveCarouselCopy(draft:StoryPlan,brief:ReturnType<typeof caro
   if(!copyChoice)return draft;
   if(brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
   const cards=plan.cards.map(card=>({...card}));
-  cards[0].caption=copyChoice[copyChoice.lead].trim();
+  const lead=copyChoice[copyChoice.lead].trim();
+  const alternate=copyChoice[copyChoice.lead==='signature'?'benefit':'signature'].trim();
+  const artNote=/(?:바로|크게|한눈에)\s*보이게(?:[.!?]|$)|(?:포인트|장점|디테일)(?:을|를)\s*강조한다|\b(?:make (?:it|the product) stand out|show the product clearly)\b/iu;
+  const normal=(text:string)=>text.normalize('NFC').replace(/[\s.!?,，。]+/gu,'').toLowerCase();
+  const repeated=(text:string)=>cards.slice(1).some(card=>normal(card.caption)===normal(text));
+  const switchLead=artNote.test(lead)||repeated(lead);
+  let opening=switchLead&&!artNote.test(alternate)&&!repeated(alternate)?alternate:lead;
+  // If the selected headline ends with an empty invitation, give its second
+  // clause to a factual, compact feature the advertiser actually supplied.
+  if(draft.photoTheme&&/(?:,|，)\s*(?:먼저|지금)\s*(?:보세요|확인하세요)[.!]?$/u.test(opening)){
+    const detail=brief.questions.introduction.split(/[,.!?。]\s+|[\r\n]+/u).map(s=>s.trim().replace(/[.!?。]$/u,''))
+      .find(s=>s.length<=22&&/[가-힣].*\d+(?:[.,]\d+)?\s*(?:%|mm|cm|mL|ml|kg|g)$/u.test(s));
+    if(detail)opening=opening.replace(/[,，].*$/u,', '+detail);
+  }
+  cards[0].caption=opening;
+  if(draft.photoTheme&&opening!==lead){
+    const feature=opening.split(', ').at(-1);
+    if(feature&&feature!==opening&&cards[0].body?.includes(', '+feature+'.')){
+      cards[0].body=cards[0].body.replace(', '+feature+'.','.');
+    }
+  }
   const last=cards[cards.length-1];
   let goal=copyChoice.goal;
   const instructions=[brief.product,...Object.values(brief.questions)].join('\n');
@@ -160,11 +180,18 @@ export function resolveCarouselCopy(draft:StoryPlan,brief:ReturnType<typeof caro
   } as const;
   const invitation=copyChoice.invitation.trim();
   const action=goal==='other'?undefined:actions[goal];
-  const caption=action&&(!action[2].test(invitation)||!/(?:하기|보기|하세요|보세요|주세요|해요|신청|예약|문의|\b(?:buy|shop|order|request|enquire|inquire|get|contact|donate|give|support|book|reserve|check|apply|choose|explore|schedule)\b)/iu.test(invitation))
+  const soldOut=/(?:품절|재고\s*(?:소진|없음)|\bsold out\b|\bout of stock\b)/iu;
+  const confirmStock=/(?:다시\s*(?:구매|주문)\s*가능|재입고\s*(?:완료|되었습니다)|재고\s*있음|\bback in stock\b)/iu;
+  const unavailable=draft.photoTheme&&goal==='buy'&&!confirmStock.test(instructions)&&(
+    soldOut.test(instructions)||draft.referenceRoles?.some(ref=>['subject','mixed'].includes(ref.role)&&soldOut.test(ref.summary)));
+  const caption=unavailable?(locale==='ko'?'제품 자세히 보기':'View product details'):action&&(!action[2].test(invitation)||!/(?:하기|보기|하세요|보세요|주세요|해요|신청|예약|문의|\b(?:buy|shop|order|request|enquire|inquire|get|contact|donate|give|support|book|reserve|check|apply|choose|explore|schedule)\b)/iu.test(invitation))
     ?action[locale==='ko'?0:1]:invitation;
   if(!caption)return {...plan,cards};
   last.purpose='cta';
   last.caption=caption;
+  if(draft.photoTheme&&last.body?.startsWith(brief.product)&&/^(?:[을를]\s*)?(?:지금|자세히)\s*확인(?:하세요|해\s*보세요)[.!]?$/u.test(last.body.slice(brief.product.length))){
+    last.body=brief.product;
+  }
   if(last.body)last.body=last.body.split('\n').filter(line=>line.trim()!==caption).join('\n');
   return {...plan,cards};
 }

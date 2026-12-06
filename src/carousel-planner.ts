@@ -12,6 +12,7 @@ import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,preserveCar
 import {protectProductDraft,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 import {retailPageFromImage,protectRetailPagePlan} from './retail-reference-page';
+import {bindRetailPhotoCards} from './retail-photo-cards';
 import type {StoryCrop} from './story-carousel';
 
 export class UnconfirmedCarouselPlan extends Error {
@@ -73,24 +74,27 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const legacy=sessionStorage.getItem(legacyKey)!==null;
   const motionKey=legacyKey+'.motion';
   // A receipt must be replayed with the flags used for the original request.
-  // Fresh product campaigns use the full-scene planning path from before product overlays.
+  // Fresh automatic product campaigns can select and preserve original photographs.
   const product=planningBrief.advertiser.kind==='product';
   const packagingKey=motionKey+'.package';
   const hasReceipt=(key:string)=>sessionStorage.getItem(key)!==null;
-  const protectPackaging=product&&(hasReceipt(packagingKey)||hasReceipt(packagingKey+'.direction2'))&&!project.exactTextVersion&&
-    (!project.dimensionAnnotation||project.dimensionAnnotation.mode==='none')&&references.some(ref=>ref.purpose==='subject')&&
-    !legacy&&sessionStorage.getItem(motionKey)===null;
+  const canUsePhotos=product&&!project.exactTextVersion&&(!project.dimensionAnnotation||project.dimensionAnnotation.mode==='none')&&references.some(ref=>ref.purpose==='subject');
+  const previousPackage=hasReceipt(packagingKey)||hasReceipt(packagingKey+'.direction2');
+  const automatic=!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined;
+  const photoKey=motionKey+'.source-photos-v1';
+  const sourcePhotos=canUsePhotos&&automatic&&!legacy&&!hasReceipt(motionKey)&&!hasReceipt(motionKey+'.direction2')&&!previousPackage;
+  const protectPackaging=canUsePhotos&&!legacy&&!hasReceipt(motionKey)&&(sourcePhotos||previousPackage);
   const priorKey=legacy?legacyKey:protectPackaging?packagingKey:motionKey;
-  const copyDirection=(!product||hasReceipt(priorKey+'.direction2'))&&!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined&&!legacy&&sessionStorage.getItem(priorKey)===null;
+  const copyDirection=sourcePhotos||((!product||hasReceipt(priorKey+'.direction2'))&&automatic&&!legacy&&!hasReceipt(priorKey));
   const originalProducts=copyDirection&&protectPackaging;
-  const key=copyDirection?priorKey+'.direction2':priorKey;
+  const key=sourcePhotos?photoKey:copyDirection?priorKey+'.direction2':priorKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
   const requestId=previous && retryOf===undefined?previous:crypto.randomUUID();
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
-  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),...(copyDirection?{copyDirection:true}:{}),...(originalProducts?{originalProducts:true}:{}),requestId},requestSignal).catch(error=>{
+  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(sourcePhotos?{sourcePhotos:true}:{}),...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),...(copyDirection?{copyDirection:true}:{}),...(originalProducts?{originalProducts:true}:{}),requestId},requestSignal).catch(error=>{
     signal?.throwIfAborted();
     if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && error.code==='PROVIDER_UNCERTAIN')throw new UnconfirmedCarouselPlan(requestId);
@@ -110,7 +114,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
       const panels=retailPageFromImage(await loadImage(asset.data));
       if(panels)retailPages.set(asset.sha256,panels);
     }
-    draft=protectRetailPagePlan(protectProductDraft(draft),retailPages);
+    draft=sourcePhotos ? bindRetailPhotoCards(draft,references,retailPages) : protectRetailPagePlan(protectProductDraft(draft),retailPages);
   }
   if(!validStoryPlan(draft,count,style)||!validStoryReferences(draft,references))throw Error('INVALID_STORY_PLAN');
   const balanced=balanceRunningShots(resolveCarouselCopy(draft,planningBrief,project.locale),planningBrief,project.locale);

@@ -1,3 +1,4 @@
+import {isRetailPhotoCard,retailBackdropTransport} from './retail-photo-artwork.mjs';
 import {readWords} from './image-words.mjs';
 import {restorationRequest,restorationEditGuidance,withRestorationReview} from './product-restoration-review.mjs';
 import {OpenAIImageAdapter,ProviderFailure,carouselProviderInputs,completeAdRequest} from './openai-image-adapter.mjs';
@@ -91,6 +92,10 @@ export class MotionImageAdapter extends OpenAIImageAdapter {
  }
  async generateResponse(options){
   const {request,source,references=[],attemptId}=options;
+  if(isRetailPhotoCard(request)&&completeAdRequest(request)&&!request.output.exactText&&!request.dimensionDisplay&&!request.output.coordinateDimensionLayout&&!request.output.manualDimensionBase){
+    const adapter=new OpenAIImageAdapter({apiKey:this.apiKey,timeoutMs:this.timeoutMs,fetchImpl:retailBackdropTransport(this.fetchImpl,request,carouselSkillSelection(withCarouselCopy(request)))});
+    return adapter.generateResponse(options);
+  }
   const action=completeAdRequest(request)&&motionCard(request);
   const transport=carouselSkillTransport(this.fetchImpl,request);
   if(!action){

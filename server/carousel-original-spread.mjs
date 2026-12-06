@@ -28,10 +28,14 @@ async function lineArt(text,font,size,width,height,ink){
   if(layer.info.height<=height)return layer.data;
   return sharp(layer.data).resize({height,withoutEnlargement:true}).png().toBuffer();
 }
-export async function spreadLettering(request,bytes,width,height){
+export function omitsCarouselLettering(request){
   const slot=request.batchDirection;
   const notes=[request.creativeDirection?.additionalInstructions,request.productProfile?.material,request.creativeDirection?.carouselIntent?.action].filter(Boolean).join('\n');
-  if(slot.photoLayout==='silent'||/(?:모든\s*)?(?:글씨|텍스트|문구|글자)(?:를|는)?\s*(?:없이|금지|전부\s*제외|넣지|쓰지)|\b(?:without|no|omit all)\s+(?:any\s+)?(?:text|lettering)\b/iu.test(notes))return bytes;
+  return slot.photoLayout==='silent'||/(?:모든\s*)?(?:글씨|텍스트|문구|글자)(?:를|는)?\s*(?:없이|금지|전부\s*제외|넣지|쓰지)|\b(?:without|no|omit all)\s+(?:any\s+)?(?:text|lettering)\b/iu.test(notes);
+}
+export async function spreadLettering(request,bytes,width,height){
+  if(omitsCarouselLettering(request))return bytes;
+  const slot=request.batchDirection;
   const left=Math.round(width*.065),lineWidth=width-2*left;
   const closing=slot.position===slot.count;
   const footer=closing?[...new Set(['company','contact','email','website'].map(key=>request.copy?.[key]?.trim()).filter(Boolean))].filter(value=>!(slot.body??'').includes(value)).join('  ·  '):'';

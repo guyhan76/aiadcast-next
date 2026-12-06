@@ -10,7 +10,9 @@ export const storyCompositions = ['hero','typography','comparison','diagram','ed
 export type StoryComposition = typeof storyCompositions[number];
 export const storyReferenceRoles = ['subject','identity','model','before-after','style','mixed'] as const;
 export type StoryReferenceRole = typeof storyReferenceRoles[number];
-export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string;productGroup?:number|null};
+export const retailPhotoUses = ['product','contents','accessory','lifestyle','page','information','style'] as const;
+export type RetailPhotoUse = typeof retailPhotoUses[number];
+export type StoryReference = {referenceId:string;role:StoryReferenceRole;summary:string;productGroup?:number|null;photoUse?:RetailPhotoUse};
 export type StoryCrop = {x:number;y:number;width:number;height:number};
 export type CampaignLogo = {referenceId:string;crop:StoryCrop};
 export type StoryProtectedRegion = {referenceId:string;kind:'before-after'|'identity'|'document'|'package'|'product'|'accessory';crop:StoryCrop};
@@ -26,8 +28,9 @@ export type CarouselCopyChoice = {
   signature:string;benefit:string;lead:'signature'|'benefit';
   goal:'buy'|'consult'|'donate'|'book'|'apply'|'other'|'awareness';invitation:string;
 };
+export type PhotoTheme={accent:string;ink:string;typeface:'serif'|'sans'};
 export type StoryPlan = {continuity:string; cards:StoryCard[]; version?:2|3; style?:ResolvedCarouselStyle;
-  copyChoice?:CarouselCopyChoice;referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed';campaignLogo?:CampaignLogo|null};
+  photoTheme?:PhotoTheme;copyChoice?:CarouselCopyChoice;referenceRoles?:StoryReference[];compositionPolicy?:'varied'|'fixed';campaignLogo?:CampaignLogo|null};
 export const carouselRecipeIds = imageRecipes.map(recipe=>recipe.id);
 const recipeIds = new Set(carouselRecipeIds);
 const referenceId = (value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -122,16 +125,21 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
   const v3=plan.version===3,richer=plan.version===2||v3,validCount=richer?isCarouselPlanCount:isCarouselCount;
   if(expectedCount==='auto'&&v3)expectedCount=undefined;
   if((expectedCount!==undefined&&!validCount(expectedCount)) ||
-    !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy',...(Object.hasOwn(plan,'copyChoice')?['copyChoice']:[]),...(Object.hasOwn(plan,'campaignLogo')?['campaignLogo']:[])]:richer?['version','style','continuity','cards']:['continuity','cards']) ||
+    !exactKeys(plan,v3?['version','style','continuity','cards','referenceRoles','compositionPolicy',...(Object.hasOwn(plan,'photoTheme')?['photoTheme']:[]),...(Object.hasOwn(plan,'copyChoice')?['copyChoice']:[]),...(Object.hasOwn(plan,'campaignLogo')?['campaignLogo']:[])]:richer?['version','style','continuity','cards']:['continuity','cards']) ||
     (expectedStyle!==undefined&&(!richer||(expectedStyle!=='auto'&&plan.style!==expectedStyle))) ||
     (richer&&(!isCarouselStyle(style)||style==='auto')) ||
     !shortText(plan.continuity,320) || !Array.isArray(plan.cards) || !validCount(plan.cards.length) ||
     (expectedCount!==undefined&&plan.cards.length!==expectedCount)) return false;
   if(v3&&(!['varied','fixed'].includes(plan.compositionPolicy??'')||!Array.isArray(plan.referenceRoles)||plan.referenceRoles.length>10||
-    plan.referenceRoles.some(ref=>!ref||typeof ref!=='object'||Array.isArray(ref)||!exactKeys(ref,['referenceId','role','summary',...(Object.hasOwn(ref,'productGroup')?['productGroup']:[])])||
+    plan.referenceRoles.some(ref=>!ref||typeof ref!=='object'||Array.isArray(ref)||!exactKeys(ref,['referenceId','role','summary',...(Object.hasOwn(ref,'productGroup')?['productGroup']:[]),...(Object.hasOwn(ref,'photoUse')?['photoUse']:[])])||
+      (Object.hasOwn(ref,'photoUse')&&!retailPhotoUses.includes(ref.photoUse!))||
       (ref.productGroup!=null&&(ref.role!=='subject'||!Number.isInteger(ref.productGroup)||ref.productGroup<1||ref.productGroup>10))||
       !referenceId(ref.referenceId)||!storyReferenceRoles.some(role=>role===ref.role)||!shortText(ref.summary,180))||
     new Set(plan.referenceRoles.map(ref=>ref.referenceId)).size!==plan.referenceRoles.length))return false;
+  if(Object.hasOwn(plan,'photoTheme')){
+    const t=plan.photoTheme;
+    if(!t||!exactKeys(t,['accent','ink','typeface'])||![t.accent,t.ink].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x))||!['serif','sans'].includes(t.typeface))return false;
+  }
   if(Object.hasOwn(plan,'copyChoice')){
     const choice=plan.copyChoice;
     if(!choice||!exactKeys(choice,['signature','benefit','lead','goal','invitation'])||

@@ -16,6 +16,7 @@ source=source
   .replace("import {loadImage,referenceAssets,type Project} from './model';","const loadImage=async(data)=>({data});const referenceAssets=project=>[project.product,...project.references??[]].filter(Boolean);")
   .replace("import {referenceJpeg} from './reference-jpeg';","const referenceJpeg=image=>image.data;")
   .replace("import {creativeSettings} from './creative';","const creativeSettings=project=>project.campaign.creative;")
+  .replace("from './retail-photo-cards'",`from ${JSON.stringify(new URL('../src/retail-photo-cards.ts',import.meta.url).href)}`)
   .replace("from './retail-reference-page'",`from ${JSON.stringify(new URL('../src/retail-reference-page.ts',import.meta.url).href)}`)
   .replace("from './carousel-authoring'",`from ${JSON.stringify(new URL('../src/carousel-authoring.ts',import.meta.url).href)}`)
   .replace("from './carousel-wearable-shots'",`from ${JSON.stringify(new URL('../src/carousel-wearable-shots.ts',import.meta.url).href)}`)
@@ -246,11 +247,11 @@ test('a failed readiness check is bounded, respects cancellation and never start
   assert.equal(state.storage.size,0);
 });
 
-test('new product campaigns keep the pre-overlay full-scene storyboard and all subject references',async()=>{
+test('new product plans request classified source photographs and buyer-facing copy',async()=>{
   const p=project();
   const result=await planCarousel(p),sent=globalThis.carouselPlanningClient.calls[0].body;
   assert.equal(sent.classifyMotion,true);
-  for(const flag of ['originalProducts','protectPackaging','copyDirection'])assert.equal(sent[flag],undefined);
+  for(const flag of ['originalProducts','protectPackaging','copyDirection','sourcePhotos'])assert.equal(sent[flag],true);
   assert.deepEqual(result.cards.map(c=>c.composition),['hero','editorial','detail','closing']);
   assert.ok(result.cards.every(c=>!c.photoLayout && !c.protectedRegions.length));
   assert.ok(result.cards.at(-1).referenceIds.includes('b'.repeat(64)));
@@ -259,7 +260,7 @@ test('new product campaigns keep the pre-overlay full-scene storyboard and all s
 test('existing product planning receipts replay the original payload without a second submission',async()=>{
   const p=project(),state=globalThis.carouselPlanningClient;
   await planCarousel(p);
-  const motionKey=[...state.storage.keys()][0];
+  const motionKey=[...state.storage.keys()][0].replace(/\.source-photos-v1$/,'');
   for(const [suffix,copy] of [['.package',false],['.package.direction2',true]]){
     state.storage.clear();
     state.storage.set(motionKey+suffix,'existing-receipt');

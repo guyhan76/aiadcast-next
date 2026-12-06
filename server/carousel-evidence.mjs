@@ -1,3 +1,4 @@
+import {isRetailPhotoCard,retailPhotoArtwork} from './retail-photo-artwork.mjs';
 import {isOriginalSpread,spreadBackground,spreadLettering} from './carousel-original-spread.mjs';
 import {createHash} from 'node:crypto';
 import {retailPagePanels,photoCropInPage} from './retail-reference-page.mjs';
@@ -91,7 +92,12 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
   for(const region of regions){
     const descriptor=expected.get(region.referenceId),asset=assets.get(region.referenceId);
     if(!descriptor||descriptor.purpose==='style'||!asset||asset.purpose==='style'||!selected.includes(region.referenceId))fail();
-    const role=request.batchDirection.referenceRoles?.find(r=>r.referenceId===region.referenceId)?.role;
+    const reference=request.batchDirection.referenceRoles?.find(r=>r.referenceId===region.referenceId);
+    const role=reference?.role;
+    if(isRetailPhotoCard(request)){
+      const allowed=region.kind==='accessory'?['accessory']:['product','page','contents','lifestyle'];
+      if(!allowed.includes(reference?.photoUse))fail();
+    }
     if(!['subject','identity','before-after','mixed'].includes(role))fail();
     if(['product','accessory'].includes(region.kind)&&!['subject','mixed'].includes(role))fail();
     if(region.kind==='package'&&(request.subjectType!=='physical-product'||regions.length!==1||!['subject','mixed'].includes(role)))fail();
@@ -107,6 +113,7 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
     let selectedCrop=region.crop;
     if (['product','package','accessory'].includes(region.kind)) {
       if (!('pagePanels' in oriented)) oriented.pagePanels=await retailPagePanels(asset.bytes);
+      if(isRetailPhotoCard(request)&&reference.photoUse==='page'&&!oriented.pagePanels?.length)fail();
       selectedCrop=photoCropInPage(region.crop,oriented.pagePanels);
       if (!selectedCrop) fail();
     }
@@ -188,6 +195,10 @@ export async function compositeCarouselEvidence({request,bytes,prepared}){
     if(!canvas.width||!canvas.height||(canvas.pages??1)!==1||canvas.width*canvas.height>MAX_PIXELS)fail();
   }catch{fail();}
   const width=canvas.width,height=canvas.height,regions=regionsFor(request);
+  if(isRetailPhotoCard(request)){
+    if(prepared?.binding!==binding(request))fail();
+    return retailPhotoArtwork(request,prepared,width,height,bytes);
+  }
   const spread=isOriginalSpread(request.batchDirection,prepared);
   if(spread)bytes=await spreadBackground(bytes,width,height,prepared?.regions?.[0]);
   if(request.batchDirection.campaignLogo){

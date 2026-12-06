@@ -135,3 +135,16 @@ test('a photographed product can quote the sole supplied price on a middle decis
   assert.equal(result.cards[2].body,'판매가 1,511,190원');
   assert.equal(result.cards[3].body,'');
 });
+
+test('typed retail sentences preserve a single exact price and delivery and remove art direction from copy',()=>{
+  const actual={...brief,advertiser:{kind:'product'},questions:{...brief.questions,introduction:'전연령 건식사료. 판매가격 56,050원. 당일로켓배송.'}};
+  const result=preserveCarouselOffers({...plan,photoTheme:{accent:'#ac8000',ink:'#222222',typeface:'sans'},cards:[
+    {caption:'전용 사료 12kg',body:'',photoLayout:'original'},
+    {caption:'알갱이',body:'중대형견이 먹기 알맞은 크기로 보이게 보여줍니다.',photoLayout:'original'},
+    {caption:'구매하기',body:'',photoLayout:'original'},
+  ]},actual,'ko');
+  assert.equal(result.cards[1].body,'중대형견이 먹기 알맞은 크기');
+  const all=result.cards.map(c=>c.body).join('\n');
+  assert.equal(all.match(/56,050원/g)?.length,1);
+  assert.equal(all.match(/당일로켓배송/g)?.length,1);
+});

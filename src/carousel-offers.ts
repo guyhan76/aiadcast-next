@@ -9,7 +9,7 @@ const planningNarration = /(?:상담\s*(?:포인트|흐름)|(?:고객에게|상�
 // Match the author's voice describing the advertisement. A product can itself
 // "show" something, so a verb on its own is not a production instruction.
 export function productionNarration(text:string){
-  return planningNarration.test(text) ||
+  return planningNarration.test(text) || /(?:보이게\s*보여|(?:기준|포인트|설계)(?:을|를)\s*한눈에\s*보여)(?:줍니다|준다)/u.test(text) ||
     /(?:함께\s*보여(?:준다|주며)|장점의\s*이유를\s*분명히\s*한다|(?:주문|구매|예약|상담)\s*흐름을\s*이어간다|(?:장면보다\s*)?원료와\s*설계\s*설명으로\s*확인한다|(?:this (?:card|slide) (?:shows|highlights)|(?:guide|move) the (?:viewer|customer) (?:toward|through) the))/iu.test(text);
 }
 export const singleSalePrice=/^(?:(?:판매\s*(?:가|가격)|가격)\s*[:：]?\s*)?(?:\d{1,3}(?:,\d{3})+|\d+)\s*원$/u;
@@ -35,7 +35,16 @@ function cleanGeneratedCardBodies(plan:StoryPlan,brief:Brief):StoryPlan{
   const priceLines=supplied.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line));
   return {...plan,cards:plan.cards.map(card=>{
     const parts=(card.body??'').split(/\n|(?<=[.!?。])\s+/u).map(line=>line.trim()).filter(Boolean);
-    const kept=parts.filter(line=>!productionNarration(line)||supplied.includes(line));
+    const kept=parts.flatMap(line=>{
+      if(supplied.includes(line)||!productionNarration(line))return [line];
+      if(plan.photoTheme){
+        // Preserve the buyer-facing subject of a sentence when the model
+        // appends a layout direction. Never guess new features or promises.
+        const noun=line.replace(/(?:으?로\s*보이게\s*보여|[을를]\s*한눈에\s*보여)(?:줍니다|준다)[.!?。]?$/u,'').trim();
+        if(noun!==line&&noun.length>=4&&!productionNarration(noun))return [noun];
+      }
+      return [];
+    });
     // A rejected creative note may also contain the only occurrence of an
     // approved offer. Recover only a complete, unconditional supplied price.
     for(const line of priceLines){
@@ -90,7 +99,11 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   const specificPlacement=input.split(/\n|(?<=[.!?。])\s+/).some(line=>assignedCard.test(line)&&/(?:가격|금액|판매가|원|전화|상담|배송)/u.test(line));
   if(!specificPlacement&&!/(?:경우|조건|별도|쿠폰|회원가|정상가|할인가|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문))/u.test(input)){
     const retailEmphasis=brief.advertiser?.kind==='product'?emphasis.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line)||delivery.test(line)):[];
-    const facts=[...new Set([...source,...retailEmphasis].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
+    // A mobile description is often one paragraph. Extract only complete
+    // unconditional price or shipping sentences; keep qualifications intact.
+    const inlineRetail=plan.photoTheme?[introduction,emphasis].flatMap(text=>text.split(/(?<=[.!?。])\s+|[\r\n]+/u)
+      .map(part=>part.trim().replace(/[.!?。]$/u,'')).filter(part=>singleSalePrice.test(part)||delivery.test(part))):[];
+    const facts=[...new Set([...source,...retailEmphasis,...inlineRetail].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
     // A public benefit used as the campaign name and a single starting rate
     // identify an offer-led brief. Keep bespoke sequencing and qualified prices.
     const rates=facts.filter(line=>price.test(line)&&line.endsWith('부터'));
