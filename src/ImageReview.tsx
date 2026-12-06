@@ -14,7 +14,18 @@ export function ImageReview({children,label,onClose,navigation,onPageChange}:{ch
   window.addEventListener('aiadcast-native-back',back,true);
   return()=>{element.close();document.body.style.overflow=previous;window.removeEventListener('aiadcast-native-back',back,true);if(opener?.isConnected)opener.focus({preventScroll:true});};
  },[]);
- return <dialog ref={dialog} className={navigation?'image-review-dialog has-pages':'image-review-dialog'} onKeyDown={e=>{if(onPageChange&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();onPageChange(e.key==='ArrowRight'?1:-1);}}} aria-label={label} onCancel={e=>{e.preventDefault();onClose();}}>
+ useEffect(()=>{
+  if(!onPageChange)return;
+  function turnPage(event:KeyboardEvent){
+   if(!dialog.current?.open||event.defaultPrevented||event.altKey||event.metaKey||event.ctrlKey)return;
+   if(event.key!=='ArrowRight'&&event.key!=='ArrowLeft')return;
+   event.preventDefault();
+   onPageChange?.(event.key==='ArrowRight'?1:-1);
+  }
+  window.addEventListener('keydown',turnPage);
+  return ()=>window.removeEventListener('keydown',turnPage);
+ },[onPageChange]);
+ return <dialog ref={dialog} className={navigation?'image-review-dialog has-pages':'image-review-dialog'} aria-label={label} onCancel={e=>{e.preventDefault();onClose();}}>
   <div className="image-review-toolbar"><strong>{label}</strong><button type="button" aria-label={zoom?t('축소','Zoom out'):t('확대','Zoom in')} onClick={()=>setZoom(v=>!v)}>{zoom?<Minus size={18}/>:<Plus size={18}/>} {zoom?'100%':'200%'}</button><button type="button" aria-label={t('확대 보기 닫기','Close enlarged view')} onClick={onClose}><X size={22}/></button></div>
   {navigation}
   <div className="image-review-scroll" onTouchStart={e=>{touch.current=!zoom&&onPageChange&&e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;}} onTouchCancel={()=>{touch.current=null;}} onTouchEnd={e=>{

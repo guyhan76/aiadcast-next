@@ -4,13 +4,14 @@ import {test,expect,type Page} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 // This spec exercises protected screens; guest/login contracts stay in their dedicated specs.
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));await protectedScreen(page,mockSession('protected-studio'));});
+import campaigns from '../src/assets/home-ad-gallery.json' with {type:'json'};
 import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 const pixels=await sharp({create:{width:600,height:200,channels:4,background:'#b97b4e'}}).png().toBuffer();
 async function backup(page:Page){const d=page.waitForEvent('download');await page.getByRole('button',{name:'프로젝트 백업',exact:true}).click();return JSON.parse(await readFile((await(await d).path())!,'utf8'));}
 test('home, creation, library and guide fit narrow screens with clean channel guidance',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));for(const route of ['home','create','projects','guide']){await page.goto('/#'+route);for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}}
- await page.goto('/#home');await expect(page.getByRole('heading',{name:'어떤 광고를 만들까요?'})).toBeVisible();await expect(page.locator('.home-showcase .campaign-navigation > span')).toHaveText('1 / 24');expect(errors).toEqual([]);
+ await page.goto('/#home');await expect(page.getByRole('heading',{name:'어떤 광고를 만들까요?'})).toBeVisible();await expect(page.locator('.home-showcase .campaign-navigation > span')).toHaveText('1 / '+campaigns.length);expect(errors).toEqual([]);
 });
 test('education service reviews the notice, retains details and restores a photo-backed manual export',async({page})=>{
  const submit=await mockQuotedServiceSubmission(page);
