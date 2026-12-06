@@ -57,14 +57,9 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const assets=referenceAssets(project);
   if(assets.length>10||new Set(assets.map(asset=>asset.sha256)).size!==assets.length)throw Error('INVALID_ASSISTANT_REQUEST');
   const references:{id:string;purpose:'subject'|'style';image:string}[]=[];
-  const retailPages=new Map<string,StoryCrop[]>();
   for(const asset of assets){
     signal?.throwIfAborted();
     const visual=await loadImage(asset.data);
-    if(planningBrief.advertiser.kind==='product' && photoRole(project,asset.sha256)==='subject'){
-      const panels=retailPageFromImage(visual);
-      if(panels)retailPages.set(asset.sha256,panels);
-    }
     let image=referenceJpeg(visual,768);
     for(const edge of [640,512,448]){if(image.length<=240000)break;image=referenceJpeg(visual,edge);}
     if(image.length>240000)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -81,9 +76,12 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
     (!project.dimensionAnnotation||project.dimensionAnnotation.mode==='none')&&references.some(ref=>ref.purpose==='subject')&&
     !legacy&&sessionStorage.getItem(motionKey)===null;
   const priorKey=legacy?legacyKey:protectPackaging?motionKey+'.package':motionKey;
-  const copyDirection=!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined&&!legacy&&sessionStorage.getItem(priorKey)===null;
+  // New campaigns use the full-scene planner. Recover an outstanding directed
+  // plan with its original flags so a reconnect cannot submit a second paid plan.
+  const directedKey=priorKey+'.direction2';
+  const copyDirection=!legacy&&sessionStorage.getItem(priorKey)===null&&sessionStorage.getItem(directedKey)!==null;
   const originalProducts=copyDirection&&protectPackaging;
-  const key=copyDirection?priorKey+'.direction2':priorKey;
+  const key=copyDirection?directedKey:priorKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   if(retryOf!==undefined && previous!==retryOf)throw Error('CAROUSEL_PLAN_CHANGED');
@@ -101,9 +99,20 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))throw Error('INVALID_STORY_PLAN');
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
-  const draft=originalProducts?protectRetailPagePlan(protectProductDraft(result.plan),retailPages):result.plan;
-  if(!validStoryPlan(draft,count,style)||!validStoryReferences(draft,references))throw Error('INVALID_STORY_PLAN');
-  const balanced=balanceRunningShots(resolveCarouselCopy(draft,planningBrief,project.locale),planningBrief,project.locale);
+  let draft=result.plan;
+  if(originalProducts){
+    const retailPages=new Map<string,StoryCrop[]>();
+    for(const asset of assets){
+      signal?.throwIfAborted();
+      if(photoRole(project,asset.sha256)!=='subject')continue;
+      const panels=retailPageFromImage(await loadImage(asset.data));
+      if(panels)retailPages.set(asset.sha256,panels);
+    }
+    draft=protectRetailPagePlan(protectProductDraft(draft),retailPages);
+    if(!validStoryPlan(draft,count,style)||!validStoryReferences(draft,references))throw Error('INVALID_STORY_PLAN');
+  }
+  const copyPlan=copyDirection?resolveCarouselCopy(draft,planningBrief,project.locale):draft;
+  const balanced=balanceRunningShots(copyPlan,planningBrief,project.locale);
   const board=separateStrideFromDetail(balanced,planningBrief,project.locale);
   const offered=preserveCarouselOffers(board,planningBrief,project.locale,!copy.contact?.trim(),
     planningBrief.advertiser.kind==='service'?project.productProfile.industryDetail:undefined);

@@ -105,7 +105,7 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
       decoded.set(region.referenceId,oriented);
     }
     let selectedCrop=region.crop;
-    if (['product','package','accessory'].includes(region.kind)) {
+    if (request.batchDirection.photoLayout && ['product','package','accessory'].includes(region.kind)) {
       if (!('pagePanels' in oriented)) oriented.pagePanels=await retailPagePanels(asset.bytes);
       selectedCrop=photoCropInPage(region.crop,oriented.pagePanels);
       if (!selectedCrop) fail();
