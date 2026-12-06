@@ -194,19 +194,19 @@ test('canceling before or during planning prevents result application while reta
   assert.equal(state.storage.size,1);
 });
 
-test('an uncertain plan replays the same ID until the customer opts into one fresh analysis',async()=>{
+test('a terminal receipt is not polled again and only an explicit planning action starts a fresh analysis',async()=>{
   const state=globalThis.carouselPlanningClient,original=state.api,p=project(),ids=[];
   state.api=async(_path,body)=>{ids.push(body.requestId);throw new globalThis.carouselApiFailure('PROVIDER_UNCERTAIN');};
-  const unknown=await planCarousel(p).catch(error=>error);
+  const unknown=await planCarousel(p,undefined,4,undefined,'create').catch(error=>error);
   assert.equal(unknown.message,'CAROUSEL_PLAN_UNCONFIRMED');
   assert.equal(unknown.requestId,ids[0]);
-  await assert.rejects(planCarousel(p),{message:'CAROUSEL_PLAN_UNCONFIRMED'});
-  assert.deepEqual(ids,[unknown.requestId,unknown.requestId]);
+  await assert.rejects(planCarousel(p,undefined,4,undefined,'check'),{message:'CAROUSEL_PLAN_UNCONFIRMED'});
+  assert.deepEqual(ids,[unknown.requestId]);
   state.api=original;
-  await planCarousel(p,undefined,4,undefined,unknown.requestId);
+  await planCarousel(p,undefined,4,undefined,{restart:unknown.requestId});
   assert.equal(state.calls.length,1);
   assert.notEqual(state.calls[0].body.requestId,unknown.requestId);
-  await assert.rejects(planCarousel(p,undefined,4,undefined,unknown.requestId),/CAROUSEL_PLAN_CHANGED/);
+  await assert.rejects(planCarousel(p,undefined,4,undefined,{restart:unknown.requestId}),/CAROUSEL_PLAN_CHANGED/);
   assert.equal(state.calls.length,1);
 });
 

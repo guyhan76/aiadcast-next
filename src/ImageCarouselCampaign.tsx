@@ -94,7 +94,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    return {...p,dimensionAnnotation:{method:'ai',mode,snapshot:''},dimensions:{...p.dimensions,visible,lines:visible}};
   });
  }
- async function submit(retryOf?:string){
+ async function submit(){
   if(submitting.current||photoImporting.current||busy)return;
   const basicProduct=!kind&&project.productProfile.category==='other'&&referenceAssets(project).some(photo=>photoRole(project,photo.sha256)==='subject');
   if(!chosen&&!basicProduct){setError(t('광고 분야를 선택해주세요.','Choose your industry.'));document.getElementById(id+'-industry')?.focus();return;}
@@ -121,7 +121,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
     setConfirmation({project:prepared,price:batchPrice(status.wallet,prepared.storyPlan.cards.length),token});return;
    }
    if(status.assistant?.available===false)throw Error(status.assistant.reason??'ASSISTANT_DISABLED');
-   const storyPlan=await planCarousel(prepared,controller.signal,count,prepared.format,retryOf);
+   const intent=receipt?.mayRestart?{restart:receipt.requestId}:receipt?'check':'create';
+   const storyPlan=await planCarousel(prepared,controller.signal,count,prepared.format,intent);
    if(token!==betaSession()?.token||!live.current)return;
    setReceipt(undefined);
    const resolved=storyPlan.cards.length;
@@ -138,7 +139,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
  function showError(e:unknown){
   const code=e instanceof Error?e.message:'';
   const message:Record<string,[string,string]>={
-   CAROUSEL_PLAN_UNCONFIRMED:['구성안이 저장되지 않았습니다. 이미지는 아직 생성되지 않았습니다. 새로 분석하면 추가 비용이 발생할 수 있습니다.','The plan was not saved. Image generation has not started. A new analysis may incur another charge.'],
+   CAROUSEL_PLAN_UNCONFIRMED:['이전 분석에서 구성안을 받지 못했습니다. 아래 버튼을 누르면 현재 입력으로 다시 분석합니다.','The previous analysis returned no usable plan. Request a new analysis using the current details.'],
    CAROUSEL_READINESS_UNAVAILABLE:['서버 준비 상태를 확인하지 못했습니다. 이번에는 구성 분석을 요청하지 않았습니다. 다시 눌러주세요.','Could not check server readiness. No plan was requested this time. Please retry.'],
    CAROUSEL_PLAN_RECEIPT_PENDING:['구성안 응답을 확인하지 못했습니다. ‘기존 요청 확인’을 눌러주세요.','The plan result is pending. Check the existing request again.'],
    INVALID_WALLET:['이용권 잔액을 확인하지 못해 구성 분석을 시작하지 않았습니다. 다시 눌러주세요.','Could not verify your balance. No plan was requested. Please retry.'],
@@ -219,8 +220,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    </fieldset>
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
-   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):checkingServer?t('서버 준비 확인 중…','Checking server…'):submittingBusy?t('준비 중…','Preparing…'):receipt?t('기존 요청 확인','Check existing request'):t('캐러셀 구성 만들기','Plan carousel')}</button>
-    {receipt?.mayRestart&&<button className="secondary-action" type="button" disabled={busy||!regulatoryOk} onClick={()=>void submit(receipt.requestId)}>{t('새 구성 분석 요청','Request a new analysis')}</button>}</div>
+   <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):checkingServer?t('서버 준비 확인 중…','Checking server…'):submittingBusy?t('준비 중…','Preparing…'):receipt?.mayRestart?t('새 구성 분석 요청','Request a new analysis'):receipt?t('기존 요청 확인','Check existing request'):t('캐러셀 구성 만들기','Plan carousel')}</button>
+   </div>
   </form>
   {confirmation&&confirmation.token===betaSession()?.token&&<BatchConfirmation price={confirmation.price} format={confirmation.project.format} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
    {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>{setProject(p=>({...p,storyPlan}));setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current);}}/>}
