@@ -329,3 +329,20 @@ test('retail page screenshots contribute a photo panel once and never put naviga
   Object.assign(legacy,{subjectType:'physical-product'});legacy.batchDirection.photoLayout='original';
   await assert.rejects(prepareCarouselEvidence({request:legacy,source:info}),/INVALID_CAROUSEL_EVIDENCE/);
 });
+
+test('clinical card preserves the comparison and timing band below the separate model illustration',async()=>{
+  const left=await png(110,70,'#884422'),right=await png(110,70,'#226688'),caption=await png(220,10,'#33cc44');
+  const sheet=await asset(await sharp(await png(220,200,'#263367')).composite([
+    {input:left,left:0,top:120},{input:right,left:110,top:120},{input:caption,left:0,top:190}
+  ]).png().toBuffer());
+  const req=requestFor(sheet,{regions:[{referenceId:sheet.sha256,kind:'before-after',crop:{x:0,y:600,width:1000,height:400}}]});
+  req.batchDirection.referenceRoles[0].summary='[clinical arrows] vertical and diagonal marks\nOriginal comparison sheet';
+  const prepared=await prepareCarouselEvidence({request:req,source:sheet});
+  const background=await png(500,625,'#673322');
+  const {bytes,report}=await compositeCarouselEvidence({request:req,bytes:background,prepared});
+  const placed=report.regions[0].placedRect;
+  assert.ok(placed.top>=625*0.6);
+  const actual=await sharp(bytes).extract(placed).ensureAlpha().raw().toBuffer();
+  const expected=await sharp(sheet.bytes).extract({left:0,top:120,width:220,height:80}).resize(placed.width,placed.height).ensureAlpha().raw().toBuffer();
+  assert.deepEqual(actual,expected);
+});

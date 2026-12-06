@@ -69,11 +69,11 @@ export function reviewOpeningCopy(plan:StoryPlan,notes:string):StoryPlan {
  return {...plan,cards:[{...first,caption,body:duplicate?'':first.body},...plan.cards.slice(1)]};
 }
 
-export function promptCardCount(prompt:string,extra:string){
+export function promptCardCount(prompt:string,extra:string,description=''){
  const {cards,overview}=sections(prompt);
  for(const lines of cards.values())for(const line of lines)authoredField(line);
  const count=carouselQuantity(overview.join('\n'));
- const requested=count==='auto'?carouselQuantity(extra):count;
+ const requested=count==='auto'?carouselQuantity(extra,cards.size?'':description):count;
  if(!cards.size)return requested;
  if(cards.size===1&&!prompt.trim().includes('\n')&&/^\d+\s*장$/u.test(prompt.trim()))return carouselQuantity(prompt);
  const last=Math.max(...cards.keys());
