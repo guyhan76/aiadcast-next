@@ -767,3 +767,39 @@ for(const native of [false,true])test('image carousel offers automatic count and
  await modes.getByRole('button',{name:'프롬프트 직접 입력'}).click();
  await expect(prompt).toHaveValue('1장 — 호수\n2장 — 우주 영화');
 });
+
+test('published home and packaged Android show the same new one-page and carousel artwork',async({browser})=>{
+  const observed:string[][]=[];
+  for(const native of [false,true]){
+    const context=await browser.newContext({viewport:{width:native?390:1280,height:900},reducedMotion:'reduce'});
+    try{
+      const page=await context.newPage();
+      const origin=await prepareParityPage(page,native);
+      await page.goto(origin+'/#home');
+      const gallery=page.getByRole('region',{name:'원페이지 광고 예시',exact:true});
+      await gallery.locator('.campaign-slide').focus();
+      await page.keyboard.press('End');
+      await expect(gallery.locator('.campaign-navigation > span')).toHaveText('30 / 30');
+      const series=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
+      await expect(series.getByRole('button')).toHaveCount(10);
+      await series.getByRole('button',{name:/성형외과 상담/}).click();
+      const dialog=page.getByRole('dialog',{name:'성형외과 상담',exact:true});
+      for(let i=1;i<8;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();
+      await expect(dialog.locator('[aria-live="polite"]')).toHaveText('8 / 8');
+      const hashes:string[]=[];
+      for(const photo of [gallery.locator('figure img'),dialog.locator('.image-review-content > img')]){
+        const digest=await photo.evaluate(async node=>{
+          const img=node as HTMLImageElement;
+          await img.decode();
+          const response=await fetch(img.currentSrc);
+          if(!response.ok)throw Error('Missing gallery artwork '+response.status);
+          const bytes=await crypto.subtle.digest('SHA-256',await response.arrayBuffer());
+          return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
+        });
+        hashes.push(digest);
+      }
+      observed.push(hashes);
+    }finally{await context.close();}
+  }
+  expect(observed[0]).toEqual(observed[1]);
+});
