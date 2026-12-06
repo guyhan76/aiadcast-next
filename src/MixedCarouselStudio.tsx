@@ -1,4 +1,4 @@
-import {planningLimitMessage} from './provider-failure-message';
+import {planningLimitMessages} from './provider-failure-message';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,Download,ImagePlus,Plus,Share2,Sparkles,Trash2} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
@@ -71,7 +71,7 @@ export function MixedCarouselStudio({draft,owner:providedOwner,change,onNew,onAi
       ASSISTANT_DISABLED:['현재 계정에서는 AI 구성을 사용할 수 없어요. 직접 문구를 입력할 수 있습니다.','AI planning is unavailable for this account. You can enter the copy yourself.'],
       PROVIDER_NOT_CONFIGURED:['AI 구성 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.','AI planning is not connected yet. Please try again later.'],
       ASSISTANT_ALREADY_RUNNING:['다른 구성안을 작성 중이에요. 잠시 후 다시 시도해 주세요.','Another plan is being prepared. Please try again shortly.'],
-      PROVIDER_RATE_LIMITED:planningLimitMessage,
+      ...planningLimitMessages,
       PROVIDER_INVALID_RESPONSE:['구성안을 완성하지 못했어요. 입력 내용을 확인하고 다시 시도해 주세요.','The plan was not completed. Check the brief and retry.'],
       PROVIDER_INCOMPLETE_RESPONSE:['구성안이 끝까지 도착하지 않았어요. 다시 시도해 주세요.','The plan was incomplete. Please retry.'],
       INVALID_STORY_PLAN:['현재 카드 수에 맞는 구성안을 받지 못했어요. 다시 시도해 주세요.','The plan did not match the current cards. Please retry.'],

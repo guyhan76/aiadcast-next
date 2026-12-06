@@ -584,7 +584,12 @@ test('carousel distinguishes a disconnected readiness check from a lost plan res
   expect(submissions).toHaveLength(0);
 });
 
-test('a refused planning request keeps the brief and can be resubmitted after the provider limit is resolved',async({page})=>{
+for(const [code,message] of [
+  ['PROVIDER_QUOTA_EXHAUSTED','AI 생성 잔여 한도가 소진되었습니다'],
+  ['PROVIDER_TEMPORARY_RATE_LIMIT','일시적으로 제한됐습니다'],
+  ['PROVIDER_429_UNCLASSIFIED','운영 API 잔액과 호출 한도'],
+  ['PROVIDER_RATE_LIMITED','운영 API 잔액과 호출 한도']
+])test(`a refused planning request (${code}) keeps the brief and recovers after the provider limit is resolved`,async({page})=>{
   const {submissions}=await carouselFixture(page);
   await page.goto('/#image-carousel');
   const form=page.locator('.consumer-create:visible');
@@ -597,12 +602,12 @@ test('a refused planning request keeps the brief and can be resubmitted after th
   const ids:string[]=[];
   await page.route('**/api/assistant',route=>{
     const body=route.request().postDataJSON();ids.push(body.requestId);
-    if(ids.length===1)return route.fulfill({status:502,json:{error:{code:'PROVIDER_RATE_LIMITED'}}});
+    if(ids.length===1)return route.fulfill({status:502,json:{error:{code}}});
     return route.fulfill({json:{requestId:body.requestId,plan:storyPlan(4,body.style,body.references)}});
   });
   const create=form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true});
   await create.click();
-  await expect(form.getByRole('alert')).toContainText('운영 API 잔액과 호출 한도');
+  await expect(form.getByRole('alert')).toContainText(message);
   await expect(description).toHaveValue('주방에서 준비하는 점심 메뉴입니다.');
   expect(ids).toHaveLength(1);
   expect(submissions).toHaveLength(0);
