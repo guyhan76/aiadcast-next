@@ -38,18 +38,21 @@ export function retailBackdropTransport(fetchImpl,request,selection){
   };
 }
 
-// Reject structured or dark imagery rather than placing an original pack over
-// another object. Only a quiet, light photographic backdrop can be used.
-async function quietBackdrop(bytes){
-  const {data,info}=await sharp(bytes).resize(128,128,{fit:'fill'}).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
+// Studio shadows can be dark. Judge structure independently of brightness.
+// Render the inspected plate itself so high-resolution print cannot reappear.
+async function studioPlate(bytes){
+  if(!bytes)return null;
+  const sample=await sharp(bytes).resize(192,192,{fit:'fill'}).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
+  const {data,info}=sample;
   for(let y=0;y<info.height;y++)for(let x=0;x<info.width;x++){
     const i=(y*info.width+x)*info.channels;
     for(let c=0;c<3;c++){
-      const v=data[i+c];
-      if(v<145 || (x&&Math.abs(v-data[i-info.channels+c])>14)||(y&&Math.abs(v-data[i-info.width*info.channels+c])>14))return false;
+      const value=data[i+c];
+      if((x&&Math.abs(value-data[i-info.channels+c])>15)||
+        (y&&Math.abs(value-data[i-info.width*info.channels+c])>15))return null;
     }
   }
-  return true;
+  return sharp(data,{raw:info}).png().toBuffer();
 }
 function rect(width,height,x,y,w,h){
   return {left:Math.round(width*x),top:Math.round(height*y),width:Math.round(width*w),height:Math.round(height*h)};
@@ -159,8 +162,13 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
     picture=multiline?r(.025,.342,.95,.63):r(.025,.32,.95,.65);
     if(!first)band=r(0,0,1,.302);
   }
+  const plate=await studioPlate(backdrop);
   const layers=[];
   const fill=(b,color)=>layers.push({input:{create:{width:b.width,height:b.height,channels:4,background:color}},left:b.left,top:b.top});
+  if(plate&&!band&&!silent){
+    const topLight=await sharp(plate).extract({left:0,top:0,width:192,height:60}).stats();
+    if(topLight.channels.slice(0,3).some(channel=>channel.min<150))band=r(0,0,1,picture.top/height);
+  }
   if(band)fill(band,closing?dark:tint(accent,.13));
   if(button)fill(button,'#ffffff');
   const premium=theme?theme.typeface==='serif':['jewelry','accessories'].includes(request.productProfile?.category)||slot.style==='editorial';
@@ -184,8 +192,7 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
     const logo=await sharp(prepared.logoPixels).resize(Math.round(width*.18),Math.round(height*.045),{fit:'inside'}).png().toBuffer({resolveWithObject:true});
     layers.push({input:logo.data,left:Math.round(width*.055),top:closing?Math.round(height*.63)-logo.info.height:Math.round(height*.304)-logo.info.height});
   }
-  const useBackdrop=Boolean(backdrop)&&await quietBackdrop(backdrop);
-  const base=useBackdrop?sharp(backdrop).median(3):sharp(studioGround(width,height,photos[0].placedRect,accent,slot.purpose));
+  const base=plate?sharp(plate).resize(width,height,{fit:'fill'}):sharp(studioGround(width,height,photos[0].placedRect,accent,slot.purpose));
   const bytes=await base.composite(layers).png().toBuffer();
   // Verify the final decoded canvas, including contacts and brand marks, before delivery.
   for(const photo of photos){
@@ -195,5 +202,5 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
       if(expected[i+3]===255 && (expected[i]!==actual[i]||expected[i+1]!==actual[i+1]||expected[i+2]!==actual[i+2]||actual[i+3]!==255))throw Error('RETAIL_SOURCE_PIXELS_CHANGED');
     }
   }
-  return {bytes,width,height,report:{version:1,backdrop:useBackdrop?'studio':'source-studio',method:'original-crop-contain',binding:prepared.binding,regions:photos.map(p=>p.report),outputHash:digest(bytes),review:'source-crop-and-labels-require-human-review'}};
+  return {bytes,width,height,report:{version:1,backdrop:plate?'studio':'source-studio',method:'original-crop-contain',binding:prepared.binding,regions:photos.map(p=>p.report),outputHash:digest(bytes),review:'source-crop-and-labels-require-human-review'}};
 }

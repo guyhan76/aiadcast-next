@@ -356,8 +356,12 @@ test('automatic retail cards remove a duplicate generated pack and keep the orig
   }
   const clean=await compositeCarouselEvidence({request,prepared,bytes:await png(480,600,'#ffffff')});
   assert.equal(clean.report.backdrop,'studio');
-  const other=await compositeCarouselEvidence({request,prepared,bytes:await png(480,600,'#2751af')});
+  const secondBackdrop=await sharp(await png(480,600,'#2751af')).composite([{input:await png(50,50,'#ffffff'),left:50,top:250}]).png().toBuffer();
+  const other=await compositeCarouselEvidence({request,prepared,bytes:secondBackdrop});
   assert.equal(other.report.outputHash,art.report.outputHash,'rejected synthetic foregrounds never reach the delivered source-only studio');
+  const gradient=Buffer.from('<svg width="480" height="600" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#504033"/><stop offset="1" stop-color="#f8f1da"/></linearGradient></defs><rect width="480" height="600" fill="url(#g)"/></svg>');
+  const shaded=await compositeCarouselEvidence({request,prepared,bytes:await sharp(gradient).png().toBuffer()});
+  assert.equal(shaded.report.backdrop,'studio','an empty set with dark but gradual light survives');
   request.batchDirection.referenceRoles[0].photoUse='information';
   await assert.rejects(prepareCarouselEvidence({request,source:original}),/INVALID_CAROUSEL_EVIDENCE/);
 });
