@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import {offerLine,preserveCarouselOffers} from '../src/carousel-offers.ts';
+import {arrangeCarouselOffers,offerLine,preserveCarouselOffers} from '../src/carousel-offers.ts';
 import {unexpectedCardCopy} from '../server/carousel-card-policy.mjs';
 import {carouselLettering,typesetCarouselOffers} from '../server/offer-lettering.mjs';
 
@@ -104,7 +104,7 @@ test('a targeted retail offer can open or close and keeps shipping with an assig
   }
 });
 
-test('paired retail lettering keeps the photograph visible with a dominant price and a separate delivery line',async()=>{
+test('the opening photograph has two readable supporting offer lines with room for the headline',async()=>{
   for(const [format,height,background] of [['1:1',512,'#f7f7f7'],['4:5',640,'#121212'],['9:16',910,'#ececec']]){
     const ad={...request,output:{locale:'ko',format},batchDirection:{...request.batchDirection,position:1,body:'56,050원\n당일로켓배송'}};
     const base=await sharp({create:{width:512,height,channels:3,background}}).png().toBuffer();
@@ -122,18 +122,21 @@ test('paired retail lettering keeps the photograph visible with a dominant price
       assert.ok(data.subarray(row+400*3,row+512*3).equals(original.subarray(row+400*3,row+512*3)));
     }
     assert.equal(bands.length,2);
-    assert.ok(bands[0].length>bands[1].length*1.5);
+    assert.ok(bands[0].length>bands[1].length);
+    assert.ok(bands[0].length<512*.068);
     assert.ok(bands[0][0]>height*.65);
     assert.ok(bands[1].at(-1)<height-(format==='9:16'?height*.16:12));
   }
 });
 
-test('a photographed product can quote the sole supplied price on a middle decision card',()=>{
+test('new photo plans move a supplied price to the opener and keep the stored legacy assignment recoverable',()=>{
   const draft={version:3,cards:Array.from({length:4},(_,i)=>({caption:'카드 '+i,body:'',photoLayout:'original'}))};
   const campaign={...brief,advertiser:{kind:'product'},product:'투톤 시계',questions:{introduction:'판매가 1,511,190원',emphasis:'',action:''}};
   const result=preserveCarouselOffers(draft,campaign,'ko');
   assert.equal(result.cards[2].body,'판매가 1,511,190원');
   assert.equal(result.cards[3].body,'');
+  const fresh=arrangeCarouselOffers(result,campaign,'ko');
+  assert.deepEqual(fresh.cards.map(card=>card.body),['판매가 1,511,190원','','','']);
 });
 
 test('preserve custom placement and conditional terms; keep a two-card offer out of the action button',async()=>{
@@ -164,4 +167,35 @@ test('on an approved closing card a requested price stays above the invitation w
     assert.deepEqual(await rows(rendered,bottom,height-bottom),await rows(base,bottom,height-bottom));
     assert.notDeepEqual(await rows(rendered,offer,bottom-offer),await rows(base,offer,bottom-offer));
   }
+});
+
+test('opening offers use only supplied terms and keep conditional and fixed copy intact',()=>{
+  const cards=[{caption:'메두사가 시선을 붙드는 순간',body:''},{caption:'결을 따라 흐르는 빛',body:''},{caption:'구매하기',body:''}];
+  const draft={version:3,cards};
+  for(const input of ['1,511,190원','무료배송','당일배송','']){
+    const campaign={...brief,questions:{introduction:'',emphasis:input,action:''}};
+    const fresh=arrangeCarouselOffers(draft,campaign,'ko');
+    assert.deepEqual(fresh.cards.map(card=>card.body),[input,'','']);
+    assert.deepEqual(arrangeCarouselOffers(fresh,campaign,'ko'),fresh);
+  }
+  for(const condition of ['50,000원 이상 구매 시 무료배송','제주 및 도서산간 배송비 별도','회원가 39,000원']){
+    const plan={...draft,cards:cards.map((card,i)=>i===1?{...card,body:condition}:card)};
+    assert.equal(arrangeCarouselOffers(plan,{...brief,questions:{introduction:condition,emphasis:'',action:''}},'ko'),plan);
+  }
+  const fixed={...draft,compositionPolicy:'fixed'};
+  assert.equal(arrangeCarouselOffers(fixed,brief,'ko'),fixed);
+});
+
+test('a generated later price sentence can move with its meaning and the closing invitation remains',()=>{
+  const campaign={...brief,questions:{introduction:'판매가 1,511,190원\n무료배송',emphasis:'',action:''}};
+  const draft={version:3,cards:[
+    {caption:'12시의 메두사',body:''},
+    {caption:'블랙 다이얼',body:'6시 방향의 날짜창.\n한 점의 가격은 1,511,190원입니다.'},
+    {caption:'구매하기',body:'무료배송'}
+  ]};
+  const fresh=arrangeCarouselOffers(draft,campaign,'ko');
+  assert.equal(fresh.cards[0].body,'한 점의 가격은 1,511,190원입니다.\n무료배송');
+  assert.equal(fresh.cards[1].body,'6시 방향의 날짜창.');
+  assert.deepEqual(fresh.cards[2],{caption:'구매하기',body:''});
+  assert.deepEqual(arrangeCarouselOffers(fresh,campaign,'ko'),fresh);
 });

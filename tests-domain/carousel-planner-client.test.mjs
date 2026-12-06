@@ -301,10 +301,37 @@ test('automatic perfume copy selects the hook and one product invitation, consol
   };
   const result=await planCarousel(p);
   assert.equal(result.cards[0].caption,'왜 하필 N°5였을까?');
-  assert.equal(result.cards[0].body,'알데하이드 플로랄 부케.');
+  assert.equal(result.cards[0].body,'알데하이드 플로랄 부케.\n판매가 293,000원\n무료배송');
   assert.equal(result.cards[1].body,'앰버 바닐라의 잔향');
-  assert.equal(result.cards[2].body,'홀리데이 패키지\n판매가 293,000원\n무료배송');
+  assert.equal(result.cards[2].body,'홀리데이 패키지');
   assert.equal(result.cards[3].caption,'제품 자세히 보기');
   assert.equal(result.cards[3].body,'');
   assert.ok(result.cards.every(card=>!card.photoLayout));
+});
+
+test('a fresh watch plan opens with its hook and the supplied price and delivery even when AI placed them on card three',async()=>{
+  const watch=project();
+  watch.productName='베르사체 메두사 시계';
+  const offer='판매가 1,511,190원 · 무료배송';
+  watch.productProfile.material='블랙 다이얼과 6시 방향 날짜창.\n'+offer;
+  watch.campaign.creative.note='';
+  const hook='12시의 메두사, 시선이 머무는 이유';
+  const state=globalThis.carouselPlanningClient;
+  state.api=async(path,body)=>{
+    const plan=approved(body.count,'story',body.references);
+    Object.assign(plan.cards[0],{caption:hook,body:'블랙 다이얼과 골드 인덱스'});
+    Object.assign(plan.cards[2],{caption:'정확하게 움직이는 쿼츠',body:'쿼츠 무브먼트.\n'+offer});
+    plan.cards.at(-1).caption='구매하기';
+    return {requestId:body.requestId,plan};
+  };
+  for(const [note,expectedCard] of [['',0],['4장으로 구성. 고급스러운 분위기',0],['판매가와 배송은 세 번째 장에 표기',2]]){
+    watch.campaign.creative.note=note;
+    const {cards}=await planCarousel(watch);
+    assert.equal(cards[0].caption,hook);
+    assert.equal(cards.at(-1).caption,'구매하기');
+    for(const term of ['1,511,190원','무료배송']){
+      assert.deepEqual(cards.flatMap((card,i)=>[card.caption,card.body].join(' ').includes(term)?[i]:[]),[expectedCard]);
+    }
+    assert.match(cards[2].body,/쿼츠 무브먼트/);
+  }
 });

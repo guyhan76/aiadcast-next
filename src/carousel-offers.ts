@@ -87,7 +87,7 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   // Keep qualifications and exceptions with their original offer. Complex price lists
   // and instructions with explicit card assignments remain with the planner.
   const assignedCard=/(?:첫|마지막|중간|오프닝|엔딩|\d+)\s*(?:번째|번)?\s*(?:페이지|장|카드|번)|카드\s*\d+/u;
-  const specificPlacement=input.split(/\n|(?<=[.!?。])\s+/).some(line=>assignedCard.test(line)&&/(?:가격|금액|판매가|원|전화|상담|배송)/u.test(line));
+  const specificPlacement=customerPlacedOffer(input)||input.split(/\n|(?<=[.!?。])\s+/).some(line=>assignedCard.test(line)&&/(?:가격|금액|판매가|원|전화|상담|배송)/u.test(line));
   if(!specificPlacement&&!/(?:경우|조건|별도|쿠폰|회원가|정상가|할인가|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문))/u.test(input)){
     const retailEmphasis=brief.advertiser?.kind==='product'?emphasis.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line)||delivery.test(line)):[];
     const facts=[...new Set([...source,...retailEmphasis].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
@@ -178,18 +178,27 @@ function termKey(value:string){
   return delivery.test(text)?text.replace(/^배송\s*(?:안내|방법|정보|예정)?\s*[:：]\s*/u,'').replace(/\s/gu,''):'';
 }
 
+// A card count ("4장으로 구성") describes the series, not an offer placement.
+function customerPlacedOffer(instructions:string){
+  const position=/(?:첫|마지막|끝|중간|오프닝|엔딩|모든|각|매|[두세네다섯여섯일곱여덟아홉열]+\s*번째|\d+\s*(?:번째|번)?)\s*(?:페이지|장|카드)(?!\s*(?:으로|짜리|분량|구성))|(?:카드|페이지)\s*\d+|(?:마지막|중간|끝|\d+번)에|반복|중복/u;
+  return instructions.split(/\n|(?<=[.!?。])\s+|,\s+/u).some(clause=>
+    /가격|금액|판매가|배송|\d\s*원/u.test(clause)&&position.test(clause)
+  );
+}
+
 export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):StoryPlan{
   const cards=plan.cards;
   if(locale!=='ko'||cards.length<2||plan.version!==3||plan.compositionPolicy==='fixed'||brief.approvedCopy||brief.authorPrompt!==undefined)return plan;
-  const instructions=Object.values(brief.questions).join('\n');
+  const instructions=[brief.product,...Object.values(brief.questions)].join('\n');
   // Preserve requested placement/repetition, comparisons and qualified terms.
   const allCopy=[instructions,...cards.map(card=>[card.caption,card.body].join('\n'))].join('\n');
-  if(!allowsAutomaticOfferCopy(instructions)||/(?:쿠폰|회원가|정상가|할인가|정가\s*[:：]|도서산간|배송비\s*별도|원\s*이상|이상\s*(?:주문|구매)|(?:주문|구매)\s*시|조건부)/u.test(allCopy))return plan;
-  if(instructions.split(/[\n.!?。]/u).some(line=>/가격|금액|판매가|배송|\d\s*원/u.test(line)&&/(?:첫|마지막|중간|모든|각|매|\d+)\s*(?:번째|번)?\s*(?:페이지|장|카드)|카드\s*\d|반복|중복/u.test(line)))return plan;
+  if(!allowsAutomaticOfferCopy(instructions)||/(?:쿠폰|회원가|정상가|할인가|정가\s*[:：]|도서산간|제주|배송비\s*별도|(?:무료\s*배송|배송비\s*무료)\s*(?:조건|대상|제외)|원\s*이상|이상\s*(?:주문|구매)|(?:주문|구매)\s*시|조건부)/u.test(allCopy))return plan;
+  if(customerPlacedOffer(instructions))return plan;
   const fields=cards.map(card=>(card.body??'').split(/\r?\n|(?<=[.!?。])\s+/u));
-  const parts=(line:string)=>line.split(/\s*[·|]\s*|\s+\/\s+/u);
+  const parts=(line:string)=>line.split(/\s*[·|]\s*|\s+\/\s+|(?<=원)[,\s]+(?=(?:무료|당일|익일|로켓)\s*배송)/u);
   const terms=new Map<string,string>();
-  for(const lines of fields)for(const line of lines)for(const part of parts(line)){
+  const supplied=[brief.questions.introduction,brief.questions.emphasis].join('\n').split(/\r?\n/u);
+  for(const line of [...supplied,...fields.flat()])for(const part of parts(line)){
     const key=termKey(part);
     if(key&&!terms.has(key))terms.set(key,part.trim());
   }
@@ -205,14 +214,39 @@ export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):
       return fragments.some(part=>terms.has(termKey(part)))?fragments.filter(part=>!terms.has(termKey(part))).join(' · ').trim():line;
     }).filter(Boolean).join('\n');
   });
+  // A model may embed a verified amount in a sentence on a proof card.
+  // Move the whole thought so the supporting detail and amount stay together.
+  const keys=[...terms.keys()];
+  const moved:string[]=[];
+  for(let i=1;i<cleaned.length;i++){
+    const sentences=cleaned[i].split(/\n|(?<=[.!?。])\s+/u);
+    const offerSentences=sentences.filter(sentence=>keys.some(key=>mentions(sentence,key)));
+    if(!offerSentences.length)continue;
+    for(const sentence of offerSentences){
+      // A shopping invitation belongs on the closing card. Its exact offer
+      // will be reinserted on the opening card as a standalone term below.
+      if(!/(?:구매|주문|신청|예약|후원)(?:하기|하세요|해\s*보세요)/u.test(sentence)&&!moved.includes(sentence))moved.push(sentence);
+    }
+    cleaned[i]=sentences.filter(sentence=>!offerSentences.includes(sentence)).join('\n');
+  }
+  cleaned[0]=[cleaned[0],...moved.filter(sentence=>!cleaned[0].includes(sentence))].filter(Boolean).join('\n');
   const anchors=cards.map((card,i)=>card.caption+'\n'+cleaned[i]);
   const add=[...terms].filter(([key])=>!anchors.some(text=>mentions(text,key))).map(([,value])=>value);
-  const hasTerm=(text:string)=>[...terms.keys()].some(key=>mentions(text,key));
-  const middle=cards.findIndex((card,i)=>i>0&&i<cards.length-1&&hasTerm([card.caption,card.body].join('\n')));
-  const offerLeads=hasTerm(anchors[0])||brief.objective==='offer'||(cards.length>2&&hasTerm(cards[0].body??'')&&!cards.slice(1).some(card=>hasTerm(card.body??'')||hasTerm(card.caption)));
-  const owner=offerLeads?0:middle>0?middle:Math.max(0,cards.length-2);
-  const updated=[cleaned[owner],...add].filter(Boolean).join('\n');
-  if(updated.length>140)return plan;
-  cleaned[owner]=updated;
+  // Keep a hook about craftsmanship, fit or another benefit as the headline.
+  // Unassigned commercial terms belong to the opening body for every objective.
+  const offer=[...add.filter(line=>simpleWon.test(line)),...add.filter(line=>!simpleWon.test(line))].join('\n');
+  const opening=[cleaned[0],offer].filter(Boolean).join('\n');
+  if(opening.length<=140)cleaned[0]=opening;
+  else{
+    // Make room by removing whole optional generated sentences, never by
+    // truncating a price, a shipping condition or an advertiser-authored line.
+    const supporting=cleaned[0].split(/\n|(?<=[.!?。])\s+/u);
+    while([supporting.join('\n'),offer].filter(Boolean).join('\n').length>140){
+      const removable=supporting.map(line=>!instructions.includes(line)&&![...terms.keys()].some(key=>mentions(line,key))).lastIndexOf(true);
+      if(removable<0)return plan;
+      supporting.splice(removable,1);
+    }
+    cleaned[0]=[...supporting,offer].filter(Boolean).join('\n');
+  }
   return {...plan,cards:cards.map((card,i)=>cleaned[i]===(card.body??'')?card:{...card,body:cleaned[i]})};
 }
