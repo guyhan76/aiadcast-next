@@ -246,18 +246,29 @@ test('a failed readiness check is bounded, respects cancellation and never start
   assert.equal(state.storage.size,0);
 });
 
-test('title, description and photos enable original handling without an additional prompt and resume old receipts',async()=>{
-  const p=project();p.campaign.creative.note='';
-  const state=globalThis.carouselPlanningClient;
-  const result=await planCarousel(p);
-  const sent=state.calls[0].body;
-  assert.equal(sent.originalProducts,true);assert.equal(sent.copyDirection,true);
-  assert.equal(result.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64),'never pick the style source');
-  const key=[...state.storage.keys()][0];
-  state.storage.delete(key);
-  state.storage.set(key.replace(/\.direction2$/,''),'older-packaging-receipt');
+test('new product campaigns keep the pre-overlay full-scene storyboard and all subject references',async()=>{
+  const p=project();
+  const result=await planCarousel(p),sent=globalThis.carouselPlanningClient.calls[0].body;
+  assert.equal(sent.classifyMotion,true);
+  for(const flag of ['originalProducts','protectPackaging','copyDirection'])assert.equal(sent[flag],undefined);
+  assert.deepEqual(result.cards.map(c=>c.composition),['hero','editorial','detail','closing']);
+  assert.ok(result.cards.every(c=>!c.photoLayout && !c.protectedRegions.length));
+  assert.ok(result.cards.at(-1).referenceIds.includes('b'.repeat(64)));
+});
+
+test('existing product planning receipts replay the original payload without a second submission',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
   await planCarousel(p);
-  const resumed=state.calls.at(-1).body;
-  assert.equal(resumed.requestId,'older-packaging-receipt');
-  assert.equal(resumed.originalProducts,undefined);assert.equal(resumed.copyDirection,undefined);
+  const motionKey=[...state.storage.keys()][0];
+  for(const [suffix,copy] of [['.package',false],['.package.direction2',true]]){
+    state.storage.clear();
+    state.storage.set(motionKey+suffix,'existing-receipt');
+    const resumed=await planCarousel(p);
+    const sent=state.calls.at(-1).body;
+    assert.equal(sent.requestId,'existing-receipt');
+    assert.equal(sent.protectPackaging,true);
+    assert.equal(sent.copyDirection,copy||undefined);
+    assert.equal(sent.originalProducts,copy||undefined);
+    if(copy)assert.equal(resumed.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64));
+  }
 });
