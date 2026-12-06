@@ -776,7 +776,8 @@ test('published home and packaged Android show the same new one-page and carouse
       const page=await context.newPage();
       const origin=await prepareParityPage(page,native);
       await page.goto(origin+'/#home');
-      const gallery=page.getByRole('region',{name:'원페이지 광고 예시',exact:true});
+      const gallery=page.locator('.home-showcase');
+      await expect(gallery).toHaveAccessibleName('원페이지 광고 예시');
       await gallery.locator('.campaign-slide').focus();
       await page.keyboard.press('End');
       await expect(gallery.locator('.campaign-navigation > span')).toHaveText('30 / 30');
