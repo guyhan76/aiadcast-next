@@ -92,18 +92,16 @@ export function preserveCarouselOffers(plan:StoryPlan,brief:Brief,locale:string,
   plan=cleanGeneratedCardBodies(plan,brief);
   if(locale!=='ko')return plan;
   const cards=plan.cards.map(card=>({...card}));
-  const source=introduction.split(/\r?\n/).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
+  const retailSentences=(value:string)=>value.split(/(?<=[.!?。])\s+|[\r\n]+/u)
+    .map(part=>part.trim().replace(/[.!?。]$/u,''));
+  const source=(plan.photoTheme?retailSentences(introduction):introduction.split(/\r?\n/)).map(line=>line.trim().replace(/\\$/,'').trim()).filter(Boolean);
   // Keep qualifications and exceptions with their original offer. Complex price lists
   // and instructions with explicit card assignments remain with the planner.
   const assignedCard=/(?:첫|마지막|중간|오프닝|엔딩|\d+)\s*(?:번째|번)?\s*(?:페이지|장|카드|번)|카드\s*\d+/u;
   const specificPlacement=input.split(/\n|(?<=[.!?。])\s+/).some(line=>assignedCard.test(line)&&/(?:가격|금액|판매가|원|전화|상담|배송)/u.test(line));
   if(!specificPlacement&&!/(?:경우|조건|별도|쿠폰|회원가|정상가|할인가|에\s*한해|한정|제주|도서산간|이상\s*(?:구매|주문))/u.test(input)){
-    const retailEmphasis=brief.advertiser?.kind==='product'?emphasis.split(/\r?\n/u).map(line=>line.trim()).filter(line=>singleSalePrice.test(line)||delivery.test(line)):[];
-    // A mobile description is often one paragraph. Extract only complete
-    // unconditional price or shipping sentences; keep qualifications intact.
-    const inlineRetail=plan.photoTheme?[introduction,emphasis].flatMap(text=>text.split(/(?<=[.!?。])\s+|[\r\n]+/u)
-      .map(part=>part.trim().replace(/[.!?。]$/u,'')).filter(part=>singleSalePrice.test(part)||delivery.test(part))):[];
-    const facts=[...new Set([...source,...retailEmphasis,...inlineRetail].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
+    const retailEmphasis=brief.advertiser?.kind==='product'?(plan.photoTheme?retailSentences(emphasis):emphasis.split(/\r?\n/u)).map(line=>line.trim()).filter(line=>singleSalePrice.test(line)||delivery.test(line)):[];
+    const facts=[...new Set([...source,...retailEmphasis].filter(line=>offerLine(line)&&(!phone.test(line)||brief.business.contact.display||emptyPhoneField)))];
     // A public benefit used as the campaign name and a single starting rate
     // identify an offer-led brief. Keep bespoke sequencing and qualified prices.
     const rates=facts.filter(line=>price.test(line)&&line.endsWith('부터'));
