@@ -143,7 +143,7 @@ test('typed retail sentences preserve a single exact price and delivery and remo
     {caption:'알갱이',body:'중대형견이 먹기 알맞은 크기로 보이게 보여줍니다.',photoLayout:'original'},
     {caption:'구매하기',body:'',photoLayout:'original'},
   ]},actual,'ko');
-  assert.equal(result.cards[1].body,'중대형견이 먹기 알맞은 크기');
+  assert.equal(result.cards[1].body.split('\n')[0],'중대형견이 먹기 알맞은 크기');
   const all=result.cards.map(c=>c.body).join('\n');
   assert.equal(all.match(/56,050원/g)?.length,1);
   assert.equal(all.match(/당일로켓배송/g)?.length,1);

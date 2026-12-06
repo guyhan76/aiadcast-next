@@ -16,7 +16,7 @@ export function bindRetailPhotoCards(plan:StoryPlan, inputs:StoryReferenceInput[
     const panels=pages.get(ref.referenceId);
     if(!panels){
       if(ref.photoUse==='page')return;
-      const detail=card!==plan.cards[0]&&card!==plan.cards.at(-1)&&card.composition==='detail'&&card.protectedRegions?.find(r=>r.referenceId===ref.referenceId&&r.kind==='product');
+      const detail=ref.photoUse==='product'&&card!==plan.cards[0]&&card!==plan.cards.at(-1)&&card.composition==='detail'&&card.protectedRegions?.find(r=>r.referenceId===ref.referenceId&&r.kind==='product');
       return detail?detail.crop:full;
     }
     if(panels.length===1)return panels[0];

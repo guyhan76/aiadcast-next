@@ -58,7 +58,8 @@ async function typeLayer(value,box,size,{bold=false,color=ink,serif=false}={}){
   if(!value?.trim())return;
   const font=(serif?'Noto Serif CJK KR':'Noto Sans CJK KR')+(bold?' Bold ':' ');
   // Pango otherwise permits Korean line breaks between any two syllables.
-  const words=value.trim().split(/(\s+)/u).map(word=>word.trim()?'<span allow_breaks="false">'+escape(word)+'</span>':word).join('');
+  const display=value.trim().replace(/(\S+) (\d[\d.,]*\s?(?:%|mm|cm|kg|ml|g|원))(?=\s|$)/giu,'$1\u00a0$2');
+  const words=display.split(/([ \t\r\n]+)/u).map(word=>word.trim()?'<span allow_breaks="false">'+escape(word)+'</span>':word).join('');
   const text='<span foreground="'+color+'">'+words+'</span>';
   for(let fs=size;fs>=10;fs-=2){
     const layer=await sharp({text:{text,font:font+fs,width:box.width,wrap:'word',rgba:true,spacing:Math.round(fs*.12)}}).png().toBuffer({resolveWithObject:true});
@@ -152,8 +153,10 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
     headline=r(.055,.235,.355,.33);body=r(.055,.61,.36,.26);
   }else{
     const first=slot.purpose==='hook';
-    headline=r(.055,.045,.89,.15); body=r(.058,.205,.88,.09);
-    picture=r(.025,.32,.95,.65);
+    headline=r(.055,.045,.89,.148);
+    const multiline=first&&(slot.body??'').split('\n').length>1;
+    body=multiline?r(.058,.197,.88,.132):r(.058,.205,.88,.09);
+    picture=multiline?r(.025,.342,.95,.63):r(.025,.32,.95,.65);
     if(!first)band=r(0,0,1,.302);
   }
   const layers=[];
@@ -182,7 +185,7 @@ export async function retailPhotoArtwork(request,prepared,width,height,backdrop)
     layers.push({input:logo.data,left:Math.round(width*.055),top:closing?Math.round(height*.63)-logo.info.height:Math.round(height*.304)-logo.info.height});
   }
   const useBackdrop=Boolean(backdrop)&&await quietBackdrop(backdrop);
-  const base=useBackdrop?sharp(backdrop).median(3):sharp(studioGround(width,height,picture,accent,slot.purpose));
+  const base=useBackdrop?sharp(backdrop).median(3):sharp(studioGround(width,height,photos[0].placedRect,accent,slot.purpose));
   const bytes=await base.composite(layers).png().toBuffer();
   // Verify the final decoded canvas, including contacts and brand marks, before delivery.
   for(const photo of photos){
