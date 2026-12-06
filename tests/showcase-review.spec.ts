@@ -19,8 +19,12 @@ test('single-file preview embeds all approved home advertisements',async({page})
  await page.route('**/standalone.html',route=>route.fulfill({contentType:'text/html',body:html}));
  await page.goto('/standalone.html');
  const gallery=page.locator('.home-showcase');await expect(gallery.getByRole('tab')).toHaveCount(0);
- await expect(gallery.locator('.showcase-channels li')).toHaveText(['인스타그램','유튜브','홈페이지','블로그','포스터','홍보브로셔']);await expect(gallery.locator('.showcase-ratios li')).toHaveText(['1:1','4:5','3:4','9:16','2:3','16:9','1.91:1']);
- if(page.viewportSize()!.width<600){const boxes=await gallery.locator('.showcase-channels li').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right};}));for(let i=0;i<6;i+=2){expect(Math.abs(boxes[i].y-boxes[i+1].y)).toBeLessThan(2);expect(boxes[i+1].x).toBeGreaterThan(boxes[i].x);}expect(Math.max(...boxes.map(b=>b.right))).toBeLessThanOrEqual(page.viewportSize()!.width);}
+ const channels=page.getByRole('region',{name:'다양한 매체에 활용하세요'});
+ await expect(channels).toBeVisible();
+ await expect(page.locator('.home-showcase + .home-series + .showcase-uses:last-child')).toHaveCount(1);
+ await expect(channels.getByRole('listitem')).toHaveText(['인스타그램','유튜브','홈페이지','블로그','포스터','홍보브로셔']);
+ await expect(page.getByText('이미지 비율',{exact:true})).toHaveCount(0);
+ if(page.viewportSize()!.width<600){const boxes=await channels.getByRole('listitem').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right};}));for(let i=0;i<6;i+=2){expect(Math.abs(boxes[i].y-boxes[i+1].y)).toBeLessThan(2);expect(boxes[i+1].x).toBeGreaterThan(boxes[i].x);}expect(Math.max(...boxes.map(b=>b.right))).toBeLessThanOrEqual(page.viewportSize()!.width);}
  for(const [index,campaign] of campaigns.entries()){
   if(index>0)await gallery.getByRole('button',{name:'다음 광고',exact:true}).click();
   const photo=gallery.locator('figure img');await expect(photo).toHaveAttribute('src',/^data:image\/webp;base64,/);
