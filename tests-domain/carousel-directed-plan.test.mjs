@@ -1,3 +1,4 @@
+import {clinicalSeriesSources,validClinicalSeries} from '../src/clinical-carousel.ts';
 import {keepAuthoredLines,reviewOpeningCopy} from '../src/carousel-authoring.ts';
 import {adFields} from '../src/ad-fields.ts';
 import {reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from '../src/carousel-brief.ts';
@@ -518,16 +519,16 @@ test('clinical sheets bind six distinct pairs and source-specific diagram guides
   const brief={version:1,advertiser:{kind:'service',industry:{detail:'성형외과'}},product:'시술 안내',
     questions:{introduction:'8장 캐러셀. 시술별 전후 사진을 사용합니다.',emphasis:'첨부 이미지 01~06을 순서대로 사용하고 화살표 방향·개수를 보존합니다.',action:'마지막에 상담 예약'}};
   const request=normalizeCarouselPlanning({...raw,brief:JSON.stringify(brief),references:refs});
-  const payload=carouselPlanningPayload(request),schema=payload.response_format.json_schema.schema;
-  assert.deepEqual(schema.properties.clinicalPanels.required,['source1','source2','source3','source4','source5','source6']);
+  const payload=carouselPlanningPayload(request),ordered=clinicalSeriesSources(request);
+  assert.deepEqual(ordered,refs.map(ref=>ref.id));
+  assert.ok(payload.messages[0].content.includes('card 7 = '+refs[5].id));
   const draft=plan(),guides=['one upward mark','two separate vertical and oblique marks','','one diagonal mark','two lateral marks','vertical distance with two endpoints'];
   const crops=refs.map((_,i)=>({x:20+i,y:574+i,width:945,height:395}));
-  draft.referenceRoles=refs.map(ref=>({referenceId:ref.id,role:'mixed',summary:'Original clinical sheet with advertising model and documented result.'}));
-  draft.clinicalPanels=Object.fromEntries(refs.map((_,i)=>['source'+(i+1),{pair:crops[i],arrows:guides[i]}]));
-  draft.cards.forEach((card,i)=>{card.referenceIds=i>0&&i<=6?[refs[i-1].id]:[];card.protectedRegions=[];card.modelPolicy='new';});
+  draft.referenceRoles=refs.map((ref,i)=>({referenceId:ref.id,role:'mixed',summary:'[clinical arrows] '+(guides[i]||'none')+'\nOriginal clinical sheet.'}));
+  draft.cards.forEach((card,i)=>{card.referenceIds=i>0&&i<=6?[refs[i-1].id]:[];card.protectedRegions=i>0&&i<=6?[{kind:'before-after',referenceId:refs[i-1].id,crop:crops[i-1]}]:[];card.modelPolicy='new';});
   const review=proposal=>assistCopy({request,apiKey:'mock',fetchImpl:async()=>response(proposal)});
   const {plan:approved}=await review(draft);
-  assert.equal(approved.clinicalPanels,undefined);
+  assert.equal(validClinicalSeries(approved,ordered),true);
   const base={...generation,source:{sha256:refs[0].id,purpose:'subject'},references:refs.slice(1).map(ref=>({sha256:ref.id,purpose:'subject'}))};
   assert.ok(validCarouselBatch(approved,base,8));
   const jobs=carouselRequests(base,approved);
@@ -541,16 +542,16 @@ test('clinical sheets bind six distinct pairs and source-specific diagram guides
     assert.equal(rendered.copy.title,draft.cards[i+1].caption);
   }
   for(const breakPlan of [
-    p=>{p.clinicalPanels.source2.pair=null;},
+    p=>{p.cards[2].protectedRegions=[];},
     p=>{p.cards[2].referenceIds=[refs[0].id];},
-    p=>{p.clinicalPanels.source4.pair.y=999;},
+    p=>{p.referenceRoles[3].summary='No source diagram inspection';},
     p=>{p.referenceRoles[0].role='model';}
   ]){
     const broken=structuredClone(draft);breakPlan(broken);
-    await assert.rejects(review(broken),err=>err.code==='PROVIDER_INVALID_RESPONSE');
+    assert.equal(validClinicalSeries(broken,ordered),false);
   }
   for(const other of [{...request,count:4},{...request,brief:JSON.stringify({...brief,advertiser:{kind:'product'}})},
     {...request,references:refs.map((ref,i)=>({...ref,purpose:i?'subject':'style'}))}]){
-    assert.equal(carouselPlanningPayload(other).response_format.json_schema.schema.properties.clinicalPanels,undefined);
+    assert.deepEqual(clinicalSeriesSources(other),[]);
   }
 });

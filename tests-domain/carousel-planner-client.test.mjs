@@ -17,6 +17,7 @@ source=source
   .replace("import {referenceJpeg} from './reference-jpeg';","const referenceJpeg=image=>image.data;")
   .replace("import {creativeSettings} from './creative';","const creativeSettings=project=>project.campaign.creative;")
   .replace("from './retail-reference-page'",`from ${JSON.stringify(new URL('../src/retail-reference-page.ts',import.meta.url).href)}`)
+  .replace("from './clinical-carousel'",`from ${JSON.stringify(new URL('../src/clinical-carousel.ts',import.meta.url).href)}`)
   .replace("from './carousel-authoring'",`from ${JSON.stringify(new URL('../src/carousel-authoring.ts',import.meta.url).href)}`)
   .replace("from './carousel-wearable-shots'",`from ${JSON.stringify(new URL('../src/carousel-wearable-shots.ts',import.meta.url).href)}`)
   .replace("from './carousel-brief'",`from ${JSON.stringify(new URL('../src/carousel-brief.ts',import.meta.url).href)}`)

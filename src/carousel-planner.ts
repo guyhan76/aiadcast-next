@@ -1,3 +1,4 @@
+import {clinicalSeriesSources,validClinicalSeries} from './clinical-carousel';
 import {keepAuthoredLines,reviewOpeningCopy} from './carousel-authoring';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import type {ApiStatus} from './generation-client';
@@ -84,7 +85,11 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const freshCopy=!pendingPrior&&!pendingDirected&&!planningBrief.approvedCopy&&planningBrief.authorPrompt===undefined;
   const copyDirection=pendingDirected||freshCopy;
   const originalProducts=pendingDirected&&protectPackaging;
-  const key=pendingDirected?directedKey:freshCopy?priorKey+'.copy-only':priorKey;
+  const priorPlanKey=pendingDirected?directedKey:freshCopy?priorKey+'.copy-only':priorKey;
+  const clinicalIds=clinicalSeriesSources(input);
+  // Recover a pending older request with its original ID and response contract.
+  const checkedSeries=clinicalIds.length>0&&sessionStorage.getItem(priorPlanKey)===null;
+  const key=checkedSeries?priorPlanKey+'.clinical-series-v1':priorPlanKey;
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   // A terminal receipt has no reviewable plan. A planning click may replace it;
@@ -110,6 +115,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   requestSignal.throwIfAborted();
   if(!result||result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))unusablePlan('INVALID_STORY_PLAN');
+  if(checkedSeries&&!validClinicalSeries(result.plan,clinicalIds))unusablePlan('CLINICAL_SOURCE_UNCONFIRMED');
   if(finished&&sessionStorage.getItem(finishedKey)===previous)sessionStorage.removeItem(finishedKey);
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
   let draft=result.plan;

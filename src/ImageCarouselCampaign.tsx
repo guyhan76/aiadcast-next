@@ -160,6 +160,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    PROVIDER_RATE_LIMITED:['요청이 많아 잠시 지연되고 있습니다. 잠시 후 다시 시도해주세요.','The service is busy. Please retry shortly.'],
    PROVIDER_INVALID_RESPONSE:['구성안을 받지 못했습니다. 다시 시도해주세요.','Could not read the plan. Please retry.'],
    PROVIDER_INCOMPLETE_RESPONSE:['구성안이 완성되지 않았습니다. 다시 시도해주세요.','The plan was incomplete. Please retry.'],
+   CLINICAL_SOURCE_UNCONFIRMED:['시술별 전후 사진과 도식을 확인하지 못했습니다. 첨부 순서를 확인하고 다시 분석해주세요.','Could not match the procedure photos and diagrams. Check the attachment order and request a new plan.'],
    INVALID_STORY_PLAN:['장별 구성안을 확인하지 못했습니다. 다시 시도해주세요.','Could not validate the carousel plan. Please retry.'],
    BATCH_UNAVAILABLE:['서버가 아직 일괄 생성을 지원하지 않습니다.','The server does not yet support batch generation.'],
    AUTH_REQUIRED:['이미지를 생성하려면 로그인해주세요.','Sign in to generate images.'],

@@ -654,6 +654,18 @@ test('a terminal plan offers one fresh analysis and an edit discards its old rec
 
 test('six ordered clinic uploads and an eight-card description reach the image carousel review without generating images',async({page})=>{
  const {plans,submissions}=await carouselFixture(page);
+ await page.route('**/api/assistant',route=>{
+   const body=route.request().postDataJSON();
+   plans.push(body);
+   const board=storyPlan(body.count,body.style,body.references);
+   board.referenceRoles=body.references.map((ref:{id:string})=>({referenceId:ref.id,role:'mixed',summary:'[clinical arrows] one upward mark'}));
+   board.cards.forEach((card,i)=>{
+     const id=body.references[i-1]?.id;
+     card.referenceIds=id?[id]:[];
+     card.protectedRegions=id?[{referenceId:id,kind:'before-after',crop:{x:15,y:580,width:970,height:390}}]:[];
+   });
+   return route.fulfill({json:{requestId:body.requestId,plan:board}});
+ });
  await page.goto('/#image-carousel');
  const form=page.locator('.consumer-create:visible');
  await form.getByRole('button',{name:'서비스',exact:true}).click();
