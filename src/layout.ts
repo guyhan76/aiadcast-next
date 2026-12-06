@@ -1,6 +1,11 @@
 import {getImageFormat} from './formats.ts';
 import {dimensionAxes,isServiceCategory} from './product.ts';
 import type {Project} from './model.ts';
+import {hasUsableCreative,visualAsset} from './generated.ts';
+import {boxProjectionReady,boxProjectionActive} from './box-projection.ts';
+import {artDirectionFor} from './art-direction.ts';
+import {splitAdOffer} from './ad-copy.ts';
+import {campaignAdGeometry} from './campaign-ad.ts';
 type Rect={x:number;y:number;w:number;h:number};
 type TextBox={x:number;y:number;w:number;size:number;lines:number};
 const box=(x:number,y:number,w:number,size:number,lines=1):TextBox=>({x,y,w,size,lines});
@@ -8,6 +13,8 @@ const box=(x:number,y:number,w:number,size:number,lines=1):TextBox=>({x,y,w,size
 // A layout change never crops or stretches the source photo. Annotation anchors stay
 // normalized to that photo, so they follow it when the output format changes.
 export function geometry(p:Project){
+ const campaignVisual=visualAsset(p);
+ if(p.presentation==='campaign'&&campaignVisual&&hasUsableCreative(p)&&!p.dimensions.lines&&!boxProjectionActive(p))return campaignAdGeometry(p,campaignVisual);
  const {width,height}=getImageFormat(p.format);
  let area:Rect,summary:Rect,brand:TextBox,title:TextBox,description:TextBox,company:TextBox,contact:TextBox,footerLine:Rect;
  let markScale=1;
@@ -34,27 +41,58 @@ export function geometry(p:Project){
   area={x:60,y:400,w:960,h:height-652};summary={x:60,y:height-226,w:960,h:90};
   footerLine={x:60,y:height-116,w:960,h:1};company=box(60,height-99,960,22);contact=box(60,height-62,960,18,2);
  }
- const textOnly=isServiceCategory(p.productProfile.category)&&!p.product;
+ if(p.presentation==='campaign'&&hasUsableCreative(p)){
+  const margin=width*.065,unit=Math.min(width,height)/1080,landscape=width>height;
+  area={x:0,y:0,w:width,h:height};
+  brand=box(margin,height*.05,width-margin*2,20*unit);
+  title=box(margin,height*.105,landscape?width*.40:width-margin*2,50*unit,2);
+  description=box(margin,height*.105+145*unit,landscape?width*.39:width-margin*2,24*unit,2);
+  footerLine={x:margin,y:height-190*unit,w:width-margin*2,h:1};
+  company=box(margin,height-170*unit,width-margin*2,25*unit);
+  contact=box(margin,height-123*unit,width-margin*2,20*unit,3);
+  summary={x:margin,y:height-305*unit,w:width-margin*2,h:95*unit};markScale=unit;
+  const production=artDirectionFor(p.productProfile.category,p.format,p.campaign?.creative?.note??'');
+  if(production.copyZone==='left'){
+   title=box(margin,height*.13,width*.36,44*unit,3);
+   description=box(margin,height*.13+200*unit,width*.36,22*unit,3);
+  }else if(production.copyZone==='bottom'){
+   const start=Math.max(height*.43,summary.y-310*unit);
+   title=box(margin,start,width-margin*2,50*unit,2);
+   description=box(margin,start+145*unit,width-margin*2,24*unit,2);
+  }
+ }
+ const visual=visualAsset(p);
+ const textOnly=isServiceCategory(p.productProfile.category)&&!visual;
  // A spec-free project gives the photo the space formerly reserved for specs.
  // Merely hiding existing specs keeps the photo placement unchanged.
- if(!dimensionAxes(p.productProfile).length)area={...area,h:footerLine.y-32*markScale-area.y};
+ if(!(p.presentation==='campaign'&&hasUsableCreative(p))&&!dimensionAxes(p.productProfile).length)area={...area,h:footerLine.y-32*markScale-area.y};
  if(textOnly){
-  const content=p.copy[p.locale];
-  const hasDetails=!!(p.campaign?.attributes.length||p.productProfile.material.trim()&&!content.description.includes(p.productProfile.material.trim())||p.productName.trim()&&!content.title.includes(p.productName.trim()));
-  const size=hasDetails?Math.min(width*.047,height*.063):Math.min(width*.062,height*.08);
-  title=box(brand.x,height*(hasDetails?.2:.26),width-brand.x*2,size,3);
-  description=box(brand.x,title.y+size*(hasDetails?3.2:4.2)+32*markScale,width-brand.x*2,Math.min(width*(hasDetails?.022:.026),height*(hasDetails?.026:.032)),hasDetails?3:4);
+  const size=Math.min(width*.062,height*.08);
+  title=box(brand.x,height*.26,width-brand.x*2,size,3);
+  description=box(brand.x,title.y+size*4.2+32*markScale,width-brand.x*2,Math.min(width*.026,height*.032),4);
   if(p.dimensions.visible&&dimensionAxes(p.productProfile).length){
    const overlap=Math.max(0,description.y+description.size*1.4*description.lines+30*markScale-summary.y);
    title={...title,y:title.y-overlap};description={...description,y:description.y-overlap};
   }
  }
+ const hasOffer=!!splitAdOffer(p.copy[p.locale].description).offer;
+ const campaign=p.presentation==='campaign'&&hasUsableCreative(p);
+ let offer=box(description.x,description.y+description.size*1.4*description.lines+14*markScale,description.w,36*markScale);
+ if(hasOffer){
+  if(!campaign&&!textOnly&&width<=height){description={...description,lines:2};offer=box(description.x,description.y+description.size*2.8+12*markScale,description.w,40*markScale);const extra=Math.max(0,offer.y+offer.size*1.4+24*markScale-area.y);area={...area,y:area.y+extra,h:area.h-extra};}
+  if(campaign&&artDirectionFor(p.productProfile.category,p.format,p.campaign?.creative?.note??'').copyZone==='bottom'){
+   title={...title,y:title.y-65*markScale};description={...description,y:description.y-65*markScale};offer={...offer,y:offer.y-65*markScale};
+  }
+ }
  // The label and value share the same spec block across all layouts.
  const specLabel=box(summary.x+28*markScale,summary.y+summary.h*.175,summary.w-56*markScale,18*markScale);
  const specValue=box(summary.x+28*markScale,summary.y+summary.h*.49,summary.w-56*markScale,(summary.h<100&&markScale===1?26:30)*markScale);
- if(!p.product)return {width,height,area,photo:area,brand,title,description,summary,specLabel,specValue,footerLine,company,contact,markScale,textOnly};
- const fit=Math.min(area.w/p.product.width,area.h/p.product.height)*p.scale;
- const w=p.product.width*fit,h=p.product.height*fit;
+ if(!visual)return {width,height,area,photo:area,brand,title,description,offer,summary,specLabel,specValue,footerLine,company,contact,markScale,textOnly};
+ const reference=boxProjectionReady(p)?{width:720,height:540}:visual;
+ const fit=Math.min(area.w/reference.width,area.h/reference.height)*(p.presentation==='campaign'&&hasUsableCreative(p)?1:p.scale);
+ const w=reference.width*fit,h=reference.height*fit;
  const photo={x:area.x+(area.w-w)/2,y:area.y+(area.h-h)/2,w,h};
- return {width,height,area,photo,brand,title,description,summary,specLabel,specValue,footerLine,company,contact,markScale,textOnly};
+ return {width,height,area,photo,brand,title,description,offer,summary,specLabel,specValue,footerLine,company,contact,markScale,textOnly};
 }
+
+

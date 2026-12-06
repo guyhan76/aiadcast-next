@@ -1,0 +1,262 @@
+[
+  {
+    "key": "beauty",
+    "kind": "product",
+    "label": [
+      "화장품",
+      "Cosmetics"
+    ],
+    "title": [
+      [
+        "빛나는 텍스처,",
+        "나를 위한 케어."
+      ],
+      [
+        "Radiant texture.",
+        "Care for you."
+      ]
+    ],
+    "detail": [
+      "세럼의 맑음과 크림의 부드러움",
+      "Clear serum. Silky cream."
+    ],
+    "alt": [
+      "독자적으로 디자인한 펄 화이트 세럼과 크림의 화장품 광고",
+      "AI-generated cosmetics concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "luxury",
+    "kind": "product",
+    "label": [
+      "패션소품",
+      "Accessories"
+    ],
+    "title": [
+      [
+        "유행을 넘어,",
+        "취향으로 남다."
+      ],
+      [
+        "Beyond trends,",
+        "true to your taste."
+      ]
+    ],
+    "detail": [
+      "가죽의 깊이와 조형적인 실루엣",
+      "Rich leather. A sculptural silhouette."
+    ],
+    "alt": [
+      "독자적으로 디자인한 버건디 가죽 가방의 패션소품 광고",
+      "AI-generated accessories concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "fashion",
+    "kind": "product",
+    "label": [
+      "패션",
+      "Fashion"
+    ],
+    "title": [
+      [
+        "움직일수록,",
+        "선명한 스타일."
+      ],
+      [
+        "Style,",
+        "in every stride."
+      ]
+    ],
+    "detail": [
+      "재단의 선, 자연스러운 움직임",
+      "Tailored lines. Natural movement."
+    ],
+    "alt": [
+      "아이보리 정장을 입고 걷는 성인 여성의 패션 광고",
+      "AI-generated fashion concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "jewelry",
+    "kind": "product",
+    "label": [
+      "주얼리",
+      "Jewelry"
+    ],
+    "title": [
+      [
+        "작은 빛,",
+        "깊은 존재감."
+      ],
+      [
+        "A little light,",
+        "a lasting presence."
+      ]
+    ],
+    "detail": [
+      "정교한 세팅에 담긴 섬세한 빛",
+      "Delicate light. A precise setting."
+    ],
+    "alt": [
+      "투명한 보석 반지와 착용 디테일을 보여주는 주얼리 광고",
+      "AI-generated jewelry concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "appliance",
+    "kind": "product",
+    "label": [
+      "소형가전",
+      "Small appliances"
+    ],
+    "title": [
+      [
+        "일상을 바꾸는",
+        "작은 차이."
+      ],
+      [
+        "Small details.",
+        "A better everyday."
+      ]
+    ],
+    "detail": [
+      "한 잔의 순간을 완성하는 디자인",
+      "Designed around a moment of coffee."
+    ],
+    "alt": [
+      "상표 없는 스테인리스 소형 에스프레소 머신 광고",
+      "AI-generated small appliances concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "travel",
+    "kind": "service",
+    "label": [
+      "여행",
+      "Travel"
+    ],
+    "title": [
+      [
+        "일상을 벗어나,",
+        "오래 남을 순간."
+      ],
+      [
+        "Beyond everyday,",
+        "into lasting moments."
+      ]
+    ],
+    "detail": [
+      "풍경보다 오래 남는 여행의 기억",
+      "An experience beyond the view."
+    ],
+    "alt": [
+      "가상의 해안 풍경과 여행자의 경험을 표현한 여행 광고",
+      "AI-generated travel concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "hotel",
+    "kind": "service",
+    "label": [
+      "호텔",
+      "Hotel"
+    ],
+    "title": [
+      [
+        "머무는 시간까지,",
+        "특별하게."
+      ],
+      [
+        "Every moment,",
+        "beautifully spent."
+      ]
+    ],
+    "detail": [
+      "빛과 공간이 완성하는 쉼",
+      "Light. Space. A moment to unwind."
+    ],
+    "alt": [
+      "숲 전망의 가상 호텔 객실을 보여주는 호텔 광고",
+      "AI-generated hotel concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "insurance",
+    "kind": "service",
+    "label": [
+      "보험",
+      "Insurance"
+    ],
+    "title": [
+      [
+        "소중한 일상,",
+        "준비하는 마음."
+      ],
+      [
+        "Everyday matters.",
+        "Thoughtfully prepared."
+      ]
+    ],
+    "detail": [
+      "함께하는 오늘을 생각합니다",
+      "Thinking of the everyday we share."
+    ],
+    "alt": [
+      "일상의 가족 장면으로 준비의 의미를 표현한 보험 서비스 광고",
+      "AI-generated insurance concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "hospital",
+    "kind": "service",
+    "label": [
+      "병원",
+      "Healthcare"
+    ],
+    "title": [
+      [
+        "당신의 이야기를",
+        "듣는 진료."
+      ],
+      [
+        "Care begins",
+        "with listening."
+      ]
+    ],
+    "detail": [
+      "진료의 시작은 차분한 소통",
+      "A thoughtful conversation comes first."
+    ],
+    "alt": [
+      "의료진과 성인 환자의 소통을 표현한 가상 병원 광고",
+      "AI-generated healthcare concept advertisement without real commercial branding"
+    ]
+  },
+  {
+    "key": "mobility",
+    "kind": "service",
+    "label": [
+      "리스·렌탈",
+      "Leasing & rental"
+    ],
+    "title": [
+      [
+        "나의 일상에 맞는",
+        "드라이브."
+      ],
+      [
+        "A drive that fits",
+        "your everyday."
+      ]
+    ],
+    "detail": [
+      "자동차 리스·렌탈의 새로운 시선",
+      "A fresh perspective on vehicle use."
+    ],
+    "alt": [
+      "상표 없는 독자적인 차량의 자동차 리스·렌탈 광고",
+      "AI-generated leasing & rental concept advertisement without real commercial branding"
+    ]
+  }
+]

@@ -12,9 +12,9 @@ test('legacy projects receive independent default layers',()=>{
 
 test('bounded adjustments survive validation without dropping unrelated fields',()=>{
  const settings=defaultPrecision();
- settings.text.title={x:.1,y:-.1,scale:1.3,font:'serif'};
- settings.background={x:-.5,y:.5,zoom:2,opacity:0};
- settings.sticker={glyph:'✨',x:.1,y:.9,size:160};
+ settings.text.title={...settings.text.title,x:.1,y:-.1,scale:1.3,font:'serif'};
+ settings.background={...settings.background,x:-.5,y:.5,zoom:2,opacity:0};
+ settings.sticker={...settings.sticker,glyph:'✨',x:.1,y:.9,size:160};
  settings.motion='swoosh';
  assert.deepEqual(parsePrecision(settings),settings);
  assert.equal(textLayers.length,5);
@@ -32,4 +32,23 @@ test('malformed settings cannot be imported as render instructions',()=>{
   {...base,motion:'video'},
   null,
  ])assert.throws(()=>parsePrecision(invalid));
+});
+
+test('saved original studio settings reopen with their original adjustments',()=>{
+ const old={
+  text:Object.fromEntries(textLayers.map(layer=>[layer,{x:.1,y:-.1,scale:1.3,font:'serif'}])),
+  background:{x:-.5,y:.5,zoom:2,opacity:0},
+  sticker:{glyph:'✨',x:.1,y:.9,size:160},
+  motion:'swoosh'
+ };
+ const restored=parsePrecision(old);
+ assert.deepEqual(restored.text.title,{...old.text.title,color:'#000000',opacity:1});
+ assert.deepEqual(restored.background,{...old.background,effect:'none',effectIntensity:.5});
+ assert.deepEqual(restored.sticker,{...old.sticker,rotation:0});
+ assert.equal(restored.motion,old.motion);
+ assert.equal(restored.expression,'neutral');
+ assert.deepEqual(parsePrecision(restored),restored);
+ assert.throws(()=>parsePrecision({...old,background:{...old.background,zoom:3}}));
+ assert.throws(()=>parsePrecision({...old,text:{...old.text,title:{font:'serif'}}}));
+ assert.throws(()=>parsePrecision({...restored,expression:undefined}));
 });
