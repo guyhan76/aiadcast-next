@@ -314,7 +314,7 @@ export class OpenAIImageAdapter {
     catch { throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:false}); }
     const providerInputs=carouselProviderInputs(request,source,references);
     if(selection)providerInputs.request={...providerInputs.request,batchDirection:{...providerInputs.request.batchDirection,primary:selection.primary,accents:selection.accents}};
-    let prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request,prepared);
+    let prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
     let reference = request.mode === 'creative' ? providerInputs.source : null;
     const providerReferences=[...providerInputs.references];
     if(reference){

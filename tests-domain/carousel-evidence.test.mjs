@@ -290,7 +290,8 @@ test('a retail closing uses only the approved original pixels for the item and i
 });
 
 test('retail page screenshots contribute a photo panel once and never put navigation or pagination on the ad',async()=>{
-  const {retailPagePanels,protectRetailPagePlan}=await import('../server/retail-reference-page.mjs');
+  const {retailPagePanels}=await import('../server/retail-reference-page.mjs');
+  const {protectRetailPagePlan}=await import('../src/retail-reference-page.ts');
   // Simulated shop page with separate left/center/right masthead controls.
   const box=(x,y,w,h,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+fill+'"/>';
   const header=box(8,12,20,9,'black')+box(90,11,68,11,'black')+box(216,11,17,10,'black');
@@ -303,8 +304,7 @@ test('retail page screenshots contribute a photo panel once and never put naviga
   const region=a=>({referenceId:a.sha256,kind:'product',crop:{x:0,y:0,width:1000,height:1000}});
   const card=a=>({photoLayout:'original',referenceIds:[a.sha256],protectedRegions:[region(a)]});
   const roles=[photo,info].map(a=>({referenceId:a.sha256,role:'subject',productGroup:1}));
-  const previews=await Promise.all([photo,info].map(async a=>({id:a.sha256,purpose:'subject',image:'data:image/jpeg;base64,'+
-    (await sharp(a.bytes).jpeg().toBuffer()).toString('base64')})));
+  const previews=new Map(await Promise.all([photo,info].map(async a=>[a.sha256,await retailPagePanels(await sharp(a.bytes).jpeg().toBuffer())])));
   const plan={referenceRoles:roles,cards:[card(photo),card(info)]};
   const safe=await protectRetailPagePlan(plan,previews);
   assert.equal(safe.cards[1].protectedRegions[0].referenceId,photo.sha256);
@@ -316,7 +316,7 @@ test('retail page screenshots contribute a photo panel once and never put naviga
   const prepared=await prepareCarouselEvidence({request,source:photo});
   const r=prepared.regions[0].sourceRect;
   assert.ok(r.top>21 && r.top<=100 && r.top+r.height>=230 && r.top+r.height<263);
-  assert.match(carouselEvidencePrompt(request,prepared),/only an abstract/);
+  assert.match(carouselEvidencePrompt(request),/Do not draw any others/);
   const generated=await sharp(await png(500,625)).composite([{input:await png(48,50,'#d50000'),left:0,top:220}]).png().toBuffer();
   const ad=await compositeCarouselEvidence({request,prepared,bytes:generated});
   const actual=await sharp(ad.bytes).extract(ad.report.regions[0].placedRect).ensureAlpha().raw().toBuffer();

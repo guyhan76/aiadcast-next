@@ -1,6 +1,5 @@
 import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
 import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
-import {protectRetailPagePlan} from './retail-reference-page.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
 import {validVideoAudio} from '../src/video-prompt.ts';
 import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,photoShotDirections} from './video-prompt-assistant.mjs';
@@ -151,16 +150,6 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
     if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
       (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
-    if (request.originalProducts) {
-      try {
-        proposal=await protectRetailPagePlan(proposal,request.references);
-        if (!validStoryPlan(proposal,request.count??carouselCount,request.style) || !validStoryReferences(proposal,request.references))
-          throw Error('INVALID_CAROUSEL_EVIDENCE');
-      } catch {
-        const cost=textUsageCost(usage);
-        throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:!cost,knownCostMicros:cost?.microUsd});
-      }
-    }
     return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
   }
   if(video){

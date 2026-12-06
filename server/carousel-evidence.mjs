@@ -127,17 +127,17 @@ export async function prepareCarouselEvidence({request,source,references=[]}){
     protectedReferenceIds:[...new Set(prepared.map(region=>region.referenceId))]};
 }
 
-export function carouselEvidencePrompt(request,prepared){
+export function carouselEvidencePrompt(request){
   const absent=request.copy?['company','contact','email','website'].filter(field=>!request.copy[field]?.trim()):[];
   const business=absent.length?'\nUnfilled advertiser fields: '+absent.join(', ')+'. Omit these footer entries and their icons entirely. Never infer them from a reference, the brand name, an example, or prior artwork. Customer-written contact instructions in the approved ad copy can appear on their assigned page.':'';
   const logo=request.batchDirection?.campaignLogo
     ? '\nThe compositor places the supplied brand mark at x=4%, y=4%, within 20% width and 8% height of this canvas. Reserve this upper-left area as quiet background. Start the headline below it or to its right. Do not draw a second standalone mark. Preserve genuine markings on the depicted product.'
     : Object.hasOwn(request.batchDirection??{},'campaignLogo')?'\nNo separate campaign logo was selected. Omit corner logos and floating marks on every card, including the closing card. Retain the markings physically visible on the product.':'';
-  return business+logo+evidenceLayoutPrompt(request,prepared);
+  return business+logo+evidenceLayoutPrompt(request);
 }
-function evidenceLayoutPrompt(request,prepared){
+function evidenceLayoutPrompt(request){
   const regions=regionsFor(request);
-  if(isOriginalSpread(request.batchDirection,prepared))return '\nSupply only an abstract full-bleed background color and lighting study following the approved art direction. The compositor draws all approved lettering, original subjects, accessories and logo.';
+  if(isOriginalSpread(request.batchDirection))return '\nSupply only an abstract full-bleed background color and lighting study following the approved art direction. The compositor draws all approved lettering, original subjects, accessories and logo.';
   if(regions.some(region=>region.kind==='product'||region.kind==='accessory')){
     return offerLayoutPrompt(request)+originalEvidencePrompt(request,regions)+' Leave all photographed products, packaging, certificates and accessories to the original-source compositor. Do not draw any others. Use the approved design and feature callouts around the reserved subjects.';
   }
