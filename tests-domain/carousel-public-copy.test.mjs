@@ -199,3 +199,16 @@ test('a generated later price sentence can move with its meaning and the closing
   assert.deepEqual(fresh.cards[2],{caption:'구매하기',body:''});
   assert.deepEqual(arrangeCarouselOffers(fresh,campaign,'ko'),fresh);
 });
+
+test('a price already used as an automatic middle headline still moves to the opener',()=>{
+  const campaign={...brief,questions:{introduction:'판매가 1,511,190원\n무료배송',emphasis:'',action:''}};
+  const draft={version:3,cards:[
+    {caption:'12시의 메두사',body:''},
+    {caption:'판매가 1,511,190원',body:'6시 방향의 날짜창'},
+    {caption:'무료배송 · 구매하기',body:''}
+  ]};
+  const fresh=arrangeCarouselOffers(draft,campaign,'ko');
+  assert.deepEqual(fresh.cards,[{caption:'12시의 메두사',body:'판매가 1,511,190원\n무료배송'},
+    {caption:'6시 방향의 날짜창',body:''},{caption:'구매하기',body:''}]);
+  assert.deepEqual(arrangeCarouselOffers(fresh,campaign,'ko'),fresh);
+});

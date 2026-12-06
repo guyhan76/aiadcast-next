@@ -198,7 +198,8 @@ export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):
   const parts=(line:string)=>line.split(/\s*[·|]\s*|\s+\/\s+|(?<=원)[,\s]+(?=(?:무료|당일|익일|로켓)\s*배송)/u);
   const terms=new Map<string,string>();
   const supplied=[brief.questions.introduction,brief.questions.emphasis].join('\n').split(/\r?\n/u);
-  for(const line of [...supplied,...fields.flat()])for(const part of parts(line)){
+  const factualLines=supplied.filter(line=>!/(?:예시|예를\s*들어|예를\s*들면)/u.test(line));
+  for(const line of [...factualLines,...cards.map(card=>card.caption),...fields.flat()])for(const part of parts(line)){
     const key=termKey(part);
     if(key&&!terms.has(key))terms.set(key,part.trim());
   }
@@ -217,20 +218,38 @@ export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):
   // A model may embed a verified amount in a sentence on a proof card.
   // Move the whole thought so the supporting detail and amount stay together.
   const keys=[...terms.keys()];
+  const containsOffer=(line:string)=>keys.some(key=>mentions(line,key));
+  const captions=cards.map(card=>card.caption);
   const moved:string[]=[];
+  const invitation=/(?:구매|주문|신청|예약|후원)(?:하기|하세요|해\s*보세요)/u;
   for(let i=1;i<cleaned.length;i++){
     const sentences=cleaned[i].split(/\n|(?<=[.!?。])\s+/u);
-    const offerSentences=sentences.filter(sentence=>keys.some(key=>mentions(sentence,key)));
+    if(containsOffer(captions[i])){
+      const remaining=parts(captions[i]).filter(part=>!containsOffer(part)).join(' · ').trim();
+      const feature=sentences.findIndex(line=>line.trim()&&line.length<=60&&!containsOffer(line));
+      // Keep a clean title fragment, the actual closing action, or a feature
+      // from this very card; do not fabricate a selling point to fill the title.
+      const action=i===cards.length-1?captions[i].match(invitation)?.[0]:undefined;
+      const replacement=remaining||action||(feature>=0?sentences[feature]:'');
+      if(replacement){
+        const prose=parts(captions[i]).filter(part=>containsOffer(part)&&!termKey(part)&&!invitation.test(part));
+        moved.push(...prose.filter(part=>!moved.includes(part)));
+        captions[i]=replacement;
+        if(!remaining&&!action)sentences.splice(feature,1);
+        cleaned[i]=sentences.join('\n');
+      }
+    }
+    const offerSentences=sentences.filter(containsOffer);
     if(!offerSentences.length)continue;
     for(const sentence of offerSentences){
       // A shopping invitation belongs on the closing card. Its exact offer
       // will be reinserted on the opening card as a standalone term below.
-      if(!/(?:구매|주문|신청|예약|후원)(?:하기|하세요|해\s*보세요)/u.test(sentence)&&!moved.includes(sentence))moved.push(sentence);
+      if(!invitation.test(sentence)&&!moved.includes(sentence))moved.push(sentence);
     }
     cleaned[i]=sentences.filter(sentence=>!offerSentences.includes(sentence)).join('\n');
   }
   cleaned[0]=[cleaned[0],...moved.filter(sentence=>!cleaned[0].includes(sentence))].filter(Boolean).join('\n');
-  const anchors=cards.map((card,i)=>card.caption+'\n'+cleaned[i]);
+  const anchors=captions.map((caption,i)=>caption+'\n'+cleaned[i]);
   const add=[...terms].filter(([key])=>!anchors.some(text=>mentions(text,key))).map(([,value])=>value);
   // Keep a hook about craftsmanship, fit or another benefit as the headline.
   // Unassigned commercial terms belong to the opening body for every objective.
@@ -248,5 +267,5 @@ export function arrangeCarouselOffers(plan:StoryPlan,brief:Brief,locale:string):
     }
     cleaned[0]=[...supporting,offer].filter(Boolean).join('\n');
   }
-  return {...plan,cards:cards.map((card,i)=>cleaned[i]===(card.body??'')?card:{...card,body:cleaned[i]})};
+  return {...plan,cards:cards.map((card,i)=>captions[i]===card.caption&&cleaned[i]===(card.body??'')?card:{...card,caption:captions[i],body:cleaned[i]})};
 }
