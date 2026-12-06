@@ -1,6 +1,6 @@
-import {clinicalSeriesSources,clinicalArrowGuide} from '../src/clinical-carousel.ts';
+import {clinicalSeriesSources,clinicalArrowGuide,automaticClinicalSeries} from '../src/clinical-carousel.ts';
 import {automaticIndustryBrief,industryDirection,isVisitCampaign} from './carousel-industry-direction.mjs';
-import {validStoryPlan,validStoryReferences,isCarouselCount,isCarouselPlanCount,isCarouselStyle,carouselStyles,storyCardPurposes,storyCompositions,storyReferenceRoles,carouselRecipeIds,carouselCount,carouselFormat,isCarouselFormat} from '../src/story-carousel.ts';
+import {materializeCarouselShots,validStoryPlan,validStoryReferences,isCarouselCount,isCarouselPlanCount,isCarouselStyle,carouselStyles,storyCardPurposes,storyCompositions,storyReferenceRoles,carouselRecipeIds,carouselCount,carouselFormat,isCarouselFormat} from '../src/story-carousel.ts';
 import {cardReferenceIds,cardSubjectName,visualContinuity,shoeReferenceFace} from './carousel-card-policy.mjs';
 import {carouselLettering} from './offer-lettering.mjs';
 import {carouselSkillSelection} from './automatic-image-skills.mjs';
@@ -23,6 +23,7 @@ export function validCarouselBatch(plan,request,count) {
 }
 
 export function carouselRequests(request,plan) {
+  plan=materializeCarouselShots(plan);
   const scenes=plan.cards.map(card=>card.scene);
   return plan.cards.map((card,index)=>{
     if(plan.version===2||plan.version===3){
@@ -174,7 +175,7 @@ export function normalizeCarouselPlanning(body){
         typeof ref.id!=='string'||!/^[a-f0-9]{64}$/.test(ref.id)||!['subject','style'].includes(ref.purpose)||
         typeof ref.image!=='string'||ref.image.length>260000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(ref.image))||
       new Set(references.map(ref=>ref.id)).size!==references.length||references.reduce((sum,ref)=>sum+ref.image.length,0)>2600000)throw Error('INVALID_ASSISTANT_REQUEST');
-    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.campaignArtwork===true?{campaignArtwork:true}:{}),...(body.copyDirection===true?{copyDirection:true}:{}),...(body.originalProducts===true&&references.some(ref=>ref.purpose==='subject')?{originalProducts:true}:{}),...(body.classifyMotion===true?{classifyMotion:true}:{}),...(body.protectPackaging===true?{protectPackaging:true}:{}),...(body.groupProductViews===true?{groupProductViews:true}:{}),...(body.format?{format:body.format}:{}),
+    return {kind:'carousel-plan',requestId,targetLocale,brief:brief.trim(),...(count!==undefined?{count}:{}),style,planVersion:3,...(body.campaignArtwork===true?{campaignArtwork:true}:{}),...(body.copyDirection===true?{copyDirection:true}:{}),...(body.photoDirection===true&&body.copyDirection===true?{photoDirection:true}:{}),...(body.originalProducts===true&&references.some(ref=>ref.purpose==='subject')?{originalProducts:true}:{}),...(body.classifyMotion===true?{classifyMotion:true}:{}),...(body.protectPackaging===true?{protectPackaging:true}:{}),...(body.groupProductViews===true?{groupProductViews:true}:{}),...(body.format?{format:body.format}:{}),
       references:references.map(({id,purpose,image})=>({id,purpose,image}))};
   }
   if(references!==undefined)throw Error('INVALID_ASSISTANT_REQUEST');
@@ -388,6 +389,26 @@ For every static retail hero, editorial detail, ingredient diagram with a brande
   if(request.protectPackaging&&!request.originalProducts)payload.messages[0].content+=' For any diagram, ingredient comparison or specification card picturing an identifiable retail package, use a single protectedRegions entry of kind package. Select its actual subject or mixed photo, crop tightly around the complete original package, including seams, printed artwork and labels, and put its ID in referenceIds. The compositor will position that original crop centrally. Design adjacent callouts and icons outside it. Use this original crop also for a freestanding packshot when its photographed view suits the layout. For a contents-only scene, an in-hand lifestyle interaction, an obscured pack, a customer-specified incompatible framing, or a photo with no identifiable pack, do not force a package rectangle. Preserve the photographed packaging on any generated pack in those scenes. Never borrow a different variant or crop from a style example.';
   if(request.groupProductViews)payload.messages[0].content+=' Compare the actual product photos before assigning productGroup. Assign the same integer only to verified views of the same model AND colorway. Distinct variants get different numbers. Use null for uncertain matches, posters, style, people and all non-subject roles. For actual footwear photos start the summary with exactly one view label: [medial], [lateral], [top], [sole] or [undetermined]. Determine the physical surface using construction and explicit customer labels. Describe distinguishing panels, logo scale and heel lettering. Toe direction alone cannot identify a side. For a worn or in-use product select the documented angle of the advertised variant in referenceIds. Choose framing that shows the documented side naturally.';
   if(request.campaignArtwork&&ids.length)payload.messages[0].content+=' Set campaignLogo once for the entire series. When the uploaded material provides the advertised brand’s clearly separate logo artwork (including the header of its own matching advertisement), identify a tight rectangle around that whole mark alone in the original image. Coordinates are integers from 0 to 1000. The application will reproduce those exact pixels on every card. Never crop a logo off a shoe, clothing or packaging, a certification badge, competitor mark, contact or headline. Match the advertised identity to the brief; when ambiguous, prohibited, or only product markings are visible, return null. Do not reuse the rest of the reference advertisement.';
+  if(request.photoDirection&&automaticBrief){
+    card.required.push('shotNote');
+    card.properties.scene.maxLength=239;
+    card.properties.shotNote={type:'string',minLength:1,maxLength:120};
+    payload.messages[0].content+=`
+PHOTO-LED AUTOMATIC STORYBOARD: Treat the customer's short brief and visual sources as the whole assignment. First inventory what each actual photo can establish. Alternate views of the same item support different shots; they do not create extra products, procedures or steps. Design references inform palette and typography only. Choose the shortest complete sequence for the distinct questions the material can answer. Keep the customer's requested sequence, count, fixed copy, framing and exclusions.
+Write one editable scene in two parts. In scene specify this card's one message and physical subject or setting. In shotNote give the concrete camera angle, crop and visible action or feature that makes its headline understandable without reading the body. Both parts are private instructions in the target language and will be joined. Do not repeat the scene, write extra public copy or mention field names. Keep palette, lighting and typography in continuity. Vary the shot where the information changes. Pair the selected copyChoice lead with its matching opening shot. Give each middle card one supported point and the photograph that shows it. Stage the closing around the chosen next action; give its label one visible place. An awareness-only brief can close on a takeaway.
+When an illustrative adult model helps explain a service, choose a natural gesture, gaze and viewpoint that reveal this card's relevant detail. Respect the customer's casting and no-people requests; real people and documentary evidence stay distinct from advertising portraits. For a physical product, select the documented view that demonstrates this feature, using a model only when fit or use is the point. For a venue or service, show a documented space or intelligible task. Do not carry a clinic's styling, pose or visual symbols into an unrelated campaign.`;
+    const series=automaticClinicalSeries(request);
+    if(series){
+      const {sources,namedSeries}=series;
+      if(namedSeries){
+        schema.properties.cards.minItems=sources.length+2;
+        schema.properties.cards.maxItems=sources.length+2;
+      }
+      payload.messages[0].content+=`
+CLINICAL PHOTO INVENTORY: Match each visibly distinct procedure to its source. sourceProcedureLabels, when present, contains procedure terms from the advertiser's upload names indexed by original referenceId. These identify the intended subject only. Check the actual sheet for the diagram, linked pair and timing. Never infer a patient result, duration or arrow from a filename. If the uploads are distinct procedure sheets with original comparisons, make one opening, one card per procedure, then one closing. Use the matching procedure name in the private scene and one plain-language explanation of its visible focus in public copy. Follow a specified order, otherwise use upload order. Group alternate views of the same procedure. Unrelated photos and style references do not add procedure cards.
+For each positively identified comparison sheet, set role mixed or before-after and begin summary with "[clinical arrows] " plus the observed mark count, direction and landmarks (or "none"). Next line: "[procedure] " plus the verified procedure name. Keep the entire summary within 180 characters. Do not assign a procedure name to an ambiguous image. On its card use only that sheet's ID and exactly one protected before-after rectangle around both original photos and their timing labels. Keep this evidence off the opening and closing. Reserve the upper picture for a separate illustrative advertising model when permitted. Choose the angle from the visible landmark; reproduce only documented marks. Retain actual patient pixels and captions in the lower comparison. A short consultation invitation belongs on the last card when consultation is the goal.`;
+    }
+  }
   const clinicalIds=clinicalSeriesSources(request);
   if(clinicalIds.length){
     const order=clinicalIds.map((id,i)=>'card '+(i+2)+' = '+id).join(', ');

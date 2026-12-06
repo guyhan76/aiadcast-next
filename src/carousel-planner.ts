@@ -1,4 +1,4 @@
-import {clinicalSeriesSources,validClinicalSeries} from './clinical-carousel';
+import {clinicalSeriesSources,validClinicalSeries,procedureLabels,automaticClinicalSeries,validAutomaticClinicalSeries} from './clinical-carousel';
 import {keepAuthoredLines,reviewOpeningCopy} from './carousel-authoring';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import type {ApiStatus} from './generation-client';
@@ -10,7 +10,7 @@ import {referenceJpeg} from './reference-jpeg';
 import {balanceRunningShots,separateStrideFromDetail} from './carousel-wearable-shots';
 import {creativeSettings} from './creative';
 import {carouselPlanningBrief,carouselBriefLimit,carouselActionLimit,arrangeCarouselOffers,preserveCarouselOffers,reviewVenueAddress,reviewIndustryClosing,resolveCarouselCopy,matchRoomPhotos} from './carousel-brief';
-import {protectProductDraft,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
+import {protectProductDraft,materializeCarouselShots,validStoryPlan,validStoryReferences,isCarouselPlanCount,isCarouselStyle,carouselCount} from './story-carousel';
 
 import {retailPageFromImage,protectRetailPagePlan} from './retail-reference-page';
 import type {StoryCrop} from './story-carousel';
@@ -89,7 +89,14 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   const clinicalIds=clinicalSeriesSources(input);
   // Recover a pending older request with its original ID and response contract.
   const checkedSeries=clinicalIds.length>0&&sessionStorage.getItem(priorPlanKey)===null;
-  const key=checkedSeries?priorPlanKey+'.clinical-series-v1':priorPlanKey;
+  const existingKey=checkedSeries?priorPlanKey+'.clinical-series-v1':priorPlanKey;
+  const photoDirection=freshCopy&&!pendingPrior&&!pendingDirected&&sessionStorage.getItem(existingKey)===null;
+  const labels=photoDirection&&automaticClinicalSeries(input)
+    ?procedureLabels(assets.filter(asset=>photoRole(project,asset.sha256)==='subject')):{};
+  const hasLabels=Object.keys(labels).length>0;
+  const key=photoDirection?existingKey+'.photo-direction-v1'+(hasLabels?'.'+await dimensionInputHash(JSON.stringify(labels)):''):existingKey;
+  const planningInput=hasLabels?{...input,brief:JSON.stringify({...planningBrief,sourceProcedureLabels:labels})}:input;
+  if(planningInput.brief.length>carouselBriefLimit)throw Error('INVALID_ASSISTANT_REQUEST');
   signal?.throwIfAborted();
   const previous=sessionStorage.getItem(key);
   // A terminal receipt has no reviewable plan. A planning click may replace it;
@@ -105,7 +112,7 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   }
   sessionStorage.setItem(key,requestId);
   const timeout=AbortSignal.timeout(input.planVersion===3?110_000:65_000),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
-  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...input,...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),...(copyDirection?{copyDirection:true}:{}),...(originalProducts?{originalProducts:true}:{}),requestId},requestSignal).catch(error=>{
+  const result=await apiRequest<{requestId:string;plan:unknown}>('/api/assistant',{...planningInput,...(photoDirection?{photoDirection:true}:{}),...(legacy?{}:{classifyMotion:true}),...(protectPackaging?{protectPackaging:true}:{}),...(copyDirection?{copyDirection:true}:{}),...(originalProducts?{originalProducts:true}:{}),requestId},requestSignal).catch(error=>{
     signal?.throwIfAborted();
     if(connectionInterrupted(error)||error instanceof ApiRequestFailure&&error.code==='ASSISTANT_ALREADY_RUNNING')throw new UnconfirmedCarouselPlan(requestId,false);
     if(error instanceof ApiRequestFailure && ['PROVIDER_UNCERTAIN','PROVIDER_REQUEST_FAILED','PROVIDER_INVALID_RESPONSE','PROVIDER_INCOMPLETE_RESPONSE'].includes(error.code))unusablePlan();
@@ -116,9 +123,10 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   if(!result||result.requestId!==requestId||!validStoryPlan(result.plan,count,style)||result.plan.version!==3||
     !validStoryReferences(result.plan,references))unusablePlan('INVALID_STORY_PLAN');
   if(checkedSeries&&!validClinicalSeries(result.plan,clinicalIds))unusablePlan('CLINICAL_SOURCE_UNCONFIRMED');
+  if(photoDirection&&!validAutomaticClinicalSeries(result.plan,automaticClinicalSeries(planningInput),project.locale))unusablePlan('CLINICAL_SOURCE_UNCONFIRMED');
   if(finished&&sessionStorage.getItem(finishedKey)===previous)sessionStorage.removeItem(finishedKey);
   if(planningBrief.authorPrompt!==undefined)return keepAuthoredLines(result.plan,planningBrief.authorPrompt);
-  let draft=result.plan;
+  let draft=materializeCarouselShots(result.plan);
   if(originalProducts){
     const retailPages=new Map<string,StoryCrop[]>();
     for(const asset of assets){
