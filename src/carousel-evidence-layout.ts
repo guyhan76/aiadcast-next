@@ -6,7 +6,8 @@ type EvidenceSlotInput = {
   photoLayout?:string;
   position?:number;
   count?:number;
-  protectedRegions?:readonly {kind:string}[];
+  protectedRegions?:readonly {kind:string;referenceId?:string}[];
+  referenceRoles?:readonly {referenceId:string;summary:string}[];
 };
 
 export function validCarouselRect(value:unknown):value is CarouselRect {
@@ -42,6 +43,9 @@ export function carouselEvidenceSlots(slot:EvidenceSlotInput):CarouselRect[] {
   ];
   const kind=regions[0].kind;
   // Leave room for the offer below and for callouts on either side of a packshot.
+  if(kind==='before-after'&&slot.referenceRoles?.some(ref=>ref.referenceId===regions[0].referenceId&&ref.summary.startsWith('[clinical arrows] '))){
+    return [{x:40,y:620,width:920,height:310}];
+  }
   if(kind==='package')return [{x:235,y:225,width:530,height:425}];
   if(kind==='identity')return slot.composition==='editorial' || slot.composition==='closing'
     ?[{x:540,y:310,width:400,height:570}]

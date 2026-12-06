@@ -651,3 +651,29 @@ test('a terminal plan offers one fresh analysis and an edit discards its old rec
   expect(new Set(ids).size).toBe(3);
   expect(submissions).toHaveLength(0);
 });
+
+test('six ordered clinic uploads and an eight-card description reach the image carousel review without generating images',async({page})=>{
+ const {plans,submissions}=await carouselFixture(page);
+ await page.goto('/#image-carousel');
+ const form=page.locator('.consumer-create:visible');
+ await form.getByRole('button',{name:'서비스',exact:true}).click();
+ await form.getByLabel('분야',{exact:true}).selectOption('health');
+ await form.getByLabel('세부 업종',{exact:true}).selectOption('hospital');
+ await form.getByLabel('위 내용을 확인했으며 광고 제작 시 반영하겠습니다.').check();
+ await form.getByRole('button',{name:'확인하고 진행'}).click();
+ await form.getByLabel('서비스명',{exact:true}).fill('성형외과 상담');
+ await form.getByLabel('상세설명',{exact:true}).fill('6가지 시술을 소개하는 8장 캐러셀. 하단 전후 사진과 촬영 시점을 유지해 주세요.');
+ await form.getByLabel('추가 요청',{exact:true}).fill('첨부 이미지 01~06을 순서대로 한 장씩 사용하고 상단 새 모델에 각 시술 화살표를 표시해 주세요.');
+ const inputs=await Promise.all(Array.from({length:6},async(_,index)=>({
+   name:'procedure-'+(index+1)+'.png',mimeType:'image/png',
+   buffer:await sharp({create:{width:240,height:320,channels:3,background:{r:20+index*20,g:80,b:105}}}).png().toBuffer()
+ })));
+ await form.getByLabel('참조사진 추가').setInputFiles(inputs);
+ await expect(form.locator('.reference-photos img')).toHaveCount(6);
+ await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+ await expect(page.getByRole('dialog').getByLabel('이미지에 넣을 문구')).toHaveCount(8);
+ expect(plans).toHaveLength(1);
+ expect(plans[0].count).toBe(8);
+ expect(plans[0].references.map((r:{id:string})=>r.id)).toEqual(inputs.map(input=>createHash('sha256').update(input.buffer).digest('hex')));
+ expect(submissions).toHaveLength(0);
+});

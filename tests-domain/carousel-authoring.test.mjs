@@ -25,3 +25,17 @@ test('user-written card numbers, quote and approved copy stay consistent',()=>{
  assert.throws(()=>promptCardCount('2장으로 만들어주세요\n3장 — 문의',''),/INVALID_IMAGE_COUNT/);
  assert.throws(()=>promptCardCount('1장 — 소개\n제목: '+'제'.repeat(61),''),/CAROUSEL_PROMPT_LINE_TOO_LONG/);
 });
+
+test('automatic carousel quantity reads explicit output from the description without counting references or single-card instructions',async()=>{
+ const {carouselQuantity}=await import('../src/carousel-quantity.ts');
+ const description='첨부 사진 6장, 시술 6개를 8장 캐러셀로 구성해 주세요.';
+ assert.equal(carouselQuantity('사진을 한 장씩 사용',description),8);
+ assert.equal(carouselQuantity('4장으로 변경',description),4);
+ assert.equal(carouselQuantity('','시술 6개, 참고 사진 6장'),'auto');
+ assert.equal(carouselQuantity('','기존 8장 캐러셀 참고'),'auto');
+ assert.equal(carouselQuantity('','4~8장 캐러셀'),'auto');
+ assert.equal(carouselQuantity('','캐러셀 총 여덟 장으로 제작'),8);
+ assert.equal(carouselQuantity('','Create an eight-card carousel'),8);
+ assert.equal(promptCardCount('사진을 설명해 주세요.','',description),8);
+ assert.equal(promptCardCount('3장으로 제작','',description),3);
+});

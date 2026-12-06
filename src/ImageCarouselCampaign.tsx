@@ -109,7 +109,8 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
   planning.current=controller;setCheckingServer(true);
   try{
    const extra=carouselText(project,'request');
-   const count=settings.carouselPrompt===undefined?carouselQuantity(extra):promptCardCount(settings.carouselPrompt,extra);
+   const description=carouselText(project,'description');
+   const count=settings.carouselPrompt===undefined?carouselQuantity(extra,description):promptCardCount(settings.carouselPrompt,extra,description);
    const status=await carouselReadiness(controller.signal);
    controller.signal.throwIfAborted();setCheckingServer(false);
    if(token!==betaSession()?.token||!live.current)return;
@@ -146,7 +147,7 @@ export function ImageCarouselCampaign({onReady,onNew,draft,onDraft}:{onNew:()=>v
    INVALID_ASSISTANT_REQUEST:['구성안에 보낼 입력을 확인해주세요. 설명 길이와 첨부 사진을 확인한 뒤 다시 시도해주세요.','Check the description length and attached photos before requesting a plan.'],
    CAROUSEL_PLAN_CHANGED:['이전 요청이 바뀌었습니다. 현재 입력으로 구성 상태를 확인해주세요.','The previous request changed. Check the current plan status.'],
    CAROUSEL_PROMPT_LINE_TOO_LONG:['장별 직접 문구는 제목 60자, 본문 140자, 장면 360자까지 입력해주세요.','Use up to 60 characters for each caption, 140 for body copy and 360 for the scene.'],
-   INVALID_IMAGE_COUNT:['캐러셀은 2~10장으로 만들 수 있어요. 추가 요청의 장수를 확인해주세요.','Request between 2 and 10 carousel cards.'],
+   INVALID_IMAGE_COUNT:['캐러셀은 2~10장으로 만들 수 있어요. 입력한 캐러셀 장수를 확인해주세요.','Request between 2 and 10 carousel cards.'],
    BUDGET_NOT_AVAILABLE:['생성 예산이 부족합니다. 관리자에게 확인해주세요. 추가 결제로 해결되지 않습니다.','Generation budget is unavailable. Contact your administrator.'],
    SUBMISSION_STATUS_UNCERTAIN:['접수 확인이 지연되고 있습니다. 내 프로젝트에서 진행 상태를 확인해주세요. 같은 광고를 다시 생성하지 마세요.','Submission confirmation is delayed. Check My Projects for its status. Do not submit the same ad again.'],
    CREDIT_QUOTE_CHANGED:['잔액이 변경되었습니다. 광고 생성을 다시 눌러 최신 금액을 확인해주세요.','Your balance changed. Check the updated amount before generating.'],

@@ -1,3 +1,4 @@
+import {clinicalSeriesSources,bindClinicalPanels} from './clinical-carousel.mjs';
 import {validStoryPlan,validStoryReferences,carouselCount} from '../src/story-carousel.ts';
 import {normalizeCarouselPlanning,carouselPlanningPayload} from './story-carousel.mjs';
 import {validSceneCues} from '../src/video-omni.ts';
@@ -148,6 +149,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   }
   if(request.kind==='carousel-plan'){
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
+    proposal=bindClinicalPanels(proposal,clinicalSeriesSources(request));
     if(!validStoryPlan(proposal,request.count??carouselCount,request.style)||proposal.version!==expectedVersion||
       (expectedVersion===3&&!validStoryReferences(proposal,request.references)))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
     return {kind:request.kind,requestId:request.requestId,plan:proposal,usage,cost:textUsageCost(usage),model};
