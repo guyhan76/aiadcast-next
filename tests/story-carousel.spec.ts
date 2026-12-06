@@ -583,3 +583,32 @@ test('carousel distinguishes a disconnected readiness check from a lost plan res
   expect(ids).toHaveLength(2);expect(ids[0]).toEqual(ids[1]);
   expect(submissions).toHaveLength(0);
 });
+
+test('a refused planning request keeps the brief and can be resubmitted after the provider limit is resolved',async({page})=>{
+  const {submissions}=await carouselFixture(page);
+  await page.goto('/#image-carousel');
+  const form=page.locator('.consumer-create:visible');
+  await form.getByRole('button',{name:'서비스',exact:true}).click();
+  await form.getByLabel('분야',{exact:true}).selectOption('dining');
+  await form.getByLabel('세부 업종',{exact:true}).selectOption('restaurant');
+  await form.getByLabel('서비스명',{exact:true}).fill('동네 식당');
+  const description=form.getByLabel('상세설명',{exact:true});
+  await description.fill('주방에서 준비하는 점심 메뉴입니다.');
+  const ids:string[]=[];
+  await page.route('**/api/assistant',route=>{
+    const body=route.request().postDataJSON();ids.push(body.requestId);
+    if(ids.length===1)return route.fulfill({status:502,json:{error:{code:'PROVIDER_RATE_LIMITED'}}});
+    return route.fulfill({json:{requestId:body.requestId,plan:storyPlan(4,body.style,body.references)}});
+  });
+  const create=form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true});
+  await create.click();
+  await expect(form.getByRole('alert')).toContainText('운영 API 잔액과 호출 한도');
+  await expect(description).toHaveValue('주방에서 준비하는 점심 메뉴입니다.');
+  expect(ids).toHaveLength(1);
+  expect(submissions).toHaveLength(0);
+  await create.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).not.toBe(ids[0]);
+  expect(submissions).toHaveLength(0);
+});

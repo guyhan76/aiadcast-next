@@ -1,3 +1,9 @@
+// The planning API records HTTP 429 without the provider's billing or rate-limit subtype.
+export const planningLimitMessage:[string,string]=[
+ 'AI 구성 요청이 제한됐습니다. 관리자에게 운영 API 잔액과 호출 한도 확인을 요청해 주세요.',
+ 'AI planning was limited. Ask the administrator to check the service’s API balance and rate limits.'
+];
+
 export function providerFailureMessage(code:string|null,language:string):string|null {
  const messages:Record<string,[string,string]>={
   MOTION_POSE_HELD:['동작 검수 보류 · 인물의 자세나 손발 접촉을 확인하지 못했습니다.','Action held for review · body position or contact could not be verified.'],
