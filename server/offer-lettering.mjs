@@ -46,11 +46,12 @@ export async function letteringPanel(lines,width,plainInk,outline=false){
 }
 // Set a paired retail offer into the photograph. Keep all approved words, with
 // the amount as the dominant glyphs and the delivery promise on its own baseline.
-async function retailOffer(bytes,width,height,format,price,shipping){
+async function retailOffer(bytes,width,height,format,price,shipping,opening){
   const left=Math.round(width*.065),bottom=Math.round(format==='9:16'?height*.17:width*.045);
   const amount=price.match(/[\d,]+\s*원$/u)[0];
   const prefix=price.slice(0,-amount.length);
-  const priceSize=Math.round(width*.077),detailSize=Math.round(width*.036);
+  // The opening headline leads. Keep the two supporting lines readable on a phone.
+  const priceSize=Math.round(width*(opening ? 0.057 : 0.077)),detailSize=Math.round(width*.036);
   const sampleHeight=Math.ceil(width*.16);
   const area={left,top:height-bottom-sampleHeight,width:Math.floor(width*.68),height:sampleHeight};
   const sample=await sharp(bytes).extract(area).greyscale().png().toBuffer();
@@ -100,7 +101,7 @@ export async function typesetCarouselOffers(request,bytes){
   }
   if(request.subjectType==='physical-product'&&request.batchDirection.reserveOfferSpace&&lines.length===2){
     const price=lines.find(line=>singleSalePrice.test(line)),shipping=lines.find(line=>delivery.test(line));
-    if(price&&shipping)return retailOffer(bytes,width,height,request.output.format,price,shipping);
+    if(price&&shipping)return retailOffer(bytes,width,height,request.output.format,price,shipping,request.batchDirection.position===1);
   }
   const inset=Math.round(width*.012);
   const safeBottom=request.output.format==='9:16'?Math.round(height*.12):inset;
