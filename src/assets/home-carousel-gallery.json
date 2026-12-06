@@ -1,1 +1,82 @@
-[]
+[
+  {
+    "key": "north-face-coat",
+    "label": [
+      "노스페이스 롱 다운 코트",
+      "The North Face long down coat"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "nike-vomero",
+    "label": [
+      "나이키 보메로 18 GORE-TEX",
+      "Nike Vomero 18 GORE-TEX"
+    ],
+    "cards": 5
+  },
+  {
+    "key": "snail-lifting",
+    "label": [
+      "스네일 리프팅 케어",
+      "Snail lifting care"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "moving-service",
+    "label": [
+      "이사 상담",
+      "Moving consultation"
+    ],
+    "cards": 5
+  },
+  {
+    "key": "lg-uhd",
+    "label": [
+      "LG 86인치 UHD TV",
+      "LG 86-inch UHD TV"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "orga-leaf",
+    "label": [
+      "오가앤리프 골든리트리버 사료",
+      "Orga & Leaf retriever food"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "daam",
+    "label": [
+      "서울 한옥호텔 DAAM",
+      "Seoul Hanok Hotel DAAM"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "versace-watch",
+    "label": [
+      "베르사체 메두사 투톤 시계",
+      "Versace Medusa two-tone watch"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "chanel-no5",
+    "label": [
+      "샤넬 N°5 오 드 빠르펭",
+      "Chanel N°5 Eau de Parfum"
+    ],
+    "cards": 4
+  },
+  {
+    "key": "clinic",
+    "label": [
+      "성형외과 상담",
+      "Plastic surgery consultation"
+    ],
+    "cards": 8
+  }
+]
