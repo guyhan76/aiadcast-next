@@ -135,3 +135,33 @@ test('a photographed product can quote the sole supplied price on a middle decis
   assert.equal(result.cards[2].body,'판매가 1,511,190원');
   assert.equal(result.cards[3].body,'');
 });
+
+test('preserve custom placement and conditional terms; keep a two-card offer out of the action button',async()=>{
+  const {arrangeCarouselOffers}=await import('../src/carousel-offers.ts');
+  const price='293,000원 · 무료배송';
+  const cards=[{caption:'첫 향',body:price},{caption:'구매하기',body:price}];
+  const input={version:3,cards};
+  const campaign={...brief,questions:{introduction:price,emphasis:'',action:''}};
+  const result=arrangeCarouselOffers(input,campaign,'ko');
+  assert.equal(result.cards[0].body,'293,000원\n무료배송');assert.equal(result.cards[1].body,'');
+  assert.deepEqual(arrangeCarouselOffers(result,campaign,'ko'),result);
+  for(const extra of [{approvedCopy:{}},{authorPrompt:'원문'},{questions:{...campaign.questions,emphasis:'첫 장과 마지막 장에 가격 반복'}},{questions:{...campaign.questions,introduction:'293,000원 이상 무료배송'}}]){
+    assert.equal(arrangeCarouselOffers(input,{...campaign,...extra},'ko'),input);
+  }
+  const closing={...request,productProfile:{material:price},batchDirection:{...request.batchDirection,purpose:'cta',caption:'구매하기',body:''}};
+  assert.equal(unexpectedCardCopy(closing,price),'price');
+  assert.equal(unexpectedCardCopy(closing,'무료 배송'),'delivery');
+  assert.equal(unexpectedCardCopy(closing,'구매하기'),'');
+});
+
+test('on an approved closing card a requested price stays above the invitation without covering the bottom',async()=>{
+  for(const [format,height] of [['1:1',512],['4:5',640],['9:16',910]]){
+    const ad={...request,output:{locale:'ko',format},batchDirection:{...request.batchDirection,purpose:'cta',body:'293,000원\n무료배송'}};
+    const base=await sharp({create:{width:512,height,channels:3,background:'#e8dccf'}}).png().toBuffer();
+    const rendered=await typesetCarouselOffers(ad,base);
+    const rows=async(image,top,h)=>sharp(image).extract({left:0,top,width:512,height:h}).removeAlpha().raw().toBuffer();
+    const bottom=Math.round(height*.80),offer=Math.round(height*.70);
+    assert.deepEqual(await rows(rendered,bottom,height-bottom),await rows(base,bottom,height-bottom));
+    assert.notDeepEqual(await rows(rendered,offer,bottom-offer),await rows(base,offer,bottom-offer));
+  }
+});
