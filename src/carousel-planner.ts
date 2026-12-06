@@ -42,7 +42,7 @@ export async function carouselReadiness(signal:AbortSignal):Promise<ApiStatus>{
   throw Error('CAROUSEL_READINESS_UNAVAILABLE');
 }
 
-export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format'],intent:'check'|'create'|{restart:string}='check'){
+export async function planCarousel(project:Project,signal?:AbortSignal,requestedCount?:number|'auto',outputFormat?:Project['format'],intent?:'check'|'create'|{restart:string}){
   signal?.throwIfAborted();
   const count=requestedCount??project.requestedImageCount??carouselCount,style=project.carouselStyle??'auto';
   if(count!=='auto'&&!isCarouselPlanCount(count))throw Error('INVALID_IMAGE_COUNT');
@@ -90,12 +90,12 @@ export async function planCarousel(project:Project,signal?:AbortSignal,requested
   // A terminal receipt has no reviewable plan. A planning click may replace it;
   // after a lost response the same ID must still be used to recover the result.
   const finishedKey=key+'.finished';
-  const finished=previous!==null&&sessionStorage.getItem(finishedKey)===previous;
+  const finished=intent!==undefined&&previous!==null&&sessionStorage.getItem(finishedKey)===previous;
   if(typeof intent==='object'&&(previous!==intent.restart||!finished))throw Error('CAROUSEL_PLAN_CHANGED');
   if(finished&&intent==='check')throw new UnconfirmedCarouselPlan(previous);
   const requestId=previous&&!finished?previous:crypto.randomUUID();
   function unusablePlan(code?:string):never{
-    if(sessionStorage.getItem(key)===requestId)sessionStorage.setItem(finishedKey,requestId);
+    if(intent!==undefined&&sessionStorage.getItem(key)===requestId)sessionStorage.setItem(finishedKey,requestId);
     throw new UnconfirmedCarouselPlan(requestId,true,code);
   }
   sessionStorage.setItem(key,requestId);

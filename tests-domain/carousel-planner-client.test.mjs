@@ -122,13 +122,13 @@ test('malformed or oversized final action fails before any planning request or c
 test('wrong style, legacy output or mismatched request IDs are rejected before callers can apply a plan',async()=>{
   const state=globalThis.carouselPlanningClient,p={...project(),carouselStyle:'editorial'};
   state.api=async(_path,body)=>({requestId:body.requestId,plan:approved(body.count,'seasonal')});
-  await assert.rejects(planCarousel(p,undefined,4,undefined,'create'),/INVALID_STORY_PLAN/);
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
   state.api=async(_path,body)=>({requestId:body.requestId,plan:{continuity:'Legacy',cards:approved().cards.map(({scene,caption})=>({scene,caption}))}});
-  await assert.rejects(planCarousel(p,undefined,4,undefined,'create'),/INVALID_STORY_PLAN/);
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
   state.api=async()=>({requestId:'different-request',plan:approved(4,'editorial')});
-  await assert.rejects(planCarousel(p,undefined,4,undefined,'create'),/INVALID_STORY_PLAN/);
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
   state.api=async(_path,body)=>({requestId:body.requestId,plan:approved(4,'editorial',body.references.slice(0,1))});
-  await assert.rejects(planCarousel(p,undefined,4,undefined,'create'),/INVALID_STORY_PLAN/);
+  await assert.rejects(planCarousel(p),/INVALID_STORY_PLAN/);
 });
 
 test('all ten attached photos are represented and changing the last photo invalidates its planning request',async()=>{
@@ -197,10 +197,10 @@ test('canceling before or during planning prevents result application while reta
 test('a terminal receipt is not polled again and only an explicit planning action starts a fresh analysis',async()=>{
   const state=globalThis.carouselPlanningClient,original=state.api,p=project(),ids=[];
   state.api=async(_path,body)=>{ids.push(body.requestId);throw new globalThis.carouselApiFailure('PROVIDER_UNCERTAIN');};
-  const unknown=await planCarousel(p).catch(error=>error);
+  const unknown=await planCarousel(p,undefined,4,undefined,'create').catch(error=>error);
   assert.equal(unknown.message,'CAROUSEL_PLAN_UNCONFIRMED');
   assert.equal(unknown.requestId,ids[0]);
-  await assert.rejects(planCarousel(p),{message:'CAROUSEL_PLAN_UNCONFIRMED'});
+  await assert.rejects(planCarousel(p,undefined,4,undefined,'check'),{message:'CAROUSEL_PLAN_UNCONFIRMED'});
   assert.deepEqual(ids,[unknown.requestId]);
   state.api=original;
   await planCarousel(p,undefined,4,undefined,{restart:unknown.requestId});
