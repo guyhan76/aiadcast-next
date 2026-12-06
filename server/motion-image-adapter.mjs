@@ -1,3 +1,5 @@
+import {reviewPoseResult} from './edit-vision.mjs';
+import {requestsOfferReflow,offerReflowGuidance,offerReflowResponse,reflowRepairDifferences} from './offer-reflow-review.mjs';
 import {readWords} from './image-words.mjs';
 import {restorationRequest,restorationEditGuidance,withRestorationReview} from './product-restoration-review.mjs';
 import {OpenAIImageAdapter,ProviderFailure,carouselProviderInputs,completeAdRequest} from './openai-image-adapter.mjs';
@@ -74,6 +76,9 @@ async function readReview(response,limit){
 
 export class MotionImageAdapter extends OpenAIImageAdapter {
  async editRegion(options){
+  if(options.mask?.scene&&options.repairDifferences?.length&&requestsOfferReflow(options.prompt)){
+   options={...options,repairDifferences:reflowRepairDifferences(options.repairDifferences)};
+  }
   const request=options.reviewProduct!==false && options.mask?.scene && restorationRequest(options.prompt);
   if(!request)return super.editRegion(options);
   if(!options.references?.length)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false,knownCostMicros:0});
@@ -83,11 +88,17 @@ export class MotionImageAdapter extends OpenAIImageAdapter {
  }
  async reviewPose(region,final,attemptId){
   const request=region.reviewProduct!==false && region.mask?.scene && restorationRequest(region.prompt);
-  if(!request)return super.reviewPose(region,final,attemptId);
+  const review=()=>{
+   if(!region.mask?.scene||!requestsOfferReflow(region.prompt))return super.reviewPose(region,final,attemptId);
+   return reviewPoseResult({scene:true,productReferences:region.reviewProduct?region.references:undefined,
+    prompt:region.prompt+'\n'+offerReflowGuidance,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,
+    readResponse:async(response,limit)=>offerReflowResponse(await readReview(response,limit))},region.source,final);
+  };
+  if(!request)return review();
   if(!region.reviewProduct || !region.references?.length)throw new ProviderFailure('EDIT_TARGET_UNCLEAR',{uncertain:false});
   const words=request.cta?await readWords(final.bytes).catch(()=>[]):[];
   return withRestorationReview(request,region.references.length,words.map(word=>word.text).join(' '),
-   ()=>super.reviewPose(region,final,attemptId));
+   review);
  }
  async generateResponse(options){
   const {request,source,references=[],attemptId}=options;

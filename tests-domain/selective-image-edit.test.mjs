@@ -575,3 +575,32 @@ test('a fresh restoration bypasses pre-fix results while replays retain the orig
  assert.equal((await fresh()).job.id,next.job.id);assert.equal(edits,2);
  await assert.rejects(s.createSelectiveEdit({...input,prompt:input.prompt+' 가격 삭제'}),/IDEMPOTENCY_CONFLICT/);
 });
+
+test('after a split price footer was held a new request can accept and retrieve the full edited copy',async t=>{
+ const {ContactLineImageAdapter}=await import('../server/contact-line-edit.mjs');
+ const {s,body}=await fixture(t);
+ const price='판매가 1,511,190원',shipping='무료배송',source=price+' · '+shipping;
+ const prompt='판매가와 무료배송을 두 줄로 표시하고 진하게 잘 보이도록 수정해주세요.';
+ const copy=[price,shipping].map(observed=>({source,observed,replacement:null}));
+ const response=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({
+  requestedChangesApplied:true,sceneContinuous:true,unrelatedContentPreserved:true,copy,protectedObjects:[],
+  camera:{requested:'keep',observed:'other',matches:true},product:matchingProduct
+ })}}],usage:{prompt_tokens:50,completion_tokens:20}});
+ const input={...body,prompt,mask:{mode:'scene'},creditQuote:s.creditQuote()};
+ const original=s.job(body.sourceJobId);
+ const before=new OpenAIImageAdapter({apiKey:'fixture',fetchImpl:response});
+ s.adapter.reviewPose=before.reviewPose.bind(before);
+ const held=await s.createSelectiveEdit(input);await s.waitForIdle();
+ const old=s.job(held.job.id);
+ assert.equal(old.artifact,null);assert.equal(old.editReview.differences.length,2);
+ const adapter=new ContactLineImageAdapter({apiKey:'fixture',fetchImpl:response});
+ s.adapter.reviewPose=adapter.reviewPose.bind(adapter);
+ const retry=await s.createSelectiveEdit({...input,requestId:randomUUID(),projectId:randomUUID()});await s.waitForIdle();
+ const ready=s.job(retry.job.id);
+ assert.equal(ready.state,'ready');assert.equal(ready.preservation.resultHash,ready.artifactId);
+ s.accept(ready.id,ready.artifactId);
+ const saved=s.job(ready.id);
+ assert.equal(saved.state,'accepted');
+ assert.equal(hashBytes(Buffer.from(saved.artifact.dataUrl.split(',')[1],'base64')),ready.artifactId);
+ assert.equal(s.job(body.sourceJobId).artifactId,original.artifactId);
+});
