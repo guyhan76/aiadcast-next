@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {HomeCarouselExamples} from './HomeCarouselExamples';
 import homeGallery from './assets/home-ad-gallery.json';
 import {ChevronLeft,ChevronRight,Maximize2,Pause,Play} from 'lucide-react';
 import {imageFormats} from './formats';
@@ -28,7 +29,7 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
  useEffect(()=>{const image=new Image();image.src=nextImage;},[nextImage]);
  function select(index:number){setPlaying(false);setActive((index+campaigns.length)%campaigns.length);}
  const artwork=()=> <CampaignArtwork campaign={campaign} priority={active===0}/>;
- return <section ref={root} className="home-showcase" onPointerEnter={e=>{if(e.pointerType==='mouse')setHovered(true);}} onPointerLeave={()=>setHovered(false)} onFocusCapture={e=>{if(!(e.target as HTMLElement).closest('.campaign-rotation'))setPlaying(false);}} aria-label={t('원페이지 광고 예시','One-page ad examples')}>
+ return <><section ref={root} className="home-showcase" onPointerEnter={e=>{if(e.pointerType==='mouse')setHovered(true);}} onPointerLeave={()=>setHovered(false)} onFocusCapture={e=>{if(!(e.target as HTMLElement).closest('.campaign-rotation'))setPlaying(false);}} aria-label={t('원페이지 광고 예시','One-page ad examples')}>
   <div className="showcase-heading"><strong>{t('원페이지 광고 예시','One-page ad examples')}</strong></div>
   <div className="campaign-slide" role="group" aria-label={campaign.alt} tabIndex={0} onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(active+(e.key==='ArrowRight'?1:-1));}else if(e.key==='Home'||e.key==='End'){e.preventDefault();select(e.key==='Home'?0:campaigns.length-1);}}} onTouchStart={e=>{setTouching(true);if(e.touches.length===1)touch.current={x:e.touches[0].clientX,y:e.touches[0].clientY};else touch.current=null;}} onTouchCancel={()=>{setTouching(false);touch.current=null;}} onTouchEnd={e=>{setTouching(false);const start=touch.current;touch.current=null;const end=e.changedTouches[0];if(!start||!end)return;const dx=end.clientX-start.x,dy=end.clientY;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy-start.y)*1.5)select(active+(dx<0?1:-1));}}>
    <div className="campaign-preview">{artwork()}<button className="campaign-enlarge" type="button" aria-label={t(`${campaign.label} 광고 확대 보기`,`Enlarge ${campaign.label} advertisement`)} onClick={()=>{setPlaying(false);setEnlarged(true);}}><span className="campaign-expand-icon"><Maximize2 size={18}/></span></button></div>
@@ -36,6 +37,6 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
   <div className="campaign-paging"><div className="campaign-navigation"><button type="button" aria-label={t('이전 광고','Previous ad')} onClick={()=>select(active-1)}><ChevronLeft size={20}/></button><span aria-live={rotating?'off':'polite'}>{active+1} / {campaigns.length}</span><button type="button" aria-label={t('다음 광고','Next ad')} onClick={()=>select(active+1)}><ChevronRight size={20}/></button></div><button type="button" className="campaign-rotation" aria-label={playing?t('자동 넘김 일시정지','Pause automatic slideshow'):t('자동 넘김 시작','Start automatic slideshow')} onClick={()=>setPlaying(value=>!value)}>{playing?<Pause size={14}/>:<Play size={14}/>} {playing?t('자동 · 5초','Auto · 5 sec'):t('자동 넘김','Slideshow')}</button></div>
   <div className="showcase-uses"><h3>{t('다양한 매체에 활용하세요','Create for every channel')}</h3><ul className="showcase-channels">{[t('인스타그램','Instagram'),t('유튜브','YouTube'),t('홈페이지','Website'),t('블로그','Blog'),t('포스터','Poster'),t('홍보브로셔','Promotional brochure')].map(channel=><li key={channel}>{channel}</li>)}</ul><div className="showcase-ratios"><span>{t('이미지 비율','Image ratios')}</span><ul>{imageFormats.map(format=><li key={format.id}>{format.id}</li>)}</ul></div></div>
   {enlarged&&<ImageReview label={t(`${campaign.label} 광고`,`Advertisement · ${campaign.label}`)} onClose={()=>setEnlarged(false)}>{artwork()}</ImageReview>}
- </section>;
+ </section><HomeCarouselExamples/></>;
 }
 
