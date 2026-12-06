@@ -246,18 +246,29 @@ test('a failed readiness check is bounded, respects cancellation and never start
   assert.equal(state.storage.size,0);
 });
 
-test('title, description and photos enable original handling without an additional prompt and resume old receipts',async()=>{
-  const p=project();p.campaign.creative.note='';
-  const state=globalThis.carouselPlanningClient;
-  const result=await planCarousel(p);
-  const sent=state.calls[0].body;
-  assert.equal(sent.originalProducts,true);assert.equal(sent.copyDirection,true);
-  assert.equal(result.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64),'never pick the style source');
-  const key=[...state.storage.keys()][0];
-  state.storage.delete(key);
-  state.storage.set(key.replace(/\.direction2$/,''),'older-packaging-receipt');
+test('new watch campaigns keep all four photographic scenes and reuse their planning receipt',async()=>{
+  const p=project();p.productName='베르사체 남성용 시계 VE0G00525';p.campaign.creative.note='';
+  const state=globalThis.carouselPlanningClient,result=await planCarousel(p),sent=state.calls[0].body;
+  assert.equal(sent.protectPackaging,true);
+  assert.equal(sent.classifyMotion,true);
+  assert.equal(sent.originalProducts,undefined);
+  assert.equal(sent.copyDirection,undefined);
+  assert.deepEqual(result.cards.map(c=>c.composition),['hero','editorial','detail','closing']);
+  assert.ok(result.cards.every(c=>c.photoLayout===undefined && c.protectedRegions.length===0));
   await planCarousel(p);
-  const resumed=state.calls.at(-1).body;
-  assert.equal(resumed.requestId,'older-packaging-receipt');
-  assert.equal(resumed.originalProducts,undefined);assert.equal(resumed.copyDirection,undefined);
+  assert.deepEqual(state.calls[1].body,sent);
+});
+
+test('a pre-restoration directed receipt reopens with its original identity and source-photo instructions',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
+  await planCarousel(p);
+  const [key]=state.storage.keys();
+  assert.ok(key.endsWith('.motion.package'));
+  state.storage.delete(key);
+  state.storage.set(key+'.direction2','existing-directed-receipt');
+  const resumed=await planCarousel(p),sent=state.calls.at(-1).body;
+  assert.equal(sent.requestId,'existing-directed-receipt');
+  assert.equal(sent.originalProducts,true);
+  assert.equal(sent.copyDirection,true);
+  assert.equal(resumed.cards.at(-1).protectedRegions[0].referenceId,'b'.repeat(64));
 });
