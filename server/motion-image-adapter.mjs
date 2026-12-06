@@ -1,3 +1,4 @@
+import {literalCopyRequest,editLiteralCopy,literalReviewResponse,withCopyCloseups} from './literal-copy-edit.mjs';
 import {reviewPoseResult} from './edit-vision.mjs';
 import {requestsOfferReflow,offerReflowGuidance,offerReflowResponse,reflowRepairDifferences} from './offer-reflow-review.mjs';
 import {readWords} from './image-words.mjs';
@@ -76,6 +77,10 @@ async function readReview(response,limit){
 
 export class MotionImageAdapter extends OpenAIImageAdapter {
  async editRegion(options){
+  const change=options.mask?.scene&&!options.mask.regionHints?.length&&literalCopyRequest(options.prompt);
+  if(change&&this.selectiveEditReady){
+   return editLiteralCopy(this,options,change,readReview,input=>super.editRegion(input));
+  }
   if(options.mask?.scene&&options.repairDifferences?.length&&requestsOfferReflow(options.prompt)){
    options={...options,repairDifferences:reflowRepairDifferences(options.repairDifferences)};
   }
@@ -88,7 +93,14 @@ export class MotionImageAdapter extends OpenAIImageAdapter {
  }
  async reviewPose(region,final,attemptId){
   const request=region.reviewProduct!==false && region.mask?.scene && restorationRequest(region.prompt);
-  const review=()=>{
+  const review=async()=>{
+   const change=region.mask?.scene&&!region.mask.regionHints?.length&&literalCopyRequest(region.prompt);
+   if(change){
+    const guidance='Read the entire line containing the old phrase in image 1 and transcribe the corresponding full line from image 2 independently. Include that pair exactly once in copy. Inspect the actual glyphs, including Hangul vowels and final consonants. Report unreadable characters as missing. Check all other copy and product details normally.';
+    return reviewPoseResult({scene:true,productReferences:region.reviewProduct?region.references:undefined,
+     prompt:region.prompt+'\n'+guidance,attemptId,apiKey:this.apiKey,fetchImpl:await withCopyCloseups(this.fetchImpl,region.source,final),timeoutMs:this.timeoutMs,
+     readResponse:async(response,limit)=>literalReviewResponse(await readReview(response,limit),change)},region.source,final);
+   }
    if(!region.mask?.scene||!requestsOfferReflow(region.prompt))return super.reviewPose(region,final,attemptId);
    return reviewPoseResult({scene:true,productReferences:region.reviewProduct?region.references:undefined,
     prompt:region.prompt+'\n'+offerReflowGuidance,attemptId,apiKey:this.apiKey,fetchImpl:this.fetchImpl,timeoutMs:this.timeoutMs,
