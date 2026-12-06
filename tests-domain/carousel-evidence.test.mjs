@@ -288,3 +288,44 @@ test('a retail closing uses only the approved original pixels for the item and i
   assert.equal(withCTA.equals(await sharp(alternate.bytes).extract(zone).png().toBuffer()),false,'edited approved CTA changes the visible text');
   await assert.rejects(prepareCarouselEvidence({request:{...request,batchDirection:{...request.batchDirection,protectedRegions:[]}},source:assets[0],references:assets.slice(1)}),/INVALID_CAROUSEL_EVIDENCE/);
 });
+
+test('retail page screenshots contribute a photo panel once and never put navigation or pagination on the ad',async()=>{
+  const {retailPagePanels,protectRetailPagePlan}=await import('../server/retail-reference-page.mjs');
+  // Simulated shop page with separate left/center/right masthead controls.
+  const box=(x,y,w,h,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+fill+'"/>';
+  const header=box(8,12,20,9,'black')+box(90,11,68,11,'black')+box(216,11,17,10,'black');
+  const product=box(50,100,142,130,'#ce9331')+box(96,146,51,32,'#fff');
+  const tail=box(115,263,6,6,'#555')+box(20,330,210,5,'#333')+box(90,354,60,7,'#444');
+  const screenshot=content=>sharp(Buffer.from('<svg width="240" height="420"><rect width="240" height="420" fill="white"/>'+header+content+tail+'</svg>')).png().toBuffer();
+  const photo=await asset(await screenshot(product)), info=await asset(await screenshot(Array.from({length:9},(_,i)=>box(15,70+i*16,205,5,'#333')).join('')));
+  assert.equal((await retailPagePanels(photo.bytes)).length,1);
+  assert.deepEqual(await retailPagePanels(info.bytes),[]);
+  const region=a=>({referenceId:a.sha256,kind:'product',crop:{x:0,y:0,width:1000,height:1000}});
+  const card=a=>({photoLayout:'original',referenceIds:[a.sha256],protectedRegions:[region(a)]});
+  const roles=[photo,info].map(a=>({referenceId:a.sha256,role:'subject',productGroup:1}));
+  const previews=await Promise.all([photo,info].map(async a=>({id:a.sha256,purpose:'subject',image:'data:image/jpeg;base64,'+
+    (await sharp(a.bytes).jpeg().toBuffer()).toString('base64')})));
+  const plan={referenceRoles:roles,cards:[card(photo),card(info)]};
+  const safe=await protectRetailPagePlan(plan,previews);
+  assert.equal(safe.cards[1].protectedRegions[0].referenceId,photo.sha256);
+  const separate=await protectRetailPagePlan({...plan,referenceRoles:[roles[0],{...roles[1],productGroup:2}]},previews);
+  assert.equal(separate.cards[1].photoLayout,'type');
+  const request=requestFor(photo,{regions:[region(photo)]});
+  Object.assign(request,{subjectType:'physical-product',output:{locale:'ko',format:'4:5'}});
+  Object.assign(request.batchDirection,{photoLayout:'original',position:1,count:5,caption:'Winter edition',body:'An amber floral bouquet'});
+  const prepared=await prepareCarouselEvidence({request,source:photo});
+  const r=prepared.regions[0].sourceRect;
+  assert.ok(r.top>21 && r.top<=100 && r.top+r.height>=230 && r.top+r.height<263);
+  assert.match(carouselEvidencePrompt(request,prepared),/only an abstract/);
+  const generated=await sharp(await png(500,625)).composite([{input:await png(48,50,'#d50000'),left:0,top:220}]).png().toBuffer();
+  const ad=await compositeCarouselEvidence({request,prepared,bytes:generated});
+  const actual=await sharp(ad.bytes).extract(ad.report.regions[0].placedRect).ensureAlpha().raw().toBuffer();
+  const reserved=ad.report.regions[0].reservedRect;
+  const expected=await sharp(prepared.regions[0].bytes).resize(reserved.width,reserved.height,{fit:'inside'}).ensureAlpha().raw().toBuffer();
+  assert.ok(actual.equals(expected),'neither generated objects nor approved lettering overwrite the product');
+  const outside=await sharp(ad.bytes).extract({left:0,top:220,width:20,height:30}).removeAlpha().raw().toBuffer();
+  assert.ok(Math.min(...outside)>100,'a second generated product is removed from the surround');
+  const legacy=requestFor(info,{regions:[region(info)]});
+  Object.assign(legacy,{subjectType:'physical-product'});legacy.batchDirection.photoLayout='original';
+  await assert.rejects(prepareCarouselEvidence({request:legacy,source:info}),/INVALID_CAROUSEL_EVIDENCE/);
+});

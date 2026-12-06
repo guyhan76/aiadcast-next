@@ -480,7 +480,10 @@ test('only a package-aware planner can propose an original product crop from an 
 });
 
 test('product originals and separate brand and benefit hooks are negotiated with the planner',async()=>{
-  const request=normalizeCarouselPlanning({...raw,copyDirection:true,originalProducts:true,count:4});
+  const {default:sharp}=await import('sharp');
+  const jpeg=await sharp({create:{width:80,height:100,channels:3,background:'#ddd'}}).jpeg().toBuffer();
+  const references=raw.references.map(ref=>({...ref,image:'data:image/jpeg;base64,'+jpeg.toString('base64')}));
+  const request=normalizeCarouselPlanning({...raw,references,copyDirection:true,originalProducts:true,count:4});
   const payload=carouselPlanningPayload(request);
   const schema=payload.response_format.json_schema.schema;
   assert.ok(schema.required.includes('copyChoice'));

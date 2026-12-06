@@ -1,10 +1,11 @@
 import sharp from 'sharp';
+import {carouselLettering,typesetCarouselOffers} from './offer-lettering.mjs';
 
-// Original-only closing spreads have no layer where a generated object, altered
+// Original-product spreads have no layer where a generated object, altered
 // warranty card or phantom bag can survive. Retain the campaign's light and palette.
-export function isOriginalSpread(slot){
+export function isOriginalSpread(slot,prepared){
   return slot?.photoLayout==='type'||slot?.photoLayout==='silent'||
-    slot?.photoLayout==='original'&&slot.position===slot.count;
+    slot?.photoLayout==='original'&&(slot.position===slot.count || prepared?.regions.some(region=>region.fromRetailPage));
 }
 export async function spreadBackground(input,width,height,region){
   const palette=await sharp(input).flatten({background:'#fff'}).resize(3,3,{fit:'fill'}).png().toBuffer();
@@ -35,13 +36,20 @@ export async function spreadLettering(request,bytes,width,height){
   const closing=slot.position===slot.count;
   const footer=closing?[...new Set(['company','contact','email','website'].map(key=>request.copy?.[key]?.trim()).filter(Boolean))].filter(value=>!(slot.body??'').includes(value)).join('  ·  '):'';
   const portrait=request.output?.format==='9:16';
+  const offerLines=slot.photoLayout==='original' && !closing && slot.reserveOfferSpace?carouselLettering(request):[];
+  const body=(slot.body??'').split(/\r?\n/).filter(line=>!offerLines.includes(line.trim())).join('\n');
   const rows=[
-    {text:slot.body,top:.68,height:.097,size:.038,font:'Noto Sans CJK KR'},
+    {text:body,top:.68,height:.097,size:.038,font:'Noto Sans CJK KR'},
     {text:slot.caption,top:portrait?.78:.79,height:.082,size:.062,font:'Noto Serif CJK KR Bold'},
     {text:footer,top:portrait?.89:.92,height:portrait?.045:.055,size:.025,font:'Noto Sans CJK KR'}
   ];
   if(slot.photoLayout==='type'){
     rows[0].top=.47;rows[0].height=.15;rows[1].top=.28;rows[1].height=.16;
+  }
+  if(slot.photoLayout==='original' && !closing){
+    rows[1].top=.135;rows[1].height=.115;
+    rows[0].top=offerLines.length?.255:.765;
+    rows[0].height=offerLines.length?.05:(portrait?.115:.16);
   }
   const layers=[];
   for(const row of rows){
@@ -57,5 +65,6 @@ export async function spreadLettering(request,bytes,width,height){
       layers.push({input:rule,left,top:top-Math.max(2,Math.round(height*.018))});
     }
   }
-  return layers.length?sharp(bytes).composite(layers).png().toBuffer():bytes;
+  const composed=layers.length?await sharp(bytes).composite(layers).png().toBuffer():bytes;
+  return offerLines.length?typesetCarouselOffers(request,composed):composed;
 }
