@@ -1,4 +1,4 @@
-import {clinicalSeriesSources,validClinicalSeries} from '../src/clinical-carousel.ts';
+import {clinicalSeriesSources,validClinicalSeries,automaticClinicalSeries,validAutomaticClinicalSeries,procedureLabels} from '../src/clinical-carousel.ts';
 import {keepAuthoredLines,reviewOpeningCopy} from '../src/carousel-authoring.ts';
 import {adFields} from '../src/ad-fields.ts';
 import {reviewVenueAddress,reviewIndustryClosing,matchRoomPhotos} from '../src/carousel-brief.ts';
@@ -554,4 +554,42 @@ test('clinical sheets bind six distinct pairs and source-specific diagram guides
     {...request,references:refs.map((ref,i)=>({...ref,purpose:i?'subject':'style'}))}]){
     assert.deepEqual(clinicalSeriesSources(other),[]);
   }
+});
+
+test('automatic camera direction uses one shot per card for retail and services and preserves an explicit count',()=>{
+  const names=['미니리프팅','투웨이리프팅','미니윤곽술','퀵거상','안면거상','인중축소술'];
+  const refs=names.map((_,i)=>({...inputs[0],id:String(i+1).repeat(64)}));
+  const brief={version:1,product:'성형외과',advertiser:{kind:'service',industry:{detail:'성형외과'}},
+    questions:{introduction:'시술 6가지 소개. 전후 사진은 그대로 사용해 주세요.',action:'상담'},
+    sourceProcedureLabels:procedureLabels(names.map((name,i)=>({name:name+'.jpg',sha256:refs[i].id})))};
+  const req={...raw,count:'auto',references:refs,copyDirection:true,photoDirection:true};
+  const payload=(info,overrides={})=>carouselPlanningPayload(normalizeCarouselPlanning({...req,brief:JSON.stringify(info),...overrides}));
+  const cards=data=>data.response_format.json_schema.schema.properties.cards;
+  const clinical=payload(brief);
+  assert.equal(cards(clinical).minItems,8);assert.equal(cards(clinical).maxItems,8);
+  assert.match(clinical.messages[0].content,/complete|original photos and their timing labels/);
+  assert.equal(cards(payload(brief,{count:4})).maxItems,4);
+  const repeated={...brief,sourceProcedureLabels:Object.fromEntries(refs.map(ref=>[ref.id,names[0]]))};
+  const retail={...brief,product:'블랙 스니커즈',advertiser:{kind:'product'},questions:{introduction:'착용감과 밑창을 보여주세요.'}};
+  for(const flexible of [repeated,retail,{...brief,questions:{introduction:'전후 사진 없이 시술 소개'}}]){
+    const data=payload(flexible);
+    assert.equal(cards(data).minItems,2);assert.equal(cards(data).maxItems,10);
+    assert.ok(cards(data).items.required.includes('shotNote'));
+  }
+  assert.doesNotMatch(payload(retail).messages[0].content,/CLINICAL PHOTO INVENTORY/);
+  for(const explicit of [{...brief,authorPrompt:'Keep my shot list'},{...brief,approvedCopy:{title:'Approved'}}]){
+    assert.equal(cards(payload(explicit)).items.properties.shotNote,undefined);
+  }
+  const draft=plan(4);draft.cards.forEach((card,i)=>{card.shotNote='Approved shot '+i;});
+  assert.equal(validStoryPlan(draft,4),true);
+  const rendered=carouselRequests(generation,draft).map(withCarouselCopy);
+  rendered.forEach((r,i)=>assert.ok(r.batchDirection.direction.includes('Approved shot '+i)));
+  draft.cards[0].shotNote='X'.repeat(121);assert.equal(validStoryPlan(draft,4),false);
+  // Unnamed files can use distinct procedure labels read from the sheets.
+  const unnamed=automaticClinicalSeries({...req,brief:JSON.stringify({...brief,sourceProcedureLabels:{}})});
+  const partial=plan(4);
+  partial.referenceRoles=refs.map((ref,i)=>({referenceId:ref.id,role:'mixed',summary:'[clinical arrows] none\n[procedure] '+names[i]}));
+  assert.equal(validAutomaticClinicalSeries(partial,unnamed,'ko'),false);
+  partial.referenceRoles.forEach(ref=>{ref.summary='Multiple views of an unlabelled room';});
+  assert.equal(validAutomaticClinicalSeries(partial,unnamed,'ko'),true);
 });

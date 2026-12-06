@@ -18,7 +18,7 @@ export type StoryReferenceInput = {id:string;purpose:'subject'|'style'};
 export type StoryModelPolicy = 'preserve'|'new'|'none';
 // New fields stay optional in the TS shape so saved v1/v2 plans remain editable.
 // The validator requires the complete contract for the declared version.
-export type StoryCard = {scene:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string;
+export type StoryCard = {scene:string;shotNote?:string; caption:string; body?:string; purpose?:StoryCardPurpose; layout?:StoryCardLayout; motion?:string;
   photoLayout?:'original'|'silent'|'type'|'scene';
   actionType?:'still'|'run'|'carry'|'handling'|'action';primarySkill?:string;accentSkills?:string[];composition?:StoryComposition;modelPolicy?:StoryModelPolicy;
   referenceIds?:string[];protectedRegions?:StoryProtectedRegion[]};
@@ -148,8 +148,9 @@ export function validStoryPlan(value:unknown,expectedCount?:number|'auto',expect
   }
   return plan.cards.every((card,index)=>{
     if(!card || typeof card!=='object' || Array.isArray(card) ||
-      !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions',...(photoPlan?['photoLayout']:[]),...(Object.hasOwn(card,'actionType')?['actionType']:[])]:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
+      !exactKeys(card,v3?['scene','caption','body','purpose','layout','motion','primarySkill','accentSkills','composition','modelPolicy','referenceIds','protectedRegions',...(photoPlan?['photoLayout']:[]),...(Object.hasOwn(card,'actionType')?['actionType']:[]),...(Object.hasOwn(card,'shotNote')?['shotNote']:[])]:richer?['scene','caption','body','purpose','layout','motion']:['scene','caption']) ||
       !shortText(card.scene,360) || !shortText(card.caption,richer?60:80)) return false;
+    if(card.shotNote!==undefined&&(!shortText(card.shotNote,120)||card.scene.length+card.shotNote.length+1>360))return false;
     if(!richer)return true;
     const purposeAllowed=index===0?card.purpose==='hook':index===plan.cards.length-1
       ?card.purpose==='cta'||card.purpose==='closing'
@@ -196,5 +197,15 @@ export function protectProductDraft(plan:StoryPlan):StoryPlan{
     const id=selected.length===1?selected[0]:candidates.length===1?candidates[0].referenceId:undefined;
     if(!id||card.protectedRegions?.length)return {...card,photoLayout:closing?'type':'scene',...(closing?{protectedRegions:[]}: {})};
     return {...card,photoLayout:'original',referenceIds:[id],protectedRegions:[{kind:'product',referenceId:id,crop:{x:0,y:0,width:1000,height:1000}}]};
+  })};
+}
+
+/** Store one editable scene so subsequent user edits replace all the proposed shot direction. */
+export function materializeCarouselShots(plan:StoryPlan):StoryPlan {
+  if(!plan.cards.some(card=>card.shotNote))return plan;
+  return {...plan,cards:plan.cards.map(card=>{
+    if(!card.shotNote)return card;
+    const {shotNote,scene,...rest}=card;
+    return {...rest,scene:scene.trim()+' '+shotNote.trim()};
   })};
 }

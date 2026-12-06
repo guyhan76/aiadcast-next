@@ -20,6 +20,63 @@ export function clinicalSeriesSources(request:ClinicalRequest):string[]{
   return ordered?refs.map(ref=>ref.id):[];
 }
 
+// Only send recognized procedure terms, never a patient's name or the filename.
+const knownProcedures=['미니리프팅','투웨이리프팅','미니윤곽술','퀵거상','안면거상','인중축소술'];
+export function procedureLabels(assets:readonly {name?:string;sha256:string}[]){
+  return Object.fromEntries(assets.flatMap(asset=>{
+    const name=(asset.name??'').normalize('NFKC').replace(/[\s_-]/gu,'');
+    const matches=knownProcedures.filter(term=>name.includes(term));
+    return matches.length===1?[[asset.sha256,matches[0]]]:[];
+  }));
+}
+
+export function automaticClinicalSeries(request:ClinicalRequest){
+  if(request.planVersion!==3)return;
+  let brief;
+  try{brief=JSON.parse(request.brief);}catch{return;}
+  if(brief?.advertiser?.kind!=='service'||brief.authorPrompt!==undefined||brief.approvedCopy)return;
+  const notes=[brief.product,...Object.values(brief.questions??{})].filter(v=>typeof v==='string').join('\n');
+  if(!/시술|성형|리프팅|피부과|procedure|plastic surgery|clinic/iu.test(notes+' '+brief.advertiser.industry?.detail))return;
+  // A custom sequence, selected subset or omitted comparison is the advertiser's choice.
+  if(/제외|말고|생략|빼고|넣지|사용하지|표시하지|(?:전후|비교|표지|마무리|마지막|CTA)[^\n.!?]{0,15}(?:없이|금지)|묶어|묶어서|한\s*장에|골라|선택해서|일부만|(?:omit|exclude|without|only use|group together|per card|no cover|no CTA)/iu.test(notes))return;
+  const sources=(request.references??[]).filter(ref=>ref.purpose==='subject').map(ref=>ref.id);
+  if(sources.length<2||sources.length>8||request.count!=='auto'&&request.count!==sources.length+2)return;
+  const labels=new Map<string,string>();
+  for(const id of sources){
+    const label=brief.sourceProcedureLabels?.[id];
+    if(knownProcedures.includes(label))labels.set(id,label);
+  }
+  const namedSeries=labels.size===sources.length&&new Set(labels.values()).size===sources.length&&
+    /전\s*(?:[·ㆍ/]|과|와)?\s*후\s*(?:비교|사진|이미지|컷)|비포.{0,8}애프터|before.{0,12}after/iu.test(notes);
+  return {sources,labels,namedSeries};
+}
+
+export function validAutomaticClinicalSeries(plan:StoryPlan,series:ReturnType<typeof automaticClinicalSeries>,locale:string){
+  if(!series)return true;
+  const roles=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref]));
+  const procedures=series.sources.map(id=>{
+    const ref=roles.get(id);
+    if(!ref||!['mixed','before-after'].includes(ref.role))return '';
+    return ref.summary.split('\n').find(line=>line.startsWith('[procedure] '))?.slice(12).trim()??'';
+  });
+  // Without confirmed, distinct procedure sheets the regular flexible storyboard applies.
+  if(!series.namedSeries&&(new Set(series.labels.values()).size<series.labels.size||
+    !procedures.every(Boolean)||new Set(procedures).size!==procedures.length))return true;
+  if([plan.cards[0],plan.cards.at(-1)].some(card=>card?.protectedRegions?.some(region=>region.kind==='before-after')))return false;
+  const middle=plan.cards.slice(1,-1);
+  const ids=middle.map(card=>card.protectedRegions?.find(region=>region.kind==='before-after')?.referenceId??'');
+  if(ids.length!==series.sources.length||new Set(ids).size!==ids.length||!ids.every(id=>series.sources.includes(id))||
+    !validClinicalSeries(plan,ids))return false;
+  // An explicitly named sheet must not illustrate a different procedure.
+  return locale!=='ko'||middle.every((card,i)=>{
+    const label=series.labels.get(ids[i]);
+    if(!label)return true;
+    const headline=card.caption.replace(/\s+/gu,'');
+    const titleTerms=knownProcedures.filter(term=>headline.includes(term));
+    return (!titleTerms.length||titleTerms.includes(label))&&[card.caption,card.body,card.scene].join(' ').replace(/\s+/gu,'').includes(label);
+  });
+}
+
 const arrowLabel='[clinical arrows] ';
 export function clinicalArrowGuide(summary:unknown):string|undefined{
   if(typeof summary!=='string'||!summary.startsWith(arrowLabel))return;

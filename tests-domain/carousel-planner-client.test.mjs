@@ -264,9 +264,9 @@ test('a pre-restoration directed receipt reopens with its original identity and 
   const p=project(),state=globalThis.carouselPlanningClient;
   await planCarousel(p);
   const [key]=state.storage.keys();
-  assert.ok(key.endsWith('.motion.package.copy-only'));
+  assert.ok(key.endsWith('.motion.package.copy-only.photo-direction-v1'));
   state.storage.delete(key);
-  state.storage.set(key.slice(0,-'.copy-only'.length)+'.direction2','existing-directed-receipt');
+  state.storage.set(key.replace(/\.copy-only\.photo-direction-v1$/u,'.direction2'),'existing-directed-receipt');
   const resumed=await planCarousel(p),sent=state.calls.at(-1).body;
   assert.equal(sent.requestId,'existing-directed-receipt');
   assert.equal(sent.originalProducts,true);
@@ -278,7 +278,7 @@ test('restored full-scene receipts keep the old payload and request ID',async()=
   const p=project(),state=globalThis.carouselPlanningClient;
   await planCarousel(p);
   const [key]=state.storage.keys();
-  state.storage.clear();state.storage.set(key.replace(/\.copy-only$/u,''),'restored-receipt');
+  state.storage.clear();state.storage.set(key.replace(/\.copy-only\.photo-direction-v1$/u,''),'restored-receipt');
   await planCarousel(p);
   const sent=state.calls.at(-1).body;
   assert.equal(sent.requestId,'restored-receipt');
@@ -335,4 +335,42 @@ test('a fresh watch plan opens with its hook and the supplied price and delivery
     }
     assert.match(cards[2].body,/쿼츠 무브먼트/);
   }
+});
+
+test('short clinic brief binds six named uploads to eight editable cards and protects a pending older receipt',async()=>{
+  const p=project(),state=globalThis.carouselPlanningClient;
+  const names=['미니리프팅','투웨이리프팅','미니윤곽술','퀵거상','안면거상','인중축소술'];
+  const assets=names.map((term,i)=>({name:'private-person_'+term+'.jpg',sha256:String(i+1).repeat(64),data:p.product.data}));
+  Object.assign(p,{product:assets[0],references:assets.slice(1),referenceRoles:{},productName:'셀업랩스 성형외과'});
+  Object.assign(p.productProfile,{category:'hospital',industryDetail:'성형외과',material:'시술 6가지를 소개하고 상담을 유도해 주세요. 첨부한 전후 사진은 그대로 사용해 주세요.'});
+  p.campaign.creative.note='';
+  let swap=false;
+  state.api=async(_path,body)=>{
+    state.calls.push({body});
+    const plan=approved(8,'service',body.references);
+    plan.referenceRoles=assets.map((a,i)=>({referenceId:a.sha256,role:'mixed',summary:'[clinical arrows] none\n[procedure] '+names[i]}));
+    plan.cards.forEach((c,i)=>{
+      c.referenceIds=[];c.shotNote=i===0?'오른쪽에 볼을 짚은 모델.':'여백을 두고 촬영.';
+      if(i===0||i===7)return;
+      const id=assets[i-1].sha256;
+      Object.assign(c,{caption:swap&&i===2?names[0]:names[i-1],referenceIds:[id],protectedRegions:[{referenceId:id,kind:'before-after',crop:{x:0,y:600,width:1000,height:400}}]});
+    });
+    return {requestId:body.requestId,plan};
+  };
+  const board=await planCarousel(p,undefined,'auto');
+  const sent=state.calls[0].body;
+  assert.equal(sent.photoDirection,true);assert.equal(sent.count,'auto');
+  assert.deepEqual(Object.values(JSON.parse(sent.brief).sourceProcedureLabels),names);
+  assert.equal(sent.brief.includes('private-person'),false);
+  assert.equal(board.cards.length,8);assert.match(board.cards[0].scene,/볼을 짚은 모델/);
+  assert.ok(board.cards.every(c=>!Object.hasOwn(c,'shotNote')));
+  swap=true;
+  await assert.rejects(planCarousel(p,undefined,'auto'),/CLINICAL_SOURCE_UNCONFIRMED/);
+  assert.equal(state.calls[1].body.requestId,sent.requestId);
+  const [newKey]=state.storage.keys();
+  state.storage.clear();state.storage.set(newKey.split('.photo-direction-v1')[0],'receipt-before-auto-shots');
+  await planCarousel(p,undefined,'auto');
+  const old=state.calls.at(-1).body;
+  assert.equal(old.requestId,'receipt-before-auto-shots');assert.equal(old.photoDirection,undefined);
+  assert.equal(JSON.parse(old.brief).sourceProcedureLabels,undefined);
 });
