@@ -783,6 +783,10 @@ test('published home and packaged Android show the same new one-page and carouse
       await expect(gallery.locator('.campaign-navigation > span')).toHaveText('30 / 30');
       const series=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
       await expect(series.getByRole('button')).toHaveCount(10);
+      const channels=page.locator('.home-series + .showcase-uses:last-child');
+      await expect(channels).toHaveAccessibleName('다양한 매체에 활용하세요');
+      await expect(channels.getByRole('listitem')).toHaveCount(6);
+      await expect(page.getByText('이미지 비율',{exact:true})).toHaveCount(0);
       await series.getByRole('button',{name:/성형외과 상담/}).click();
       const dialog=page.getByRole('dialog',{name:'성형외과 상담',exact:true});
       for(let i=1;i<8;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();

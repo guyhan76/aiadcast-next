@@ -2,7 +2,6 @@ import {useEffect,useRef,useState} from 'react';
 import {HomeCarouselExamples} from './HomeCarouselExamples';
 import homeGallery from './assets/home-ad-gallery.json';
 import {ChevronLeft,ChevronRight,Maximize2,Pause,Play} from 'lucide-react';
-import {imageFormats} from './formats';
 import {useUiLanguage} from './ui-language';
 import {ImageReview} from './ImageReview';
 
@@ -35,8 +34,12 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
    <div className="campaign-preview">{artwork()}<button className="campaign-enlarge" type="button" aria-label={t(`${campaign.label} 광고 확대 보기`,`Enlarge ${campaign.label} advertisement`)} onClick={()=>{setPlaying(false);setEnlarged(true);}}><span className="campaign-expand-icon"><Maximize2 size={18}/></span></button></div>
   </div>
   <div className="campaign-paging"><div className="campaign-navigation"><button type="button" aria-label={t('이전 광고','Previous ad')} onClick={()=>select(active-1)}><ChevronLeft size={20}/></button><span aria-live={rotating?'off':'polite'}>{active+1} / {campaigns.length}</span><button type="button" aria-label={t('다음 광고','Next ad')} onClick={()=>select(active+1)}><ChevronRight size={20}/></button></div><button type="button" className="campaign-rotation" aria-label={playing?t('자동 넘김 일시정지','Pause automatic slideshow'):t('자동 넘김 시작','Start automatic slideshow')} onClick={()=>setPlaying(value=>!value)}>{playing?<Pause size={14}/>:<Play size={14}/>} {playing?t('자동 · 5초','Auto · 5 sec'):t('자동 넘김','Slideshow')}</button></div>
-  <div className="showcase-uses"><h3>{t('다양한 매체에 활용하세요','Create for every channel')}</h3><ul className="showcase-channels">{[t('인스타그램','Instagram'),t('유튜브','YouTube'),t('홈페이지','Website'),t('블로그','Blog'),t('포스터','Poster'),t('홍보브로셔','Promotional brochure')].map(channel=><li key={channel}>{channel}</li>)}</ul><div className="showcase-ratios"><span>{t('이미지 비율','Image ratios')}</span><ul>{imageFormats.map(format=><li key={format.id}>{format.id}</li>)}</ul></div></div>
   {enlarged&&<ImageReview label={t(`${campaign.label} 광고`,`Advertisement · ${campaign.label}`)} onClose={()=>setEnlarged(false)}>{artwork()}</ImageReview>}
- </section><HomeCarouselExamples/></>;
+ </section>
+ <HomeCarouselExamples/>
+ <section className="showcase-uses" aria-labelledby="home-channel-heading">
+  <h2 id="home-channel-heading">{t('다양한 매체에 활용하세요','Create for every channel')}</h2>
+  <ul className="showcase-channels">{[t('인스타그램','Instagram'),t('유튜브','YouTube'),t('홈페이지','Website'),t('블로그','Blog'),t('포스터','Poster'),t('홍보브로셔','Promotional brochure')].map(channel=><li key={channel}>{channel}</li>)}</ul>
+ </section></>;
 }
 
