@@ -124,3 +124,41 @@ test('legacy plans may recover a documented accessory only from an unambiguous c
  const closing={position:4,count:4,referenceIds:['bag'],referenceRoles:roles.slice(0,4)};
  assert.deepEqual(productEditDescriptors({subjectType:'physical-product',batchDirection:closing},photos.slice(0,4)).map(p=>p.sha256),['watch','bag','paper']);
 });
+
+const reflow='하단에 판매가 1,511,190원와 무료배송 글씨가 잘 보이지 않습니다. 판매가와 무료배송을 두 줄로 표시하고 진하게 잘 보이도록 수정해주세요.';
+const sale='판매가 1,511,190원',shipping='무료배송',footer=sale+' · '+shipping;
+const footerRow=observed=>({source:footer,replacement:null,observed});
+const split=[footerRow(sale),footerRow(shipping)];
+test('a requested two-line offer passes the final review using the edited artifact, with no second vision call',async()=>{
+ let calls=0;
+ const adapter=reviewer(ContactLineImageAdapter,{...scene,copy:split},()=>{calls++;});
+ const regionWithCopy={...region,prompt:reflow};
+ const finalEdit=await adapter.reviewPose(regionWithCopy,final,'two-line-offer');
+ assert.equal(calls,1);assert.equal(finalEdit.poseReview.resultHash,final.sha256);
+ assert.equal(finalEdit.bytes,final.bytes);
+ // The previous evaluator compares both rows with the complete joined source.
+ await assert.rejects(reviewer(OpenAIImageAdapter,{...scene,copy:split}).reviewPose(regionWithCopy,final,'baseline'),
+  error=>error.editReview.differences.length===2);
+});
+test('line grouping preserves every independent visual veto and literal offer term',async()=>{
+ const review=(report,prompt=reflow)=>reviewer(ContactLineImageAdapter,{...scene,...report}).reviewPose({...region,prompt},final,'verify');
+ assert.ok(await review({copy:[footerRow(sale+'\n'+shipping)]}));
+ for(const report of [
+  {copy:[footerRow('판매가 1,511,199원'),footerRow(shipping)]},{copy:[footerRow(sale)]},
+  {copy:[footerRow(sale),footerRow('조건부 무료배송')]},{copy:[footerRow(footer)]},
+  {copy:[...split,footerRow(shipping)]},{copy:split,sceneContinuous:false},
+  {copy:split,unrelatedContentPreserved:false},{copy:split,requestedChangesApplied:false},
+  {copy:[...split,{source:'쿼츠',replacement:null,observed:'기계식'}]},
+  {copy:split,product:{...scene.product,markingsAndPlacement:'different'}},
+  {copy:split,protectedObjects:[{subject:'시계',originalCount:1,editedCount:0}]}
+ ])await assert.rejects(review(report),error=>error.code==='EDIT_POSE_QUALITY_FAILED'&&error.editReview?.failedChecks.length>0);
+ await assert.rejects(review({copy:split},'판매가와 무료배송을 두 줄로 나누지 마세요.'),{code:'EDIT_POSE_QUALITY_FAILED'});
+});
+test('an earlier split-footer hold supplies only genuine remaining repair differences on retry',async()=>{
+ const {reflowRepairDifferences}=await import('../server/offer-reflow-review.mjs');
+ const hints=split.map(({source,observed})=>({kind:'copy',expected:source,observed}));
+ const other={kind:'copy',expected:'쿼츠',observed:'기계식'};
+ assert.deepEqual(reflowRepairDifferences([...hints,other]),[other]);
+ const wrong=[hints[0],{...hints[1],observed:'배송비 별도'}];
+ assert.deepEqual(reflowRepairDifferences(wrong),wrong);
+});
