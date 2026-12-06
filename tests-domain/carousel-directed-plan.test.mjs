@@ -590,6 +590,17 @@ test('automatic camera direction uses one shot per card for retail and services 
   const partial=plan(4);
   partial.referenceRoles=refs.map((ref,i)=>({referenceId:ref.id,role:'mixed',summary:'[clinical arrows] none\n[procedure] '+names[i]}));
   assert.equal(validAutomaticClinicalSeries(partial,unnamed,'ko'),false);
+  const full=plan();
+  full.referenceRoles=structuredClone(partial.referenceRoles);
+  full.cards.forEach((card,i)=>{
+    const id=refs[i-1]?.id;
+    card.referenceIds=id?[id]:[];
+    card.protectedRegions=id?[{referenceId:id,kind:'before-after',crop:{x:0,y:600,width:1000,height:400}}]:[];
+    if(id)card.caption=names[i-1];
+  });
+  assert.equal(validAutomaticClinicalSeries(full,unnamed,'ko'),true);
+  full.cards[2].caption=names[0];
+  assert.equal(validAutomaticClinicalSeries(full,unnamed,'ko'),false);
   partial.referenceRoles.forEach(ref=>{ref.summary='Multiple views of an unlabelled room';});
   assert.equal(validAutomaticClinicalSeries(partial,unnamed,'ko'),true);
 });

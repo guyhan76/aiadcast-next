@@ -38,7 +38,7 @@ export function automaticClinicalSeries(request:ClinicalRequest){
   const notes=[brief.product,...Object.values(brief.questions??{})].filter(v=>typeof v==='string').join('\n');
   if(!/시술|성형|리프팅|피부과|procedure|plastic surgery|clinic/iu.test(notes+' '+brief.advertiser.industry?.detail))return;
   // A custom sequence, selected subset or omitted comparison is the advertiser's choice.
-  if(/제외|말고|생략|빼고|넣지|사용하지|표시하지|(?:전후|비교|표지|마무리|마지막|CTA)[^\n.!?]{0,15}(?:없이|금지)|묶어|묶어서|한\s*장에|골라|선택해서|일부만|(?:omit|exclude|without|only use|group together|per card|no cover|no CTA)/iu.test(notes))return;
+  if(/제외|말고|생략|빼고|넣지|사용하지|표시하지|(?:전후|비교|표지|마무리|마지막|CTA)[^\n.!?]{0,15}(?:없이|금지)|묶어|묶어서|한\s*장에|골라|선택해서|일부만|만\s*(?:소개|설명|사용|다뤄|다루|보여|넣)|(?:omit|exclude|without|only use|group together|per card|no cover|no CTA)/iu.test(notes))return;
   const sources=(request.references??[]).filter(ref=>ref.purpose==='subject').map(ref=>ref.id);
   if(sources.length<2||sources.length>8||request.count!=='auto'&&request.count!==sources.length+2)return;
   const labels=new Map<string,string>();
@@ -69,11 +69,11 @@ export function validAutomaticClinicalSeries(plan:StoryPlan,series:ReturnType<ty
     !validClinicalSeries(plan,ids))return false;
   // An explicitly named sheet must not illustrate a different procedure.
   return locale!=='ko'||middle.every((card,i)=>{
-    const label=series.labels.get(ids[i]);
-    if(!label)return true;
-    const headline=card.caption.replace(/\s+/gu,'');
-    const titleTerms=knownProcedures.filter(term=>headline.includes(term));
-    return (!titleTerms.length||titleTerms.includes(label))&&[card.caption,card.body,card.scene].join(' ').replace(/\s+/gu,'').includes(label);
+    const name=series.labels.get(ids[i])||procedures[series.sources.indexOf(ids[i])];
+    const compact=(value:string)=>value.normalize('NFKC').replace(/\s+/gu,'');
+    const label=compact(name),headline=compact(card.caption);
+    const titleTerms=[...new Set([...series.labels.values(),...procedures].filter(Boolean).map(compact))].filter(term=>headline.includes(term));
+    return (!titleTerms.length||titleTerms.includes(label))&&compact([card.caption,card.body,card.scene].join(' ')).includes(label);
   });
 }
 
