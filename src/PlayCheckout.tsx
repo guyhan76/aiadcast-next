@@ -9,6 +9,7 @@ import {CreditOffers,CreditRates} from './CreditOffers';
 import {pricingCatalog} from './pricing';
 
 export const playPackage = 'com.selluplabs.aiadcast.next';
+const playPeriods=['topup'] as const;
 type Account = {enabled:boolean;accountId:string;policyAccountId?:string};
 type Product = {id:string;price:string};
 type Status = 'pending'|'paid'|'verifying'|'retry'|'cancelled'|'error'|'ineligible'|'checking'|'empty'|'lookupFailed';
@@ -107,7 +108,8 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   const [check,setCheck]=useState<{owner:string;id:string}>();
   const requestId=check && check.owner===session?.token?check.id:undefined;
   const [agreed,setAgreed]=useState(false),[policyReceipt,setPolicyReceipt]=useState<PurchaseTerms>();
-  const [offer,setOffer]=useState('plan-plus-monthly');
+  // Google Play subscriptions are not connected; only consumable top-ups can be bought here.
+  const [offer,setOffer]=useState<string>(pricingCatalog.packs[1].id);
   const topup=pricingCatalog.packs.find(p=>p.id===offer);
   const choice=topup?'topup_'+topup.credits:'';
   const [busy,setBusy]=useState(false),[status,setStatus]=useState<Status>(),[balance,setBalance]=useState<number>();
@@ -173,9 +175,8 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   return <section className="account-page checkout-page"><a className="page-back" href={'#'+returnPage}>{t('돌아가기','Back')}</a><h1>{t('크레딧 충전','Top up credits')}</h1>
     {session&&<>{!account?.enabled && !status && <p>{account?t('Google Play 결제 준비 중입니다.','Google Play billing is not available yet.'):t('결제 연결 확인 중…','Checking billing…')}</p>}
     </>}
-    <CreditOffers value={offer} change={id=>{setOffer(id);setAgreed(false);}}/>
+    <CreditOffers periods={playPeriods} value={offer} change={id=>{setOffer(id);setAgreed(false);}}/>
     {topup&&account?.enabled&&<p>{products?.find(p=>p.id==='topup_'+topup.credits)?.price??t('스토어 상품 준비 중','Store product unavailable')}</p>}
-    {!topup&&<p>{t('Google Play 정기결제 연결 준비 중입니다.','Google Play subscription billing is being prepared.')}</p>}
 
     <RefundNotice compact/>
     {topup&&session&&account?.enabled&&<label className="checkout-consent"><input type="checkbox" checked={agreed} disabled={busy} onChange={e=>setAgreed(e.target.checked)}/>{t('수량·금액·환불 조건 확인','I confirm the quantity, price and refund terms.')}</label>}

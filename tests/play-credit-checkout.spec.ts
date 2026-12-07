@@ -28,6 +28,11 @@ test('store build shows Play KRW prices, restores interrupted payments, and neve
       }}});
   },policyAccount);
   await page.goto('/#checkout');
+  // Play sells consumable top-ups only: subscription plans must not be offered or preselected.
+  await expect(page.getByRole('button',{name:'월간',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'연간',exact:true})).toHaveCount(0);
+  await expect(page.locator('input[value="credits-v3-100"]')).toBeChecked();
+  await expect(page.locator('input[value^="plan-"]')).toHaveCount(0);
   await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
   await page.locator('input[value="credits-v3-100"]').check();
   const pay=page.getByRole('button',{name:'₩33,900 · Google Play 결제'});
