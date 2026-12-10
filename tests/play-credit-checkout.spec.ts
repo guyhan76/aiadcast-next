@@ -19,7 +19,10 @@ test('store build shows Play KRW prices, restores interrupted payments, and neve
       AiadcastNative:{postMessage:(message:string)=>{
         const req=JSON.parse(message);
         const emit=(detail:object)=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail}));
-        if(req.type==='play-catalog')emit({type:'catalog',products:[{id:'topup_100',price:'₩33,900'}]});
+        if(req.type==='play-catalog')emit({type:'catalog',products:[
+          {id:'topup_500',price:'₩149,900'}, {id:'topup_250',price:'₩79,500'},
+          {id:'topup_100',price:'₩33,900'}, {id:'topup_50',price:'₩18,000'}
+        ]});
         if(req.type==='play-buy'){if(req.account!==id||req.product!=='topup_100')throw Error('Unexpected purchase');
           sessionStorage.setItem('pending-play','yes');emit({type:'pending',account:id});}
         if(req.type==='play-restore'&&sessionStorage.getItem('ready-play')){
@@ -28,11 +31,25 @@ test('store build shows Play KRW prices, restores interrupted payments, and neve
       }}});
   },policyAccount);
   await page.goto('/#checkout');
-  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
-  await page.locator('input[value="credits-v3-100"]').check();
+  await expect(page.getByRole('button',{name:/^(월간|연간)$/})).toHaveCount(0);
+  const packs=page.locator('.checkout-packs');
+  await expect(packs.getByRole('radio')).toHaveCount(4);
+  await expect(packs.locator('strong')).toHaveText(['50크레딧','100크레딧','250크레딧','500크레딧']);
+  const hundred=packs.locator('input[value="credits-v3-100"]');
+  await expect(hundred).toBeChecked();
   const pay=page.getByRole('button',{name:'₩33,900 · Google Play 결제'});
+  const consent=page.getByLabel('수량·금액·환불 조건 확인');
   await expect(pay).toBeDisabled();
-  await page.getByLabel('수량·금액·환불 조건 확인').check();
+  await consent.check();
+  await expect(pay).toBeEnabled();
+  const larger=packs.locator('label').filter({hasText:'250크레딧'});
+  await expect(larger).toContainText('₩79,500');
+  await larger.getByRole('radio').check();
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByRole('button',{name:'₩79,500 · Google Play 결제'})).toBeDisabled();
+  await hundred.check();
+  await expect(pay).toBeDisabled();
+  await consent.check();
   await pay.click();
   await expect(page.getByRole('status').filter({hasText:'결제 대기 중'})).toBeVisible();
   expect(verifications).toBe(0);
@@ -129,7 +146,8 @@ async function interruptedCheckout(page: Page) {
 async function buySmallestPack(page: Page) {
   await page.goto('/#checkout');
   await expect(page.locator('html')).toHaveAttribute('data-restores', /[1-9]/);
-  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
+  await expect(page.locator('input[value="credits-v3-100"]')).toBeDisabled();
+  await expect(page.getByLabel('수량·금액·환불 조건 확인')).toBeDisabled();
   await page.locator('input[value="credits-v3-50"]').check();
   await page.getByLabel('수량·금액·환불 조건 확인').check();
   await page.getByRole('button', {name: '₩18,000 · Google Play 결제'}).click();
