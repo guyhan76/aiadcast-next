@@ -9,7 +9,7 @@ import {CreditOffers,CreditRates} from './CreditOffers';
 import {pricingCatalog} from './pricing';
 
 export const playPackage = 'com.selluplabs.aiadcast.next';
-const playPeriods=['topup'] as const;
+const defaultTopup = pricingCatalog.packs.find(pack=>pack.credits===100) ?? pricingCatalog.packs[0];
 type Account = {enabled:boolean;accountId:string;policyAccountId?:string};
 type Product = {id:string;price:string};
 type Status = 'pending'|'paid'|'verifying'|'retry'|'cancelled'|'error'|'ineligible'|'checking'|'empty'|'lookupFailed';
@@ -108,10 +108,10 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   const [check,setCheck]=useState<{owner:string;id:string}>();
   const requestId=check && check.owner===session?.token?check.id:undefined;
   const [agreed,setAgreed]=useState(false),[policyReceipt,setPolicyReceipt]=useState<PurchaseTerms>();
-  // Google Play subscriptions are not connected; only consumable top-ups can be bought here.
-  const [offer,setOffer]=useState<string>(pricingCatalog.packs[1].id);
-  const topup=pricingCatalog.packs.find(p=>p.id===offer);
-  const choice=topup?'topup_'+topup.credits:'';
+  const [offer,setOffer]=useState<string>(defaultTopup.id);
+  const topup=pricingCatalog.packs.find(p=>p.id===offer)??defaultTopup;
+  const playPrice=(credits:number)=>products?.find(p=>p.id==='topup_'+credits)?.price;
+  const price=playPrice(topup.credits);
   const [busy,setBusy]=useState(false),[status,setStatus]=useState<Status>(),[balance,setBalance]=useState<number>();
   useEffect(()=>{
     let active=true,awaiting=Boolean(requestId);
@@ -148,13 +148,13 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
     }).catch(()=>{if(current()){if(awaiting)finishCheck('lookupFailed');else if(!requestId)setStatus('error');}});
     return ()=>{active=false;stopWaiting();window.removeEventListener('aiadcast-play',receive);window.removeEventListener('aiadcast-play-status',update);};
   },[session?.token,requestId]);
+  useEffect(()=>{setAgreed(false);},[price]);
   async function buy(){
     if(!session){await preserve();rememberLoginDestination('checkout');location.hash='login';return;}
-    if(busy||!agreed||!account?.policyAccountId||!account.enabled||!topup||!products?.some(p=>p.id===choice))return;
+    if(busy||!agreed||!account?.policyAccountId||!account.enabled||!price)return;
     setAgreed(false);setBusy(true);setStatus(undefined);
-    if(!native('play-buy',{product:choice,account:account.policyAccountId})){setStatus('error');setBusy(false);}
+    if(!native('play-buy',{product:'topup_'+topup.credits,account:account.policyAccountId})){setStatus('error');setBusy(false);}
   }
-  const product=topup?products?.find(p=>p.id==='topup_'+topup.credits):undefined;
   const messages:Record<Status,string>={
     checking:t('Google Play 구매 내역을 확인하고 있습니다.','Checking your Google Play purchases.'),
     empty:t('새로 복원할 구매가 없습니다.','There are no new purchases to restore.'),
@@ -175,13 +175,12 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   return <section className="account-page checkout-page"><a className="page-back" href={'#'+returnPage}>{t('돌아가기','Back')}</a><h1>{t('크레딧 충전','Top up credits')}</h1>
     {session&&<>{!account?.enabled && !status && <p>{account?t('Google Play 결제 준비 중입니다.','Google Play billing is not available yet.'):t('결제 연결 확인 중…','Checking billing…')}</p>}
     </>}
-    <CreditOffers periods={playPeriods} value={offer} change={id=>{setOffer(id);setAgreed(false);}}/>
-    {topup&&account?.enabled&&<p>{products?.find(p=>p.id==='topup_'+topup.credits)?.price??t('스토어 상품 준비 중','Store product unavailable')}</p>}
+    <CreditOffers value={offer} playPrice={playPrice} disabled={busy} change={id=>{setOffer(id);setAgreed(false);}}/>
 
     <RefundNotice compact/>
-    {topup&&session&&account?.enabled&&<label className="checkout-consent"><input type="checkbox" checked={agreed} disabled={busy} onChange={e=>setAgreed(e.target.checked)}/>{t('수량·금액·환불 조건 확인','I confirm the quantity, price and refund terms.')}</label>}
-    {topup&&(!session||account?.enabled)&&<button className="primary-action" disabled={Boolean(session)&&(!product||!agreed||!account?.policyAccountId||busy||status==='retry')} onClick={()=>void buy()}>
-      {!session?t('로그인하고 계속','Sign in to continue'):product?product.price+' · '+t('Google Play 결제','Pay with Google Play'):t('Google Play 결제','Pay with Google Play')}</button>}
+    {session&&account?.enabled&&<label className="checkout-consent"><input type="checkbox" checked={agreed} disabled={busy||!price} onChange={e=>setAgreed(e.target.checked)}/>{t('수량·금액·환불 조건 확인','I confirm the quantity, price and refund terms.')}</label>}
+    {(!session||account?.enabled)&&<button className="primary-action" disabled={Boolean(session)&&(!price||!agreed||!account?.policyAccountId||busy||status==='retry')} onClick={()=>void buy()}>
+      {!session?t('로그인하고 계속','Sign in to continue'):price?price+' · '+t('Google Play 결제','Pay with Google Play'):t('Google Play 결제','Pay with Google Play')}</button>}
     {status&&<p role="status">{messages[status]} {status==='paid'&&balance!==undefined&&t('잔액 '+balance+' 크레딧','Balance: '+balance+' credits')}</p>}
     {(status==='empty'||status==='lookupFailed')&&<a className="guest-link" href="#credits">{t('내 이용권 보기','View my credits')}</a>}
     {session&&<button className="guest-link" disabled={busy} onClick={()=>setCheck({owner:session.token,id:crypto.randomUUID()})}>{t('구매 내역 다시 확인','Check purchases again')}</button>}

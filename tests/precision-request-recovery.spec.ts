@@ -133,3 +133,31 @@ test('recover an existing verified edit and display the original/result comparis
  const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),s.key);
  expect(saved.requestId).toBe(s.pending.requestId);expect(saved.sourceHash).toBe(s.hash);
 });
+
+test('a held mobile headline correction keeps the instruction and accepts a fresh manual retry',async({page})=>{
+ const s=await setup(page,'fresh');
+ const prompt='"몰입감을 국대화한"-> "몰입감을 극대화한"으로 수정해주세요. 나머지는 모두 그대로 유지해주세요.';
+ const ids:string[]=[];
+ await page.route('**/api/selective-edits/upload',async route=>{
+  const data=route.request().postDataJSON();
+  expect(data.prompt).toBe(prompt);
+  ids.push(data.requestId);
+  const sourceId='upload-'+s.hash;
+  const job={id:'held-copy-'+ids.length,projectId:data.projectId,requestId:data.requestId,state:'failed',
+   artifact:null,artifactId:null,errorCode:'EDIT_POSE_QUALITY_FAILED',
+   selectiveEdit:{sourceHash:s.hash,sourceProjectId:sourceId,sourceJobId:sourceId},
+   editReview:{version:1,failedChecks:['requestedChangesApplied'],preview:s.originalData}};
+  await route.fulfill({status:202,json:{job}});
+ });
+ const button=s.dialog.getByRole('button',{name:'수정하기 · 5 크레딧'});
+ const field=s.dialog.getByRole('textbox');
+ await field.fill(prompt);
+ page.on('dialog',d=>d.accept());
+ await button.click();
+ await expect(s.dialog.getByText('검수에서 보류된 시안',{exact:true})).toBeVisible();
+ await expect(field).toHaveValue(prompt);await expect(button).toBeEnabled();
+ expect(await page.evaluate(key=>localStorage.getItem(key),s.key)).toBeNull();
+ await button.click();
+ await expect.poll(()=>ids.length).toBe(2);
+ expect(ids[0]).not.toBe(ids[1]);
+});
