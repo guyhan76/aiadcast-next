@@ -44,6 +44,15 @@ android {
             keyAlias providers.environmentVariable('AIADCAST_DEMO_KEY_ALIAS').getOrElse('aiadcast-demo')
             keyPassword providers.environmentVariable('AIADCAST_DEMO_STORE_PASSWORD').orNull
         }
+        // Company-owned Play upload key, supplied only through the build machine's environment.
+        // The keystore and passwords never enter Git. Without them the release AAB stays unsigned.
+        upload {
+            def keyPath = providers.environmentVariable('AIADCAST_UPLOAD_KEYSTORE').orNull
+            if (keyPath) storeFile file(keyPath)
+            storePassword providers.environmentVariable('AIADCAST_UPLOAD_STORE_PASSWORD').orNull
+            keyAlias providers.environmentVariable('AIADCAST_UPLOAD_KEY_ALIAS').getOrElse('aiadcast-upload')
+            keyPassword providers.environmentVariable('AIADCAST_UPLOAD_KEY_PASSWORD').orElse(providers.environmentVariable('AIADCAST_UPLOAD_STORE_PASSWORD')).orNull
+        }
     }
     buildTypes {
         debug {
@@ -79,6 +88,7 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // No automatic release signing. The company must own the upload key.
+            if (providers.environmentVariable('AIADCAST_UPLOAD_KEYSTORE').isPresent()) signingConfig signingConfigs.upload
         }
     }
     buildFeatures { buildConfig true }
