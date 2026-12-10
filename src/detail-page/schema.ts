@@ -1,0 +1,172 @@
+// 상세페이지 데이터 계약.
+// 기획(AI)은 이 형태의 JSON만 돌려주고, 화면은 이 데이터를 정해진 블록으로만 그린다.
+// 디자인 품질은 블록·테마·규칙이 보장하고, AI는 정해진 칸만 채운다.
+
+/** 문구 표기: [[형광 띠 강조]], **강조색 글자**. 나머지는 그대로 글자로 출력한다. */
+export type RichText = string;
+
+export type ImageRole =
+  | 'original' // 판매자가 올린 실제 상품 사진. 디테일·각도·콜아웃은 이것만 쓴다.
+  | 'scene' // 원본 제품을 합성했거나 판매자가 제공한 연출 장면
+  | 'cutout'; // 배경을 지운 원본 제품
+
+export type PageImage = {
+  id: string;
+  src: string;
+  role: ImageRole;
+  alt: string;
+  /** object-position, 예: "50% 60%" */
+  focus?: string;
+  /** cover(기본) 또는 contain */
+  fit?: 'cover' | 'contain';
+};
+
+export type Fact = {
+  key: string;
+  label: string;
+  /** null 이면 판매자 입력 칸으로 비워 둔다. AI가 지어내지 않는다. */
+  value: string | null;
+  /** 값의 출처: 판매자 입력, 판매자 제공 이미지 등 */
+  source?: string;
+  /** 상품 정보 표에 표시할지 */
+  showInSpec?: boolean;
+};
+
+export type Offer = {
+  /** 원 단위 정수. null 이면 가격 입력 칸 */
+  price: number | null;
+  /** 예: "무료배송 · 내일 도착 보장" */
+  delivery: string | null;
+  /** 가격 옆 둥근 배지, 예: "당일 로켓배송" */
+  badge?: string | null;
+  policies: {label: string; value: string | null}[];
+};
+
+/** 실제 주문과 연결된 후기만 받는다. 없으면 후기 구역은 빈 안내로 남는다. */
+export type VerifiedReview = {
+  orderId: string;
+  rating: number;
+  body: string;
+  author: string;
+  date: string;
+};
+
+export type Product = {
+  id: string;
+  name: string;
+  /** 영문·브랜드 표기, 마무리 구역 작은 글자 */
+  brandLine?: string;
+  category: Category;
+  facts: Fact[];
+  offer: Offer;
+  reviews: VerifiedReview[];
+};
+
+export type Category = 'sports' | 'tech' | 'beauty' | 'fashion' | 'living' | 'food';
+
+export type ThemeName = 'night-lime' | 'night-violet' | 'ivory-gold' | 'paper-mint';
+
+export type IconName =
+  | 'rain' | 'snow' | 'calendar' | 'layers' | 'drop' | 'leaf' | 'stack' | 'mountain' | 'wave'
+  | 'monitor' | 'split' | 'speed' | 'palette' | 'eye' | 'plug' | 'arrows' | 'truck' | 'shield'
+  | 'sparkle' | 'sun' | 'moon' | 'hand' | 'clock' | 'box' | 'chat';
+
+export type Tone = 'dark' | 'light';
+
+type BlockBase = {id: string; tone?: Tone; eyebrow?: string; title?: RichText[]};
+
+export type HeroBlock = BlockBase & {
+  type: 'hero';
+  /** scene: 어두운 장면 사진이 화면을 채움 / studio: 밝은 배경에 원본 제품 */
+  variant: 'scene' | 'studio';
+  lead?: RichText[];
+  badges?: string[];
+  image: string;
+  motion?: 'rain' | 'zoom' | 'sheen' | 'none';
+};
+
+export type EmpathyBlock = BlockBase & {
+  type: 'empathy';
+  pains: {icon: IconName; title: string; sub: string}[];
+  answer: RichText[];
+};
+
+export type GlanceBlock = BlockBase & {
+  type: 'glance';
+  points: {title: string; sub: RichText[]}[];
+};
+
+export type FeaturesBlock = BlockBase & {
+  type: 'features';
+  items: {image: string; title: string; chip?: string; body: RichText[]; wide?: boolean}[];
+  icons?: {icon: IconName; label: RichText[]}[];
+};
+
+export type Callout = {
+  /** 제품 위 점 위치, 이미지 폭·높이 대비 % */
+  x: number;
+  y: number;
+  /** 라벨 위치, 이미지 대비 % */
+  lx: number;
+  ly: number;
+  title: string;
+  sub?: string;
+};
+
+export type FeatureBlock = BlockBase & {
+  type: 'feature';
+  num: number;
+  lead?: RichText[];
+  image: string;
+  callouts?: Callout[];
+  tiles?: {icon: IconName; title: string; sub?: string}[];
+};
+
+export type ScenesBlock = BlockBase & {
+  type: 'scenes';
+  scenes: {image: string; tag: string; title: string; body: string}[];
+};
+
+export type AnglesBlock = BlockBase & {
+  type: 'angles';
+  shots: {image: string; label: string}[];
+};
+
+export type GalleryBlock = BlockBase & {
+  type: 'gallery';
+  tiles: {image: string; title: string; sub?: string}[];
+  /** 2칸 그리드(기본) 또는 세로 4:5 두 장 */
+  layout?: 'grid' | 'duo';
+};
+
+export type SwatchesBlock = BlockBase & {
+  type: 'swatches';
+  colors: {hex: string; name: string; sub?: string}[];
+};
+
+export type StatsBlock = BlockBase & {
+  type: 'stats';
+  lead?: RichText[];
+  image?: string;
+  stats: {value: string; label: string}[];
+};
+
+export type SpecBlock = BlockBase & {type: 'spec'};
+export type ReviewsBlock = BlockBase & {type: 'reviews'};
+export type BuyBlock = BlockBase & {type: 'buy'};
+export type OutroBlock = BlockBase & {type: 'outro'};
+
+export type Block =
+  | HeroBlock | EmpathyBlock | GlanceBlock | FeaturesBlock | FeatureBlock | ScenesBlock
+  | AnglesBlock | GalleryBlock | SwatchesBlock | StatsBlock | SpecBlock | ReviewsBlock | BuyBlock | OutroBlock;
+
+export type BlockType = Block['type'];
+
+export type DetailPage = {
+  version: 1;
+  projectId: string;
+  theme: ThemeName;
+  product: Product;
+  images: PageImage[];
+  blocks: Block[];
+};

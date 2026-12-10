@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "projectId": "example-vomero18-photo",
+  "theme": "paper-mint",
+  "product": {
+    "id": "vomero18-gtx",
+    "name": "나이키 보메로 18 GORE-TEX",
+    "brandLine": "NIKE VOMERO 18 GORE-TEX",
+    "category": "sports",
+    "facts": [
+      {"key": "name", "label": "상품명", "value": "나이키 보메로 18 GORE-TEX", "source": "판매자 입력"},
+      {"key": "type", "label": "구분", "value": "남성 러닝화", "source": "판매자 입력"},
+      {"key": "features", "label": "주요 기능", "value": "GORE-TEX 생활방수 · 쿠셔닝", "source": "판매자 입력"},
+      {"key": "color", "label": "색상", "value": null},
+      {"key": "size", "label": "사이즈", "value": null},
+      {"key": "material", "label": "소재", "value": null},
+      {"key": "origin", "label": "제조국", "value": null}
+    ],
+    "offer": {"price": null, "delivery": null, "badge": null,
+      "policies": [{"label": "교환·반품", "value": null}, {"label": "사이즈 안내", "value": null}]},
+    "reviews": []
+  },
+  "images": [
+    {"id": "hero", "src": "img/po-hero.jpg", "role": "original", "alt": "나이키 보메로 18 GORE-TEX 측면"},
+    {"id": "side", "src": "img/po-side.jpg", "role": "original", "alt": "바깥쪽 측면"},
+    {"id": "medial", "src": "img/po-medial.jpg", "role": "original", "alt": "안쪽 측면 미드솔"},
+    {"id": "a-side", "src": "img/po-ang-side.jpg", "role": "original", "alt": "바깥쪽 측면"},
+    {"id": "a-pair", "src": "img/po-ang-pair.jpg", "role": "original", "alt": "앞측면 한 켤레"},
+    {"id": "a-top", "src": "img/po-ang-top.jpg", "role": "original", "alt": "윗면"},
+    {"id": "a-medial", "src": "img/po-ang-medial.jpg", "role": "original", "alt": "안쪽 측면"},
+    {"id": "a-back", "src": "img/po-ang-back.jpg", "role": "original", "alt": "뒷면"},
+    {"id": "a-sole", "src": "img/po-ang-sole.jpg", "role": "original", "alt": "밑창", "fit": "contain"},
+    {"id": "top", "src": "img/po-top.jpg", "role": "original", "alt": "윗면", "focus": "50% 40%"}
+  ],
+  "blocks": [
+    {"id": "hook", "type": "hero", "variant": "studio", "motion": "sheen", "image": "hero",
+     "eyebrow": "MEN'S RUNNING · GORE-TEX",
+     "title": ["날씨가 바뀌어도,", "[[러닝은 그대로.]]"],
+     "lead": ["GORE-TEX 생활방수와 풍부한 쿠셔닝을 갖춘", "나이키 보메로 18 GORE-TEX"],
+     "badges": ["GORE-TEX 생활방수", "풍부한 쿠셔닝", "남성 러닝화"]},
+    {"id": "summary", "type": "glance", "eyebrow": "AT A GLANCE", "title": ["한눈에 보는", "**보메로 18 GORE-TEX**"],
+     "points": [
+       {"title": "GORE-TEX", "sub": ["비 예보가 있는 날에도", "미루지 않는 러닝"]},
+       {"title": "풍부한 쿠셔닝", "sub": ["두툼한 미드솔로", "부드러운 착지감"]},
+       {"title": "민트 × 라임", "sub": ["어떤 날씨에도", "눈에 띄는 컬러"]}]},
+    {"id": "goretex", "type": "feature", "num": 1, "eyebrow": "GORE-TEX", "image": "side",
+     "title": ["비 예보에도", "**러닝 계획은 그대로**"],
+     "lead": ["GORE-TEX 생활방수 갑피가", "젖은 노면과 빗방울 걱정을 덜어 줍니다."],
+     "callouts": [
+       {"x": 42.5, "y": 46.7, "lx": 35.7, "ly": 10, "title": "GORE-TEX 생활방수 갑피", "sub": "비 오는 날을 위한 갑피"},
+       {"x": 85.5, "y": 28, "lx": 79.7, "ly": 20.7, "title": "힐 풀탭", "sub": "신고 벗기 편한 고리"}],
+     "tiles": [
+       {"icon": "rain", "title": "비 예보 있는 날", "sub": "출퇴근 러닝"},
+       {"icon": "wave", "title": "젖은 노면", "sub": "비 온 뒤 산책로"},
+       {"icon": "snow", "title": "쌀쌀한 계절", "sub": "가을·겨울 러닝"}]},
+    {"id": "cushion", "type": "feature", "num": 2, "tone": "dark", "eyebrow": "CUSHIONING", "image": "medial",
+     "title": ["두툼한 미드솔,", "**부드러운 착지**"],
+     "lead": ["한눈에 보이는 두께의 미드솔이", "발에 전해지는 충격을 부드럽게 받쳐 줍니다."],
+     "callouts": [
+       {"x": 23.3, "y": 68.7, "lx": 33.3, "ly": 87.3, "title": "두툼한 미드솔", "sub": "라임 그라데이션 컬러"},
+       {"x": 62.4, "y": 71.3, "lx": 70.7, "ly": 50, "title": "두꺼운 쿠션 층", "sub": "측면에서 보이는 두께"}]},
+    {"id": "angles", "type": "angles", "eyebrow": "360°", "title": ["모든 각도에서", "**확인하세요**"],
+     "shots": [
+       {"image": "a-side", "label": "바깥쪽 측면"}, {"image": "a-pair", "label": "앞측면"},
+       {"image": "a-medial", "label": "안쪽 측면"}, {"image": "a-back", "label": "뒷면"},
+       {"image": "a-top", "label": "윗면"}, {"image": "a-sole", "label": "밑창"}]},
+    {"id": "color", "type": "swatches", "eyebrow": "COLOR", "title": ["민트와 라임,", "**날씨보다 선명하게**"],
+     "colors": [
+       {"hex": "#4fb894", "name": "민트", "sub": "갑피"}, {"hex": "#c9f23c", "name": "라임", "sub": "스우시·미드솔"},
+       {"hex": "#17201f", "name": "블랙", "sub": "머드가드"}, {"hex": "#5a5d98", "name": "퍼플", "sub": "아웃솔"}]},
+    {"id": "top-sole", "type": "gallery", "layout": "duo", "eyebrow": "DETAIL", "title": ["위에서, 아래에서"],
+     "tiles": [{"image": "top", "title": "윗면", "sub": "끈 구조와 텅 라벨"}, {"image": "a-sole", "title": "밑창", "sub": "퍼플 컬러 아웃솔 패턴"}]},
+    {"id": "spec", "type": "spec", "eyebrow": "SPEC"},
+    {"id": "reviews", "type": "reviews", "eyebrow": "REVIEW"},
+    {"id": "buy", "type": "buy", "tone": "light", "eyebrow": "ORDER", "title": ["구매 안내"]},
+    {"id": "outro", "type": "outro", "title": ["날씨가 바뀌어도,", "[[러닝은 그대로.]]"]}
+  ]
+}

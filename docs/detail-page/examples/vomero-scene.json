@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "projectId": "example-vomero18-scene",
+  "theme": "night-lime",
+  "product": {
+    "id": "vomero18-gtx",
+    "name": "나이키 보메로 18 GORE-TEX",
+    "brandLine": "NIKE VOMERO 18 GORE-TEX",
+    "category": "sports",
+    "facts": [
+      {"key": "brand", "label": "브랜드", "value": "NIKE", "source": "판매자 입력"},
+      {"key": "model", "label": "모델명", "value": "Vomero 18 GORE-TEX (보메로 18 고어텍스)", "source": "판매자 입력"},
+      {"key": "type", "label": "구분", "value": "남성용 러닝화", "source": "판매자 입력"},
+      {"key": "features", "label": "주요 기능", "value": "GORE-TEX 생활방수 · ZoomX 쿠셔닝", "source": "판매자 입력"},
+      {"key": "color", "label": "색상", "value": null},
+      {"key": "size", "label": "사이즈", "value": null},
+      {"key": "material", "label": "소재", "value": null},
+      {"key": "origin", "label": "제조국", "value": null}
+    ],
+    "offer": {
+      "price": 144370,
+      "delivery": "당일 로켓배송",
+      "badge": "당일 로켓배송",
+      "policies": [{"label": "교환·반품", "value": null}, {"label": "사이즈 안내", "value": null}]
+    },
+    "reviews": []
+  },
+  "images": [
+    {"id": "rain", "src": "img/rain.jpg", "role": "scene", "alt": "빗물이 튀는 도심 노면 위의 보메로 18 GORE-TEX"},
+    {"id": "splash", "src": "img/splash.jpg", "role": "scene", "alt": "물이 튀는 노면 위 측면 모습"},
+    {"id": "spring", "src": "img/spring.jpg", "role": "scene", "alt": "봄 강변 산책로", "focus": "50% 60%"},
+    {"id": "autumn", "src": "img/autumn.jpg", "role": "scene", "alt": "비 온 뒤 가을 도심 보도", "focus": "50% 60%"},
+    {"id": "winter", "src": "img/winter.jpg", "role": "scene", "alt": "눈 녹은 겨울 강변", "focus": "50% 55%"},
+    {"id": "side", "src": "img/ref-side.jpg", "role": "original", "alt": "바깥쪽 측면", "focus": "50% 58%"},
+    {"id": "top", "src": "img/ref-top.jpg", "role": "original", "alt": "위에서 본 모습", "focus": "50% 45%"},
+    {"id": "pair", "src": "img/ref-pair.jpg", "role": "original", "alt": "앞측면 한 켤레"},
+    {"id": "medial", "src": "img/ref-medial.jpg", "role": "original", "alt": "안쪽 측면"},
+    {"id": "back", "src": "img/ref-back.jpg", "role": "original", "alt": "뒤에서 본 모습"},
+    {"id": "sole", "src": "img/ref-sole.jpg", "role": "original", "alt": "밑창"}
+  ],
+  "blocks": [
+    {"id": "hook", "type": "hero", "variant": "scene", "motion": "rain", "image": "rain",
+     "eyebrow": "NIKE VOMERO 18 GORE-TEX · 남성용 러닝화",
+     "title": ["비가 와도,", "[[흔들림 없이]]", "달린다"],
+     "lead": ["GORE-TEX 생활방수와 풍부한 쿠셔닝.", "날씨가 바뀌어도 러닝 페이스를 이어가세요."],
+     "badges": ["GORE-TEX 생활방수", "ZoomX 쿠셔닝", "당일 로켓배송"]},
+    {"id": "empathy", "type": "empathy", "eyebrow": "RAINY DAY RUN", "title": ["이런 날,", "러닝을 미루셨나요?"],
+     "pains": [
+       {"icon": "rain", "title": "비 예보가 있는 퇴근길 러닝", "sub": "젖은 신발로 돌아오는 게 싫어서"},
+       {"icon": "snow", "title": "찬바람 부는 겨울 아침", "sub": "굳은 몸으로 딱딱한 노면을 달리기 부담스러워서"},
+       {"icon": "calendar", "title": "계절마다 바꿔 신는 러닝화", "sub": "한 켤레로 이어가고 싶어서"}],
+     "answer": ["보메로 18 GORE-TEX는", "**이런 날에 신기 좋은** 러닝화입니다."]},
+    {"id": "features", "type": "features", "eyebrow": "KEY POINTS", "title": ["보메로 18 GORE-TEX를", "[[선택하는 이유]]"],
+     "items": [
+       {"image": "splash", "wide": true, "title": "GORE-TEX 생활방수", "chip": "GORE-TEX", "body": ["생활방수 기능으로 비 오는 날에도", "주행 부담을 덜어 줍니다."]},
+       {"image": "side", "title": "풍부한 쿠셔닝", "chip": "ZoomX", "body": ["두툼한 미드솔이 착지 충격을 부드럽게 받쳐 줘", "긴 거리도 편안하게 달릴 수 있습니다."]},
+       {"image": "top", "title": "안정적인 착화감", "body": ["발등을 감싸는 구조와 밸런스가", "도심 러닝에 맞는 착화감을 만듭니다."]}],
+     "icons": [
+       {"icon": "layers", "label": ["풍부한", "쿠셔닝"]}, {"icon": "drop", "label": ["생활방수"]},
+       {"icon": "leaf", "label": ["부드러운", "착화감"]}, {"icon": "stack", "label": ["안정적인", "반발력"]},
+       {"icon": "mountain", "label": ["도심·야외", "활용도"]}]},
+    {"id": "scenes", "type": "scenes", "eyebrow": "EVERY SEASON", "title": ["도심, 강변, 공원", "[[계절을 가리지 않고]]"],
+     "scenes": [
+       {"image": "spring", "tag": "SPRING", "title": "봄 강변 산책로", "body": "햇살 아래에서도 선명한 민트와 라임 컬러"},
+       {"image": "autumn", "tag": "AUTUMN", "title": "비 갠 가을 도심", "body": "젖은 보도 위에서도 가볍게 이어가는 퇴근길 러닝"},
+       {"image": "winter", "tag": "WINTER", "title": "겨울 새벽 강변", "body": "풍부한 쿠셔닝이 겨울 러닝의 충격을 받쳐 줍니다"}]},
+    {"id": "details", "type": "gallery", "eyebrow": "DETAIL", "title": ["구석구석", "[[디테일 확인]]"],
+     "tiles": [
+       {"image": "pair", "title": "앞측면", "sub": "민트 어퍼와 라임 스우시"},
+       {"image": "top", "title": "윗면", "sub": "끈 구조와 텅 디테일"},
+       {"image": "side", "title": "바깥쪽 측면", "sub": "ZoomX 미드솔"},
+       {"image": "medial", "title": "안쪽 측면", "sub": "라임 그라데이션 미드솔"},
+       {"image": "back", "title": "뒷면", "sub": "힐 부분 구조"},
+       {"image": "sole", "title": "밑창", "sub": "아웃솔 패턴"}]},
+    {"id": "spec", "type": "spec", "eyebrow": "SPEC"},
+    {"id": "reviews", "type": "reviews", "eyebrow": "REVIEW"},
+    {"id": "buy", "type": "buy", "eyebrow": "ORDER", "title": ["비 예보가 있어도", "[[바로 달려 보세요]]"]},
+    {"id": "outro", "type": "outro", "title": ["비 오는 날에도,", "오늘의 러닝을."]}
+  ]
+}

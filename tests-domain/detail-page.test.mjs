@@ -1,0 +1,81 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {renderDetailPage, rich, motionOf} from '../src/detail-page/render.ts';
+import {validatePage, hasErrors, textUnits} from '../src/detail-page/rules.ts';
+
+const load = name => JSON.parse(readFileSync(new URL(`../docs/detail-page/examples/${name}.json`, import.meta.url), 'utf8'));
+const clone = v => structuredClone(v);
+
+test('기준 예시 4종은 검수 오류 없이 통과한다', () => {
+  for (const name of ['vomero-scene', 'vomero-photo', 'monitor-49', 'snail-cream']) {
+    const issues = validatePage(load(name));
+    assert.equal(hasErrors(issues), false, `${name}: ${issues.filter(i => i.level === 'error').map(i => i.message).join(' / ')}`);
+  }
+});
+
+test('근거 없는 최상급·의약품 오인 표현은 오류', () => {
+  const page = load('vomero-scene');
+  page.blocks[0].title = ['[[최고의]] 러닝화'];
+  page.blocks[1].answer = ['통증을 치료하는 신발'];
+  const codes = validatePage(page).filter(i => i.code === 'banned').map(i => i.block);
+  assert.deepEqual(codes.sort(), ['empathy', 'hook']);
+});
+
+test('사양에 없는 숫자는 문구에 쓸 수 없다', () => {
+  const page = load('monitor-49');
+  page.blocks[0].lead = ['응답속도 0.03ms로 빠르게', '차트, 게임, 작업 창을 한눈에 펼치세요.'];
+  const errs = validatePage(page).filter(i => i.code === 'fact.unsupported');
+  assert.equal(errs.length, 1);
+  assert.match(errs[0].message, /"0.03"/);
+});
+
+test('후기가 없으면 빈 안내만 보이고, 주문 번호 없는 후기는 오류', () => {
+  const page = load('vomero-scene');
+  const html = renderDetailPage(page);
+  assert.match(html, /실제 구매 후기가 쌓이면 이 자리에 표시됩니다/);
+  const fake = clone(page);
+  fake.product.reviews = [{orderId: '', rating: 5, body: '최고예요', author: '김**', date: '2026-12-10'}];
+  assert.ok(validatePage(fake).some(i => i.code === 'review.unverified'));
+  assert.doesNotMatch(renderDetailPage(fake), /최고예요/);
+});
+
+test('가격은 한 곳에서 바꾸면 구매 구역에 반영되고, 없으면 입력 칸', () => {
+  const page = load('monitor-49');
+  page.product.offer.price = 598000;
+  assert.match(renderDetailPage(page), /598,000<span>원<\/span>/);
+  page.product.offer.price = null;
+  const html = renderDetailPage(page);
+  assert.match(html, /<span class="slot">가격 입력<\/span>/);
+  assert.ok(validatePage(page).some(i => i.code === 'slot.price' && i.level === 'warn'));
+});
+
+test('확인되지 않은 사실은 지어내지 않고 판매자 입력 칸으로 남긴다', () => {
+  const html = renderDetailPage(load('monitor-49'));
+  assert.match(html, /<th>응답 속도<\/th><td><span class="slot">판매자 입력<\/span>/);
+});
+
+test('문구의 HTML 은 글자로 출력하고 강조 표기만 바꾼다', () => {
+  assert.equal(rich('<b>[[강조]]</b> **색**'), '&lt;b&gt;<span class="mark">강조</span>&lt;/b&gt; <em>색</em>');
+});
+
+test('제목 줄 길이 검사: 후킹 제목은 한 줄 10자 안팎', () => {
+  assert.ok(textUnits('비가 와도,') < 10.2);
+  const page = load('vomero-scene');
+  page.blocks[0].title = ['비가 오는 날에도 흔들림 없이 달린다'];
+  assert.ok(validatePage(page).some(i => i.code === 'line.long'));
+});
+
+test('모션 구간은 길이가 정해지고 정지 화면용 표시가 붙는다', () => {
+  const page = load('vomero-scene');
+  assert.deepEqual(motionOf(page.blocks.find(b => b.type === 'scenes')), {kind: 'scenes', seconds: 12});
+  const html = renderDetailPage(page, {mode: 'static'});
+  assert.match(html, /<body class="static">/);
+  assert.match(html, /data-motion="rain" data-seconds="6"/);
+});
+
+test('디테일·각도 구역에 연출 장면을 넣으면 오류 (원본만 사용)', () => {
+  const page = load('vomero-scene');
+  page.blocks.find(b => b.type === 'gallery').tiles[0].image = 'rain';
+  assert.ok(validatePage(page).some(i => i.code === 'image.original'));
+});
