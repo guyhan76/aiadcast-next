@@ -339,3 +339,18 @@ test('malformed or incomplete responses return errors instead of partial pages',
   const request = normalizeDetailPageRequest(monitorInput());
   for (const model of ['{', null, {blocks: {}}, {blocks: null}]) assertError(request, model, 'plan.shape');
 });
+
+test('mood effects: event text picks a closing effect, sellers can override or turn it off', () => {
+  const plain = assertPage(normalizeDetailPagePlan(normalizeDetailPageRequest(sceneMonitorInput()), monitorCopy()));
+  assert.equal(Object.hasOwn(blockOf(plain, 'outro'), 'fx'), false);
+  const xmas = normalizeDetailPageRequest({...sceneMonitorInput(), event: '크리스마스 특가'});
+  const page = assertPage(normalizeDetailPagePlan(xmas, monitorCopy()));
+  assert.equal(blockOf(page, 'outro').fx, 'lights');
+  assert.equal(getBrief(detailPagePlanPayload(xmas)).slots.find(slot => slot.type === 'outro').fx, 'lights');
+  const chosen = normalizeDetailPageRequest({...sceneMonitorInput(), event: '크리스마스 특가', effects: {hero: 'neon', action: 'none'}});
+  const custom = assertPage(normalizeDetailPagePlan(chosen, monitorCopy()));
+  assert.equal(blockOf(custom, 'hero').motion, 'neon');
+  assert.equal(Object.hasOwn(blockOf(custom, 'outro'), 'fx'), false);
+  assert.throws(() => normalizeDetailPageRequest({...sceneMonitorInput(), effects: {hero: 'confetti'}}));
+  assert.throws(() => normalizeDetailPageRequest({...sceneMonitorInput(), effects: {action: 'rain'}}));
+});

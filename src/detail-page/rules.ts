@@ -1,5 +1,6 @@
 import type {Block, DetailPage, RichText} from './schema.ts';
 import {flowIssues} from './flow.ts';
+import {drawsLayer, effectInfo, isActionEffect, isHeroEffect} from './effects.ts';
 
 // 생성 결과를 고객에게 보여주기 전에 거치는 자동 검수.
 // error 가 하나라도 있으면 화면에 내보내지 않고 기획 단계로 돌려보낸다.
@@ -92,6 +93,21 @@ export function validatePage(page: DetailPage): Issue[] {
   if (last !== 'buy' && last !== 'outro') add('error', page.blocks[page.blocks.length - 1]?.id ?? '-', 'order.last', '마지막 구역은 구매 안내나 마무리여야 합니다.');
   for (const f of flowIssues(page.blocks)) add(f.level, '-', f.code, f.message);
   if (page.product.offer.url != null && !/^https:\/\/[^\s"'<>]+$/.test(page.product.offer.url)) add('error', 'buy', 'offer.url', '구매 링크는 https 주소여야 합니다.');
+  // 1-1. 분위기 효과: 알려진 효과만, 한 페이지 최대 2개, 이어진 구역에 겹치지 않게
+  const fxUsed: {id: string; fx: string; at: number}[] = [];
+  page.blocks.forEach((b, at) => {
+    if (b.type === 'hero') {
+      if (b.motion != null && !isHeroEffect(b.motion)) add('error', b.id, 'fx.unknown', `첫 화면에 쓸 수 없는 효과입니다: ${b.motion}`);
+      else if (b.variant === 'scene' && drawsLayer(b.motion)) fxUsed.push({id: b.id, fx: b.motion, at});
+    }
+    if (b.type === 'buy' || b.type === 'outro') {
+      if (b.fx != null && b.fx !== 'none' && !isActionEffect(b.fx)) add('error', b.id, 'fx.unknown', `구매 유도 구역에 쓸 수 없는 효과입니다: ${b.fx}`);
+      else if (drawsLayer(b.fx)) fxUsed.push({id: b.id, fx: b.fx, at});
+    }
+  });
+  if (fxUsed.length > 2) add('error', fxUsed[2].id, 'fx.count', `분위기 효과는 한 페이지에 2개까지입니다(지금 ${fxUsed.length}개). 페이지가 산만해집니다.`);
+  for (let i = 1; i < fxUsed.length; i++) if (fxUsed[i].at - fxUsed[i - 1].at === 1) add('error', fxUsed[i].id, 'fx.adjacent', '분위기 효과가 이어진 두 구역에 연달아 들어갔습니다. 하나만 남겨 주세요.');
+  for (const u of fxUsed) if (effectInfo[u.fx as keyof typeof effectInfo]?.seasonal) add('warn', u.id, 'fx.season', `시즌 효과(${effectInfo[u.fx as keyof typeof effectInfo].label})입니다. 행사가 끝나면 바꿔 주세요.`);
   const seen = new Set<string>();
   for (const b of page.blocks) {
     if (seen.has(b.id)) add('error', b.id, 'id.duplicate', '구역 ID가 겹칩니다.');

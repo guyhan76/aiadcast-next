@@ -5,6 +5,7 @@ import type {
 import {themes} from './themes.ts';
 import {icon} from './icons.ts';
 import {stageOf} from './flow.ts';
+import {effectCss, effectLayer, drawsLayer} from './effects.ts';
 import type {Issue} from './rules.ts';
 
 // 데이터(DetailPage) → 860px 상세페이지 HTML.
@@ -62,22 +63,6 @@ function notesFor(c: Ctx, b: Block) {
 
 // ───────────── 블록 ─────────────
 
-/** 고정 시드 난수: 매번 같은 그림이 나오게 한다 */
-function seeded(seed: number) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
-
-/** 첫 화면 효과 레이어. 모두 CSS 애니메이션이라 비용이 없고, MP4·GIF 로도 그대로 저장된다 */
-function heroFx(m: NonNullable<HeroBlock['motion']>): string {
-  const r = seeded(7);
-  const n = (k: number, f: (i: number) => string) => Array.from({length: k}, (_, i) => f(i)).join('');
-  switch (m) {
-    case 'rain': return `<div class="fx rain mot">${n(70, () => `<span style="left:${(r() * 130).toFixed(1)}%;animation-duration:${(0.55 + r() * 0.5).toFixed(2)}s;animation-delay:${(-r() * 1.2).toFixed(2)}s;opacity:${(0.3 + r() * 0.7).toFixed(2)}"></span>`)}</div>`;
-    case 'snow': return `<div class="fx snow mot">${n(80, () => { const s = 4 + r() * 7; return `<span style="left:${(r() * 105).toFixed(1)}%;width:${s.toFixed(1)}px;height:${s.toFixed(1)}px;animation-duration:${(6 + r() * 5).toFixed(2)}s;animation-delay:${(-r() * 10).toFixed(2)}s;opacity:${(0.6 + r() * 0.4).toFixed(2)};--sway:${(r() * 60 - 30).toFixed(0)}px"></span>`; })}</div>`;
-    case 'sweep': return '<div class="fx sweep mot"></div>';
-    case 'sparkle': return `<div class="fx sparkle mot">${n(22, () => { const s = 16 + r() * 22; return `<span style="left:${(4 + r() * 92).toFixed(1)}%;top:${(6 + r() * 80).toFixed(1)}%;width:${s.toFixed(0)}px;height:${s.toFixed(0)}px;animation-duration:${(1.6 + r() * 1.4).toFixed(2)}s;animation-delay:${(-r() * 3).toFixed(2)}s"></span>`; })}</div>`;
-    case 'steam': return `<div class="fx steam mot">${n(8, i => `<span style="left:${(40 + r() * 20).toFixed(1)}%;animation-duration:${(3.5 + r() * 2).toFixed(2)}s;animation-delay:${(-i * 0.8).toFixed(2)}s"></span>`)}</div>`;
-    default: return '';
-  }
-}
 
 function hero(c: Ctx, b: HeroBlock) {
   if (b.variant === 'studio') {
@@ -87,7 +72,7 @@ ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}</div>
 <div class="hero-shot studio">${imgTag(c, b.image)}${b.motion !== 'none' ? '<div class="sheen mot"></div>' : ''}</div>
 ${b.badges?.length ? `<div class="chips">${b.badges.map(t => `<span class="chip"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}`;
   }
-  const fx = heroFx(b.motion ?? 'zoom');
+  const fx = effectLayer(b.motion ?? 'zoom');
   return `<div class="hero-copy">${b.eyebrow ? `<p class="eyebrow">${esc(b.eyebrow)}</p>` : ''}
 <h1>${lines(b.title)}</h1>
 ${b.lead?.length ? `<p class="lead bar">${lines(b.lead)}</p>` : ''}
@@ -165,14 +150,14 @@ function reviews(c: Ctx, b: ReviewsBlock) {
 function buy(c: Ctx, b: BuyBlock) {
   const o = c.page.product.offer;
   const price = o.price != null ? `${won(o.price)}<span>원</span>` : slot('가격 입력');
-  return `${head({...b, title: b.title ?? ['구매 안내']})}
+  return `${effectLayer(b.fx, 13)}${head({...b, title: b.title ?? ['구매 안내']})}
 <div class="price-card"><div class="price-row"><div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>
 ${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
 <dl class="policy"><div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>
 ${o.policies.map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
 }
 
-const outro = (c: Ctx, b: OutroBlock) => `<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
+const outro = (c: Ctx, b: OutroBlock) => `${effectLayer(b.fx, 11)}<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
 
 const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) => string} = {
   hero, empathy, glance, features, feature, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
@@ -181,7 +166,7 @@ const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) =
 const sectionClass: Partial<Record<Block['type'], string>> = {
   hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad',
 };
-const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'glance', 'stats', 'empathy', 'buy']);
+const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'glance', 'stats', 'empathy', 'buy', 'outro']);
 
 /** 모션 구간과 내보낼 길이(초). MP4·GIF 는 이 길이로 한 바퀴를 저장한다. */
 export function motionOf(b: Block): {kind: string; seconds: number} | null {
@@ -192,7 +177,8 @@ export function motionOf(b: Block): {kind: string; seconds: number} | null {
     case 'feature': return b.callouts?.length ? {kind: 'callouts', seconds: 3.2} : null;
     case 'glance': case 'stats': return {kind: 'rise', seconds: 2};
     case 'empathy': return {kind: 'reveal', seconds: 2.4};
-    case 'buy': return {kind: 'price', seconds: 2.2};
+    case 'buy': return drawsLayer(b.fx) ? {kind: `price+${b.fx}`, seconds: 6} : {kind: 'price', seconds: 2.2};
+    case 'outro': return drawsLayer(b.fx) ? {kind: b.fx, seconds: 6} : null;
     default: return null;
   }
 }
@@ -243,19 +229,8 @@ em{font-style:normal;color:var(--acc)}
 .hero-shot.full{position:relative;margin-top:28px;height:560px;overflow:hidden;isolation:isolate;-webkit-mask-image:linear-gradient(transparent 0,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(transparent 0,#000 22%,#000 78%,transparent 100%)}
 .hero-shot.full img{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);object-fit:cover;backface-visibility:hidden;will-change:transform}
 .hero-shot.kb img{animation:kb 9s ease-in-out infinite alternate}
-.fx{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
-.rain{inset:-200px 0 0;opacity:.55;overflow:visible}
-.snow span{position:absolute;top:-20px;border-radius:50%;background:#fff;filter:blur(1px);animation:snowfall linear infinite}
-@keyframes snowfall{to{transform:translate(var(--sway),620px)}}
-.sweep{left:-60%;right:auto;width:60%;background:linear-gradient(105deg,transparent 0,rgba(255,255,255,0) 30%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 70%,transparent 100%);animation:sweep 4s ease-in-out infinite}
-@keyframes sweep{0%{transform:translateX(0)}70%,100%{transform:translateX(270%)}}
-.sparkle span{position:absolute;background:radial-gradient(circle,#fff 0 18%,transparent 19%),conic-gradient(from 45deg,transparent 0 10%,rgba(255,255,255,.95) 12.5%,transparent 15% 35%,rgba(255,255,255,.95) 37.5%,transparent 40% 60%,rgba(255,255,255,.95) 62.5%,transparent 65% 85%,rgba(255,255,255,.95) 87.5%,transparent 90%);-webkit-mask:radial-gradient(circle,#000 30%,transparent 72%);mask:radial-gradient(circle,#000 30%,transparent 72%);animation:twinkle ease-in-out infinite;opacity:0;filter:drop-shadow(0 0 6px rgba(255,240,200,.9))}
-@keyframes twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}50%{opacity:1;transform:scale(1) rotate(45deg)}}
-.steam span{position:absolute;bottom:30%;width:110px;height:240px;margin-left:-55px;border-radius:50%;background:radial-gradient(ellipse at 50% 60%,rgba(255,255,255,.62),rgba(255,255,255,0) 68%);filter:blur(12px);animation:steam ease-out infinite}
-@keyframes steam{0%{opacity:0;transform:translate(0,40px) scale(.5,.6)}30%{opacity:1}60%{transform:translate(18px,-160px) scale(1,1.1)}100%{opacity:0;transform:translate(-14px,-320px) scale(1.5,1.4)}}
-.rain span{position:absolute;top:-120px;width:1.5px;height:90px;background:linear-gradient(rgba(220,236,255,0),rgba(220,236,255,.85));transform:rotate(14deg);animation:drop linear infinite}
+${effectCss}
 @keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.1) translate(-1.5%,1%)}}
-@keyframes drop{to{transform:translate(-230px,1060px) rotate(14deg)}}
 /* 후킹: 스튜디오형 */
 .hero.light{padding:88px 0 40px;background:linear-gradient(var(--paper),var(--studio))}
 .hero h1.uline{font-size:74px;letter-spacing:-.035em;margin:20px 0 0}
@@ -455,7 +430,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
     const tone = toneOf(b, i);
     const base = sectionClass[b.type] ?? 'pad';
     const mo = motionBlocks.has(b.type) ? motionOf(b) : null;
-    const cls = [base, tone, b.type === 'empathy' ? 'empathy' : '', mo ? 'mo' : ''].filter(Boolean).join(' ');
+    const cls = [base, tone, b.type === 'empathy' ? 'empathy' : '', mo ? 'mo' : '', (b.type === 'buy' || b.type === 'outro') && drawsLayer(b.fx) ? 'has-fx' : ''].filter(Boolean).join(' ');
     const padTop = ['spec', 'reviews'].includes(b.type) && i > 0 && toneOf(page.blocks[i - 1], i - 1) === tone ? ' style="padding-top:24px"' : '';
     const inner = (renderers[b.type] as (c: Ctx, b: Block) => string)(ctx, b);
     return `<section${b.type === 'buy' ? ' id="buy"' : ''} class="${cls}" data-section="${String(i + 1).padStart(2, '0')}-${esc(b.id)}" data-stage="${stageOf[b.type]}"${mo ? ` data-motion="${mo.kind}" data-seconds="${mo.seconds}"` : ''}${padTop}>\n${inner}\n${notesFor(ctx, b)}</section>`;

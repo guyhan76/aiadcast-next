@@ -1,3 +1,4 @@
+import type {ActionFx, HeroMotion} from './effects.ts';
 // 상세페이지 데이터 계약.
 // 기획(AI)은 이 형태의 JSON만 돌려주고, 화면은 이 데이터를 정해진 블록으로만 그린다.
 // 디자인 품질은 블록·테마·규칙이 보장하고, AI는 정해진 칸만 채운다.
@@ -84,8 +85,8 @@ export type HeroBlock = BlockBase & {
   lead?: RichText[];
   badges?: string[];
   image: string;
-  /** 코드로 그리는 무료 효과 (src/detail-page/motion.ts) */
-  motion?: 'rain' | 'snow' | 'sweep' | 'sparkle' | 'steam' | 'zoom' | 'sheen' | 'none';
+  /** 코드로 그리는 무료 효과 (src/detail-page/effects.ts) */
+  motion?: HeroMotion;
 };
 
 export type EmpathyBlock = BlockBase & {
@@ -156,8 +157,9 @@ export type StatsBlock = BlockBase & {
 
 export type SpecBlock = BlockBase & {type: 'spec'};
 export type ReviewsBlock = BlockBase & {type: 'reviews'};
-export type BuyBlock = BlockBase & {type: 'buy'};
-export type OutroBlock = BlockBase & {type: 'outro'};
+/** 구매 유도 구역의 시즌·행사 효과 (src/detail-page/effects.ts). 글자 아래 층에 깔린다. */
+export type BuyBlock = BlockBase & {type: 'buy'; fx?: ActionFx | 'none'};
+export type OutroBlock = BlockBase & {type: 'outro'; fx?: ActionFx | 'none'};
 
 export type Block =
   | HeroBlock | EmpathyBlock | GlanceBlock | FeaturesBlock | FeatureBlock | ScenesBlock

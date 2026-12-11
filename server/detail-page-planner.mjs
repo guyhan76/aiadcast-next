@@ -1,6 +1,7 @@
 import {bannedPatterns, hasErrors, validatePage} from '../src/detail-page/rules.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
-import {pickHeroMotion} from '../src/detail-page/motion.ts';
+import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
+import {isActionEffect, isHeroEffect} from '../src/detail-page/effects.ts';
 
 export const DETAIL_PAGE_MODEL = 'gpt-5.5';
 const ROLES = ['original', 'scene', 'cutout'];
@@ -151,7 +152,21 @@ export function normalizeDetailPageRequest(body) {
     if (typeof body.brandColor !== 'string' || !HEX.test(body.brandColor)) invalid('brandColor', '#RRGGBB 형식이어야 합니다.');
     brandColor = body.brandColor.toLowerCase();
   }
-  return {requestId, productName, description, category, photos, facts, offer, brandColor};
+  // 행사·시즌(예: "크리스마스 특가")과 판매자가 직접 고른 효과. 둘 다 선택 항목이다.
+  const event = body.event == null || body.event === '' ? null : sellerText(body.event, 'event', 60);
+  const effects = {hero: null, action: null};
+  if (body.effects != null) {
+    object(body.effects, 'effects');
+    if (body.effects.hero != null) {
+      if (!isHeroEffect(body.effects.hero)) invalid('effects.hero', '지원하지 않는 첫 화면 효과입니다.');
+      effects.hero = body.effects.hero;
+    }
+    if (body.effects.action != null) {
+      if (body.effects.action !== 'none' && !isActionEffect(body.effects.action)) invalid('effects.action', '지원하지 않는 구매 유도 효과입니다.');
+      effects.action = body.effects.action;
+    }
+  }
+  return {requestId, productName, description, category, photos, facts, offer, brandColor, event, effects};
 }
 
 function lineWidth(value) {
@@ -204,7 +219,7 @@ function layout(request) {
   const products = request.photos.filter(photo => photo.role !== 'scene');
   const flow = scenes.length >= 3 ? 'A' : 'B';
   const hero = flow === 'A' ? scenes[0] : products[0] ?? scenes[0];
-  const sections = [{id: 'hero', type: 'hero', variant: hero.role === 'scene' ? 'scene' : 'studio', image: hero.id, motion: pickHeroMotion(hero.role === 'scene' ? 'scene' : 'studio', request.category, [request.productName, ...request.description, ...request.facts.map(fact => fact.value ?? '')].join(' '))}];
+  const sections = [{id: 'hero', type: 'hero', variant: hero.role === 'scene' ? 'scene' : 'studio', image: hero.id, motion: heroMotionFor(request, hero.role === 'scene' ? 'scene' : 'studio')}];
   const gallery = (presentation, count) => {
     if (products.length >= 2) sections.push({id: 'gallery', type: 'gallery', layout: presentation, refs: products.slice(0, count).map(photo => photo.id)});
   };
@@ -242,8 +257,27 @@ function layout(request) {
     if (unique.length >= 2) sections.push({id: 'swatches', type: 'swatches', colors: unique.slice(0, 5)});
     gallery('duo', 2);
   }
-  sections.push(...['spec', 'reviews', 'buy', 'outro'].map(type => ({id: type, type})));
+  sections.push(...['spec', 'reviews', 'buy'].map(type => ({id: type, type})));
+  const actionFx = actionFxFor(request);
+  sections.push({id: 'outro', type: 'outro', ...(actionFx ? {fx: actionFx} : {})});
   return {flow, theme: defaultThemeFor[request.category], sections};
+}
+
+function effectText(request) {
+  return [...(request.description ?? []), ...(request.facts ?? []).map(fact => `${fact.label} ${fact.value ?? ''}`)].join(' ');
+}
+
+/** 첫 화면 효과: 판매자 선택 → 상품명·설명 키워드 → 업종 기본값 */
+function heroMotionFor(request, variant) {
+  if (variant === 'scene' && request.effects?.hero) return request.effects.hero;
+  return pickHeroMotion(variant, request.category, effectText(request), request.productName);
+}
+
+/** 구매 유도 효과: 판매자 선택 → 행사·시즌 단서. 단서가 없으면 넣지 않는다. */
+function actionFxFor(request) {
+  const chosen = request.effects?.action;
+  if (chosen) return chosen === 'none' ? null : chosen;
+  return pickActionFx([request.event ?? '', request.offer?.badge ?? '', effectText(request)].join(' '), request.event ?? '');
 }
 
 const objSchema = properties => ({type: 'object', properties, required: Object.keys(properties), additionalProperties: false});
@@ -463,6 +497,7 @@ function buildBlock(section, rawCopy, forbiddenBeauty, issues) {
     // 정보 구역 제목은 고정: 없는 기능(Q&A 등)을 안내하지 않도록
     case 'spec': return {...block, eyebrow: 'SPEC', title: ['상품 정보']};
     case 'reviews': return {...block, eyebrow: 'REVIEW', title: ['구매 후기']};
+    case 'outro': return section.fx ? {...block, fx: section.fx} : block;
     default: return block;
   }
 }

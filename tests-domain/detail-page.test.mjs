@@ -111,14 +111,55 @@ test('첫 화면 효과는 상품 특성에 맞춰 자동 선택되고, 모두 �
   assert.equal(pickHeroMotion('scene', 'sports', 'GORE-TEX 생활방수 러닝화'), 'rain');
   assert.equal(pickHeroMotion('scene', 'fashion', '롱 다운 패딩 코트'), 'snow');
   assert.equal(pickHeroMotion('scene', 'food', '뜨거운 국물 칼국수'), 'steam');
-  assert.equal(pickHeroMotion('scene', 'beauty', '보습 크림'), 'sparkle');
+  assert.equal(pickHeroMotion('scene', 'beauty', '데일리 립 틴트'), 'sparkle');
+  assert.equal(pickHeroMotion('scene', 'beauty', '보습 크림'), 'ripple');
   assert.equal(pickHeroMotion('scene', 'tech', '49인치 모니터'), 'sweep');
   assert.equal(pickHeroMotion('studio', 'tech', '비 오는 날'), 'sheen');
   const page = load('monitor-49');
   for (const m of ['rain', 'snow', 'sweep', 'sparkle', 'steam']) {
     page.blocks[0].motion = m;
-    assert.match(renderDetailPage(page), new RegExp(`class="fx ${m} mot"`));
+    assert.match(renderDetailPage(page), new RegExp(`class="fx ${m}( edge)? mot"`));
   }
+});
+
+test('분위기 효과 26종: 모두 그려지고, 상황 키워드로 고르고, 한 페이지 2개까지만 쓴다', async () => {
+  const {pickHeroMotion, pickActionFx, effectOptions} = await import('../src/detail-page/motion.ts');
+  const {effectInfo, effectLayer, heroEffectIds, actionEffectIds} = await import('../src/detail-page/effects.ts');
+  assert.ok(Object.keys(effectInfo).length >= 26);
+  for (const id of Object.keys(effectInfo)) assert.match(effectLayer(id), new RegExp(`^<div class="fx ${id}( edge)? mot">`), id);
+  const cases = [
+    ['food', '레몬 탄산수 스파클링', 'bubbles'], ['food', '아이스 아메리카노 원액', 'frost'], ['food', '산지 직송 제철 과일', 'droplets'],
+    ['beauty', '로즈 플로럴 바디미스트', 'petals'], ['beauty', '수분 앰플 세럼', 'ripple'], ['beauty', '버터 제형 립밤', 'glow'],
+    ['fashion', '경량 바람막이 자켓', 'wind'], ['fashion', '가을 니트 단풍 컬러', 'leaves'], ['sports', '러닝 자전거 스피드 웨어', 'speed'],
+    ['tech', '게이밍 RGB 키보드', 'neon'], ['tech', '스마트 무선 블루투스 이어폰', 'dataflow'], ['tech', '미러리스 카메라 렌즈', 'flare'],
+    ['living', '정밀 센서 로봇 청소기', 'scan'], ['living', '소이 캔들 향초', 'motes'], ['beauty', '자외선 차단 선크림', 'sunbeam'],
+  ];
+  for (const [cat, text, fx] of cases) assert.equal(pickHeroMotion('scene', cat, '', text), fx, text);
+  assert.equal(pickHeroMotion('scene', 'food', '수제 쿠키'), 'droplets');
+  assert.equal(pickActionFx('크리스마스 특가'), 'lights');
+  assert.equal(pickActionFx('화이트데이 선물'), 'hearts');
+  assert.equal(pickActionFx('그랜드 오픈 기념'), 'fireworks');
+  assert.equal(pickActionFx('주말 타임딜 할인'), 'confetti');
+  assert.equal(pickActionFx('49인치 모니터'), null);
+  const opts = effectOptions('tech', '게이밍 모니터');
+  assert.equal(opts[0], 'neon');
+  assert.ok(opts.every(o => heroEffectIds.includes(o)) && !opts.includes('confetti'));
+  assert.ok(actionEffectIds.includes('lights') && !heroEffectIds.includes('lights'));
+
+  const page = load('vomero-scene');
+  const outro = page.blocks.find(b => b.type === 'outro');
+  const buy = page.blocks.find(b => b.type === 'buy');
+  outro.fx = 'lights';
+  assert.deepEqual(validatePage(page).filter(i => i.level === 'error'), []);
+  assert.ok(validatePage(page).some(i => i.code === 'fx.season'));
+  const html = renderDetailPage(page);
+  assert.match(html, /class="outro [^"]*has-fx"[\s\S]*class="fx lights mot"/);
+  assert.match(renderDetailPage(page, {mode: 'static'}), /\.static \.fx,/);
+  buy.fx = 'confetti';
+  const codes = validatePage(page).map(i => i.code);
+  assert.ok(codes.includes('fx.count') && codes.includes('fx.adjacent'));
+  delete buy.fx; outro.fx = 'rain';
+  assert.ok(validatePage(page).some(i => i.code === 'fx.unknown'));
 });
 
 test('과금: 기획 5크레딧 + 장면 이미지 장당 5크레딧 (4장 25, 6장 35, 8장 45)', async () => {
