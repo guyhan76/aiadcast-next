@@ -62,6 +62,16 @@ jobs:
           node native/prepare-android.mjs
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
           npx playwright test tests/image-first-release.spec.ts --project=desktop --project=mobile
+      # 상세페이지 시험 빌드: 운영 앱과 같은 화면(image-first)에 상세페이지만 더한다(대표 요청 2026-12-11).
+      - name: Package the production layout with the detail page for the test APK
+        if: github.ref_name == 'feat/detail-page-quality-standard'
+        env:
+          VITE_AIADCAST_RELEASE_CHANNEL: image-first
+          VITE_AIADCAST_DETAIL_PAGE: 'on'
+        run: |
+          npm run build
+          node scripts/check-web-build.mjs --require-commit
+          node native/prepare-android.mjs
       - name: Verify the Preview signing identity
         env:
           KEYSTORE_BASE64: ${{ secrets.AIADCAST_DEMO_KEYSTORE_BASE64 }}

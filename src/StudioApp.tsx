@@ -1,4 +1,4 @@
-import {imageFirstRelease,releaseRoute} from './release-channel';
+import {detailPageEnabled,imageFirstRelease,releaseRoute} from './release-channel';
 import {VideoAdPage} from './VideoAdPage';
 import {ShortformPage} from './ShortformPage';
 import {FeedMotionPage} from './FeedMotionPage';
@@ -296,11 +296,11 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
      </a>}
-     {!imageFirstRelease&&<a href="#detail-page" aria-labelledby="home-detail-title" aria-describedby="home-detail-detail">
+     {detailPageEnabled&&<a href="#detail-page" aria-labelledby="home-detail-title" aria-describedby="home-detail-detail">
       <div className="creation-choice-copy">
        <FileText className="creation-choice-icon" size={22} aria-hidden="true"/>
-       <strong id="home-detail-title">{t('상세페이지 만들기','Create a product detail page')}</strong>
-       <span id="home-detail-detail">{t('쿠팡·스마트스토어 · 분위기 효과','Marketplace pages · Mood effects')}</span>
+       <strong id="home-detail-title">{imageFirstRelease && language === 'ko' ? <>상세페이지<br/>만들기</> : t('상세페이지 만들기','Create a product detail page')}</strong>
+       <span id="home-detail-detail">{imageFirstRelease?t('사진과 정보로 만드는 상품 상세페이지','A product detail page from your photos and details'):t('쿠팡·스마트스토어 · 분위기 효과','Marketplace pages · Mood effects')}</span>
       </div>
       <div className="creation-choice-cover"><img src="/ads/home-carousel-sneaker.webp" alt=""/></div>
      </a>}
