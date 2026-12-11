@@ -212,7 +212,7 @@ em{font-style:normal;color:var(--acc)}
 .lead.bar{border-left:5px solid var(--acc);padding-left:20px;margin-top:0}
 .slot{display:inline-block;padding:2px 10px;border:1.5px dashed #9aa1ad;border-radius:6px;color:#6b7280;font-weight:600;font-size:.9em}
 .dark .slot{border-color:#5b6475;color:#9aa3b5}
-.note{display:flex;gap:10px;align-items:flex-start;margin-top:28px;padding:14px 18px;border:1.5px dashed var(--note);border-radius:12px;background:rgba(124,92,255,.10);color:#cfc3ff;font-size:15px;line-height:1.55;font-weight:500}
+.note{display:flex;gap:10px;align-items:flex-start;margin-top:28px;padding:14px 18px;border:1.5px dashed var(--note);border-radius:12px;background:rgba(124,92,255,.10);color:#cfc3ff;font-size:22px;line-height:1.5;font-weight:500}
 .note b{color:#fff;white-space:nowrap}
 .light .note{color:#4b3bb0;background:rgba(124,92,255,.07)}.light .note b{color:#2d1f8a}
 .note.error{border-color:#ff5c5c}

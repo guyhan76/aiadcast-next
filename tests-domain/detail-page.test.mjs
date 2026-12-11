@@ -169,3 +169,38 @@ test('과금: 기획 5크레딧 + 장면 이미지 장당 5크레딧 (4장 25, 6
   assert.throws(() => detailPageEstimate(9), /INVALID_SCENE_IMAGE_COUNT/);
   assert.throws(() => detailPageEstimate(1.5), /INVALID_SCENE_IMAGE_COUNT/);
 });
+
+test('무료 초안: 판매자 입력만으로 규칙을 지키는 페이지를 세우고, 없는 사실은 빈 칸으로 남긴다', async () => {
+  const {draftFromInput, wrapUnits} = await import('../src/detail-page/draft.ts');
+  const page = draftFromInput({
+    name: '보메로 18 고어텍스 러닝화', category: 'sports',
+    points: ['GORE-TEX 생활방수로 비 오는 날에도', 'ZoomX 쿠셔닝으로 가벼운 착지', '사계절 도심 러닝'],
+    photos: [{src: 'a.jpg', role: 'scene'}, {src: 'b.jpg', role: 'original'}, {src: 'c.jpg', role: 'original'}, {src: 'd.jpg', role: 'original'}],
+    facts: [{label: '브랜드', value: null}], price: 144370, delivery: '당일 로켓배송', event: '크리스마스 특가',
+  }, 'dp-test');
+  assert.deepEqual(validatePage(page).filter(i => i.level === 'error'), []);
+  assert.deepEqual(page.blocks.map(b => b.type), ['hero', 'glance', 'features', 'gallery', 'spec', 'reviews', 'buy', 'outro']);
+  assert.equal(page.blocks[0].motion, 'rain');
+  assert.equal(page.blocks.at(-1).fx, 'lights');
+  assert.deepEqual(page.product.reviews, []);
+  assert.equal(page.product.facts[0].value, null);
+  assert.ok(wrapUnits('아주 긴 상품명을 여러 줄로 나눕니다', 8, 2).every(l => textUnits(l) <= 8));
+  const studio = draftFromInput({name: '머그컵', category: 'living', points: [], photos: [{src: 'a.jpg', role: 'original'}]});
+  assert.equal(studio.blocks[0].variant, 'studio');
+  assert.deepEqual(validatePage(studio).filter(i => i.level === 'error'), []);
+});
+
+test('저장 버전: 바뀐 내용만 새 버전으로 쌓고 20개까지 보관한다', async () => {
+  const {withVersion, maxVersions} = await import('../src/detail-page/store.ts');
+  const page = load('monitor-49');
+  let r = withVersion(undefined, 'guest', page, '처음', '2026-12-11T00:00:00Z');
+  r = withVersion(r, 'guest', page, '같은 내용', '2026-12-11T00:01:00Z');
+  assert.equal(r.versions.length, 1);
+  assert.equal(r.updatedAt, '2026-12-11T00:01:00Z');
+  for (let i = 0; i < 25; i++) r = withVersion(r, 'guest', {...page, theme: i % 2 ? 'night-violet' : 'paper-mint', product: {...page.product, name: `모니터 ${i}`}}, `수정 ${i}`);
+  assert.equal(r.versions.length, maxVersions);
+  assert.equal(r.versions[0].note, '수정 24');
+  assert.equal(r.name, '모니터 24');
+  page.product.name = '원본 변경';
+  assert.notEqual(r.versions.at(-1).page.product.name, '원본 변경');
+});
