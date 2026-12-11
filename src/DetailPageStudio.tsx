@@ -1,5 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowDown, ArrowLeft, ArrowUp, Download, FilePlus2, History, ImagePlus, Pencil, Save, Sparkles, Trash2} from 'lucide-react';
+import {ArrowDown, ArrowLeft, ArrowUp, Download, FileImage, FilePlus2, Film, History, ImagePlus, Pencil, Save, Sparkles, Trash2} from 'lucide-react';
+import {exportBatch} from './batch-export';
+import {exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
 import {storageNamespace} from './beta-session';
 import {renderDetailPage} from './detail-page/render.ts';
 import {validatePage, type Issue} from './detail-page/rules.ts';
@@ -220,6 +222,8 @@ export function DetailPageStudio() {
   const addPhoto = useRef<HTMLInputElement>(null);
   // 편집 세대: 저장·사진 추가·문서 열기처럼 늦게 끝나는 작업이 다른 문서나 새 수정을 덮지 않게 한다
   const edits = useRef(0), session = useRef(0), [saving, setSaving] = useState(false), [adding, setAdding] = useState(false);
+  const [exporting, setExporting] = useState(''), exportAbort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => exportAbort.current?.abort(), []);
   const issues = useMemo(() => (page ? validatePage(page) : []), [page]);
   const errors = issues.filter(i => i.level === 'error').length;
 
@@ -272,6 +276,21 @@ export function DetailPageStudio() {
     } catch (e) { if (s === session.current) setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했습니다.'); }
     finally { setAdding(false); }
   }
+  async function exportFiles(kind: 'jpg' | 'video') {
+    if (!page || exporting) return;
+    const ctl = new AbortController(); exportAbort.current = ctl;
+    const moving = motionSections(page), target = moving.includes(sel) ? sel : moving[0];
+    setErr(''); setNotice(''); setExporting(kind === 'jpg' ? 'JPG 만드는 중' : '영상 만드는 중');
+    try {
+      const files = kind === 'jpg'
+        ? await exportJpgs(page, ctl.signal, (d, t) => setExporting(`JPG 만드는 중 ${d}/${t}`))
+        : [await exportSectionVideo(page, target, ctl.signal, (d, t) => setExporting(d === t ? '영상 녹화 중' : `영상 프레임 ${Math.round(d / t * 100)}%`))];
+      await exportBatch(files, 'save', ctl.signal, kind === 'jpg');
+      setNotice(kind === 'jpg' ? `JPG ${files.length}장을 저장했습니다 (전체 긴 이미지 + 구역별)` : `${blockLabels[page.blocks.find(b => b.id === target)!.type]} 구역 영상을 저장했습니다`);
+    } catch (e) {
+      if (!ctl.signal.aborted) setErr(e instanceof Error && e.message === 'VIDEO_UNSUPPORTED' ? '이 브라우저는 영상 저장을 지원하지 않습니다. 크롬에서 다시 시도해 주세요.' : '내보내기를 완료하지 못했습니다. 다시 시도해 주세요.');
+    } finally { if (exportAbort.current === ctl) { exportAbort.current = undefined; setExporting(''); } }
+  }
   const used = (id: string) => JSON.stringify(page?.blocks ?? []).includes(`"${id}"`);
   const fileName = (suffix: string) => `${(page?.product.name || 'detail-page').replace(/[\\/:*?"<>|\s]+/g, '-')}-${suffix}.html`;
 
@@ -295,9 +314,12 @@ export function DetailPageStudio() {
       {record && record.versions.length > 1 && <label className="dps-versions"><History size={15}/><select aria-label="이전 버전" value="" onChange={e => { const v = record.versions[Number(e.target.value)]; if (v && (!dirty || confirm('지금 수정한 내용 대신 이 버전을 열까요?'))) { session.current++; edits.current++; setPage(structuredClone(v.page)); setDirty(true); } }}>
         <option value="">이전 버전</option>{record.versions.map((v, i) => <option key={v.at} value={i}>{new Date(v.at).toLocaleString('ko-KR')} · {v.note}</option>)}</select></label>}
       <button className="dps-primary" disabled={saving} onClick={() => void save()}><Save size={16}/>저장</button>
+      <button className="dps-secondary" disabled={!!exporting} onClick={() => void exportFiles('jpg')}><FileImage size={16}/>JPG 받기</button>
+      <button className="dps-secondary" disabled={!!exporting || !motionSections(page).length || !videoMime()} title={motionSections(page).length ? '선택한 구역(또는 첫 화면)의 움직임을 영상으로 저장합니다' : '움직이는 구역이 없습니다'} onClick={() => void exportFiles('video')}><Film size={16}/>{motionSections(page).includes(sel) ? '이 구역 영상' : '첫 화면 영상'}</button>
       <button className="dps-secondary" onClick={() => download(renderDetailPage(page, {mode: 'live'}), fileName('web'))}><Download size={16}/>HTML 받기 (움직임)</button>
       <button className="dps-secondary" onClick={() => download(renderDetailPage(page, {mode: 'static'}), fileName('static'))}><Download size={16}/>HTML 받기 (정지)</button>
     </header>
+    {exporting && <p role="status" className="dps-notice">{exporting} · 기기 안에서 만들며 크레딧이 들지 않습니다</p>}
     {(notice || err) && <p role={err ? 'alert' : 'status'} className={err ? 'dps-error' : 'dps-notice'}>{err || notice}</p>}
     <div className="dps-body">
       <Preview page={page} issues={issues}/>

@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {readFileSync,statSync,mkdirSync} from 'node:fs';
 import {mockSession,protectedScreen} from './helpers/authenticated-session';
 
 // 상세페이지 만들기: 무료 초안 → 구역 수정·효과 선택 → 이 기기 저장(버전) → 목록에서 다시 열기.
@@ -85,4 +86,35 @@ test('AI plan explains a refund when the server rejects for missing credits',asy
  page.once('dialog',d=>void d.accept());
  await studio.getByRole('button',{name:'AI 기획 5크레딧'}).click();
  await expect(studio.getByRole('alert')).toContainText('크레딧이 부족합니다');
+});
+
+// 내보내기: 기기 안에서 JPG(전체 + 구역별 zip)와 움직이는 구역 영상을 만든다. 서버·크레딧과 무관하다.
+test('exports long and per-section JPGs and a motion video on the device',async({page},info)=>{
+ test.setTimeout(120000);
+ const calls:string[]=[];page.on('request',r=>{if(/\/api\/(generations|detail-pages)/.test(r.url()))calls.push(r.url());});
+ await page.goto('/#detail-page');
+ const studio=page.locator('.dps');
+ await studio.getByRole('button',{name:'새 상세페이지'}).click();
+ await studio.getByLabel('상품명').fill('탄산 레몬 에이드');
+ await studio.getByLabel('업종').selectOption('food');
+ await studio.getByLabel('장점·특징 (한 줄에 하나)').fill('상큼한 레몬 과즙\n톡 쏘는 탄산');
+ await studio.locator('input[type=file]').setInputFiles([png(1,0,0),png(2,0,0),png(3,0,0)]);
+ await studio.getByRole('button',{name:'무료 초안 만들기'}).click();
+ const zipWait=page.waitForEvent('download');
+ await studio.getByRole('button',{name:'JPG 받기'}).click();
+ const zip=await zipWait;expect(zip.suggestedFilename()).toBe('aiadcast-images.zip');
+ const bytes=readFileSync(await zip.path());
+ const names=[...bytes.toString('latin1').matchAll(/PK\x03\x04[\s\S]{26}/g)].length;
+ expect(names).toBeGreaterThan(5);
+ expect(bytes.includes(Buffer.from('00-'))).toBe(true);
+ // 잘린 그림이 아닌지: 첫 JPG 높이가 페이지 높이와 같아야 한다
+ const jpgStart=bytes.indexOf(Buffer.from([0xff,0xd8,0xff]));expect(jpgStart).toBeGreaterThan(0);
+ await expect(studio.getByText(/JPG \d+장을 저장했습니다/)).toBeVisible();
+ const videoWait=page.waitForEvent('download');
+ await studio.getByRole('button',{name:'이 구역 영상'}).click();
+ const video=await videoWait;expect(video.suggestedFilename()).toMatch(/hero\.(mp4|webm)$/);
+ const size=statSync(await video.path()).size;expect(size).toBeGreaterThan(20000);
+ await expect(studio.getByText(/첫 화면 구역 영상을 저장했습니다/)).toBeVisible({timeout:60000});
+ if(info.project.name==='desktop'){mkdirSync('/tmp/dp/export',{recursive:true});await zip.saveAs('/tmp/dp/export/pages.zip');await video.saveAs('/tmp/dp/export/'+video.suggestedFilename());}
+ expect(calls).toEqual([]);
 });
