@@ -1,3 +1,4 @@
+import {createDetailPagePlanner} from '../detail-page-planner.mjs';
 import {CustomerImageCosts, customerBalanceSql, initializeCustomerAccounting} from './customer-image-costs.mjs';
 import {Membership} from './membership.mjs';
 import {SharedGenerationBudget} from './shared-generation-budget.mjs';
@@ -178,7 +179,7 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
   if(!injectedAccounts&&supabaseMail)accounts.sendMail=options=>storage.sendAuthEmail(options);
   app=await createBetaServer({store,recommendations:recommendationRuntime({store,pool,storage,origin:config.publicUrl,extraOrigins:['https://appassets.androidplatform.net',...extraOrigins],apiKey:config.key,policy:config.recommendationPolicy,transport:recommendationTransport,guard:()=>instance?.assert()}),generationHistoryReader:(actor,search)=>readAdminGenerationPage({pool,guard,actor,search}),overviewReader:(actor,admin,options)=>readAdminOverview({pool,guard,actor,admin,...options,enabled:config.enabled,providerConfigured:Boolean(config.key)||Boolean(injectedAdapter)}),publicUrl:config.publicUrl,singleBox:singleBoxService({apiKey:config.key,statusReader:(actor,id)=>readSingleBoxEvaluation(accountsDb,actor,id),ledgerFactory:()=>new SingleBoxLedger().initialize(accountsDb),gate:fn=>{instance?.assert();return gate(fn);}}),dimensionAnalysis:dimensionAnalysisService({evaluationEnabled:true,apiKey:config.key,statusReader:(actor,id)=>readCloudEvaluation(accountsDb,actor,id),ledgerFactory:()=>new CloudVisionLedger().initialize(accountsDb),gate:fn=>{instance?.assert();return gate(fn);}}),extraOrigins,staticDirectory,accounts,serviceFactory:async user=>{
    instance?.assert();const db=await readinessMeasure('schema_setup',()=>new PostgresDatabase(pool,cloudSchema(user.id),{guard}).initialize());
-   const s=new CloudGenerationService();s.storage=storage;s.cloudUser=user.id;s.membership=membership;
+   const s=new CloudGenerationService();s.storage=storage;s.cloudUser=user.id;s.membership=membership;s.detailPagePlanner=createDetailPagePlanner(config.key);
    s.customerCosts=new CustomerImageCosts(accountsDb,user.id);
    s.customerImagesEnabled=store.customerGeneration && Boolean(await accountsDb.prepare(
     'SELECT 1 FROM email_identities e WHERE e.user_id=? AND NOT EXISTS(SELECT 1 FROM test_passwords t WHERE t.user_id=e.user_id)'

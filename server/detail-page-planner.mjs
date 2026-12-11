@@ -539,3 +539,57 @@ export function normalizeDetailPagePlan(request, modelJson) {
   issues.push(...validatePage(page));
   return {page: hasErrors(issues) ? null : page, issues};
 }
+
+// ───────────── 서버 실행: 기획 호출 + 검수·자동 수정(1회) ─────────────
+// 서버가 정한 모델·가격만 쓴다(요청이 바꿀 수 없다). 비용은 제공사 사용량으로 계산해 운영 비용 장부에 정산한다.
+export const DETAIL_PAGE_PLAN_CREDITS = 5;
+export const DETAIL_PAGE_PRICE_VERSION = 'openai-gpt-5.5-2026-12-11';
+// gpt-5.5 표준 요금: 입력 $5.00 / 1M, 출력 $30.00 / 1M (developers.openai.com/api/docs/models/gpt-5.5, 2026-12-11 확인)
+const INPUT_MICROS_PER_TOKEN = 5, OUTPUT_MICROS_PER_TOKEN = 30;
+const MAX_CALLS = 2, MAX_COMPLETION_TOKENS = 8_000;
+// 2번 호출(기획 + 자동 수정 1회) × (입력 약 2만 + 출력 최대 8천 토큰) 을 덮는 보류액
+export const DETAIL_PAGE_MAX_HOLD_MICROS = MAX_CALLS * (20_000 * INPUT_MICROS_PER_TOKEN + MAX_COMPLETION_TOKENS * OUTPUT_MICROS_PER_TOKEN);
+
+export class DetailPagePlanFailure extends Error {
+  constructor(code, {costMicros = 0, uncertain = false, issues = []} = {}) { super(code); this.code = code; this.costMicros = costMicros; this.uncertain = uncertain; this.issues = issues; }
+}
+
+export const detailPageUsageMicros = usage => Math.ceil((usage?.prompt_tokens ?? 0) * INPUT_MICROS_PER_TOKEN + (usage?.completion_tokens ?? 0) * OUTPUT_MICROS_PER_TOKEN);
+
+/** 정규화된 요청 하나를 기획한다. 검수를 통과한 페이지만 돌려주고, 실패하면 쓴 비용과 함께 던진다. */
+export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
+  if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
+  let costMicros = 0;
+  const call = async payload => {
+    let res, body;
+    try {
+      res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+        headers: {authorization: `Bearer ${apiKey}`, 'content-type': 'application/json'},
+        body: JSON.stringify({...payload, max_completion_tokens: MAX_COMPLETION_TOKENS}),
+      });
+      body = await res.json();
+    } catch { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros, uncertain: true}); }
+    if (!res.ok) throw new DetailPagePlanFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros});
+    if (!body?.usage) throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros, uncertain: true});
+    costMicros += detailPageUsageMicros(body.usage);
+    return body.choices?.[0]?.message?.content ?? '';
+  };
+  let raw = await call(detailPagePlanPayload(request));
+  let result = normalizeDetailPagePlan(request, raw);
+  for (let attempt = 1; !result.page && attempt < MAX_CALLS; attempt++) {
+    raw = await call(detailPageRepairPayload(request, raw, result.issues));
+    result = normalizeDetailPagePlan(request, raw);
+  }
+  if (!result.page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros, issues: result.issues});
+  return {page: result.page, issues: result.issues, costMicros, model: DETAIL_PAGE_MODEL};
+}
+
+/** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
+export function createDetailPagePlanner(apiKey, options = {}) {
+  return {
+    credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
+    normalize: normalizeDetailPageRequest,
+    plan: request => runDetailPagePlan(request, {apiKey, ...options}),
+  };
+}

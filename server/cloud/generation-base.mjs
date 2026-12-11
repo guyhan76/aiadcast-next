@@ -70,6 +70,7 @@ export class GenerationService {
       CREATE TABLE IF NOT EXISTS ad_batches(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_ids TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS generation_keys(request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES generation_records(id));
       CREATE TABLE IF NOT EXISTS local_development_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS detail_page_plans(id TEXT PRIMARY KEY REFERENCES jobs(id), request_id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, state TEXT NOT NULL, result_json TEXT, error_code TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS assistant_requests(request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, period TEXT NOT NULL, held_micros INTEGER NOT NULL, actual_micros INTEGER, state TEXT NOT NULL, response_json TEXT, error_code TEXT, created_at INTEGER NOT NULL);
     `);
         await this.db.prepare('UPDATE higgsfield_video_jobs SET images_json=NULL WHERE images_json IS NOT NULL AND id IN (SELECT id FROM jobs WHERE expires_at<=?)').run(this.now());
@@ -503,7 +504,7 @@ export class GenerationService {
         const wallet = await readinessMeasure('wallet', async () => await this.wallet());
         const reason = !this.enabled ? 'GENERATION_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : !customer && ((cumulative?.limitMicros ?? limit) < MODEL_COST_HOLD_MICROS || available < MODEL_COST_HOLD_MICROS) ? 'BUDGET_NOT_AVAILABLE' : !this.adminTestUnlimited && wallet.available < 1 && wallet.credits.available < imageCredits ? 'NO_TEST_CREDITS' : null;
         const assistantReason = customer || !this.assistantEnabled || (this.ledger.sharedBudget && !this.adminTestUnlimited) ? 'ASSISTANT_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : (cumulative?.availableMicros ?? (this.budgetMicros - (budget?.spent_micros ?? 0) - (budget?.held_micros ?? 0))) < TEXT_MAX_HOLD_MICROS ? 'BUDGET_NOT_AVAILABLE' : null;
-        return { mode: 'local-development', commercialReady: false, omniPilot: this.adminTestUnlimited && !!quotedVideoProvider('gemini').key(), videoTrial: (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Object.keys(videoDurationPrices()).length > 0)) && (activeVideoProvider() === 'byteplus' ? !!seedanceConfig() : !!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider: activeVideoProvider(), videoDurationPrices: videoDurationPrices(), feedMotionVideo: { available: Boolean(quotedVideoProvider('veo').key()) && (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Boolean(quotedVideoProvider('veo').credits(videoDurationPrices())))), credits: quotedVideoProvider('veo').credits(videoDurationPrices()) }, generation: { batchVersion: 1, selectiveEditProofVersion: 1, selectiveEdit: this.selectiveEditingEnabled === true && this.adapter?.selectiveEditReady === true, creditQuote: await this.creditQuote(wallet), enabled: reason === null, exactAdText: false, plannedAdText: false, manualDimensionOverlay: true, coordinateDimensionOverlay: false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer ? { scope: 'customer-entitlement', limitMicros: 0, spentMicros: 0, heldMicros: 0 } : { currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative ? { scope: cumulative.scope, historyMode: cumulative.historyMode, activatedAt: cumulative.activatedAt, limitMicros: cumulative.limitMicros, spentMicros: cumulative.spentMicros, heldMicros: cumulative.heldMicros, availableMicros: cumulative.availableMicros } : {}) }, limitations: ['local-single-user', 'no-live-payment', 'no-automatic-quality-approval', 'no-background-removal', 'no-region-edit', 'no-production-auth'] };
+        return { mode: 'local-development', commercialReady: false, omniPilot: this.adminTestUnlimited && !!quotedVideoProvider('gemini').key(), videoTrial: (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Object.keys(videoDurationPrices()).length > 0)) && (activeVideoProvider() === 'byteplus' ? !!seedanceConfig() : !!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider: activeVideoProvider(), videoDurationPrices: videoDurationPrices(), detailPagePlan: { available: Boolean(this.detailPagePlanner?.configured) && this.enabled && (this.adminTestUnlimited || this.sharedWalletReady === true), credits: this.detailPagePlanner?.credits ?? null }, feedMotionVideo: { available: Boolean(quotedVideoProvider('veo').key()) && (this.adminTestUnlimited || (this.sharedWalletReady && this.enabled && Boolean(quotedVideoProvider('veo').credits(videoDurationPrices())))), credits: quotedVideoProvider('veo').credits(videoDurationPrices()) }, generation: { batchVersion: 1, selectiveEditProofVersion: 1, selectiveEdit: this.selectiveEditingEnabled === true && this.adapter?.selectiveEditReady === true, creditQuote: await this.creditQuote(wallet), enabled: reason === null, exactAdText: false, plannedAdText: false, manualDimensionOverlay: true, coordinateDimensionOverlay: false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer ? { scope: 'customer-entitlement', limitMicros: 0, spentMicros: 0, heldMicros: 0 } : { currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative ? { scope: cumulative.scope, historyMode: cumulative.historyMode, activatedAt: cumulative.activatedAt, limitMicros: cumulative.limitMicros, spentMicros: cumulative.spentMicros, heldMicros: cumulative.heldMicros, availableMicros: cumulative.availableMicros } : {}) }, limitations: ['local-single-user', 'no-live-payment', 'no-automatic-quality-approval', 'no-background-removal', 'no-region-edit', 'no-production-auth'] };
     }
     async storeAsset(asset) {
         await this.db.prepare('INSERT INTO generation_assets VALUES (?,?,?,?,?) ON CONFLICT(hash) DO NOTHING').run(asset.sha256, asset.mime, asset.width, asset.height, asset.bytes);
@@ -1008,6 +1009,88 @@ export class GenerationService {
             fail('RESULT_NOT_REJECTABLE', 409);
         await this.ledger.release(id, LOCAL_USER, 'customer_rejected');
         return { job: await this.job(id), wallet: await this.wallet() };
+    }
+    // 상세페이지 AI 기획: 크레딧 예약 → 운영 비용 보류 → 기획(검수 통과분만) → 비용 정산 → 전달 시 차감 확정.
+    // 실패·검수 탈락·서버 중단이면 예약한 크레딧을 돌려준다(만료 정리 포함). 같은 requestId 는 한 번만 실행한다.
+    async planDetailPage(body) {
+        const planner = this.detailPagePlanner;
+        if (!planner?.configured || !this.enabled)
+            fail('DETAIL_PAGE_UNAVAILABLE', 503);
+        let request;
+        try {
+            request = planner.normalize(body?.request);
+        }
+        catch {
+            fail('INVALID_DETAIL_PAGE_REQUEST');
+        }
+        if (body?.expectedCredits !== planner.credits)
+            fail('DETAIL_PAGE_PRICE_CHANGED', 409);
+        const id = 'dpp-' + request.requestId, fingerprint = hashBytes(JSON.stringify(request)), attemptId = id + '-a';
+        const prior = await this.db.prepare('SELECT * FROM detail_page_plans WHERE request_id=?').get(request.requestId);
+        if (prior) {
+            if (prior.fingerprint !== fingerprint)
+                fail('IDEMPOTENCY_CONFLICT', 409);
+            return this.detailPagePlanStatus(request.requestId);
+        }
+        const admin = this.adminTestUnlimited, customer = this.customerImagesEnabled && !admin;
+        try {
+            await this.ledger.transaction(async () => {
+                if (!admin && (await this.wallet()).credits.available < planner.credits)
+                    fail('NO_TEST_CREDITS', 409);
+                await this.ledger.reserve({ jobId: id, userId: LOCAL_USER, kind: 'image', unit: 'credit-v2', credits: planner.credits, creditExempt: admin, customerFunded: customer, requestHash: fingerprint, modelRevision: 'detail-page-' + planner.model, expiresAt: this.now() + 60 * 60 * 1000 });
+                await this.db.prepare("INSERT INTO detail_page_plans(id,request_id,fingerprint,state,created_at) VALUES (?,?,?,'running',?)").run(id, request.requestId, fingerprint, this.now());
+                const period = this.period();
+                await this.ledger.beginAttempt({ jobId: id, attemptId, period, maximumMicros: planner.maxHoldMicros, limitMicros: customer ? 0 : await this.budgetLimit(period), periodScoped: Boolean(this.budgetForPeriod) });
+            });
+        }
+        catch (error) {
+            if (error instanceof ApiFailure)
+                throw error;
+            fail('CREDIT_RESERVATION_FAILED', 409);
+        }
+        const work = (async () => {
+            let result;
+            try {
+                result = await planner.plan(request);
+            }
+            catch (error) {
+                try {
+                    if (error?.uncertain)
+                        await this.ledger.markAttemptUncertain(attemptId);
+                    else
+                        await this.ledger.settleAttempt(attemptId, Math.max(0, Math.round(error?.costMicros ?? 0)), 'failed');
+                    await this.ledger.release(id, LOCAL_USER, 'system_error');
+                    await this.db.prepare("UPDATE detail_page_plans SET state='failed',error_code=? WHERE id=?").run(typeof error?.code === 'string' ? error.code.slice(0, 60) : 'DETAIL_PAGE_PLAN_FAILED', id);
+                }
+                catch { /* 만료 정리가 예약을 돌려준다 */ }
+                return;
+            }
+            try {
+                await this.ledger.settleAttempt(attemptId, Math.max(0, Math.round(result.costMicros)), 'completed');
+                await this.db.prepare("UPDATE detail_page_plans SET state='completed',result_json=? WHERE id=?").run(JSON.stringify({ page: result.page, issues: result.issues, model: result.model }), id);
+                await this.ledger.markReady(id, id + '-page');
+            }
+            catch {
+                try {
+                    await this.ledger.release(id, LOCAL_USER, 'system_error');
+                    await this.db.prepare("UPDATE detail_page_plans SET state='failed',error_code='DETAIL_PAGE_PLAN_FAILED',result_json=NULL WHERE id=?").run(id);
+                }
+                catch { /* 만료 정리 */ }
+            }
+        })();
+        this.tasks.add(work);
+        work.finally(() => this.tasks.delete(work));
+        return this.detailPagePlanStatus(request.requestId);
+    }
+    async detailPagePlanStatus(requestId) {
+        if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(requestId))
+            fail('INVALID_DETAIL_PAGE_REQUEST');
+        const row = await this.db.prepare('SELECT * FROM detail_page_plans WHERE request_id=?').get(requestId);
+        if (!row)
+            fail('NOT_FOUND', 404);
+        const job = await this.ledger.job(row.id);
+        const state = row.state === 'completed' && job.captured ? 'completed' : row.state === 'running' && !['reserved', 'running', 'uncertain'].includes(job.status) ? 'failed' : row.state === 'completed' ? 'running' : row.state;
+        return { requestId, state, ...(state === 'completed' ? JSON.parse(row.result_json) : {}), ...(state === 'failed' ? { error: row.error_code ?? 'DETAIL_PAGE_PLAN_FAILED' } : {}), credits: job.credits, charged: state === 'completed' && !job.creditExempt, wallet: await this.wallet() };
     }
     async assist(body) {
         let request;
