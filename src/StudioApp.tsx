@@ -2,7 +2,7 @@ import {detailPageEnabled,imageFirstRelease,releaseRoute} from './release-channe
 import {VideoAdPage} from './VideoAdPage';
 import {ShortformPage} from './ShortformPage';
 import {FeedMotionPage} from './FeedMotionPage';
-import {DetailPageStudio} from './DetailPageStudio';
+import {DetailCardStudio} from './DetailCardStudio';
 import {MixedCarouselPage} from './MixedCarouselPage';
 import {OpenMixedCarousel,type CarouselImageImport} from './MixedCarouselAction';
 import type {ShortformDraft} from './shortform';
@@ -308,7 +308,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
    </main>}
    {(visitedHome||page==='home')&&<div className="app-page" hidden={page!=='home'}><HomeShowcase enabled={page==='home'}/></div>}
    {!imageFirstRelease&&(page==='create'||page==='feed-motion')&&<nav className="carousel-media-tabs" aria-label={t('피드 광고 형식','Feed ad format')}><a href="#create" aria-current={page==='create'?'page':undefined}>{t('정지 이미지','Static image')}</a><a href="#feed-motion" aria-current={page==='feed-motion'?'page':undefined}>{t('원페이지 모션','One-page motion')}</a></nav>}
-    {page==='detail-page'&&<div className="app-page detail-page-route"><DetailPageStudio key={'detail-'+shortformScope}/></div>}
+    {page==='detail-page'&&<div className="app-page detail-page-route"><DetailCardStudio key={'detail-'+shortformScope}/></div>}
     {page==='feed-motion'&&<div className="app-page sf-page feed-motion-page"><FeedMotionPage key={'feed-'+shortformScope} imported={videoReturnPage==='feed-motion'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
     {page==='shortform'&&<div className="app-page sf-page"><ShortformPage key={'reels-'+shortformScope} variant="reels" onAi={beginAiFromShortform} imported={videoReturnPage==='shortform'?shortformImport:undefined} onImported={()=>setShortformImport(undefined)}/></div>}
    {!imageFirstRelease&&(page==='image-carousel'||page==='carousel'||page==='carousel-media')&&<nav className="carousel-media-tabs" aria-label={t('캐러셀 제작 방식','Carousel creation mode')}><a href="#image-carousel" aria-current={page==='carousel'||page==='image-carousel'?'page':undefined}>{t('정지 이미지 여러 장','Still image cards')}</a><a href="#carousel-media" aria-current={page==='carousel-media'?'page':undefined}>{t('이미지·모션 카드','Images and motion cards')}</a></nav>}

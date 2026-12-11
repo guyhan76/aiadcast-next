@@ -23,12 +23,12 @@ export function exportFileName(
 }
 
 
-async function mount(html: string, signal: AbortSignal): Promise<Mounted> {
+export async function mount(html: string, signal: AbortSignal, width = WIDTH): Promise<Mounted> {
   signal.throwIfAborted();
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
   frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${WIDTH}px;height:1200px;border:0;visibility:hidden`;
+  frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:1200px;border:0;visibility:hidden`;
   const dispose = () => frame.remove();
 
   try {
@@ -68,7 +68,7 @@ function sectionSvgParts(doc: Document, section: HTMLElement, w: number, h: numb
   return {head, tail};
 }
 
-async function svgImage(svg: string): Promise<HTMLImageElement> {
+export async function svgImage(svg: string): Promise<HTMLImageElement> {
   const img = new Image();
   img.decoding = 'sync';
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
@@ -76,7 +76,7 @@ async function svgImage(svg: string): Promise<HTMLImageElement> {
   return img;
 }
 
-function canvas(w: number, h: number) {
+export function canvas(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -85,7 +85,7 @@ function canvas(w: number, h: number) {
   return {c, g};
 }
 
-function paint(g: CanvasRenderingContext2D, img: CanvasImageSource, background = '#fff') {
+export function paint(g: CanvasRenderingContext2D, img: CanvasImageSource, background = '#fff') {
   g.fillStyle = background;
   g.fillRect(0, 0, g.canvas.width, g.canvas.height);
   g.drawImage(img, 0, 0);
@@ -93,7 +93,7 @@ function paint(g: CanvasRenderingContext2D, img: CanvasImageSource, background =
 
 const imageMime = (format: ImageFormat) => format === 'png' ? 'image/png' : 'image/jpeg';
 
-function encode(c: HTMLCanvasElement, format: ImageFormat, quality = 0.9): Promise<Blob> {
+export function encode(c: HTMLCanvasElement, format: ImageFormat, quality = 0.9): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const mime = imageMime(format);
     c.toBlob(blob => {
@@ -313,7 +313,7 @@ export async function exportSectionMotion(
 }
 
 /** 오디오 트랙 없이, 미리 그린 프레임을 캔버스에서 재생해 녹화한다. */
-async function record(
+export async function record(
   frames: Blob[],
   w: number,
   h: number,
