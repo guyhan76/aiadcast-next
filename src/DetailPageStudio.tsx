@@ -10,12 +10,13 @@ import {actionEffectIds, effectInfo} from './detail-page/effects.ts';
 import {effectOptions, heroMotionLabel} from './detail-page/motion.ts';
 import {detailPageEstimate, detailPageMaxSceneImages} from './detail-page/pricing.ts';
 import {draftFromInput, type DraftInput} from './detail-page/draft.ts';
+import {buildPlanRequest, planAvailability, planErrorText, PlanFailure, restorePage, runPlan, type PlanAvailability} from './detail-page/ai-plan.ts';
 import {listPages, loadRecord, removePage, savePage, type DetailRecord, type DetailSummary} from './detail-page/store.ts';
 import type {Block, Category, DetailPage, ImageRole, ThemeName} from './detail-page/schema.ts';
 import './detail-page-studio.css';
 
 // 상세페이지 만들기: 입력 → 초안 → 미리보기 → 구역별 수정·효과 선택 → 저장(버전) → 내보내기.
-// AI 기획(5크레딧)과 장면 이미지(장당 5크레딧)는 서버 연결 후 켠다. 그 전에는 무료 초안으로 시작한다.
+// AI 기획(5크레딧)은 서버가 예약 → 결과 전달 시 확정 → 실패 시 환불한다. 장면 이미지(장당 5크레딧)는 아직 연결 전이다.
 
 const categories: [Category, string][] = [['fashion', '패션·잡화'], ['beauty', '뷰티'], ['food', '식품'], ['living', '생활·가구'], ['tech', '가전·디지털'], ['sports', '스포츠·레저']];
 const roleLabels: [ImageRole, string][] = [['original', '상품 원본'], ['scene', '연출 장면'], ['cutout', '배경 없는 상품']];
@@ -122,8 +123,13 @@ function BlockEditor({page, block, update}: {page: DetailPage; block: Block; upd
 type Form = {name: string; category: Category; points: string; price: string; delivery: string; badge: string; url: string; event: string; photos: DraftInput['photos']; facts: {label: string; value: string}[]};
 const emptyForm = (): Form => ({name: '', category: 'living', points: '', price: '', delivery: '', badge: '', url: '', event: '', photos: [], facts: [{label: '브랜드', value: ''}, {label: '모델명', value: ''}, {label: '제조국', value: ''}]});
 
-function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage) => void; onCancel: () => void}) {
+function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string) => void; onCancel: () => void}) {
   const [f, setF] = useState<Form>(emptyForm), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null}), [planning, setPlanning] = useState<number | null>(null);
+  // 같은 입력으로 다시 누르면 같은 요청 번호를 써서 두 번 차감되지 않게 한다. 입력이 바뀌면 새 번호를 쓴다.
+  const planId = useRef(''), abort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => { void planAvailability().then(setAi); return () => abort.current?.abort(); }, []);
+  useEffect(() => { planId.current = ''; }, [f]);
   const file = useRef<HTMLInputElement>(null);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(o => ({...o, [k]: v}));
   const scenes = f.photos.filter(p => p.role === 'scene').length;
@@ -135,10 +141,31 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage) => void; onCan
       setF(o => ({...o, photos: [...o.photos, ...srcs.map((src, i) => ({src, role: (o.photos.length + i === 0 ? 'scene' : 'original') as ImageRole, alt: ''}))].slice(0, maxPhotos)}));
     } catch (e) { setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했습니다. JPG·PNG·WEBP 파일을 올려 주세요.'); } finally { setBusy(false); }
   }
+  const price = f.price.replace(/[^\d]/g, '');
+  const check = () => { if (!f.name.trim()) { setErr('상품명을 입력해 주세요.'); return false; } if (!f.photos.length) { setErr('사진을 한 장 이상 올려 주세요.'); return false; } return true; };
+  async function plan() {
+    if (!check() || planning !== null || !ai.credits) return;
+    if (f.photos.length > 12) return setErr('AI 기획은 사진 12장까지 쓸 수 있습니다. 사진을 줄여 주세요.');
+    if (ai.balance !== null && ai.balance < ai.credits) return setErr(planErrorText('NO_TEST_CREDITS'));
+    if (!confirm(`AI 기획에 ${ai.credits}크레딧을 씁니다.\n결과가 나오지 않거나 품질 점검을 통과하지 못하면 차감하지 않습니다. 진행할까요?`)) return;
+    setErr(''); setPlanning(0);
+    const ctl = new AbortController(); abort.current = ctl;
+    try {
+      planId.current ||= `dp-${crypto.randomUUID()}`;
+      const input = {name: f.name.trim(), category: f.category, points: f.points.split('\n'), event: f.event || null, photos: f.photos,
+        facts: f.facts.map(x => ({label: x.label, value: x.value || null})), price: price ? Number(price) : null, delivery: f.delivery || null, badge: f.badge || null};
+      const body = await buildPlanRequest(planId.current, input);
+      const r = await runPlan(body, ai.credits, ctl.signal, setPlanning);
+      if (ctl.signal.aborted) return;
+      onCreate(restorePage(r.page, f.photos, f.url.trim() || null), r.charged ? `AI 기획 (${ai.credits}크레딧)` : 'AI 기획');
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      setErr(e instanceof PlanFailure ? planErrorText(e.message) : '서버에 연결하지 못했습니다. 다시 누르면 같은 요청으로 이어서 확인합니다.');
+      void planAvailability().then(setAi);
+    } finally { if (!ctl.signal.aborted) setPlanning(null); }
+  }
   function create() {
-    if (!f.name.trim()) return setErr('상품명을 입력해 주세요.');
-    if (!f.photos.length) return setErr('사진을 한 장 이상 올려 주세요.');
-    const price = f.price.replace(/[^\d]/g, '');
+    if (!check()) return;
     onCreate(draftFromInput({name: f.name.trim(), category: f.category, points: f.points.split('\n'), photos: f.photos, facts: f.facts.map(x => ({label: x.label, value: x.value || null})),
       price: price ? Number(price) : null, delivery: f.delivery || null, badge: f.badge || null, url: f.url.trim() || null, event: f.event || null}));
   }
@@ -170,12 +197,15 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage) => void; onCan
       <button className="dps-link" onClick={() => set('facts', [...f.facts, {label: '', value: ''}])}>+ 항목 추가</button></fieldset>
     {err && <p role="alert" className="dps-error">{err}</p>}
     <div className="dps-actions">
-      <button className="dps-primary" disabled={busy} onClick={create}><FilePlus2 size={18}/>무료 초안 만들기</button>
-      <button className="dps-secondary" disabled title="서버 연결 후 사용할 수 있습니다"><Sparkles size={18}/>AI 기획 {estimate.total}크레딧 · 준비 중</button>
+      <button className="dps-primary" disabled={busy || planning !== null} onClick={create}><FilePlus2 size={18}/>무료 초안 만들기</button>
+      <button className="dps-secondary" disabled={busy || planning !== null || !ai.available} title={ai.available ? '' : '지금은 사용할 수 없습니다'} onClick={() => void plan()}><Sparkles size={18}/>
+        {planning !== null ? `AI 기획 중 · ${planning}초` : ai.available ? `AI 기획 ${ai.credits}크레딧` : `AI 기획 ${estimate.plan}크레딧 · 사용 불가`}</button>
     </div>
+    {planning !== null && <p role="status" className="dps-notice">AI가 페이지 흐름과 문구를 짜고 점검하고 있습니다. 보통 1~2분 걸립니다. 실패하면 크레딧은 차감되지 않습니다.</p>}
+    {ai.available && ai.balance !== null && <p className="dps-hint">남은 크레딧 {ai.balance}</p>}
     <ul className="dps-price">
       <li><b>무료</b> 초안 만들기 · 문구 수정 · 분위기 효과 · 저장 · 내려받기 · 올린 사진 {f.photos.length}장{scenes ? ` (연출 ${scenes}장 포함)` : ''}</li>
-      <li><b>{estimate.plan}크레딧</b> AI 기획 (준비 중)</li>
+      <li><b>{ai.credits ?? estimate.plan}크레딧</b> AI 기획 · 결과를 받을 때만 차감, 실패하면 차감 안 함</li>
       <li><b>장당 {detailPageEstimate(1).scenes}크레딧</b> AI 연출 장면 이미지, 최대 {detailPageMaxSceneImages}장 (준비 중)</li>
     </ul>
   </section>;
@@ -245,7 +275,7 @@ export function DetailPageStudio() {
   const used = (id: string) => JSON.stringify(page?.blocks ?? []).includes(`"${id}"`);
   const fileName = (suffix: string) => `${(page?.product.name || 'detail-page').replace(/[\\/:*?"<>|\s]+/g, '-')}-${suffix}.html`;
 
-  if (view === 'new') return <div className="dps"><NewPage onCancel={() => setView('list')} onCreate={p => { begin(p, undefined, true); setView('edit'); }}/></div>;
+  if (view === 'new') return <div className="dps"><NewPage onCancel={() => setView('list')} onCreate={(p, note) => { begin(p, undefined, true); setView('edit'); if (!note) return; const s = session.current, e = edits.current; void savePage(scope, p, note).then(r => { if (s !== session.current) return; setRecord(r); if (e === edits.current) setDirty(false); setNotice(`${note} 결과를 이 기기에 저장했습니다`); }).catch(() => {}); }}/></div>;
   if (view === 'list' || !page) return <div className="dps"><section className="dps-home">
     <h2>상세페이지 만들기</h2>
     <p className="dps-lede">쿠팡·스마트스토어에 올릴 상세페이지를 만들고, 구역별로 고치고, 무료 분위기 효과를 고를 수 있습니다.</p>
