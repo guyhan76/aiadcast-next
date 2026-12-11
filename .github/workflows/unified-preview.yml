@@ -81,7 +81,8 @@ jobs:
           ./gradlew --no-daemon testPreviewUnitTest lintPreview assemblePreview assemblePreviewAndroidTest \
             -PAIADCAST_SIGNED_PREVIEW=true \
             -PAIADCAST_API_ORIGIN=https://aiadcast-next.onrender.com \
-            -PAIADCAST_BUILD_VERSION_CODE=130 -PAIADCAST_BUILD_VERSION_NAME=0.2.128
+            -PAIADCAST_BUILD_VERSION_CODE=130 -PAIADCAST_BUILD_VERSION_NAME=0.2.128 \
+            -PAIADCAST_PACKAGED_WEB=${{ github.ref_name == 'feat/detail-page-quality-standard' && 'true' || 'false' }}
       - name: Verify packaged version, certificate, alignment and source
         run: |
           set -euo pipefail

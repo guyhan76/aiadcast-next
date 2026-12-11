@@ -264,7 +264,8 @@ public final class MainActivity extends ComponentActivity {
 
     private void openCurrentWeb() {
         assetErrorShown = false;
-        if (!WebRelease.ORIGIN.equals(BuildConfig.API_ORIGIN)) { openEditor(); return; }
+        // 시험 빌드(PACKAGED_WEB_ONLY)는 운영 웹 대신 APK에 든 화면을 연다.
+        if (BuildConfig.PACKAGED_WEB_ONLY || !WebRelease.ORIGIN.equals(BuildConfig.API_ORIGIN)) { openEditor(); return; }
         if (webLoading != null) webLoading.dismiss();
         webLoading = new android.app.ProgressDialog(this);
         webLoading.setMessage(words("최신 화면을 불러오는 중입니다.", "Opening the current version."));
