@@ -204,3 +204,29 @@ test('저장 버전: 바뀐 내용만 새 버전으로 쌓고 20개까지 보관
   page.product.name = '원본 변경';
   assert.notEqual(r.versions.at(-1).page.product.name, '원본 변경');
 });
+
+// 4구간 시제품(대표 요청서 2026-12-11): 원본 사진만, 시연 4~6초, 360px 큰 글자, 확인된 값만
+test('four-section prototype passes review and keeps the demo on original photos', async () => {
+  const {prototypeFromInput} = await import('../src/detail-page/draft.ts');
+  const {validatePage} = await import('../src/detail-page/rules.ts');
+  const {renderDetailPage, motionOf} = await import('../src/detail-page/render.ts');
+  const photo = 'data:image/png;base64,iVBORw0KGgo=';
+  const page = prototypeFromInput({name: '원터치 진공 텀블러', category: 'living', benefit: '아침에 담으면 저녁까지 따뜻하게', featureTitle: '한 손 원터치 뚜껑', featureBody: '버튼 한 번에 열리고 닫혀요',
+    photos: [{src: photo, role: 'original'}, {src: photo, role: 'original'}], facts: [{label: '용량', value: '500ml'}], price: 29000}, 'dp-proto-test');
+  assert.deepEqual(page.blocks.map(b => b.type), ['hero', 'features', 'demo', 'buy']);
+  assert.equal(page.typeScale, 'mobile');
+  assert.deepEqual(validatePage(page).filter(i => i.level === 'error'), []);
+  const demo = page.blocks[2];
+  const m = motionOf(demo);
+  assert.ok(m.seconds >= 4 && m.seconds <= 6);
+  const html = renderDetailPage(page, {mode: 'static'});
+  assert.match(html, /class="static m360"/);
+  assert.match(html, /<dt>용량<\/dt><dd>500ml<\/dd>/);
+  // 생성 장면 사진·과한 확대·근거 없는 숫자는 막는다
+  const bad = structuredClone(page);
+  bad.images[1].role = 'scene';
+  bad.blocks[2].zoom = 4;
+  bad.blocks[2].title = ['3초 만에 열려요'];
+  const codes = validatePage(bad).filter(i => i.level === 'error').map(i => i.code);
+  for (const c of ['image.original', 'demo.zoom', 'fact.unsupported']) assert.ok(codes.includes(c), c);
+});
