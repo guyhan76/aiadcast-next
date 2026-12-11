@@ -5,11 +5,15 @@ import {draftCards, formatPrice, renderCards, isCardPage, moodIds, isDefaultText
 const photos = [{id: 'a', src: 'data:image/png;base64,AAAA', bg: '#f2f2f0', plain: true}, {id: 'b', src: 'data:image/png;base64,BBBB'}];
 
 test('자동 구성은 판매자가 넣은 값만 쓴다', () => {
-  const p = draftCards({name: '보온 텀블러', point: '오후까지 따뜻하게', price: '29800', photos}, 'x', '2026-12-11T00:00:00Z');
+  const p = draftCards({name: '보온 텀블러', description: '오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n가격은 29800원이에요.', request: '고급스럽게', photos}, 'x', '2026-12-11T00:00:00Z');
   assert.deepEqual(p.cards.map(c => c.kind), ['hero', 'detail', 'buy']);
   assert.equal(p.cards[0].highlight, '오후까지 따뜻하게');
+  assert.equal(p.cards[0].sub, '이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요');
+  assert.equal(p.cards[1].highlight, '한 손으로 딸깍');
   assert.equal(p.cards[2].price, '29,800원');
-  assert.equal(p.cards[2].badge, '');
+  assert.equal(p.cards[2].badge, '', '적지 않은 혜택은 넣지 않는다');
+  assert.equal(p.mood, 'premium');
+  assert.equal(draftCards({name: 'x', request: '무료배송, 당일 발송', photos}, 'z').cards.at(-1).badge, '무료배송 · 오늘 출발');
   assert.ok(isCardPage(p));
   assert.equal(videoSeconds(p), 9);
   const bare = draftCards({name: '컵', photos: [photos[0]]}, 'y');

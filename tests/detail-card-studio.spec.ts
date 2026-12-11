@@ -35,9 +35,12 @@ async function start(page: Page) {
   await expect(studio.getByRole('button', {name: '자동으로 만들기'})).toBeDisabled();
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
-  await studio.getByLabel('상품 이름').fill('보온 텀블러 500ml');
-  await studio.getByLabel(/가장 자랑하고 싶은 점/).fill('오후까지 따뜻하게');
-  await studio.getByLabel(/판매 가격/).fill('29800');
+  await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
+  await studio.getByLabel('상세설명').fill('오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n가격은 29,800원이에요.');
+  await studio.getByLabel(/추가요청/).fill('깔끔하게 해 주세요. 무료배송을 넣어 주세요.');
+  // 가이드는 접혀 있고 펼치면 예시가 보인다.
+  await studio.getByText('더 좋은 결과를 위한 예시 가이드').click();
+  await expect(studio.locator('.input-example-guide')).toContainText('텀블러 예시 · 가상 상품');
   await studio.getByRole('button', {name: '자동으로 만들기'}).click();
   return {studio, paid};
 }
@@ -52,15 +55,18 @@ test('사진과 이름만으로 카드가 만들어지고, 글자를 눌러 고�
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   await expect(preview.locator('section[data-card]')).toHaveCount(3);
   await expect(preview.locator('section[data-card="hero"]')).toContainText('오후까지 따뜻하게');
+  await expect(preview.locator('section[data-card="hero"]')).toContainText('이중 진공 구조라');
+  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
   await expect(preview.locator('section[data-card="buy"]')).toContainText('29,800원');
+  await expect(preview.locator('section[data-card="buy"]')).toContainText('무료배송');
   // 사진은 자르지 않는다(contain).
   expect(await preview.locator('section[data-card="hero"] img').evaluate(el => getComputedStyle(el).objectFit)).toBe('contain');
 
   await preview.locator('section[data-card="detail-1"]').click();
   const sheet = page.getByRole('dialog', {name: /상세 1 고치기/});
-  await sheet.getByLabel(/강조 문구/).fill('한 손으로 딸깍');
+  await sheet.getByLabel(/강조 문구/).fill('원터치 뚜껑');
   await sheet.getByRole('button', {name: '완료'}).click();
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
+  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('원터치 뚜껑');
 
   await studio.getByRole('radio', {name: '고급스럽게'}).click();
   await expect(studio.getByRole('radio', {name: '고급스럽게'})).toHaveAttribute('aria-checked', 'true');
@@ -70,7 +76,9 @@ test('사진과 이름만으로 카드가 만들어지고, 글자를 눌러 고�
   await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
   await expect(studio.getByText('최근 만든 상세페이지')).toBeVisible();
   await studio.getByRole('button', {name: /보온 텀블러 500ml/}).first().click();
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
+  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('원터치 뚜껑');
+  await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
+  await expect(studio.getByLabel('상세설명')).toHaveValue(/오후까지 따뜻하게/);
   expect(paid).toEqual([]);
 });
 

@@ -31,8 +31,10 @@ export type CardPage = {
   cards: Card[];
   createdAt: string;
   updatedAt: string;
+  /** 다시 만들 때 입력 화면을 채우기 위한 원문 */
+  input?: {description: string; request: string};
 };
-export type CardInput = {name: string; point?: string; price?: string; photos: CardPhoto[]};
+export type CardInput = {name: string; description?: string; request?: string; photos: CardPhoto[]};
 
 type MoodStyle = {label: string; dark: boolean; bg: string; ink: string; soft: string; acc: string; hlInk: string; fx: Partial<Record<CardKind, EffectId>>};
 export const moods: Record<Mood, MoodStyle> = {
@@ -45,22 +47,57 @@ export const moodIds = Object.keys(moods) as Mood[];
 
 export const SECONDS_PER_CARD = 3;
 export const maxCards = 6;
-export const maxPhotos = 5;
+export const maxPhotos = 10;
 export const newDetailCopy = (n: number) => ({title: detailTitles[n % 3], highlight: detailHighlights[n % 3]});
 
 const detailTitles = ['자세히 보면', '이런 점도 좋아요', '구석구석 꼼꼼하게'];
 const detailHighlights = ['가까이에서 확인하세요', '직접 보면 알 수 있어요', '하나하나 살펴보세요'];
 
-/** 자동 구성. 문구는 판매자가 넣은 이름·자랑할 점·가격만 쓴다. 비어 있는 자리는 고쳐 쓸 수 있는 기본 문장이다. */
+/** 상세설명을 한 줄·한 문장 단위로 나눈다. */
+export function splitSentences(text: string): string[] {
+  return text.split(/\n+|(?<=[.!?。])\s+|(?<=[다요]\.)/).map(x => x.trim().replace(/^[-•·*\d.)\s]+(?=\S)/, '')).filter(x => x.length > 1);
+}
+const PRICE = /(\d{1,3}(?:,\d{3})+|\d{4,})\s*원/;
+const strip = (x: string) => x.replace(/[.。!]+$/, '').trim();
+
+/** 추가요청의 낱말로 분위기를 고른다. */
+export function moodFromRequest(text: string): Mood {
+  if (/고급|프리미엄|럭셔리|블랙|세련/.test(text)) return 'premium';
+  if (/따뜻|감성|포근|아늑|내추럴|자연/.test(text)) return 'warm';
+  if (/활기|역동|스포츠|강렬|힙|트렌디|비비드/.test(text)) return 'vivid';
+  return 'clean';
+}
+
+/**
+ * 자동 구성(무료, AI 호출 없음). 문구는 판매자가 적은 이름·상세설명·추가요청에서만 가져온다.
+ * 짧은 문장은 강조 문구로, 긴 문장은 설명으로 쓴다. 가격·배송 혜택도 적힌 것만 넣는다.
+ */
 export function draftCards(input: CardInput, id: string, now = new Date().toISOString()): CardPage {
   const name = input.name.trim();
-  const point = input.point?.trim() ?? '';
-  const price = input.price?.trim() ?? '';
+  const description = input.description?.trim() ?? '';
+  const request = input.request?.trim() ?? '';
+  const all = `${description}\n${request}`;
+  const priceMatch = PRICE.exec(description);
+  const lines = splitSentences(description).filter(x => !PRICE.test(x));
+  // 짧은 줄(18자 이내)은 큰 강조 문구, 바로 뒤의 긴 줄은 그 카드의 설명이 된다.
+  const units: {highlight?: string; sub?: string}[] = [];
+  for (const raw of lines) {
+    const t = strip(raw), last = units[units.length - 1];
+    if (t.length <= 18) units.push({highlight: t});
+    else if (last && last.highlight && !last.sub) last.sub = t;
+    else units.push({sub: t});
+  }
+  const copy = (u: {highlight?: string; sub?: string} | undefined, fallback: string) => ({highlight: u?.highlight ?? fallback, sub: u?.sub ?? ''});
   const [main, ...rest] = input.photos;
-  const cards: Card[] = [{id: 'hero', kind: 'hero', photo: main?.id, title: name, highlight: point || '새롭게 만나보세요', sub: ''}];
-  rest.slice(0, 3).forEach((p, i) => cards.push({id: `detail-${i + 1}`, kind: 'detail', photo: p.id, title: detailTitles[i], highlight: detailHighlights[i], sub: ''}));
-  cards.push({id: 'buy', kind: 'buy', photo: main?.id, title: name, highlight: '지금 만나보세요', sub: '', price: price ? formatPrice(price) : '', badge: '', note: ''});
-  return {version: 1, id, name, mood: 'clean', photos: input.photos, cards, createdAt: now, updatedAt: now};
+  const cards: Card[] = [{id: 'hero', kind: 'hero', photo: main?.id, title: name, ...copy(units[0], '새롭게 만나보세요')}];
+  const details = Math.min(maxCards - 2, Math.max(rest.length, input.photos.length > 1 ? units.length - 1 : Math.min(1, units.length - 1)));
+  for (let i = 0; i < details; i++) {
+    const photo = rest[i] ?? input.photos[(i + 1) % input.photos.length];
+    cards.push({id: `detail-${i + 1}`, kind: 'detail', photo: photo?.id, title: detailTitles[i % 3], ...copy(units[i + 1], detailHighlights[i % 3])});
+  }
+  const perks = [/무료\s?배송/.test(all) ? '무료배송' : '', /당일\s?(?:출발|발송|배송)|오늘\s?출발/.test(all) ? '오늘 출발' : ''].filter(Boolean).join(' · ');
+  cards.push({id: 'buy', kind: 'buy', photo: main?.id, title: name, highlight: '지금 만나보세요', sub: '', price: priceMatch ? formatPrice(priceMatch[1]) : '', badge: perks, note: ''});
+  return {version: 1, id, name, mood: moodFromRequest(request), photos: input.photos, cards, createdAt: now, updatedAt: now, input: {description, request}};
 }
 
 /** "29800", "29,800원" → "29,800원". 숫자가 아니면 적은 그대로 둔다. */
@@ -118,7 +155,7 @@ ${effectCss}
 /** 기본 문장 그대로인 카드(미리보기에서 고치도록 안내). */
 export function isDefaultText(card: Card): boolean {
   if (card.kind === 'hero') return card.highlight === '새롭게 만나보세요';
-  if (card.kind === 'buy') return card.highlight === '지금 만나보세요' && !card.price;
+  if (card.kind === 'buy') return card.highlight === '지금 만나보세요' && !card.price && !card.badge;
   return detailTitles.includes(card.title) && detailHighlights.includes(card.highlight);
 }
 

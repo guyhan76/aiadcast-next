@@ -6,6 +6,7 @@ import {CARD_H, CARD_W, draftCards, newDetailCopy, formatPrice, maxCards, maxPho
 import {exportCardImages, exportCardVideo, newBatchId} from './detail-page/card-export.ts';
 import {videoMime} from './detail-page/export.ts';
 import {listCards, loadCards, removeCards, saveCards, type CardSummary} from './detail-page/card-store.ts';
+import './create-campaign.css';
 import './detail-card-studio.css';
 
 // 상세페이지 만들기: ① 사진·이름 → ② 자동 생성 미리보기(분위기 선택·글자 누르면 수정) → ③ 저장 버튼 하나.
@@ -78,7 +79,7 @@ export function DetailCardStudio() {
   const [scope] = useState(storageNamespace);
   const [step, setStep] = useState<'input' | 'preview'>('input');
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
-  const [name, setName] = useState(''), [point, setPoint] = useState(''), [price, setPrice] = useState('');
+  const [name, setName] = useState(''), [description, setDescription] = useState(''), [request, setRequest] = useState('');
   const [page, setPage] = useState<CardPage>();
   const [recent, setRecent] = useState<CardSummary[]>([]);
   const [editing, setEditing] = useState<Card>();
@@ -116,8 +117,8 @@ export function DetailCardStudio() {
   function generate() {
     if (!photos.length || !name.trim()) return;
     const id = page?.id ?? 'd' + crypto.randomUUID().slice(0, 12);
-    const next = draftCards({name, point, price, photos}, id);
-    if (page) next.mood = page.mood;
+    const next = draftCards({name, description, request, photos}, id);
+    if (page && !request.trim()) next.mood = page.mood;
     persist(next);
     setNotice(''); setErr(''); setStep('preview');
     window.scrollTo(0, 0);
@@ -127,9 +128,7 @@ export function DetailCardStudio() {
     const p = await loadCards(scope, id).catch(() => undefined);
     if (!p) return setErr('저장한 상세페이지를 열지 못했어요.');
     setPage(p); setPhotos(p.photos); setName(p.name);
-    const hero = p.cards.find(c => c.kind === 'hero');
-    setPoint(hero && hero.highlight !== '새롭게 만나보세요' ? hero.highlight : '');
-    setPrice(p.cards.find(c => c.kind === 'buy')?.price ?? '');
+    setDescription(p.input?.description ?? ''); setRequest(p.input?.request ?? '');
     setStep('preview'); setErr(''); setNotice('');
     window.scrollTo(0, 0);
   }
@@ -139,7 +138,7 @@ export function DetailCardStudio() {
     setRecent(r => r.filter(x => x.id !== id));
   }
   function startNew() {
-    setPage(undefined); setPhotos([]); setName(''); setPoint(''); setPrice(''); setErr(''); setNotice('');
+    setPage(undefined); setPhotos([]); setName(''); setDescription(''); setRequest(''); setErr(''); setNotice('');
   }
 
   async function saveFiles() {
@@ -230,28 +229,33 @@ export function DetailCardStudio() {
   const ready = photos.length > 0 && !!name.trim();
   return <section className="dcs dcs-input">
     <h1>상세페이지 만들기</h1>
-    <p className="dcs-lead">사진과 상품 이름만 있으면 돼요</p>
-    <div className="dcs-photos">
-      {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
-        <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
-        {i === 0 && <span>대표</span>}
-        <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
-      </div>)}
-      {photos.length < maxPhotos && <button className="dcs-add" disabled={adding} onClick={() => fileInput.current?.click()}>
-        <ImagePlus size={24}/><small>{adding ? '읽는 중' : '사진 추가'}</small>
+    <p className="dcs-lead">사진과 설명만 넣으면 자동으로 만들어요</p>
+    <div className={'dcs-drop' + (photos.length ? ' has' : '')}>
+      {photos.length > 0 && <div className="dcs-photos">
+        {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
+          <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
+          {i === 0 && <span>대표</span>}
+          <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
+        </div>)}
+      </div>}
+      {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
+        <ImagePlus size={20}/>{adding ? '사진 읽는 중' : photos.length ? '사진 더 첨부하기' : '사진 첨부하기'}
       </button>}
+      <p className="dcs-drop-hint">{photos.length ? `${photos.length}/${maxPhotos}장 · 첫 사진이 대표 사진이에요` : `상품 사진을 올려 주세요 · 최대 ${maxPhotos}장`}</p>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
     </div>
-    <p className="dcs-small">대표 사진을 먼저 올려 주세요 · 최대 {maxPhotos}장</p>
-    <label className="dcs-field">상품 이름
-      <input value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 보온 텀블러 500ml"/>
+    <label className="dcs-field">상품/서비스명
+      <input value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
-    <label className="dcs-field">가장 자랑하고 싶은 점 <em>선택</em>
-      <input value={point} maxLength={30} onChange={e => setPoint(e.target.value)} placeholder="예: 한 손으로 여는 뚜껑"/>
+    <label className="dcs-field">상세설명
+      <textarea value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
+        placeholder={'예: 오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n원터치 뚜껑이라 운전 중에도 한 손으로 열 수 있어요.\n가격은 29,800원이에요.'}/>
     </label>
-    <label className="dcs-field">판매 가격 <em>선택</em>
-      <input value={price} maxLength={20} inputMode="numeric" onChange={e => setPrice(e.target.value)} onBlur={() => price && setPrice(formatPrice(price))} placeholder="예: 29,800원"/>
+    <label className="dcs-field">추가요청 <em>선택</em>
+      <textarea value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
+        placeholder="예: 고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요."/>
     </label>
+    <DetailInputGuide/>
     <p className="dcs-safe">✓ 올린 사진은 다시 그리지 않고 그대로 써요</p>
     {err && <p className="dcs-error" role="alert">{err}</p>}
     {recent.length > 0 && <div className="dcs-recent">
@@ -264,9 +268,35 @@ export function DetailCardStudio() {
     </div>}
     <footer className="dcs-foot">
       <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>
-      {!ready && <p className="dcs-small">{photos.length ? '상품 이름을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
+      {!ready && <p className="dcs-small">{photos.length ? '상품/서비스명을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
     </footer>
   </section>;
+}
+
+/** 원페이지 광고와 같은 모양의 접이식 입력 가이드. 예시는 가상 상품이며 입력칸에 자동으로 들어가지 않는다. */
+function DetailInputGuide() {
+  return <details className="input-example-guide" data-guide="detail-page">
+    <summary>더 좋은 결과를 위한 예시 가이드</summary>
+    <div className="input-example-content">
+      <p><strong>이렇게 적으면 카드가 이렇게 만들어져요</strong></p>
+      <ul className="dcs-guide-list">
+        <li><b>짧은 줄</b> (18자 이내)은 카드의 <b>큰 강조 문구</b>가 돼요.</li>
+        <li>그 아래 <b>긴 줄</b>은 같은 카드의 <b>설명</b>이 돼요.</li>
+        <li>강조 문구와 설명 한 쌍이 <b>카드 한 장</b>이에요. 첫 쌍은 첫 화면에 들어가요.</li>
+        <li><b>가격</b>(예: 29,800원)을 적으면 구매 안내 카드에 크게 들어가요.</li>
+        <li>사진을 여러 장 올리면 카드마다 다른 사진이 들어가요. 첫 사진이 대표 사진이에요.</li>
+      </ul>
+      <p><strong>텀블러 예시 · 가상 상품</strong></p>
+      <p><strong>상품/서비스명</strong></p>
+      <blockquote>스테인리스 보온 텀블러 500ml</blockquote>
+      <p><strong>상세설명</strong></p>
+      <blockquote className="dcs-guide-pre">{'오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n원터치 뚜껑이라 운전 중에도 한 손으로 열 수 있어요.\n세 가지 색상\n아이보리·블랙·네이비 중에서 고를 수 있어요.\n가격은 29,800원이에요.'}</blockquote>
+      <p><strong>추가요청</strong></p>
+      <blockquote>고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.</blockquote>
+      <p>분위기는 <b>깔끔·따뜻·고급·활기</b> 중 하나를 적으면 그 분위기로 시작해요. 만든 뒤에도 버튼 하나로 바꿀 수 있어요.</p>
+      <p className="input-example-note">가상 예시입니다. 입력칸에 자동으로 추가되지 않아요. 적지 않은 가격·혜택·성능은 만들지 않으니, 실제 상품에 맞는 사실만 적어 주세요.</p>
+    </div>
+  </details>;
 }
 
 /** 카드 미리보기. 누르면 그 카드를 고친다. 다시 그릴 때 보던 위치를 지킨다. */
