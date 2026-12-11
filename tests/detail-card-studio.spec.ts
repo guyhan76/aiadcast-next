@@ -121,3 +121,39 @@ test('저장 하나로 긴 이미지·카드 이미지·영상을 앱 저장 규
   await expect(page.locator('.dcs-notice')).toContainText('압축 파일');
   expect(paid).toEqual([]);
 });
+
+test('AI로 만들기: 서버가 쓴 문구로 카드가 채워지고, 크레딧 안내가 보인다', async ({page}) => {
+  const requests: unknown[] = [];
+  await page.route('**/api/status', async route => {
+    await route.fulfill({json: {generation: {enabled: true}, wallet: {available: 20, reserved: 0, credits: {available: 20, reserved: 0}}, budget: {limitMicros: 0}, detailPagePlan: {available: true, credits: 5}}});
+  });
+  await page.route('**/api/detail-pages/plans**', async route => {
+    if (route.request().method() === 'POST') requests.push(route.request().postDataJSON());
+    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+      mood: 'warm',
+      cards: [
+        {kind: 'hero', photo: 'p1', title: '출근길 커피,', highlight: '오후까지 따뜻하게', sub: '아침에 담은 온도를 지켜요'},
+        {kind: 'detail', photo: 'p2', title: '뚜껑은', highlight: '한 손으로 딸깍', sub: '원터치라 편해요'},
+        {kind: 'buy', photo: 'p1', title: '매일 쓰는 컵이니까', highlight: '하나쯤은 제대로', sub: ''},
+      ],
+      buy: {price: '29,800원', badge: '무료배송', note: ''},
+    }}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
+  await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
+  await studio.getByLabel('상세설명').fill('아침에 담은 커피가 오후까지 따뜻해요. 가격 29,800원');
+  await studio.getByRole('button', {name: 'AI로 만들기 · 5크레딧'}).click();
+  const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  await expect(preview.locator('section[data-card="hero"]')).toContainText('출근길 커피,');
+  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
+  await expect(preview.locator('section[data-card="buy"]')).toContainText('무료배송');
+  await expect(studio.getByRole('radio', {name: '따뜻하게'})).toHaveAttribute('aria-checked', 'true');
+  await expect(studio.locator('.dcs-notice')).toContainText('5크레딧 사용');
+  const sent = requests[0] as {request: {mode: string; photos: {src: string}[]}; expectedCredits: number};
+  expect(sent.request.mode).toBe('cards');
+  expect(sent.expectedCredits).toBe(5);
+  expect(sent.request.photos).toHaveLength(2);
+  expect(sent.request.photos[0].src).toMatch(/^data:image\/jpeg;base64,/);
+});

@@ -5,6 +5,8 @@ import {storageNamespace} from './beta-session';
 import {CARD_H, CARD_W, draftCards, newDetailCopy, formatPrice, maxCards, maxPhotos, moodIds, moods, renderCards, videoSeconds, type Card, type CardPage, type CardPhoto, type Mood} from './detail-page/cards.ts';
 import {exportCardImages, exportCardVideo, newBatchId} from './detail-page/card-export.ts';
 import {videoMime} from './detail-page/export.ts';
+import {planAvailability, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {applyCardCopy, buildCardRequest, cardAiErrorText, runCardAi} from './detail-page/card-ai.ts';
 import {listCards, loadCards, removeCards, saveCards, type CardSummary} from './detail-page/card-store.ts';
 import './create-campaign.css';
 import './detail-card-studio.css';
@@ -86,6 +88,9 @@ export function DetailCardStudio() {
   const [saveOpen, setSaveOpen] = useState(false), [choice, setChoice] = useState<SaveChoice>({images: true, video: true});
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
+  const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null});
+  const [writing, setWriting] = useState(false);
+  useEffect(() => { void planAvailability().then(setAi); }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -122,6 +127,29 @@ export function DetailCardStudio() {
     persist(next);
     setNotice(''); setErr(''); setStep('preview');
     window.scrollTo(0, 0);
+  }
+
+  async function generateWithAi() {
+    if (!photos.length || !name.trim() || !ai.available || !ai.credits || writing) return;
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setWriting(true); setErr(''); setNotice('');
+    try {
+      const id = page?.id ?? 'd' + crypto.randomUUID().slice(0, 12);
+      const base = draftCards({name, description, request, photos}, id);
+      const body = await buildCardRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {name, description, request, photos});
+      const {copy, charged} = await runCardAi(body, ai.credits, ctl.signal);
+      persist(applyCardCopy(base, copy));
+      setNotice(charged ? `AI가 문구를 썼어요 · ${ai.credits}크레딧 사용` : 'AI가 문구를 썼어요');
+      setStep('preview');
+      window.scrollTo(0, 0);
+      void planAvailability().then(setAi);
+    } catch (e) {
+      if (!ctl.signal.aborted) setErr(cardAiErrorText(e instanceof Error ? e.message : ''));
+    } finally {
+      if (abort.current === ctl) abort.current = undefined;
+      setWriting(false);
+    }
   }
 
   async function open(id: string) {
@@ -267,7 +295,13 @@ export function DetailCardStudio() {
       {page && <button className="dcs-link" onClick={startNew}>새 상품으로 시작</button>}
     </div>}
     <footer className="dcs-foot">
-      <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>
+      {ai.available && ai.credits
+        ? <>
+          <button className="dcs-primary" disabled={!ready || adding || writing} onClick={() => void generateWithAi()}>{writing ? 'AI가 문구를 쓰는 중…' : `AI로 만들기 · ${ai.credits}크레딧`}</button>
+          {writing ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
+            : <button className="dcs-link" disabled={!ready || adding} onClick={generate}>무료로 바로 만들기 (적은 문장 그대로)</button>}
+        </>
+        : <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>}
       {!ready && <p className="dcs-small">{photos.length ? '상품/서비스명을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
     </footer>
   </section>;

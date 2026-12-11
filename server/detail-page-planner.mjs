@@ -2,6 +2,7 @@ import {bannedPatterns, hasErrors, validatePage} from '../src/detail-page/rules.
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
 import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
 import {isActionEffect, isHeroEffect} from '../src/detail-page/effects.ts';
+import {normalizeCardRequest, runCardCopy} from './detail-card-writer.mjs';
 
 export const DETAIL_PAGE_MODEL = 'gpt-5.5';
 const ROLES = ['original', 'scene', 'cutout'];
@@ -556,40 +557,54 @@ export class DetailPagePlanFailure extends Error {
 
 export const detailPageUsageMicros = usage => Math.ceil((usage?.prompt_tokens ?? 0) * INPUT_MICROS_PER_TOKEN + (usage?.completion_tokens ?? 0) * OUTPUT_MICROS_PER_TOKEN);
 
-/** 정규화된 요청 하나를 기획한다. 검수를 통과한 페이지만 돌려주고, 실패하면 쓴 비용과 함께 던진다. */
-export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
-  if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
-  let costMicros = 0;
+function providerCaller(apiKey, fetchImpl, timeoutMs) {
+  const state = {costMicros: 0};
   const call = async payload => {
     let res, body;
     try {
       res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
         method: 'POST', signal: AbortSignal.timeout(timeoutMs),
         headers: {authorization: `Bearer ${apiKey}`, 'content-type': 'application/json'},
-        body: JSON.stringify({...payload, max_completion_tokens: MAX_COMPLETION_TOKENS}),
+        body: JSON.stringify({model: DETAIL_PAGE_MODEL, ...payload, max_completion_tokens: MAX_COMPLETION_TOKENS}),
       });
       body = await res.json();
-    } catch { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros, uncertain: true}); }
-    if (!res.ok) throw new DetailPagePlanFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros});
-    if (!body?.usage) throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros, uncertain: true});
-    costMicros += detailPageUsageMicros(body.usage);
+    } catch { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true}); }
+    if (!res.ok) throw new DetailPagePlanFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros: state.costMicros});
+    if (!body?.usage) throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true});
+    state.costMicros += detailPageUsageMicros(body.usage);
     return body.choices?.[0]?.message?.content ?? '';
   };
+  return {call, state};
+}
+
+/** 정규화된 요청 하나를 기획한다. 검수를 통과한 페이지만 돌려주고, 실패하면 쓴 비용과 함께 던진다. */
+export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
+  if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
+  const {call, state} = providerCaller(apiKey, fetchImpl, timeoutMs);
   let raw = await call(detailPagePlanPayload(request));
   let result = normalizeDetailPagePlan(request, raw);
   for (let attempt = 1; !result.page && attempt < MAX_CALLS; attempt++) {
     raw = await call(detailPageRepairPayload(request, raw, result.issues));
     result = normalizeDetailPagePlan(request, raw);
   }
-  if (!result.page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros, issues: result.issues});
-  return {page: result.page, issues: result.issues, costMicros, model: DETAIL_PAGE_MODEL};
+  if (!result.page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros: state.costMicros, issues: result.issues});
+  return {page: result.page, issues: result.issues, costMicros: state.costMicros, model: DETAIL_PAGE_MODEL};
+}
+
+/** 카드형 상세페이지 문구(같은 크레딧·모델). 서버 검수를 통과한 문구만 돌려준다. */
+export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
+  if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
+  const {call, state} = providerCaller(apiKey, fetchImpl, timeoutMs);
+  const {result} = await runCardCopy(request, {call: payload => call(payload)});
+  if (!result.page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros: state.costMicros, issues: result.issues});
+  return {page: result.page, issues: [], costMicros: state.costMicros, model: DETAIL_PAGE_MODEL};
 }
 
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
 export function createDetailPagePlanner(apiKey, options = {}) {
   return {
     credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
-    normalize: normalizeDetailPageRequest,
-    plan: request => runDetailPagePlan(request, {apiKey, ...options}),
+    normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body) : normalizeDetailPageRequest(body)),
+    plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options}) : runDetailPagePlan(request, {apiKey, ...options})),
   };
 }
