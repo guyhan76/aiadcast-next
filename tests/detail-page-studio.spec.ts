@@ -118,3 +118,37 @@ test('exports long and per-section JPGs and a motion video on the device',async(
  if(info.project.name==='desktop'){mkdirSync('/tmp/dp/export',{recursive:true});await zip.saveAs('/tmp/dp/export/pages.zip');await video.saveAs('/tmp/dp/export/'+video.suggestedFilename());}
  expect(calls).toEqual([]);
 });
+
+// AI 연출 장면: 기존 이미지 생성 경로(5크레딧, 전달 시 확정)를 가짜 응답으로 확인한다. 실제 유료 생성 없음.
+test('scene image uses the 5-credit image route and can become the first screen',async({page})=>{
+ const {createHash}=await import('node:crypto');
+ const art=png(9,9,9).buffer,sha=createHash('sha256').update(art).digest('hex');
+ const status={mode:'invite-beta',commercialReady:false,generation:{enabled:true,model:'x',reason:null,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},wallet:{credits:{available:20,reserved:0},available:20,reserved:0,kind:'credit'},budget:{limitMicros:0,spentMicros:0,heldMicros:0},limitations:[]};
+ let sent:any,accepted=0;
+ await page.route('**/api/status',r=>r.fulfill({json:status}));
+ const job=(state:string)=>({id:'job-1',projectId:sent.projectId,state,mode:'creative',sourceHash:null,createdAt:'',model:'x',artifactId:state==='running'?null:sha,artifact:state==='running'?null:{id:sha,sha256:sha,dataUrl:'data:image/png;base64,'+art.toString('base64'),width:64,height:64,role:'creative'},errorCode:null});
+ await page.route('**/api/generations',async r=>{sent=r.request().postDataJSON();await r.fulfill({json:{job:job('running')}});});
+ await page.route('**/api/generations/job-1',r=>r.fulfill({json:{job:job('ready')}}));
+ await page.route('**/api/generations/job-1/accept',r=>{accepted++;return r.fulfill({json:{job:job('accepted')}});});
+ await page.goto('/#detail-page');
+ const studio=page.locator('.dps');
+ await studio.getByRole('button',{name:'새 상세페이지'}).click();
+ await studio.getByLabel('상품명').fill('세라믹 머그컵');
+ await studio.locator('input[type=file]').setInputFiles([png(1,0,0)]);
+ await studio.locator('.dps-photo select').selectOption('original');
+ await studio.getByRole('button',{name:'무료 초안 만들기'}).click();
+ await studio.getByRole('button',{name:'사진',exact:true}).click();
+ page.once('dialog',d=>{expect(d.message()).toContain('5크레딧');void d.accept();});
+ await studio.getByRole('button',{name:'장면 1장 만들기 · 5크레딧'}).click();
+ await expect(studio.getByText('연출 장면을 추가했습니다.')).toBeVisible({timeout:15000});
+ expect(sent.creditQuote).toEqual({unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'});
+ expect(sent.request.mode).toBe('creative');
+ expect(sent.request.copy.title).toBe('');
+ expect(sent.request.brief).toContain('글자·로고·가격 없이');
+ expect(sent.source.data).toMatch(/^data:image\//);
+ expect(accepted).toBe(1);
+ await expect(studio.locator('.dps-photo-row')).toHaveCount(2);
+ await studio.getByRole('button',{name:'첫 화면에 쓰기'}).click();
+ await expect(studio.getByText('첫 화면 사진을 바꿨습니다')).toBeVisible();
+ await expect(page.frameLocator('iframe[title="상세페이지 미리보기"]').locator('section[data-stage="hook"] img').first()).toHaveAttribute('src',/^data:image\/png/);
+});

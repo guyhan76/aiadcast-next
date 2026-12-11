@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowDown, ArrowLeft, ArrowUp, Download, FileImage, FilePlus2, Film, History, ImagePlus, Pencil, Save, Sparkles, Trash2} from 'lucide-react';
 import {exportBatch} from './batch-export';
+import {runScene, sceneAvailability, sceneErrorText, sceneIdeas, SceneFailure, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
 import {exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
 import {storageNamespace} from './beta-session';
 import {renderDetailPage} from './detail-page/render.ts';
@@ -18,7 +19,7 @@ import type {Block, Category, DetailPage, ImageRole, ThemeName} from './detail-p
 import './detail-page-studio.css';
 
 // 상세페이지 만들기: 입력 → 초안 → 미리보기 → 구역별 수정·효과 선택 → 저장(버전) → 내보내기.
-// AI 기획(5크레딧)은 서버가 예약 → 결과 전달 시 확정 → 실패 시 환불한다. 장면 이미지(장당 5크레딧)는 아직 연결 전이다.
+// AI 기획(5크레딧)과 연출 장면 이미지(장당 5크레딧)는 서버가 예약 → 결과 전달 시 확정 → 실패 시 환불한다.
 
 const categories: [Category, string][] = [['fashion', '패션·잡화'], ['beauty', '뷰티'], ['food', '식품'], ['living', '생활·가구'], ['tech', '가전·디지털'], ['sports', '스포츠·레저']];
 const roleLabels: [ImageRole, string][] = [['original', '상품 원본'], ['scene', '연출 장면'], ['cutout', '배경 없는 상품']];
@@ -122,6 +123,46 @@ function BlockEditor({page, block, update}: {page: DetailPage; block: Block; upd
   </div>;
 }
 
+function ScenePanel({page, onAdd}: {page: DetailPage; onAdd: (src: string, alt: string) => void}) {
+  const bases = page.images.filter(i => i.role !== 'scene');
+  const [base, setBase] = useState(bases[0]?.id ?? ''), [scene, setScene] = useState(sceneIdeas[page.product.category][0]);
+  const [q, setQ] = useState<SceneQuote>({available: false, credits: null, balance: null}), [run, setRun] = useState<number | null>(null), [err, setErr] = useState('');
+  const req = useRef<{key: string; id: string}>(undefined), abort = useRef<AbortController | undefined>(undefined);
+  const made = page.images.filter(i => i.role === 'scene' && i.alt.startsWith('AI 연출')).length;
+  useEffect(() => { void sceneAvailability().then(setQ); return () => abort.current?.abort(); }, []);
+  async function make() {
+    const photo = page.images.find(i => i.id === base);
+    if (!photo || run !== null || q.credits === null) return;
+    if (made >= detailPageMaxSceneImages) return setErr(`AI 연출 장면은 상세페이지 하나에 ${detailPageMaxSceneImages}장까지 만들 수 있습니다.`);
+    if (q.balance !== null && q.balance < q.credits) return setErr(sceneErrorText('NO_TEST_CREDITS'));
+    if (!confirm(`AI 연출 장면 1장에 ${q.credits}크레딧을 씁니다.\n이미지를 받지 못하면 차감하지 않습니다. 진행할까요?`)) return;
+    const ctl = new AbortController(); abort.current = ctl; setErr(''); setRun(0);
+    // 같은 사진·같은 설명으로 다시 누르면 같은 요청 번호를 써서 두 번 차감되지 않는다
+    const key = `${base}|${scene}`;
+    if (req.current?.key !== key) req.current = {key, id: crypto.randomUUID()};
+    try {
+      const body = await sceneRequest({name: page.product.name, category: page.product.category, photo: photo.src, scene}, req.current.id);
+      const asset = await runScene(body, ctl.signal, setRun);
+      if (ctl.signal.aborted) return;
+      req.current = undefined;
+      onAdd(asset.data, `AI 연출 · ${scene.slice(0, 30)}`);
+    } catch (e) {
+      if (!ctl.signal.aborted) setErr(e instanceof SceneFailure ? sceneErrorText(e.message) : e instanceof Error && /사진|규격|상품/.test(e.message) ? e.message : '서버에 연결하지 못했습니다. 다시 누르면 같은 요청으로 이어서 확인합니다.');
+    } finally { if (!ctl.signal.aborted) { setRun(null); void sceneAvailability().then(setQ); } }
+  }
+  if (!bases.length) return null;
+  return <fieldset className="dps-list dps-scene"><legend>AI 연출 장면 만들기</legend>
+    <label className="dps-field">기준 상품 사진<select value={base} onChange={e => setBase(e.target.value)}>{bases.map(i => <option key={i.id} value={i.id}>{i.alt || i.id}</option>)}</select></label>
+    <label className="dps-field">어떤 장면인가요<textarea rows={2} maxLength={300} value={scene} onChange={e => setScene(e.target.value)}/></label>
+    <div className="dps-chips">{sceneIdeas[page.product.category].map(x => <button key={x} type="button" className="dps-link" onClick={() => setScene(x)}>{x}</button>)}</div>
+    <button className="dps-secondary" disabled={!q.available || run !== null || !scene.trim()} onClick={() => void make()}><Sparkles size={16}/>
+      {run !== null ? `장면 만드는 중 · ${run}초` : q.available ? `장면 1장 만들기 · ${q.credits ? `${q.credits}크레딧` : '무료(관리자)'}` : '지금은 사용할 수 없습니다'}</button>
+    {run !== null && <p role="status" className="dps-notice">상품 사진을 참고해 글자 없는 연출 사진을 만들고 있습니다. 보통 1~2분 걸리며, 받지 못하면 차감되지 않습니다.</p>}
+    {err && <p role="alert" className="dps-error">{err}</p>}
+    <small className="dps-hint">AI가 상품 모양을 다시 그리므로 원본과 조금 다를 수 있습니다. 상품 원본 사진은 그대로 남습니다.{q.balance !== null ? ` 남은 크레딧 ${q.balance}` : ''}</small>
+  </fieldset>;
+}
+
 type Form = {name: string; category: Category; points: string; price: string; delivery: string; badge: string; url: string; event: string; photos: DraftInput['photos']; facts: {label: string; value: string}[]};
 const emptyForm = (): Form => ({name: '', category: 'living', points: '', price: '', delivery: '', badge: '', url: '', event: '', photos: [], facts: [{label: '브랜드', value: ''}, {label: '모델명', value: ''}, {label: '제조국', value: ''}]});
 
@@ -208,7 +249,7 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
     <ul className="dps-price">
       <li><b>무료</b> 초안 만들기 · 문구 수정 · 분위기 효과 · 저장 · 내려받기 · 올린 사진 {f.photos.length}장{scenes ? ` (연출 ${scenes}장 포함)` : ''}</li>
       <li><b>{ai.credits ?? estimate.plan}크레딧</b> AI 기획 · 결과를 받을 때만 차감, 실패하면 차감 안 함</li>
-      <li><b>장당 {detailPageEstimate(1).scenes}크레딧</b> AI 연출 장면 이미지, 최대 {detailPageMaxSceneImages}장 (준비 중)</li>
+      <li><b>장당 {detailPageEstimate(1).scenes}크레딧</b> AI 연출 장면 이미지, 최대 {detailPageMaxSceneImages}장 · 편집 화면의 사진 탭에서 만듭니다</li>
     </ul>
   </section>;
 }
@@ -222,6 +263,7 @@ export function DetailPageStudio() {
   const addPhoto = useRef<HTMLInputElement>(null);
   // 편집 세대: 저장·사진 추가·문서 열기처럼 늦게 끝나는 작업이 다른 문서나 새 수정을 덮지 않게 한다
   const edits = useRef(0), session = useRef(0), [saving, setSaving] = useState(false), [adding, setAdding] = useState(false);
+  const [sceneAdded, setSceneAdded] = useState('');
   const [exporting, setExporting] = useState(''), exportAbort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => exportAbort.current?.abort(), []);
   const issues = useMemo(() => (page ? validatePage(page) : []), [page]);
@@ -355,6 +397,13 @@ export function DetailPageStudio() {
             <button aria-label="사진 지우기" disabled={used(im.id)} title={used(im.id) ? '구역에서 쓰는 사진입니다' : ''} onClick={() => change(p => ({...p, images: p.images.filter(x => x.id !== im.id)}))}><Trash2 size={15}/></button></div>)}
           <button className="dps-secondary" disabled={adding} onClick={() => addPhoto.current?.click()}><ImagePlus size={16}/>{adding ? '사진 줄이는 중' : '사진 추가'}</button>
           <input ref={addPhoto} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { void addImages(e.target.files); e.target.value = ''; }}/>
+          <ScenePanel key={page.projectId} page={page} onAdd={(src, alt) => {
+            const id = `s${Date.now().toString(36)}`;
+            change(p => ({...p, images: [...p.images, {id, src, role: 'scene', alt}]}));
+            setSceneAdded(id);
+          }}/>
+          {sceneAdded && page.images.some(i => i.id === sceneAdded) && <p role="status" className="dps-notice">연출 장면을 추가했습니다.
+            <button className="dps-link" onClick={() => { change(p => ({...p, blocks: p.blocks.map(b => b.type === 'hero' ? {...b, variant: 'scene', image: sceneAdded} : b)})); setSceneAdded(''); setNotice('첫 화면 사진을 바꿨습니다. 저장을 눌러 주세요.'); }}>첫 화면에 쓰기</button></p>}
         </div>}
         {tab === 'check' && <ul className="dps-issues">{issues.length ? issues.map((i, n) => <li key={n} className={i.level}><button onClick={() => { const b = page.blocks.find(x => x.id === i.block || x.type === i.block); if (b) { setSel(b.id); setTab('blocks'); } }}>
           <b>{i.level === 'error' ? '수정 필요' : '판매자 확인'}</b>{i.message}</button></li>) : <li className="ok">문제가 없습니다.</li>}</ul>}

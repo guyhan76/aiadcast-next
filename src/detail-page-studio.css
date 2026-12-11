@@ -76,3 +76,4 @@
 .dps-price{list-style:none;padding:12px 14px;margin:12px 0 0;border:1px solid var(--dps-line);border-radius:12px;display:grid;gap:6px;font-size:13px;color:var(--dps-muted)}
 .dps-price b{display:inline-block;min-width:92px;color:var(--dps-ink)}
 .dps-block svg{color:var(--dps-muted);flex:none}
+.dps-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}.dps-chips .dps-link{font-size:13px;text-align:left}
