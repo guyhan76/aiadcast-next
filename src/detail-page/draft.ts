@@ -85,3 +85,56 @@ export function draftFromInput(input: DraftInput, projectId = newPageId()): Deta
     },
   };
 }
+
+// ───────────── 4구간 시제품 (대표 요청서 2026-12-11) ─────────────
+// ① 핵심 혜택 + 대표 이미지 ② 구매를 설득하는 특징 1개 ③ 같은 특징의 4~6초 무음 시연 ④ 확인된 규격·혜택 + 구매 유도.
+// 원본 사진만 쓰고(생성 AI로 다시 그리지 않음), 제목·가격·규격은 모두 따로 고칠 수 있는 글자로 둔다.
+// 360px 휴대폰에서 읽히도록 큰 글자 기준(typeScale: 'mobile')으로 만든다.
+
+export type PrototypeInput = Omit<DraftInput, 'points'> & {
+  /** ① 가장 큰 구매 이유 한 문장 */
+  benefit: string;
+  /** ②③ 설득할 특징 이름과 설명 */
+  featureTitle: string;
+  featureBody?: string;
+  /** ③ 확대할 곳(사진 대비 %), 기본 가운데 */
+  focus?: {x: number; y: number};
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function prototypeFromInput(input: PrototypeInput, projectId = newPageId()): DetailPage {
+  const images: PageImage[] = input.photos.map((p, i) => ({id: `p${i + 1}`, src: p.src, role: p.role, alt: p.alt?.trim() || `${input.name} 사진 ${i + 1}`}));
+  const originals = images.filter(i => i.role !== 'scene');
+  const heroImage = originals[0] ?? images[0];
+  const featureImage = originals[1] ?? heroImage;
+  const facts: Fact[] = (input.facts ?? []).filter(f => f.label.trim()).map((f, i) => ({key: `f${i + 1}`, label: f.label.trim(), value: f.value?.trim() || null, source: '판매자 입력'}));
+  const fx = clamp(input.focus?.x ?? 50, 5, 95), fy = clamp(input.focus?.y ?? 50, 5, 95);
+  const featureTitle = input.featureTitle.trim() || '핵심 특징';
+  const body = input.featureBody?.trim() ?? '';
+  const blocks: Block[] = [];
+  if (heroImage) blocks.push({
+    id: 'hero', type: 'hero', variant: 'studio', image: heroImage.id, motion: 'none',
+    title: wrapUnits(input.name, 9, 3), lead: wrapUnits(input.benefit, 20, 2),
+    ...(input.badge?.trim() ? {badges: [input.badge.trim()]} : {}),
+  });
+  if (featureImage) {
+    blocks.push({
+      id: 'feature', type: 'features', eyebrow: 'POINT', title: wrapUnits(featureTitle, 11, 2),
+      items: [{image: featureImage.id, title: wrapUnits(featureTitle, 8, 1)[0] ?? featureTitle, body: wrapUnits(body, 18, 2)}],
+    });
+    blocks.push({
+      id: 'demo', type: 'demo', eyebrow: 'MOTION', title: ['직접 보면', `[[${wrapUnits(featureTitle, 9, 1)[0] ?? featureTitle}]]`],
+      image: featureImage.id, focus: {x: fx, y: fy}, zoom: 1.8, seconds: 5,
+      callouts: [{x: fx, y: fy, lx: fx > 50 ? clamp(fx - 40, 4, 60) : clamp(fx + 12, 10, 70), ly: fy > 30 ? clamp(fy - 18, 6, 94) : clamp(fy + 18, 6, 94), title: wrapUnits(featureTitle, 6, 1)[0] ?? featureTitle}],
+    });
+  }
+  blocks.push({id: 'buy', type: 'buy', title: ['구매 안내'], facts: true});
+  return {
+    version: 1, projectId, theme: defaultThemeFor[input.category] ?? 'paper-mint', images, blocks, typeScale: 'mobile',
+    product: {
+      id: projectId, name: input.name, category: input.category, facts, reviews: [],
+      offer: {price: input.price ?? null, delivery: input.delivery ?? null, badge: input.badge ?? null, url: input.url ?? null, policies: [{label: '교환·반품', value: null}]},
+    },
+  };
+}

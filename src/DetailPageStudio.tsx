@@ -2,7 +2,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowDown, ArrowLeft, ArrowUp, Download, FileImage, FilePlus2, Film, History, ImagePlus, Pencil, Save, Sparkles, Trash2} from 'lucide-react';
 import {exportBatch} from './batch-export';
 import {runScene, sceneAvailability, sceneErrorText, sceneIdeas, SceneFailure, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
-import {exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
+import {exportImages, exportSectionMotion, motionSections, videoMime} from './detail-page/export.ts';
 import {storageNamespace} from './beta-session';
 import {renderDetailPage} from './detail-page/render.ts';
 import {validatePage, type Issue} from './detail-page/rules.ts';
@@ -12,10 +12,10 @@ import {iconPaths} from './detail-page/icons.ts';
 import {actionEffectIds, effectInfo} from './detail-page/effects.ts';
 import {effectOptions, heroMotionLabel} from './detail-page/motion.ts';
 import {detailPageEstimate, detailPageMaxSceneImages} from './detail-page/pricing.ts';
-import {draftFromInput, type DraftInput} from './detail-page/draft.ts';
+import {draftFromInput, prototypeFromInput, type DraftInput} from './detail-page/draft.ts';
 import {buildPlanRequest, planAvailability, planErrorText, PlanFailure, restorePage, runPlan, type PlanAvailability} from './detail-page/ai-plan.ts';
 import {listPages, loadRecord, removePage, savePage, type DetailRecord, type DetailSummary} from './detail-page/store.ts';
-import type {Block, Category, DetailPage, ImageRole, ThemeName} from './detail-page/schema.ts';
+import type {Block, Callout, Category, DetailPage, ImageRole, ThemeName} from './detail-page/schema.ts';
 import './detail-page-studio.css';
 
 // 상세페이지 만들기: 입력 → 초안 → 미리보기 → 구역별 수정·효과 선택 → 저장(버전) → 내보내기.
@@ -25,7 +25,7 @@ const categories: [Category, string][] = [['fashion', '패션·잡화'], ['beaut
 const roleLabels: [ImageRole, string][] = [['original', '상품 원본'], ['scene', '연출 장면'], ['cutout', '배경 없는 상품']];
 const stageLabels: Record<Stage, string> = {hook: '후킹', benefit: '장점', solve: '문제 해결', action: '구매 행동'};
 const blockLabels: Record<Block['type'], string> = {
-  hero: '첫 화면', empathy: '공감', glance: '한눈에', features: '특징', feature: '기능 설명', scenes: '사용 장면', angles: '여러 각도',
+  hero: '첫 화면', empathy: '공감', glance: '한눈에', features: '특징', feature: '기능 설명', demo: '기능 시연', scenes: '사용 장면', angles: '여러 각도',
   gallery: '갤러리', swatches: '색상', stats: '숫자로 보기', spec: '상품 정보', reviews: '구매 후기', buy: '구매 안내', outro: '마무리',
 };
 const themeLabels: Record<ThemeName, string> = {'night-lime': '나이트 라임', 'night-violet': '나이트 바이올렛', 'ivory-gold': '아이보리 골드', 'paper-mint': '페이퍼 민트'};
@@ -41,6 +41,8 @@ const lines = (v: unknown) => (Array.isArray(v) ? v.join('\n') : typeof v === 's
 const toLines = (s: string) => s.split('\n');
 const tidyLines = (v: string[]) => { const t = v.map(x => x.trim()); while (t.length && !t[t.length - 1]) t.pop(); return t; };
 
+// 첫 시제품은 생성 AI로 상품을 다시 그리지 않는다(대표 요청서 2026-12-11). 코드는 보관하고 화면에서만 숨긴다.
+const sceneImagesEnabled = false;
 const maxPhotoBytes = 20 * 1024 * 1024, maxPhotos = 16;
 async function photoData(file: File): Promise<string> {
   if (file.size > maxPhotoBytes) throw Error('PHOTO_TOO_LARGE');
@@ -96,6 +98,24 @@ function FieldEditor({page, k, value, onChange}: {page: DetailPage; k: string; v
   return null;
 }
 
+// 기능 시연: 사진을 눌러 확대할 곳을 고른다. 설명 표시 점도 같은 곳으로 옮긴다.
+function DemoEditor({page, block, set, patch}: {page: DetailPage; block: Extract<Block, {type: 'demo'}>; set: (k: string, v: unknown) => void; patch: (p: Record<string, unknown>) => void}) {
+  const im = page.images.find(i => i.id === block.image);
+  const pick = (e: React.MouseEvent<HTMLImageElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = Math.round((e.clientX - r.left) / r.width * 100), y = Math.round((e.clientY - r.top) / r.height * 100);
+    const c = block.callouts?.[0];
+    // 확대 위치와 설명 점을 한 번에 바꾼다(따로 바꾸면 앞의 변경이 덮인다)
+    patch(c ? {focus: {x, y}, callouts: [{...c, x, y, lx: x > 50 ? Math.max(4, x - 40) : Math.min(70, x + 12), ly: y > 30 ? Math.max(6, y - 18) : Math.min(94, y + 18)} as Callout, ...(block.callouts ?? []).slice(1)]} : {focus: {x, y}});
+  };
+  return <div className="dps-demo">
+    {im && <div className="dps-demo-pick"><img src={im.src} alt="확대할 곳 고르기" onClick={pick}/><i style={{left: `${block.focus.x}%`, top: `${block.focus.y}%`}}/></div>}
+    <small className="dps-hint">사진에서 보여 줄 곳을 누르세요. 원본 사진을 확대·이동만 하고 다시 그리지 않습니다.</small>
+    <label className="dps-field">확대 배율 {block.zoom.toFixed(1)}배<input type="range" min={1.2} max={2.5} step={0.1} value={block.zoom} onChange={e => set('zoom', Number(e.target.value))}/></label>
+    <label className="dps-field">길이 {block.seconds ?? 5}초<input type="range" min={4} max={6} step={1} value={block.seconds ?? 5} onChange={e => set('seconds', Number(e.target.value))}/></label>
+  </div>;
+}
+
 function BlockEditor({page, block, update}: {page: DetailPage; block: Block; update: (b: Block) => void}) {
   const b = block as Record<string, unknown> & Block;
   const set = (k: string, v: unknown) => update({...b, [k]: v} as Block);
@@ -110,6 +130,8 @@ function BlockEditor({page, block, update}: {page: DetailPage; block: Block; upd
       {b.variant === 'scene' && <label className="dps-field">분위기 효과 (무료)<select value={b.motion ?? 'zoom'} onChange={e => set('motion', e.target.value)}>
         {options.map((m, i) => <option key={m} value={m}>{heroMotionLabel[m]}{i === 0 ? ' · 추천' : ''}</option>)}</select></label>}
     </>}
+    {b.type === 'demo' && <DemoEditor page={page} block={b} set={set} patch={p => update({...b, ...p} as Block)}/>}
+    {b.type === 'buy' && <label className="dps-check"><input type="checkbox" checked={!!b.facts} onChange={e => set('facts', e.target.checked || undefined)}/>확인된 규격·사양을 구매 안내에 함께 보여 주기</label>}
     {(b.type === 'buy' || b.type === 'outro') && <label className="dps-field">시즌·행사 효과 (무료)<select value={b.fx ?? 'none'} onChange={e => set('fx', e.target.value === 'none' ? undefined : e.target.value)}>
       <option value="none">없음</option>{actionEffectIds.map(id => <option key={id} value={id}>{effectInfo[id].label} · {effectInfo[id].hint}</option>)}</select></label>}
     {'image' in b && b.type !== 'hero' && typeof b.image === 'string' && <FieldEditor page={page} k="image" value={b.image} onChange={v => set('image', v)}/>}
@@ -163,8 +185,8 @@ function ScenePanel({page, onAdd}: {page: DetailPage; onAdd: (src: string, alt: 
   </fieldset>;
 }
 
-type Form = {name: string; category: Category; points: string; price: string; delivery: string; badge: string; url: string; event: string; photos: DraftInput['photos']; facts: {label: string; value: string}[]};
-const emptyForm = (): Form => ({name: '', category: 'living', points: '', price: '', delivery: '', badge: '', url: '', event: '', photos: [], facts: [{label: '브랜드', value: ''}, {label: '모델명', value: ''}, {label: '제조국', value: ''}]});
+type Form = {mode: 'proto' | 'full'; benefit: string; featureTitle: string; featureBody: string; name: string; category: Category; points: string; price: string; delivery: string; badge: string; url: string; event: string; photos: DraftInput['photos']; facts: {label: string; value: string}[]};
+const emptyForm = (): Form => ({mode: 'proto', benefit: '', featureTitle: '', featureBody: '', name: '', category: 'living', points: '', price: '', delivery: '', badge: '', url: '', event: '', photos: [], facts: [{label: '브랜드', value: ''}, {label: '모델명', value: ''}, {label: '제조국', value: ''}]});
 
 function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string) => void; onCancel: () => void}) {
   const [f, setF] = useState<Form>(emptyForm), [busy, setBusy] = useState(false), [err, setErr] = useState('');
@@ -209,8 +231,13 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
   }
   function create() {
     if (!check()) return;
-    onCreate(draftFromInput({name: f.name.trim(), category: f.category, points: f.points.split('\n'), photos: f.photos, facts: f.facts.map(x => ({label: x.label, value: x.value || null})),
-      price: price ? Number(price) : null, delivery: f.delivery || null, badge: f.badge || null, url: f.url.trim() || null, event: f.event || null}));
+    const common = {name: f.name.trim(), category: f.category, photos: f.photos, facts: f.facts.map(x => ({label: x.label, value: x.value || null})),
+      price: price ? Number(price) : null, delivery: f.delivery || null, badge: f.badge || null, url: f.url.trim() || null, event: f.event || null};
+    if (f.mode === 'proto') {
+      if (!f.benefit.trim() || !f.featureTitle.trim()) return setErr('핵심 혜택과 보여 줄 특징을 입력해 주세요.');
+      return onCreate(prototypeFromInput({...common, benefit: f.benefit, featureTitle: f.featureTitle, featureBody: f.featureBody}));
+    }
+    onCreate(draftFromInput({...common, points: f.points.split('\n')}));
   }
   return <section className="dps-new">
     <button className="dps-back" onClick={onCancel}><ArrowLeft size={16}/>목록으로</button>
@@ -218,7 +245,15 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
     <p className="dps-lede">사진과 상품 정보만 넣으면 후킹 → 장점 → 문제 해결 → 구매 순서로 페이지를 세웁니다. 없는 내용은 지어내지 않고 빈 칸으로 남겨 확인을 요청합니다.</p>
     <label className="dps-field">상품명<input value={f.name} maxLength={80} onChange={e => set('name', e.target.value)} placeholder="예: 49인치 커브드 모니터"/></label>
     <label className="dps-field">업종<select value={f.category} onChange={e => set('category', e.target.value as Category)}>{categories.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-    <label className="dps-field">장점·특징 (한 줄에 하나)<textarea rows={4} value={f.points} onChange={e => set('points', e.target.value)} placeholder={'예: 두 대 모니터를 한 화면으로\n165Hz 부드러운 화면'}/></label>
+    <div className="dps-mode" role="radiogroup" aria-label="구성">
+      <button type="button" aria-pressed={f.mode === 'proto'} onClick={() => set('mode', 'proto')}><b>4구간 시제품</b><small>혜택 → 특징 → 4~6초 시연 → 구매</small></button>
+      <button type="button" aria-pressed={f.mode === 'full'} onClick={() => set('mode', 'full')}><b>전체 구성</b><small>장점·갤러리·상품 정보·후기까지</small></button>
+    </div>
+    {f.mode === 'proto' ? <>
+      <label className="dps-field">① 핵심 혜택 (한 문장)<input value={f.benefit} maxLength={60} onChange={e => set('benefit', e.target.value)} placeholder="예: 아침에 담으면 저녁까지 따뜻하게"/></label>
+      <label className="dps-field">②③ 보여 줄 특징<input value={f.featureTitle} maxLength={30} onChange={e => set('featureTitle', e.target.value)} placeholder="예: 한 손 원터치 뚜껑"/></label>
+      <label className="dps-field">특징 설명 (선택)<input value={f.featureBody} maxLength={60} onChange={e => set('featureBody', e.target.value)} placeholder="예: 버튼 한 번에 열고 닫혀 운전 중에도 편해요"/></label>
+    </> : <label className="dps-field">장점·특징 (한 줄에 하나)<textarea rows={4} value={f.points} onChange={e => set('points', e.target.value)} placeholder={'예: 두 대 모니터를 한 화면으로\n165Hz 부드러운 화면'}/></label>}
     <div className="dps-photos">
       {f.photos.map((p, i) => <div key={i} className="dps-photo"><img src={p.src} alt=""/>
         <select value={p.role} onChange={e => set('photos', f.photos.map((x, j) => j === i ? {...x, role: e.target.value as ImageRole} : x))}>{roleLabels.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -241,15 +276,15 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
     {err && <p role="alert" className="dps-error">{err}</p>}
     <div className="dps-actions">
       <button className="dps-primary" disabled={busy || planning !== null} onClick={create}><FilePlus2 size={18}/>무료 초안 만들기</button>
-      <button className="dps-secondary" disabled={busy || planning !== null || !ai.available} title={ai.available ? '' : '지금은 사용할 수 없습니다'} onClick={() => void plan()}><Sparkles size={18}/>
-        {planning !== null ? `AI 기획 중 · ${planning}초` : ai.available ? `AI 기획 ${ai.credits}크레딧` : `AI 기획 ${estimate.plan}크레딧 · 사용 불가`}</button>
+      {f.mode === 'full' && <button className="dps-secondary" disabled={busy || planning !== null || !ai.available} title={ai.available ? '' : '지금은 사용할 수 없습니다'} onClick={() => void plan()}><Sparkles size={18}/>
+        {planning !== null ? `AI 기획 중 · ${planning}초` : ai.available ? `AI 기획 ${ai.credits}크레딧` : `AI 기획 ${estimate.plan}크레딧 · 사용 불가`}</button>}
     </div>
     {planning !== null && <p role="status" className="dps-notice">AI가 페이지 흐름과 문구를 짜고 점검하고 있습니다. 보통 1~2분 걸립니다. 실패하면 크레딧은 차감되지 않습니다.</p>}
     {ai.available && ai.balance !== null && <p className="dps-hint">남은 크레딧 {ai.balance}</p>}
     <ul className="dps-price">
       <li><b>무료</b> 초안 만들기 · 문구 수정 · 분위기 효과 · 저장 · 내려받기 · 올린 사진 {f.photos.length}장{scenes ? ` (연출 ${scenes}장 포함)` : ''}</li>
       <li><b>{ai.credits ?? estimate.plan}크레딧</b> AI 기획 · 결과를 받을 때만 차감, 실패하면 차감 안 함</li>
-      <li><b>장당 {detailPageEstimate(1).scenes}크레딧</b> AI 연출 장면 이미지, 최대 {detailPageMaxSceneImages}장 · 편집 화면의 사진 탭에서 만듭니다</li>
+      {sceneImagesEnabled && <li><b>장당 {detailPageEstimate(1).scenes}크레딧</b> AI 연출 장면 이미지, 최대 {detailPageMaxSceneImages}장 · 편집 화면의 사진 탭에서 만듭니다</li>}
     </ul>
   </section>;
 }
@@ -318,20 +353,50 @@ export function DetailPageStudio() {
     } catch (e) { if (s === session.current) setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했습니다.'); }
     finally { setAdding(false); }
   }
-  async function exportFiles(kind: 'jpg' | 'video') {
+  async function exportFiles(kind: 'jpg' | 'png' | 'video') {
     if (!page || exporting) return;
-    const ctl = new AbortController(); exportAbort.current = ctl;
-    const moving = motionSections(page), target = moving.includes(sel) ? sel : moving[0];
-    setErr(''); setNotice(''); setExporting(kind === 'jpg' ? 'JPG 만드는 중' : '영상 만드는 중');
+    const moving = motionSections(page);
+    const target = moving.includes(sel) ? sel : moving[0];
+    if (kind === 'video' && !target) return;
+    const ctl = new AbortController();
+    exportAbort.current = ctl;
+    const label = kind.toUpperCase();
+    setErr('');
+    setNotice('');
+    setExporting(kind === 'video' ? '영상 만드는 중' : `${label} 만드는 중`);
     try {
-      const files = kind === 'jpg'
-        ? await exportJpgs(page, ctl.signal, (d, t) => setExporting(`JPG 만드는 중 ${d}/${t}`))
-        : [await exportSectionVideo(page, target, ctl.signal, (d, t) => setExporting(d === t ? '영상 녹화 중' : `영상 프레임 ${Math.round(d / t * 100)}%`))];
-      await exportBatch(files, 'save', ctl.signal, kind === 'jpg');
-      setNotice(kind === 'jpg' ? `JPG ${files.length}장을 저장했습니다 (전체 긴 이미지 + 구역별)` : `${blockLabels[page.blocks.find(b => b.id === target)!.type]} 구역 영상을 저장했습니다`);
+      if (kind === 'video') {
+        const {video, still} = await exportSectionMotion(page, target, ctl.signal, (d, t) => {
+          setExporting(d === t ? '영상 녹화 중' : `영상 프레임 ${Math.round(d / t * 100)}%`);
+        });
+        if (Reflect.get(window, 'AiadcastNative')) {
+          await exportBatch([video], 'save', ctl.signal);
+          ctl.signal.throwIfAborted();
+          await exportBatch([still], 'save', ctl.signal);
+        } else {
+          await exportBatch([video, still], 'save', ctl.signal, true);
+        }
+        const block = page.blocks.find(b => b.id === target)!;
+        setNotice(`${blockLabels[block.type]} 구역 영상과 정지 이미지를 저장했습니다`);
+      } else {
+        const files = await exportImages(page, kind, ctl.signal, (d, t) => {
+          setExporting(`${label} 만드는 중 ${d}/${t}`);
+        });
+        await exportBatch(files, 'save', ctl.signal, true);
+        setNotice(`${label} ${files.length}장을 저장했습니다`);
+      }
     } catch (e) {
-      if (!ctl.signal.aborted) setErr(e instanceof Error && e.message === 'VIDEO_UNSUPPORTED' ? '이 브라우저는 영상 저장을 지원하지 않습니다. 크롬에서 다시 시도해 주세요.' : '내보내기를 완료하지 못했습니다. 다시 시도해 주세요.');
-    } finally { if (exportAbort.current === ctl) { exportAbort.current = undefined; setExporting(''); } }
+      if (!ctl.signal.aborted) {
+        setErr(e instanceof Error && e.message === 'VIDEO_UNSUPPORTED'
+          ? '이 브라우저는 영상 저장을 지원하지 않습니다. 크롬에서 다시 시도해 주세요.'
+          : '내보내기를 완료하지 못했습니다. 다시 시도해 주세요.');
+      }
+    } finally {
+      if (exportAbort.current === ctl) {
+        exportAbort.current = undefined;
+        setExporting('');
+      }
+    }
   }
   const used = (id: string) => JSON.stringify(page?.blocks ?? []).includes(`"${id}"`);
   const fileName = (suffix: string) => `${(page?.product.name || 'detail-page').replace(/[\\/:*?"<>|\s]+/g, '-')}-${suffix}.html`;
@@ -357,6 +422,7 @@ export function DetailPageStudio() {
         <option value="">이전 버전</option>{record.versions.map((v, i) => <option key={v.at} value={i}>{new Date(v.at).toLocaleString('ko-KR')} · {v.note}</option>)}</select></label>}
       <button className="dps-primary" disabled={saving} onClick={() => void save()}><Save size={16}/>저장</button>
       <button className="dps-secondary" disabled={!!exporting} onClick={() => void exportFiles('jpg')}><FileImage size={16}/>JPG 받기</button>
+      <button className="dps-secondary" disabled={!!exporting} onClick={() => void exportFiles('png')}><FileImage size={16}/>PNG 받기</button>
       <button className="dps-secondary" disabled={!!exporting || !motionSections(page).length || !videoMime()} title={motionSections(page).length ? '선택한 구역(또는 첫 화면)의 움직임을 영상으로 저장합니다' : '움직이는 구역이 없습니다'} onClick={() => void exportFiles('video')}><Film size={16}/>{motionSections(page).includes(sel) ? '이 구역 영상' : '첫 화면 영상'}</button>
       <button className="dps-secondary" onClick={() => download(renderDetailPage(page, {mode: 'live'}), fileName('web'))}><Download size={16}/>HTML 받기 (움직임)</button>
       <button className="dps-secondary" onClick={() => download(renderDetailPage(page, {mode: 'static'}), fileName('static'))}><Download size={16}/>HTML 받기 (정지)</button>
@@ -397,11 +463,11 @@ export function DetailPageStudio() {
             <button aria-label="사진 지우기" disabled={used(im.id)} title={used(im.id) ? '구역에서 쓰는 사진입니다' : ''} onClick={() => change(p => ({...p, images: p.images.filter(x => x.id !== im.id)}))}><Trash2 size={15}/></button></div>)}
           <button className="dps-secondary" disabled={adding} onClick={() => addPhoto.current?.click()}><ImagePlus size={16}/>{adding ? '사진 줄이는 중' : '사진 추가'}</button>
           <input ref={addPhoto} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { void addImages(e.target.files); e.target.value = ''; }}/>
-          <ScenePanel key={page.projectId} page={page} onAdd={(src, alt) => {
+          {sceneImagesEnabled && <ScenePanel key={page.projectId} page={page} onAdd={(src, alt) => {
             const id = `s${Date.now().toString(36)}`;
             change(p => ({...p, images: [...p.images, {id, src, role: 'scene', alt}]}));
             setSceneAdded(id);
-          }}/>
+          }}/>}
           {sceneAdded && page.images.some(i => i.id === sceneAdded) && <p role="status" className="dps-notice">연출 장면을 추가했습니다.
             <button className="dps-link" onClick={() => { change(p => ({...p, blocks: p.blocks.map(b => b.type === 'hero' ? {...b, variant: 'scene', image: sceneAdded} : b)})); setSceneAdded(''); setNotice('첫 화면 사진을 바꿨습니다. 저장을 눌러 주세요.'); }}>첫 화면에 쓰기</button></p>}
         </div>}

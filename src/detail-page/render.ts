@@ -1,5 +1,5 @@
 import type {
-  AnglesBlock, Block, BuyBlock, DetailPage, EmpathyBlock, FeatureBlock, FeaturesBlock, GalleryBlock, GlanceBlock,
+  AnglesBlock, Block, BuyBlock, DemoBlock, DetailPage, EmpathyBlock, FeatureBlock, FeaturesBlock, GalleryBlock, GlanceBlock,
   HeroBlock, OutroBlock, PageImage, ReviewsBlock, RichText, ScenesBlock, SpecBlock, StatsBlock, SwatchesBlock, Tone,
 } from './schema.ts';
 import {themes} from './themes.ts';
@@ -22,6 +22,8 @@ export type RenderOptions = {
   fonts?: Partial<Record<400 | 500 | 700 | 800 | 900, string>>;
   /** 이미지 src 바꾸기 (상대경로 → data URL 등) */
   resolveImage?: (img: PageImage) => string;
+  /** 영상 내보내기: 보는 기기의 '동작 줄이기' 설정과 상관없이 모션을 그린다(파일은 다른 사람이 본다) */
+  forceMotion?: boolean;
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]!));
@@ -150,23 +152,46 @@ function reviews(c: Ctx, b: ReviewsBlock) {
 function buy(c: Ctx, b: BuyBlock) {
   const o = c.page.product.offer;
   const price = o.price != null ? `${won(o.price)}<span>원</span>` : slot('가격 입력');
+  // 확인된 값만 표에 싣는다. 비어 있으면 판매자 입력 칸으로 남긴다.
+  const facts = b.facts ? c.page.product.facts.filter(f => f.showInSpec !== false) : [];
+  const factRows = facts.map(f => `<div><dt>${esc(f.label)}</dt><dd>${f.value != null ? esc(f.value) : slot('판매자 입력')}</dd></div>`).join('');
   return `${effectLayer(b.fx, 13)}${head({...b, title: b.title ?? ['구매 안내']})}
+${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="price-card"><div class="price-row"><div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>
 ${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
-<dl class="policy"><div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>
+<dl class="policy">${factRows}<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>
 ${o.policies.map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
+}
+
+// 기능 시연: 원본 사진을 그대로 두고 카메라만 움직인다(확대·이동). 설명 선과 라벨은 확대가 끝난 뒤 나타난다.
+// 정지 화면(.static)에서는 확대 없이 전체 사진 + 설명 표시가 함께 보인다.
+function demo(c: Ctx, b: DemoBlock) {
+  const co = (b.callouts ?? []).slice(0, 2);
+  const sec = Math.min(6, Math.max(4, b.seconds ?? 5));
+  const fx = Math.min(100, Math.max(0, b.focus.x)), fy = Math.min(100, Math.max(0, b.focus.y)), z = Math.min(2.5, Math.max(1.2, b.zoom));
+  const svg = co.length ? `<svg class="callouts" viewBox="0 0 100 100" preserveAspectRatio="none">${co.map(p =>
+    `<path class="mot" d="M${p.x} ${p.y} L${p.x} ${p.ly} L${p.lx} ${p.ly}"/>`).join('')}</svg>` : '';
+  const dots = co.map(p => `<i class="dot" style="left:${p.x}%;top:${p.y}%"></i>`).join('');
+  const labels = co.map(p => {
+    const pos = p.lx <= p.x ? `right:${(100 - p.lx).toFixed(1)}%` : `left:${p.lx}%`;
+    return `<div class="label mot" style="${pos};top:${p.ly}%">${esc(p.title)}${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</div>`;
+  }).join('');
+  return `${head(b)}
+${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
+<div class="demo-stage" style="--dur:${sec}s"><div class="demo-cam mot" style="transform-origin:${fx}% ${fy}%;--z:${z}">${imgTag(c, b.image)}</div>
+<div class="demo-marks mot">${svg}${dots}${labels}</div><div class="demo-ring mot" style="left:${fx}%;top:${fy}%"></div></div>`;
 }
 
 const outro = (c: Ctx, b: OutroBlock) => `${effectLayer(b.fx, 11)}<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
 
 const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) => string} = {
-  hero, empathy, glance, features, feature, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
+  hero, empathy, glance, features, feature, demo, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
 };
 
 const sectionClass: Partial<Record<Block['type'], string>> = {
-  hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad',
+  hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad', demo: 'demo pad',
 };
-const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'glance', 'stats', 'empathy', 'buy', 'outro']);
+const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'demo', 'glance', 'stats', 'empathy', 'buy', 'outro']);
 
 /** 모션 구간과 내보낼 길이(초). MP4·GIF 는 이 길이로 한 바퀴를 저장한다. */
 export function motionOf(b: Block): {kind: string; seconds: number} | null {
@@ -175,6 +200,7 @@ export function motionOf(b: Block): {kind: string; seconds: number} | null {
     case 'scenes': return {kind: 'scenes', seconds: b.scenes.length * 4};
     case 'angles': return {kind: 'angles', seconds: b.shots.length * 1.5};
     case 'feature': return b.callouts?.length ? {kind: 'callouts', seconds: 3.2} : null;
+    case 'demo': return {kind: 'demo', seconds: Math.min(6, Math.max(4, b.seconds ?? 5))};
     case 'glance': case 'stats': return {kind: 'rise', seconds: 2};
     case 'empathy': return {kind: 'reveal', seconds: 2.4};
     case 'buy': return drawsLayer(b.fx) ? {kind: `price+${b.fx}`, seconds: 6} : {kind: 'price', seconds: 2.2};
@@ -284,7 +310,7 @@ section.empathy{background:var(--ink2)}
 .feature .figure{position:relative;margin:44px -64px 0}
 .dark .figure{background:var(--studio)}
 .callouts{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.callouts path{fill:none;stroke:var(--ltext);stroke-width:1.3;vector-effect:non-scaling-stroke;stroke-dasharray:400;stroke-dashoffset:400;animation:draw 1.4s ease forwards}
+.callouts path{fill:none;stroke:var(--ltext);stroke-width:1.3;vector-effect:non-scaling-stroke;stroke-dasharray:2400;stroke-dashoffset:2400;animation:draw 1.4s ease forwards}
 .dot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--ltext)}
 .dot .ring{position:absolute;inset:-4px;border-radius:50%;border:1.5px solid var(--ltext);opacity:.35;animation:pulse 2s ease-out infinite}
 @keyframes draw{to{stroke-dashoffset:0}}
@@ -401,7 +427,7 @@ section.empathy{background:var(--ink2)}
 .static .cta-bar{display:none}
 /* 모션 접근성: 화면 밖이면 멈춤, 움직임 줄이기면 정지 화면 */
 .mo:not(.run) .mot,.mo:not(.run) .mot *,.mo:not(.run) .kb img,.mo:not(.run) .scene img{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.fx,.sheen{display:none}}
+${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.fx,.sheen{display:none}}`}
 /* 정지 이미지 내보내기 */
 .static *{animation:none!important}
 .static .callouts path{stroke-dashoffset:0}.static .label{opacity:1}
@@ -414,7 +440,36 @@ section.empathy{background:var(--ink2)}
 .angle-grid figure{border-radius:18px;overflow:hidden;background:var(--studio)}
 .angle-grid img{aspect-ratio:1/1;object-fit:contain}
 .angle-grid figcaption{padding:14px 18px;background:#fff;font-size:17px;font-weight:800;color:var(--ltext)}
-.angles.dark .ang p b{color:#fff}`;
+.angles.dark .ang p b{color:#fff}
+/* 기능 시연: 전체 → 확대해 짚기 → 다시 전체 + 설명 표시. 마지막 장면 = 정지 대체 이미지 */
+.demo-stage{position:relative;margin:44px -64px 0;overflow:hidden;background:var(--studio)}
+.demo-cam{will-change:transform;animation:demoCam var(--dur) ease-in-out infinite}
+.demo-cam img{width:100%;display:block}
+@keyframes demoCam{0%,10%{transform:scale(1)}38%,52%{transform:scale(var(--z))}68%,100%{transform:scale(1)}}
+.demo-marks{position:absolute;inset:0;opacity:0;animation:demoMarks var(--dur) linear infinite}
+@keyframes demoMarks{0%,66%{opacity:0}74%,96%{opacity:1}100%{opacity:0}}
+.demo .callouts path{stroke-dasharray:none;stroke-dashoffset:0;animation:none}
+.demo .label{opacity:1;animation:none}
+.demo-ring{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:4px solid var(--acc2);border-radius:50%;opacity:0;animation:demoRing var(--dur) ease-out infinite}
+@keyframes demoRing{0%,6%{opacity:0;transform:scale(.6)}14%{opacity:1;transform:scale(1)}30%{opacity:0;transform:scale(1.3)}100%{opacity:0}}
+.static .demo-cam{transform:none}.static .demo-marks{opacity:1}.static .demo-ring{display:none}
+${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.demo-marks{opacity:1}.demo-ring{display:none}}`}
+/* 360px 휴대폰 기준 큰 글자: 860px 페이지가 0.42배로 줄어도 최소 약 12px, 본문 약 14px */
+.m360 .eyebrow{font-size:28px}
+.m360 .hero h1,.m360 .hero h1.uline{font-size:82px}
+.m360 .h2,.m360 .h2.sm{font-size:64px}
+.m360 .lead{font-size:34px;line-height:1.55}
+.m360 .badge,.m360 .chip{font-size:30px;padding:14px 24px}
+.m360 .feat-body{grid-template-columns:120px 1fr}
+.m360 .num{font-size:72px}
+.m360 .feat h3{font-size:50px}
+.m360 .feat p{font-size:34px;line-height:1.55}
+.m360 .feat .chip{font-size:28px}
+.m360 .label{font-size:32px;padding:12px 18px}.m360 .label small{font-size:28px}
+.m360 .price small{font-size:28px}.m360 .pill{font-size:30px}
+.m360 .policy div{grid-template-columns:220px 1fr;font-size:32px}
+.m360 .note{font-size:28px}
+.m360 .cta-bar small{font-size:28px}.m360 .cta-bar b{font-size:36px}.m360 .cta-bar a{font-size:30px}`;
 }
 
 // ───────────── 페이지 ─────────────
@@ -444,7 +499,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
 <style>${css(page, opt)}</style></head>
-<body class="${opt.mode === 'static' ? 'static' : ''}"><div class="page" id="page">
+<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
 ${cta}

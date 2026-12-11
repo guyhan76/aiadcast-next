@@ -41,7 +41,17 @@ export function textUnits(t: RichText): number {
 /** 한 줄 최대 폭. 860px 페이지, 좌우 여백 64px 기준 */
 export const lineLimit = {hero: 10.2, h2: 14, outro: 12, lead: 30, small: 22} as const;
 
-function blockCopy(b: Block): {field: string; text: string; limit?: number; maxLines?: number; lines?: number}[] {
+/** 360px 큰 글자(m360)에서 글자 크기가 커진 만큼 한 줄 폭을 줄인다 (기본 크기 ÷ 큰 크기). */
+const mobileFactor = (type: Block['type'], field: string) =>
+  field === 'title' ? (type === 'hero' ? 76 / 82 : 52 / 64) : field === 'lead' ? 23 / 34 : field === 'badge' ? 17 / 30
+  : field === 'item' ? 36 / 50 : field === 'item.body' ? 21 / 34 : field === 'callout' ? 16 / 32 : field === 'callout.sub' ? 13 / 28 : 1;
+
+function blockCopy(b: Block, mobile = false): {field: string; text: string; limit?: number; maxLines?: number; lines?: number}[] {
+  const all = blockCopyBase(b);
+  return mobile ? all.map(c => (c.limit ? {...c, limit: Math.round(c.limit * mobileFactor(b.type, c.field) * 10) / 10} : c)) : all;
+}
+
+function blockCopyBase(b: Block): {field: string; text: string; limit?: number; maxLines?: number; lines?: number}[] {
   const out: {field: string; text: string; limit?: number; maxLines?: number; lines?: number}[] = [];
   const lines = (field: string, arr: RichText[] | undefined, limit: number, maxLines: number) => {
     if (!arr) return;
@@ -56,6 +66,7 @@ function blockCopy(b: Block): {field: string; text: string; limit?: number; maxL
     case 'glance': b.points.forEach(p => { out.push({field: 'point', text: p.title, limit: 8}); lines('point.sub', p.sub, 12, 2); }); break;
     case 'features': b.items.forEach(i => { out.push({field: 'item', text: i.title, limit: 12}); lines('item.body', i.body, 30, 2); }); b.icons?.forEach(i => lines('icon', i.label, 6, 2)); break;
     case 'feature': lines('lead', b.lead, lineLimit.lead, 2); b.callouts?.forEach(c => { out.push({field: 'callout', text: c.title, limit: 12}); if (c.sub) out.push({field: 'callout.sub', text: c.sub, limit: 16}); }); b.tiles?.forEach(t => { out.push({field: 'tile', text: t.title, limit: 9}); if (t.sub) out.push({field: 'tile.sub', text: t.sub, limit: 11}); }); break;
+    case 'demo': case 'buy': lines('lead', b.lead, lineLimit.lead, 2); if (b.type === 'demo') b.callouts?.forEach(c => { out.push({field: 'callout', text: c.title, limit: 12}); if (c.sub) out.push({field: 'callout.sub', text: c.sub, limit: 16}); }); break;
     case 'scenes': b.scenes.forEach(s => { out.push({field: 'scene', text: s.title, limit: 14}); out.push({field: 'scene.body', text: s.body, limit: 30}); }); break;
     case 'angles': b.shots.forEach(s => out.push({field: 'shot', text: s.label, limit: 10})); break;
     case 'gallery': b.tiles.forEach(t => { out.push({field: 'tile', text: t.title, limit: 10}); if (t.sub) out.push({field: 'tile.sub', text: t.sub, limit: 15}); }); break;
@@ -137,7 +148,14 @@ export function validatePage(page: DetailPage): Issue[] {
     if (b.type === 'feature' && (b.tiles?.length ?? 0) > 3) add('error', b.id, 'density', '상황 타일은 3개 이하로 둡니다.');
     if (b.type === 'features' && (b.icons?.length ?? 0) > 5) add('error', b.id, 'density', '아이콘 줄은 5개 이하로 둡니다.');
 
-    for (const c of blockCopy(b)) {
+    if (b.type === 'demo') {
+      if ((b.callouts?.length ?? 0) > 2) add('error', b.id, 'density', '기능 시연의 설명 표시는 2개 이하로 둡니다.');
+      if (!(b.zoom >= 1.2 && b.zoom <= 2.5)) add('error', b.id, 'demo.zoom', '확대 배율은 1.2~2.5배로 둡니다.');
+      if ([b.focus.x, b.focus.y].some(v => !(v >= 0 && v <= 100))) add('error', b.id, 'demo.focus', '확대할 위치는 사진 안(0~100%)이어야 합니다.');
+      if (b.seconds != null && !(b.seconds >= 4 && b.seconds <= 6)) add('error', b.id, 'demo.seconds', '시연 길이는 4~6초입니다.');
+      b.callouts?.forEach(c => { for (const v of [c.x, c.y, c.lx, c.ly]) if (v < 0 || v > 100) add('error', b.id, 'callout.range', '설명 표시 위치는 0~100% 안이어야 합니다.'); });
+    }
+    for (const c of blockCopy(b, page.typeScale === 'mobile')) {
       // 4. 금지 표현
       for (const {re, why} of bannedPatterns) if (re.test(plain(c.text))) add('error', b.id, 'banned', `${why}: "${plain(c.text)}"`);
       if (page.product.category === 'beauty' && !functionalCertified) for (const {re, why} of beautyFunctionalPatterns) if (re.test(plain(c.text))) add('error', b.id, 'banned.beauty', `${why}: "${plain(c.text)}"`);
@@ -156,7 +174,7 @@ export function validatePage(page: DetailPage): Issue[] {
     const refs: {id: string; needOriginal: boolean}[] = [];
     if (b.type === 'hero') refs.push({id: b.image, needOriginal: b.variant === 'studio'});
     if (b.type === 'features') b.items.forEach(i => refs.push({id: i.image, needOriginal: false}));
-    if (b.type === 'feature') refs.push({id: b.image, needOriginal: true});
+    if (b.type === 'feature' || b.type === 'demo') refs.push({id: b.image, needOriginal: true});
     if (b.type === 'scenes') b.scenes.forEach(s => refs.push({id: s.image, needOriginal: false}));
     if (b.type === 'angles') b.shots.forEach(s => refs.push({id: s.image, needOriginal: true}));
     if (b.type === 'gallery') b.tiles.forEach(t => refs.push({id: t.image, needOriginal: true}));

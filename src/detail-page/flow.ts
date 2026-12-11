@@ -11,7 +11,7 @@ export const stageOrder: Stage[] = ['hook', 'benefit', 'solve', 'action'];
 export const stageOf: Record<BlockType, Stage> = {
   hero: 'hook',
   glance: 'benefit', stats: 'benefit', features: 'benefit',
-  empathy: 'solve', feature: 'solve', scenes: 'solve', angles: 'solve', gallery: 'solve', swatches: 'solve', spec: 'solve', reviews: 'solve',
+  empathy: 'solve', feature: 'solve', demo: 'solve', scenes: 'solve', angles: 'solve', gallery: 'solve', swatches: 'solve', spec: 'solve', reviews: 'solve',
   buy: 'action', outro: 'action',
 };
 
@@ -41,7 +41,7 @@ export const stageGuide: Record<Stage, StageGuide> = {
   },
   solve: {
     label: '문제 해결', question: '내 불편이 정말 해결되나? 믿어도 되나?',
-    blocks: ['empathy', 'feature', 'scenes', 'angles', 'gallery', 'swatches', 'spec', 'reviews'],
+    blocks: ['empathy', 'feature', 'demo', 'scenes', 'angles', 'gallery', 'swatches', 'spec', 'reviews'],
     skill: ['불편 장면 → 해결 문장', '기능은 원본 사진 위 콜아웃으로 근거 제시', '사용 장면, 디테일, 상품 정보 표', '후기는 실제 주문 후기만'],
     motion: ['불편 목록이 차례로 나타나고 해결 문장이 강조됨', '콜아웃 선 그리기', '사용 장면 전환', '각도 전환'],
   },

@@ -126,6 +126,23 @@ export type FeatureBlock = BlockBase & {
   tiles?: {icon: IconName; title: string; sub?: string}[];
 };
 
+/** 기능 시연(4~6초 무음 모션): 원본 사진을 확대·이동하며 같은 특징을 짚는다. 생성 AI로 제품을 다시 그리지 않는다.
+ *  정지 화면에서는 확대 없이 전체 사진과 설명 표시가 함께 보여 같은 내용을 전한다. */
+export type DemoBlock = BlockBase & {
+  type: 'demo';
+  lead?: RichText[];
+  /** 원본 또는 배경 없는 원본 사진만 */
+  image: string;
+  /** 확대할 곳, 사진 폭·높이 대비 % */
+  focus: {x: number; y: number};
+  /** 1.2~2.5배 */
+  zoom: number;
+  /** 4~6초 */
+  seconds?: number;
+  /** 설명 표시 최대 2개 */
+  callouts?: Callout[];
+};
+
 export type ScenesBlock = BlockBase & {
   type: 'scenes';
   scenes: {image: string; tag: string; title: string; body: string}[];
@@ -158,11 +175,11 @@ export type StatsBlock = BlockBase & {
 export type SpecBlock = BlockBase & {type: 'spec'};
 export type ReviewsBlock = BlockBase & {type: 'reviews'};
 /** 구매 유도 구역의 시즌·행사 효과 (src/detail-page/effects.ts). 글자 아래 층에 깔린다. */
-export type BuyBlock = BlockBase & {type: 'buy'; fx?: ActionFx | 'none'};
+export type BuyBlock = BlockBase & {type: 'buy'; fx?: ActionFx | 'none'; lead?: RichText[]; /** 확인된 규격·사양을 구매 안내 안에 함께 보여 준다 */ facts?: boolean};
 export type OutroBlock = BlockBase & {type: 'outro'; fx?: ActionFx | 'none'};
 
 export type Block =
-  | HeroBlock | EmpathyBlock | GlanceBlock | FeaturesBlock | FeatureBlock | ScenesBlock
+  | HeroBlock | EmpathyBlock | GlanceBlock | FeaturesBlock | FeatureBlock | DemoBlock | ScenesBlock
   | AnglesBlock | GalleryBlock | SwatchesBlock | StatsBlock | SpecBlock | ReviewsBlock | BuyBlock | OutroBlock;
 
 export type BlockType = Block['type'];
@@ -174,4 +191,6 @@ export type DetailPage = {
   product: Product;
   images: PageImage[];
   blocks: Block[];
+  /** mobile: 360px 휴대폰 폭으로 줄여도 읽히는 큰 글자 기준 (최소 28px, 본문 34px) */
+  typeScale?: 'mobile';
 };
