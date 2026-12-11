@@ -84,7 +84,8 @@ export type HeroBlock = BlockBase & {
   lead?: RichText[];
   badges?: string[];
   image: string;
-  motion?: 'rain' | 'zoom' | 'sheen' | 'none';
+  /** 코드로 그리는 무료 효과 (src/detail-page/motion.ts) */
+  motion?: 'rain' | 'snow' | 'sweep' | 'sparkle' | 'steam' | 'zoom' | 'sheen' | 'none';
 };
 
 export type EmpathyBlock = BlockBase & {

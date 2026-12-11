@@ -80,7 +80,9 @@ if (args.includes('--export') || args.includes('--motion')) {
       const fps = Number(opt('--fps') ?? 15);
       await tab.goto(`file://${join(out, 'page.html')}`);
       await tab.evaluate(() => document.fonts.ready);
-      const motions = await tab.$$eval('section[data-motion]', s => s.map(e => [e.dataset.section, e.dataset.motion, Number(e.dataset.seconds)]));
+      const only = opt('--only');
+      const motions = (await tab.$$eval('section[data-motion]', s => s.map(e => [e.dataset.section, e.dataset.motion, Number(e.dataset.seconds)])))
+        .filter(([name]) => !only || only.split(',').some(k => name.endsWith(`-${k}`)));
       mkdirSync(join(out, 'motion'), {recursive: true});
       for (const [name, kind, seconds] of motions) {
         const frames = join(out, 'motion', `.frames-${name}`);

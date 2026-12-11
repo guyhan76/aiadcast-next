@@ -134,7 +134,7 @@
       "eyebrow": "WIDE VIEW",
       "variant": "scene",
       "image": "desk",
-      "motion": "zoom",
+      "motion": "sweep",
       "lead": [
         "5120×1440 DQHD, 32:9 화면.",
         "작업과 게임을 넓게 나란히 펼치세요."

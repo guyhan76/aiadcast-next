@@ -141,7 +141,7 @@
       "id": "hook",
       "type": "hero",
       "variant": "scene",
-      "motion": "zoom",
+      "motion": "sweep",
       "image": "desk",
       "eyebrow": "49인치 DQHD · 1500R 커브드 모니터",
       "title": [

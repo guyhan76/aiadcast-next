@@ -1,5 +1,6 @@
 import {bannedPatterns, hasErrors, validatePage} from '../src/detail-page/rules.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
+import {pickHeroMotion} from '../src/detail-page/motion.ts';
 
 export const DETAIL_PAGE_MODEL = 'gpt-5.5';
 const ROLES = ['original', 'scene', 'cutout'];
@@ -203,7 +204,7 @@ function layout(request) {
   const products = request.photos.filter(photo => photo.role !== 'scene');
   const flow = scenes.length >= 3 ? 'A' : 'B';
   const hero = flow === 'A' ? scenes[0] : products[0] ?? scenes[0];
-  const sections = [{id: 'hero', type: 'hero', variant: hero.role === 'scene' ? 'scene' : 'studio', image: hero.id, motion: hero.role === 'scene' ? 'zoom' : 'sheen'}];
+  const sections = [{id: 'hero', type: 'hero', variant: hero.role === 'scene' ? 'scene' : 'studio', image: hero.id, motion: pickHeroMotion(hero.role === 'scene' ? 'scene' : 'studio', request.category, [request.productName, ...request.description, ...request.facts.map(fact => fact.value ?? '')].join(' '))}];
   const gallery = (presentation, count) => {
     if (products.length >= 2) sections.push({id: 'gallery', type: 'gallery', layout: presentation, refs: products.slice(0, count).map(photo => photo.id)});
   };

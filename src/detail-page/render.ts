@@ -62,6 +62,23 @@ function notesFor(c: Ctx, b: Block) {
 
 // ───────────── 블록 ─────────────
 
+/** 고정 시드 난수: 매번 같은 그림이 나오게 한다 */
+function seeded(seed: number) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
+
+/** 첫 화면 효과 레이어. 모두 CSS 애니메이션이라 비용이 없고, MP4·GIF 로도 그대로 저장된다 */
+function heroFx(m: NonNullable<HeroBlock['motion']>): string {
+  const r = seeded(7);
+  const n = (k: number, f: (i: number) => string) => Array.from({length: k}, (_, i) => f(i)).join('');
+  switch (m) {
+    case 'rain': return `<div class="fx rain mot">${n(70, () => `<span style="left:${(r() * 130).toFixed(1)}%;animation-duration:${(0.55 + r() * 0.5).toFixed(2)}s;animation-delay:${(-r() * 1.2).toFixed(2)}s;opacity:${(0.3 + r() * 0.7).toFixed(2)}"></span>`)}</div>`;
+    case 'snow': return `<div class="fx snow mot">${n(80, () => { const s = 4 + r() * 7; return `<span style="left:${(r() * 105).toFixed(1)}%;width:${s.toFixed(1)}px;height:${s.toFixed(1)}px;animation-duration:${(6 + r() * 5).toFixed(2)}s;animation-delay:${(-r() * 10).toFixed(2)}s;opacity:${(0.6 + r() * 0.4).toFixed(2)};--sway:${(r() * 60 - 30).toFixed(0)}px"></span>`; })}</div>`;
+    case 'sweep': return '<div class="fx sweep mot"></div>';
+    case 'sparkle': return `<div class="fx sparkle mot">${n(22, () => { const s = 16 + r() * 22; return `<span style="left:${(4 + r() * 92).toFixed(1)}%;top:${(6 + r() * 80).toFixed(1)}%;width:${s.toFixed(0)}px;height:${s.toFixed(0)}px;animation-duration:${(1.6 + r() * 1.4).toFixed(2)}s;animation-delay:${(-r() * 3).toFixed(2)}s"></span>`; })}</div>`;
+    case 'steam': return `<div class="fx steam mot">${n(8, i => `<span style="left:${(30 + r() * 40).toFixed(1)}%;animation-duration:${(4.5 + r() * 2.5).toFixed(2)}s;animation-delay:${(-i * 0.8).toFixed(2)}s"></span>`)}</div>`;
+    default: return '';
+  }
+}
+
 function hero(c: Ctx, b: HeroBlock) {
   if (b.variant === 'studio') {
     return `<div class="hero-copy"><p class="eyebrow">${esc(b.eyebrow ?? '')}</p>
@@ -70,15 +87,12 @@ ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}</div>
 <div class="hero-shot studio">${imgTag(c, b.image)}${b.motion !== 'none' ? '<div class="sheen mot"></div>' : ''}</div>
 ${b.badges?.length ? `<div class="chips">${b.badges.map(t => `<span class="chip"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}`;
   }
-  const rain = b.motion === 'rain' ? `<div class="rain mot">${Array.from({length: 70}, (_, i) => {
-    let s = (i * 9301 + 49297) % 233280; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-    return `<span style="left:${(r() * 130).toFixed(1)}%;animation-duration:${(0.55 + r() * 0.5).toFixed(2)}s;animation-delay:${(-r() * 1.2).toFixed(2)}s;opacity:${(0.3 + r() * 0.7).toFixed(2)}"></span>`;
-  }).join('')}</div>` : '';
+  const fx = heroFx(b.motion ?? 'zoom');
   return `<div class="hero-copy">${b.eyebrow ? `<p class="eyebrow">${esc(b.eyebrow)}</p>` : ''}
 <h1>${lines(b.title)}</h1>
 ${b.lead?.length ? `<p class="lead bar">${lines(b.lead)}</p>` : ''}
 ${b.badges?.length ? `<div class="badges">${b.badges.map(t => `<span class="badge"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}</div>
-<div class="hero-shot full${b.motion === 'none' ? '' : ' kb'}">${rain}${imgTag(c, b.image)}</div>`;
+<div class="hero-shot full${b.motion === 'none' ? '' : ' kb'}">${imgTag(c, b.image)}${fx}</div>`;
 }
 
 const empathy = (_c: Ctx, b: EmpathyBlock) => `${head(b)}
@@ -172,7 +186,7 @@ const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'featur
 /** 모션 구간과 내보낼 길이(초). MP4·GIF 는 이 길이로 한 바퀴를 저장한다. */
 export function motionOf(b: Block): {kind: string; seconds: number} | null {
   switch (b.type) {
-    case 'hero': return b.motion === 'none' ? null : b.variant === 'studio' ? {kind: 'sheen', seconds: 4.5} : {kind: b.motion === 'rain' ? 'rain' : 'zoom', seconds: 6};
+    case 'hero': return b.motion === 'none' ? null : b.variant === 'studio' ? {kind: 'sheen', seconds: 4.5} : {kind: b.motion ?? 'zoom', seconds: 6};
     case 'scenes': return {kind: 'scenes', seconds: b.scenes.length * 4};
     case 'angles': return {kind: 'angles', seconds: b.shots.length * 1.5};
     case 'feature': return b.callouts?.length ? {kind: 'callouts', seconds: 3.2} : null;
@@ -229,7 +243,16 @@ em{font-style:normal;color:var(--acc)}
 .hero-shot.full{position:relative;margin-top:28px;height:560px;overflow:hidden;isolation:isolate;-webkit-mask-image:linear-gradient(transparent 0,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(transparent 0,#000 22%,#000 78%,transparent 100%)}
 .hero-shot.full img{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);object-fit:cover;backface-visibility:hidden;will-change:transform}
 .hero-shot.kb img{animation:kb 9s ease-in-out infinite alternate}
-.rain{position:absolute;inset:-200px 0 0;z-index:1;pointer-events:none;opacity:.55}
+.fx{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.rain{inset:-200px 0 0;opacity:.55;overflow:visible}
+.snow span{position:absolute;top:-20px;border-radius:50%;background:#fff;filter:blur(1px);animation:snowfall linear infinite}
+@keyframes snowfall{to{transform:translate(var(--sway),620px)}}
+.sweep{left:-60%;right:auto;width:60%;background:linear-gradient(105deg,transparent 0,rgba(255,255,255,0) 30%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 70%,transparent 100%);animation:sweep 4s ease-in-out infinite}
+@keyframes sweep{0%{transform:translateX(0)}70%,100%{transform:translateX(270%)}}
+.sparkle span{position:absolute;background:radial-gradient(circle,#fff 0 18%,transparent 19%),conic-gradient(from 45deg,transparent 0 10%,rgba(255,255,255,.95) 12.5%,transparent 15% 35%,rgba(255,255,255,.95) 37.5%,transparent 40% 60%,rgba(255,255,255,.95) 62.5%,transparent 65% 85%,rgba(255,255,255,.95) 87.5%,transparent 90%);-webkit-mask:radial-gradient(circle,#000 30%,transparent 72%);mask:radial-gradient(circle,#000 30%,transparent 72%);animation:twinkle ease-in-out infinite;opacity:0;filter:drop-shadow(0 0 6px rgba(255,240,200,.9))}
+@keyframes twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}50%{opacity:1;transform:scale(1) rotate(45deg)}}
+.steam span{position:absolute;bottom:-60px;width:180px;height:180px;margin-left:-90px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.38),rgba(255,255,255,0) 70%);filter:blur(14px);animation:steam ease-out infinite}
+@keyframes steam{0%{opacity:0;transform:translateY(0) scale(.6)}25%{opacity:.9}100%{opacity:0;transform:translateY(-420px) scale(1.6)}}
 .rain span{position:absolute;top:-120px;width:1.5px;height:90px;background:linear-gradient(rgba(220,236,255,0),rgba(220,236,255,.85));transform:rotate(14deg);animation:drop linear infinite}
 @keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.1) translate(-1.5%,1%)}}
 @keyframes drop{to{transform:translate(-230px,1060px) rotate(14deg)}}
@@ -403,11 +426,11 @@ section.empathy{background:var(--ink2)}
 .static .cta-bar{display:none}
 /* 모션 접근성: 화면 밖이면 멈춤, 움직임 줄이기면 정지 화면 */
 .mo:not(.run) .mot,.mo:not(.run) .mot *,.mo:not(.run) .kb img,.mo:not(.run) .scene img{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.rain,.sheen{display:none}}
+@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.fx,.sheen{display:none}}
 /* 정지 이미지 내보내기 */
 .static *{animation:none!important}
 .static .callouts path{stroke-dashoffset:0}.static .label{opacity:1}
-.static .rain,.static .sheen,.static .ring,.static .dots{display:none}
+.static .fx,.static .sheen,.static .ring,.static .dots{display:none}
 .static .hero-shot.kb img{transform:scale(1.02)}
 .static .stage{height:auto;-webkit-mask-image:none;mask-image:none}
 .static .scene{position:relative;inset:auto;opacity:1;height:560px}

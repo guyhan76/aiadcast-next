@@ -105,3 +105,26 @@ test('웹 링크에는 하단 구매 버튼이 있고, 이미지 내보내기에
   assert.match(renderDetailPage(page), /class="cta-bar"[\s\S]*href="https:\/\/example.com\/p\/1"/);
   assert.doesNotMatch(renderDetailPage(page, {mode: 'static'}), /class="cta-bar"/);
 });
+
+test('첫 화면 효과는 상품 특성에 맞춰 자동 선택되고, 모두 코드로 그린다', async () => {
+  const {pickHeroMotion} = await import('../src/detail-page/motion.ts');
+  assert.equal(pickHeroMotion('scene', 'sports', 'GORE-TEX 생활방수 러닝화'), 'rain');
+  assert.equal(pickHeroMotion('scene', 'fashion', '롱 다운 패딩 코트'), 'snow');
+  assert.equal(pickHeroMotion('scene', 'food', '뜨거운 국물 칼국수'), 'steam');
+  assert.equal(pickHeroMotion('scene', 'beauty', '보습 크림'), 'sparkle');
+  assert.equal(pickHeroMotion('scene', 'tech', '49인치 모니터'), 'sweep');
+  assert.equal(pickHeroMotion('studio', 'tech', '비 오는 날'), 'sheen');
+  const page = load('monitor-49');
+  for (const m of ['rain', 'snow', 'sweep', 'sparkle', 'steam']) {
+    page.blocks[0].motion = m;
+    assert.match(renderDetailPage(page), new RegExp(`class="fx ${m} mot"`));
+  }
+});
+
+test('과금: 기획 5크레딧 + 장면 이미지 장당 5크레딧 (4장 25, 6장 35, 8장 45)', async () => {
+  const {detailPageEstimate} = await import('../src/detail-page/pricing.ts');
+  assert.equal(detailPageEstimate().total, 5);
+  assert.deepEqual([4, 6, 8].map(n => detailPageEstimate(n).total), [25, 35, 45]);
+  assert.throws(() => detailPageEstimate(9), /INVALID_SCENE_IMAGE_COUNT/);
+  assert.throws(() => detailPageEstimate(1.5), /INVALID_SCENE_IMAGE_COUNT/);
+});

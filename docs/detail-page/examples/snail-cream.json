@@ -8,46 +8,224 @@
     "brandLine": "SNAIL MUCIN LIFTING CREAM 50ml",
     "category": "beauty",
     "facts": [
-      {"key": "name", "label": "상품명", "value": "스네일 뮤신 실 리프팅 탄력 크림", "source": "판매자 입력"},
-      {"key": "volume", "label": "용량", "value": "50ml", "source": "판매자 입력"},
-      {"key": "key", "label": "주요 성분", "value": "블랙스네일 MMF (달팽이점액여과물 2000PPM)", "source": "판매자 입력"},
-      {"key": "set", "label": "구성", "value": "50ml 5개", "source": "판매자 입력"},
-      {"key": "usage", "label": "사용 방법", "value": null},
-      {"key": "ingredients", "label": "전성분", "value": null},
-      {"key": "expiry", "label": "사용기한", "value": null},
-      {"key": "maker", "label": "제조업자·책임판매업자", "value": null}
+      {
+        "key": "name",
+        "label": "상품명",
+        "value": "스네일 뮤신 실 리프팅 탄력 크림",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "volume",
+        "label": "용량",
+        "value": "50ml",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "key",
+        "label": "주요 성분",
+        "value": "블랙스네일 MMF (달팽이점액여과물 2000PPM)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "set",
+        "label": "구성",
+        "value": "50ml 5개",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "usage",
+        "label": "사용 방법",
+        "value": null
+      },
+      {
+        "key": "ingredients",
+        "label": "전성분",
+        "value": null
+      },
+      {
+        "key": "expiry",
+        "label": "사용기한",
+        "value": null
+      },
+      {
+        "key": "maker",
+        "label": "제조업자·책임판매업자",
+        "value": null
+      }
     ],
-    "offer": {"price": 54100, "delivery": "당일 로켓배송", "badge": "당일 로켓배송",
-      "policies": [{"label": "교환·반품", "value": null}]},
+    "offer": {
+      "price": 54100,
+      "delivery": "당일 로켓배송",
+      "badge": "당일 로켓배송",
+      "policies": [
+        {
+          "label": "교환·반품",
+          "value": null
+        }
+      ]
+    },
     "reviews": []
   },
   "images": [
-    {"id": "jar-close", "src": "img/jar-close.jpg", "role": "scene", "alt": "대리석 위 스네일 크림 단상자"},
-    {"id": "jar-leaf", "src": "img/jar-leaf.jpg", "role": "scene", "alt": "잎과 달팽이 옆의 크림"},
-    {"id": "apply", "src": "img/apply.jpg", "role": "scene", "alt": "크림을 손등에 덜어 바르는 장면"},
-    {"id": "set", "src": "img/set.jpg", "role": "scene", "alt": "크림 50ml 5개 구성"}
+    {
+      "id": "jar-close",
+      "src": "img/jar-close.jpg",
+      "role": "scene",
+      "alt": "대리석 위 스네일 크림 단상자"
+    },
+    {
+      "id": "jar-leaf",
+      "src": "img/jar-leaf.jpg",
+      "role": "scene",
+      "alt": "잎과 달팽이 옆의 크림"
+    },
+    {
+      "id": "apply",
+      "src": "img/apply.jpg",
+      "role": "scene",
+      "alt": "크림을 손등에 덜어 바르는 장면"
+    },
+    {
+      "id": "set",
+      "src": "img/set.jpg",
+      "role": "scene",
+      "alt": "크림 50ml 5개 구성"
+    }
   ],
   "blocks": [
-    {"id": "hook", "type": "hero", "variant": "scene", "motion": "zoom", "image": "jar-close",
-     "eyebrow": "SNAIL MUCIN · 50ml",
-     "title": ["매일 바르는", "[[탄력 케어]]", "크림 한 통"],
-     "lead": ["블랙스네일 MMF를 담은 탄력 크림으로", "피부를 촉촉하고 탄탄하게 가꿔 보세요."],
-     "badges": ["블랙스네일 MMF", "50ml", "당일 로켓배송"]},
-    {"id": "glance", "type": "glance", "eyebrow": "AT A GLANCE", "title": ["한눈에 보는", "**스네일 뮤신 크림**"],
-     "points": [
-       {"title": "블랙스네일", "sub": ["달팽이점액여과물", "2000PPM"]},
-       {"title": "보습 케어", "sub": ["촉촉함을 채우는", "데일리 크림"]},
-       {"title": "50ml × 5", "sub": ["넉넉하게 쓰는", "5개 구성"]}]},
-    {"id": "features", "type": "features", "eyebrow": "KEY POINTS", "title": ["매일 손이 가는", "[[크림의 이유]]"],
-     "items": [
-       {"image": "jar-leaf", "title": "블랙스네일 MMF", "chip": "2000PPM", "body": ["달팽이점액여과물을 담아", "보습감과 영양 케어 포인트를 채웠습니다."]},
-       {"image": "apply", "title": "부드러운 텍스처", "body": ["손등에 덜어 가볍게 펴 바르면", "피부 결을 따라 부드럽게 스며듭니다."]}]},
-    {"id": "set", "type": "stats", "tone": "light", "eyebrow": "SET", "title": ["넉넉한", "[[50ml 5개 구성]]"],
-     "image": "set",
-     "stats": [{"value": "50ml", "label": "한 통 용량"}, {"value": "5개", "label": "구성"}, {"value": "당일", "label": "로켓배송"}]},
-    {"id": "spec", "type": "spec", "eyebrow": "INFO"},
-    {"id": "reviews", "type": "reviews", "eyebrow": "REVIEW"},
-    {"id": "buy", "type": "buy", "eyebrow": "ORDER", "title": ["5개 구성 그대로,", "[[오늘 받아 보세요]]"]},
-    {"id": "outro", "type": "outro", "title": ["탄탄하게 가꾸는", "[[매일의 크림]]"]}
+    {
+      "id": "hook",
+      "type": "hero",
+      "variant": "scene",
+      "motion": "sparkle",
+      "image": "jar-close",
+      "eyebrow": "SNAIL MUCIN · 50ml",
+      "title": [
+        "매일 바르는",
+        "[[탄력 케어]]",
+        "크림 한 통"
+      ],
+      "lead": [
+        "블랙스네일 MMF를 담은 탄력 크림으로",
+        "피부를 촉촉하고 탄탄하게 가꿔 보세요."
+      ],
+      "badges": [
+        "블랙스네일 MMF",
+        "50ml",
+        "당일 로켓배송"
+      ]
+    },
+    {
+      "id": "glance",
+      "type": "glance",
+      "eyebrow": "AT A GLANCE",
+      "title": [
+        "한눈에 보는",
+        "**스네일 뮤신 크림**"
+      ],
+      "points": [
+        {
+          "title": "블랙스네일",
+          "sub": [
+            "달팽이점액여과물",
+            "2000PPM"
+          ]
+        },
+        {
+          "title": "보습 케어",
+          "sub": [
+            "촉촉함을 채우는",
+            "데일리 크림"
+          ]
+        },
+        {
+          "title": "50ml × 5",
+          "sub": [
+            "넉넉하게 쓰는",
+            "5개 구성"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "features",
+      "type": "features",
+      "eyebrow": "KEY POINTS",
+      "title": [
+        "매일 손이 가는",
+        "[[크림의 이유]]"
+      ],
+      "items": [
+        {
+          "image": "jar-leaf",
+          "title": "블랙스네일 MMF",
+          "chip": "2000PPM",
+          "body": [
+            "달팽이점액여과물을 담아",
+            "보습감과 영양 케어 포인트를 채웠습니다."
+          ]
+        },
+        {
+          "image": "apply",
+          "title": "부드러운 텍스처",
+          "body": [
+            "손등에 덜어 가볍게 펴 바르면",
+            "피부 결을 따라 부드럽게 스며듭니다."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "set",
+      "type": "stats",
+      "tone": "light",
+      "eyebrow": "SET",
+      "title": [
+        "넉넉한",
+        "[[50ml 5개 구성]]"
+      ],
+      "image": "set",
+      "stats": [
+        {
+          "value": "50ml",
+          "label": "한 통 용량"
+        },
+        {
+          "value": "5개",
+          "label": "구성"
+        },
+        {
+          "value": "당일",
+          "label": "로켓배송"
+        }
+      ]
+    },
+    {
+      "id": "spec",
+      "type": "spec",
+      "eyebrow": "INFO"
+    },
+    {
+      "id": "reviews",
+      "type": "reviews",
+      "eyebrow": "REVIEW"
+    },
+    {
+      "id": "buy",
+      "type": "buy",
+      "eyebrow": "ORDER",
+      "title": [
+        "5개 구성 그대로,",
+        "[[오늘 받아 보세요]]"
+      ]
+    },
+    {
+      "id": "outro",
+      "type": "outro",
+      "title": [
+        "탄탄하게 가꾸는",
+        "[[매일의 크림]]"
+      ]
+    }
   ]
 }
