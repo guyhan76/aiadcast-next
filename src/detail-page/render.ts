@@ -74,7 +74,7 @@ function heroFx(m: NonNullable<HeroBlock['motion']>): string {
     case 'snow': return `<div class="fx snow mot">${n(80, () => { const s = 4 + r() * 7; return `<span style="left:${(r() * 105).toFixed(1)}%;width:${s.toFixed(1)}px;height:${s.toFixed(1)}px;animation-duration:${(6 + r() * 5).toFixed(2)}s;animation-delay:${(-r() * 10).toFixed(2)}s;opacity:${(0.6 + r() * 0.4).toFixed(2)};--sway:${(r() * 60 - 30).toFixed(0)}px"></span>`; })}</div>`;
     case 'sweep': return '<div class="fx sweep mot"></div>';
     case 'sparkle': return `<div class="fx sparkle mot">${n(22, () => { const s = 16 + r() * 22; return `<span style="left:${(4 + r() * 92).toFixed(1)}%;top:${(6 + r() * 80).toFixed(1)}%;width:${s.toFixed(0)}px;height:${s.toFixed(0)}px;animation-duration:${(1.6 + r() * 1.4).toFixed(2)}s;animation-delay:${(-r() * 3).toFixed(2)}s"></span>`; })}</div>`;
-    case 'steam': return `<div class="fx steam mot">${n(8, i => `<span style="left:${(30 + r() * 40).toFixed(1)}%;animation-duration:${(4.5 + r() * 2.5).toFixed(2)}s;animation-delay:${(-i * 0.8).toFixed(2)}s"></span>`)}</div>`;
+    case 'steam': return `<div class="fx steam mot">${n(8, i => `<span style="left:${(40 + r() * 20).toFixed(1)}%;animation-duration:${(3.5 + r() * 2).toFixed(2)}s;animation-delay:${(-i * 0.8).toFixed(2)}s"></span>`)}</div>`;
     default: return '';
   }
 }
@@ -251,8 +251,8 @@ em{font-style:normal;color:var(--acc)}
 @keyframes sweep{0%{transform:translateX(0)}70%,100%{transform:translateX(270%)}}
 .sparkle span{position:absolute;background:radial-gradient(circle,#fff 0 18%,transparent 19%),conic-gradient(from 45deg,transparent 0 10%,rgba(255,255,255,.95) 12.5%,transparent 15% 35%,rgba(255,255,255,.95) 37.5%,transparent 40% 60%,rgba(255,255,255,.95) 62.5%,transparent 65% 85%,rgba(255,255,255,.95) 87.5%,transparent 90%);-webkit-mask:radial-gradient(circle,#000 30%,transparent 72%);mask:radial-gradient(circle,#000 30%,transparent 72%);animation:twinkle ease-in-out infinite;opacity:0;filter:drop-shadow(0 0 6px rgba(255,240,200,.9))}
 @keyframes twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}50%{opacity:1;transform:scale(1) rotate(45deg)}}
-.steam span{position:absolute;bottom:-60px;width:180px;height:180px;margin-left:-90px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.38),rgba(255,255,255,0) 70%);filter:blur(14px);animation:steam ease-out infinite}
-@keyframes steam{0%{opacity:0;transform:translateY(0) scale(.6)}25%{opacity:.9}100%{opacity:0;transform:translateY(-420px) scale(1.6)}}
+.steam span{position:absolute;bottom:30%;width:110px;height:240px;margin-left:-55px;border-radius:50%;background:radial-gradient(ellipse at 50% 60%,rgba(255,255,255,.62),rgba(255,255,255,0) 68%);filter:blur(12px);animation:steam ease-out infinite}
+@keyframes steam{0%{opacity:0;transform:translate(0,40px) scale(.5,.6)}30%{opacity:1}60%{transform:translate(18px,-160px) scale(1,1.1)}100%{opacity:0;transform:translate(-14px,-320px) scale(1.5,1.4)}}
 .rain span{position:absolute;top:-120px;width:1.5px;height:90px;background:linear-gradient(rgba(220,236,255,0),rgba(220,236,255,.85));transform:rotate(14deg);animation:drop linear infinite}
 @keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.1) translate(-1.5%,1%)}}
 @keyframes drop{to{transform:translate(-230px,1060px) rotate(14deg)}}
