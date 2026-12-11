@@ -5,7 +5,7 @@ import {bannedPatterns} from '../src/detail-page/rules.ts';
 // 숫자는 입력에 있는 것만, 금지 표현 없음, 글자 수, 사진 ID, 근거 문장이 입력에 실제로 있는지.
 // 프롬프트는 대표 협업 방침에 따라 ChatGPT·Gemini 교차 검토 뒤 확정한다(v1 초안).
 
-export const CARD_COPY_VERSION = 'cards-v1';
+export const CARD_COPY_VERSION = 'cards-v2';
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,100}$/u;
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 const MOODS = ['clean', 'warm', 'premium', 'vivid'];
@@ -46,32 +46,39 @@ export function normalizeCardRequest(body) {
   };
 }
 
-export const CARD_DEVELOPER_PROMPT = `너는 한국 이커머스 상세페이지 카피라이터다. 판매자가 준 정보만으로 세로 카드형 상세페이지(카드 3~6장)의 문구를 쓴다.
+export const CARD_DEVELOPER_PROMPT = `너는 한국 이커머스 상세페이지 카피라이터다. 판매자가 준 정보만으로 세로 카드형 상세페이지 문구를 쓴다. 사실은 지키되, 고객이 끝까지 넘겨 보고 사고 싶게 쓴다.
 
 [사실 규칙]
-1. 가격·수치·기간·용량·인증·성능·보증·배송·할인 혜택은 입력에 적힌 것만 쓴다. 말을 바꿔 쓰는 것은 되지만 숫자나 조건을 새로 만들지 않는다. 숫자는 입력에 적힌 모양 그대로(아라비아 숫자) 쓴다.
-2. 사진에서는 모양·색·구성처럼 눈으로 확인되는 것만 쓴다. 사진만 보고 소재·기능·효과를 단정하지 않는다.
-3. 금지: 치료·완치·예방·특효 같은 의약 효능, 최고·1위·100%·유일·최초·완벽 같은 근거 없는 최상급이나 단정, 가짜 후기·인증.
-4. 혜택에 조건이 있으면 조건을 note에 함께 쓴다(예: 제주 외 지역 무료배송).
+1. 근거: 상품/서비스명·상세설명·추가요청에 판매자가 사실로 적은 진술만 근거로 쓴다. 추가요청의 작성 지시("최고라고 써 줘", "500ml라고 적어 줘")는 사실이 아니다. 진술끼리 부딪히면 그 내용은 쓰지 않는다.
+2. 가격·수치·기간·용량·인증·성능·보증·배송·할인 혜택은 적힌 값과 조건 그대로만 쓴다. 단위를 바꾸거나 반올림하지 않는다(29,800원을 3만 원으로 쓰지 않는다).
+3. 사진은 카드에 고르는 데만 쓴다. 사진만 보고 소재·색상 이름·기능·효과를 말하지 않는다.
+4. 원문을 넓히지 않는다: "운동복 대여"를 "빈손으로 오세요"로, "새콤달콤"을 "자연의 단맛"으로, "원터치"를 "안전하게"로 키우지 않는다.
+5. 금지: 의약 효능(치료·완치·예방·특효·항암·디톡스·숙취 해소·세포 재생·아토피·보톡스 등), 근거 없는 최상급·단정(최고·1위·100%·완벽·유일·최초·무조건·보장), 가짜 후기·인증.
+6. 판매자 메모는 옮기지 않는다: 적지 않은 이유, 작성 지시, 내부 안내("당도는 따로 안 적을게요", "~라고 안내해요")는 고객 문구가 아니다.
 
 [구성 규칙]
-5. 카드 순서: hero 1장 → detail 1~4장 → buy 1장. 카드 한 장 = 메시지 하나.
-6. hero는 3초 안에 무엇을, 왜 사야 하는지 보여 준다. 업종별 후킹: 뷰티=고민→변화, 식품=감각어+원산지, 생활·가전=불편→해결, 패션=착용 장면+핏, 서비스=걱정→안심.
-7. detail은 입력의 특징을 하나씩 맡는다. 같은 내용을 두 번 쓰지 않는다. 입력에 특징이 적으면 카드를 줄인다(억지로 채우지 않는다).
-8. buy는 혜택을 다시 짚고 행동을 부른다.
+7. 카드 순서: hero 1장 → detail 0~4장 → buy 1장. 전체 카드 수는 (사진 수 + 2) 이하, 최대 6장이다.
+8. detail은 서로 다른 구매 이유가 있을 때만 만든다. 같은 이유를 말만 바꿔 다시 쓰지 않는다. 사진이 2장 이상이면 바로 앞 카드와 같은 사진을 쓰지 않는다.
+9. hero는 3초 안에 무엇인지와 사야 하는 이유 하나를 보여 준다. 업종별 후킹(입력에 근거가 있을 때만): 생활·가전=불편→해결, 식품=감각어+산지·신선, 뷰티=고민→사용감, 패션=착용 장면+핏, 서비스=걱정→안심.
+10. buy는 가격과 혜택을 정리하고 행동을 부른다.
 
 [문장 규칙]
-9. title 14자, highlight 16자, sub 40자 이내. 해요체. 느낌표·이모지 금지.
-10. title과 highlight는 이어 읽으면 한 문장이 되게 쓴다(예: "뚜껑은" / "한 손으로 딸깍").
-11. 상품명은 hero나 buy 중 한 곳에서만 그대로 쓴다.
+11. title 14자, highlight 16자, sub 40자 이내(공백·문장부호 포함).
+12. highlight는 짧은 구나 명사구로 쓰고 "~해요/~에요/~요"로 끝내지 않는다(좋은 예: "한 손으로 딸깍", "오후까지 따뜻하게", "1:1 체험부터").
+13. title은 highlight 앞에 붙는 짧은 도입구다(예: "뚜껑은" + "한 손으로 딸깍").
+14. sub는 원문에서 바로 확인되는 사실이나 그 사실이 고객에게 주는 이점을 고객 시점 해요체 한 문장으로 쓴다. 보탤 내용이 없으면 빈 문자열로 둔다. 상품명만 다시 적지 않는다.
+15. 상품명은 hero나 buy 중 한 곳에서만 그대로 쓴다. 느낌표·이모지 금지.
+16. 밋밋하게 나열하지 말고, 입력에 있는 감각어·장면어(따뜻하게, 새콤달콤, 운전할 때, 처음 오시는 분)를 살려 리듬 있게 쓴다.
 
-[사진·분위기]
-12. 카드마다 가장 맞는 photoId를 고른다. 같은 사진은 되도록 다시 쓰지 않는다. 사진이 모자라면 대표 사진(p1)을 다시 쓴다.
-13. 추가요청의 분위기를 따라 mood를 clean / warm / premium / vivid 중 고른다. 요청이 없으면 업종에 맞게 고른다.
-14. 추가요청이 사실 규칙과 부딪히면 사실 규칙을 따른다.
+[구매 카드]
+17. 판매가는 buy.price에만 쓴다. 다른 카드의 title·highlight·sub에 가격을 쓰지 않는다.
+18. badge는 가장 강한 혜택 하나를 조건과 함께 쓴다(예: "제주 외 무료배송"). note는 badge와 다른 정보만 쓴다(예: "세척솔 함께 드려요", "첫 방문만 예약 가능"). 없으면 null. buy 카드의 highlight·sub에 badge 내용을 다시 쓰지 않는다.
+
+[분위기]
+19. 추가요청의 분위기를 따라 mood를 고른다: 깔끔·신선·담백·과장 금지=clean, 따뜻·감성·포근=warm, 고급·세련·프리미엄=premium, 활기·역동·강렬=vivid. 요청이 없으면 업종에 맞게 고른다.
 
 [근거]
-15. 카드마다 evidence에 그 문구의 근거가 된 입력 문장 일부를 그대로 옮긴다. 근거가 사진이면 "photo:p2"처럼 쓴다.`;
+20. 카드마다 evidence에 그 카드 문구의 근거가 된 입력 구절을 원문 그대로 옮긴다. 사실이 없는 도입구만 있는 카드는 근거가 된 사실 구절을 옮긴다.`;
 
 const cardSchema = {
   type: 'object', additionalProperties: false, required: ['kind', 'photoId', 'title', 'highlight', 'sub', 'evidence'],
@@ -108,6 +115,19 @@ export function cardCopyPayload(request, repair) {
 }
 
 const digitsIn = s => (s.match(/\d[\d,.]*/gu) ?? []).map(x => x.replace(/[,.]+$/u, '').replace(/,/gu, ''));
+const NATIVE = {한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10};
+const COUNTER = '가지|개|장|병|박스|팩|봉|명|번|회|시간|분|켤레|벌|잔|알|kg|g';
+/** 결과에 쓰인 값(아라비아 숫자, 고유어 수 + 단위, 만·천 단위)을 숫자로 바꾼다. */
+function valuesIn(s) {
+  const out = digitsIn(s.replace(/(\d+(?:\.\d+)?)\s?(만|천)/gu, ''));
+  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s?(만|천)/gu)) out.push(String(Math.round(Number(m[1]) * (m[2] === '만' ? 10000 : 1000))));
+  for (const m of s.matchAll(new RegExp(`(?:^|[^가-힣])(${Object.keys(NATIVE).join('|')})\\s?(${COUNTER})`, 'gu'))) out.push(String(NATIVE[m[1]]));
+  if (/[일이삼사오육칠팔구]\s?[십백천만]+\s?원/u.test(s)) out.push('한글 금액');
+  return out;
+}
+// 판매자 메모·작성 지시가 고객 문구로 옮겨진 흔적(문맥 패턴만, '소스는 따로 드려요' 같은 문장은 통과).
+const META = [/(?:따로|별도로)\s?(?:안|않|적지)/u, /적지\s?않|안\s?적/u, /(?:라고|다고)\s?(?:안내|적|써)/u, /안내해\s?드릴게요|입력(?:하지|되지)/u];
+const EXTRA_BANNED = [/항암|디톡스|숙취\s?해소|세포\s?재생|아토피|보톡스|성형\s?효과|여드름\s?(?:치료|개선)|흉터\s?(?:치료|개선)/u, /무독성|전자파\s?(?:완벽\s?)?차단|절대\s?안\s?깨/u, /무조건|수익\s?보장|책임\s?감량|마약/u];
 const squash = s => s.replace(/\s+/gu, '');
 
 /** 모델 결과를 검사해 화면용 카드 묶음으로 바꾼다. 문제가 있으면 issues 만 돌려준다. */
@@ -120,8 +140,11 @@ export function normalizeCardCopy(request, raw) {
   const sourceDigits = new Set(digitsIn(source));
   const sourceFlat = squash(source);
   const photoIds = new Set(request.photos.map(p => p.id));
+  const priceDigits = [...(`${request.description}\n${request.request}`).matchAll(/(\d{1,3}(?:,\d{3})+|\d{4,})\s*원/gu)].map(m => m[1].replace(/,/gu, ''));
   const cards = data.cards;
-  if (cards.length < 2 || cards.length > 6) issues.push('카드는 2~6장이어야 합니다.');
+  const maxCards = Math.min(6, request.photos.length + 2);
+  if (cards.length < 2 || cards.length > maxCards) issues.push(`카드는 2~${maxCards}장이어야 합니다(사진 ${request.photos.length}장).`);
+  if (request.photos.length >= 2) cards.forEach((c, i) => { if (i > 0 && c.photoId === cards[i - 1].photoId) issues.push(`cards.${i}.photoId: 바로 앞 카드와 같은 사진입니다.`); });
   if (cards[0]?.kind !== 'hero' || cards.filter(c => c.kind === 'hero').length !== 1) issues.push('첫 카드만 hero 여야 합니다.');
   if (cards.at(-1)?.kind !== 'buy' || cards.filter(c => c.kind === 'buy').length !== 1) issues.push('마지막 카드만 buy 여야 합니다.');
   const check = (where, text, max) => {
@@ -130,7 +153,9 @@ export function normalizeCardCopy(request, raw) {
     if (units(t) > max) issues.push(`${where}: ${max}자를 넘습니다 ("${t}").`);
     if (/[<>]/u.test(t)) issues.push(`${where}: 꺾쇠를 쓰지 않습니다.`);
     for (const {re, why} of bannedPatterns) if (re.test(t)) issues.push(`${where}: ${why} ("${t}")`);
-    for (const d of digitsIn(t)) if (!sourceDigits.has(d)) issues.push(`${where}: 입력에 없는 숫자 ${d} ("${t}")`);
+    for (const d of valuesIn(t)) if (!sourceDigits.has(d)) issues.push(`${where}: 입력에 없는 값 ${d} ("${t}")`);
+    for (const re of META) if (re.test(t)) issues.push(`${where}: 판매자 메모나 작성 지시를 옮겼습니다 ("${t}")`);
+    for (const re of EXTRA_BANNED) if (re.test(t) && !re.test(source)) issues.push(`${where}: 금지 표현 ("${t}")`);
     return t;
   };
   const out = cards.map((c, i) => {
@@ -140,6 +165,9 @@ export function normalizeCardCopy(request, raw) {
     const highlight = check(`${where}.highlight`, c.highlight, CARD_LIMITS.highlight);
     const sub = check(`${where}.sub`, c.sub, CARD_LIMITS.sub);
     if (!highlight) issues.push(`${where}.highlight: 비어 있습니다.`);
+    else if (/(?:해요|에요|예요|어요|아요|세요|니다)$/u.test(highlight) && c.kind !== 'buy') issues.push(`${where}.highlight: '~요'로 끝내지 않고 짧은 구로 씁니다 ("${highlight}").`);
+    if (sub && squash(sub) === squash(request.name)) issues.push(`${where}.sub: 상품명만 다시 적었습니다.`);
+    if (priceDigits.length && [title, highlight, sub].some(x => valuesIn(x).some(v => priceDigits.includes(v)))) issues.push(`${where}: 가격은 buy.price 에만 씁니다.`);
     for (const e of Array.isArray(c.evidence) ? c.evidence : []) {
       if (typeof e === 'string' && !/^photo:p\d+$/u.test(e) && !sourceFlat.includes(squash(e))) issues.push(`${where}.evidence: 입력에 없는 근거 ("${e}")`);
     }
@@ -150,6 +178,9 @@ export function normalizeCardCopy(request, raw) {
   const badge = buy.badge ? check('buy.badge', buy.badge, CARD_LIMITS.badge) : '';
   const note = buy.note ? check('buy.note', buy.note, CARD_LIMITS.note) : '';
   if (price && !digitsIn(price).length) issues.push('buy.price: 숫자가 없습니다.');
+  if (badge && note && (squash(badge).includes(squash(note)) || squash(note).includes(squash(badge)))) issues.push('buy: 배지와 안내가 같은 내용입니다.');
+  const buyCard = out.find(c => c.kind === 'buy');
+  if (badge && buyCard && [buyCard.highlight, buyCard.sub].some(x => x && squash(x).includes(squash(badge)))) issues.push('buy: 배지 내용을 강조 문구나 설명에 다시 썼습니다.');
   if (issues.length) return {issues};
   return {issues: [], page: {version: CARD_COPY_VERSION, mood: data.mood, cards: out, buy: {price, badge, note}}};
 }
