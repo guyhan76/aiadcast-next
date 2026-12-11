@@ -3,8 +3,8 @@
 .dcs button:disabled{cursor:not-allowed;opacity:.45}
 .dcs h1{font-size:24px;font-weight:800;letter-spacing:-.03em;margin:8px 0 4px}
 .dcs-lead{font-size:16px;color:var(--muted);margin:0 0 18px}
-.dcs-drop{border:2px dashed #cbd5e1;border-radius:18px;background:#f8fafc;padding:28px 16px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;min-height:190px;justify-content:center}
-.dcs-drop.has{padding:12px 12px 14px;min-height:0;border-style:solid;border-color:#e5e7eb;background:#fff}
+.dcs-drop{border:2px dashed #d4d4d4;border-radius:18px;background:#f4f4f5;padding:28px 16px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;min-height:190px;justify-content:center}
+.dcs-drop.has{padding:12px 12px 14px;min-height:0;border-style:solid;border-color:#e5e5e5;background:#f4f4f5}
 .dcs-attach{display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 22px;border:0;border-radius:99px;background:var(--ink);color:#fff;font-size:16px!important;font-weight:800}
 .dcs-drop.has .dcs-attach{background:#fff;color:var(--ink);border:1.5px solid var(--line);height:44px;font-size:15px!important}
 .dcs-drop-hint{margin:0;font-size:13px;color:var(--muted);text-align:center}
@@ -73,3 +73,5 @@
 .dcs-guide-list li{margin:4px 0}
 .dcs-guide-pre{white-space:pre-line}
 .dcs-thumb span{font-size:10px}
+.dcs-input .dcs-foot{position:static;padding:22px 0 0;background:none}
+.dcs-input{padding-bottom:120px}

@@ -57,7 +57,7 @@ export const CARD_DEVELOPER_PROMPT = `너는 한국 이커머스 상세페이지
 6. 판매자 메모는 옮기지 않는다: 적지 않은 이유, 작성 지시, 내부 안내("당도는 따로 안 적을게요", "~라고 안내해요")는 고객 문구가 아니다.
 
 [구성 규칙]
-7. 카드 순서: hero 1장 → detail 0~4장 → buy 1장. 전체 카드 수는 (사진 수 + 2) 이하, 최대 6장이다.
+7. 카드 순서: hero 1장 → detail 0~4장 → buy 1장. 전체 카드 수는 (사진 수 + 2)장과 4장 중 큰 수 이하, 최대 6장이다. 사진이 1~2장이어도 서로 다른 구매 이유가 있으면 4장까지 만들고 같은 사진을 다시 쓴다.
 8. detail은 서로 다른 구매 이유가 있을 때만 만든다. 같은 이유를 말만 바꿔 다시 쓰지 않는다. 사진이 2장 이상이면 바로 앞 카드와 같은 사진을 쓰지 않는다.
 9. hero는 3초 안에 무엇인지와 사야 하는 이유 하나를 보여 준다. 업종별 후킹(입력에 근거가 있을 때만): 생활·가전=불편→해결, 식품=감각어+산지·신선, 뷰티=고민→사용감, 패션=착용 장면+핏, 서비스=걱정→안심.
 10. buy는 가격과 혜택을 정리하고 행동을 부른다.
@@ -142,7 +142,7 @@ export function normalizeCardCopy(request, raw) {
   const photoIds = new Set(request.photos.map(p => p.id));
   const priceDigits = [...(`${request.description}\n${request.request}`).matchAll(/(\d{1,3}(?:,\d{3})+|\d{4,})\s*원/gu)].map(m => m[1].replace(/,/gu, ''));
   const cards = data.cards;
-  const maxCards = Math.min(6, request.photos.length + 2);
+  const maxCards = Math.min(6, Math.max(4, request.photos.length + 2));
   if (cards.length < 2 || cards.length > maxCards) issues.push(`카드는 2~${maxCards}장이어야 합니다(사진 ${request.photos.length}장).`);
   if (request.photos.length >= 2) cards.forEach((c, i) => { if (i > 0 && c.photoId === cards[i - 1].photoId) issues.push(`cards.${i}.photoId: 바로 앞 카드와 같은 사진입니다.`); });
   if (cards[0]?.kind !== 'hero' || cards.filter(c => c.kind === 'hero').length !== 1) issues.push('첫 카드만 hero 여야 합니다.');

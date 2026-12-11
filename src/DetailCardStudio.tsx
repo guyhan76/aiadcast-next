@@ -224,7 +224,7 @@ export function DetailCardStudio() {
         const at = p.cards.findIndex(c => c.kind === 'buy');
         const cards = [...p.cards]; cards.splice(at < 0 ? cards.length : at, 0, card);
         return {...p, cards};
-      })}><Plus size={16}/> 카드 추가</button>}
+      })}><Plus size={16}/> 구역 추가</button>}
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       {err && !saveOpen && <p className="dcs-error" role="alert">{err}</p>}
       <footer className="dcs-foot"><button className="dcs-primary" onClick={() => { setEditing(undefined); setSaveOpen(true); setErr(''); }}>저장하기</button></footer>
@@ -239,7 +239,7 @@ export function DetailCardStudio() {
           <div className="dcs-sheet-head"><b>저장하기</b>{!busy && <button className="dcs-x" aria-label="닫기" onClick={() => setSaveOpen(false)}><X size={20}/></button>}</div>
           <label className={'dcs-opt' + (choice.images ? ' on' : '')}>
             <input type="checkbox" checked={choice.images} disabled={!!busy} onChange={e => setChoice(c => ({...c, images: e.target.checked}))}/>
-            <i><Check size={14}/></i><div><b>상세페이지 이미지</b><small>스마트스토어·쿠팡용 긴 이미지 1장 + 카드별 {page.cards.length}장</small></div>
+            <i><Check size={14}/></i><div><b>상세페이지 이미지</b><small>스마트스토어·쿠팡용 긴 이미지 1장 + 구역별 {page.cards.length}장</small></div>
           </label>
           <label className={'dcs-opt' + (choice.video && canVideo ? ' on' : '')}>
             <input type="checkbox" checked={choice.video && canVideo} disabled={!!busy || !canVideo} onChange={e => setChoice(c => ({...c, video: e.target.checked}))}/>
@@ -277,7 +277,7 @@ export function DetailCardStudio() {
     </label>
     <label className="dcs-field">상세설명
       <textarea value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
-        placeholder={'예: 오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n원터치 뚜껑이라 운전 중에도 한 손으로 열 수 있어요.\n가격은 29,800원이에요.'}/>
+        placeholder={'예: 이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n색상은 아이보리·블랙·네이비 3가지예요.\n가격은 29,800원이에요.'}/>
     </label>
     <label className="dcs-field">추가요청 <em>선택</em>
       <textarea value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
@@ -312,22 +312,23 @@ function DetailInputGuide() {
   return <details className="input-example-guide" data-guide="detail-page">
     <summary>더 좋은 결과를 위한 예시 가이드</summary>
     <div className="input-example-content">
-      <p><strong>이렇게 적으면 카드가 이렇게 만들어져요</strong></p>
+      <p><strong>이렇게 적으면 AI가 더 잘 써요</strong></p>
       <ul className="dcs-guide-list">
-        <li><b>짧은 줄</b> (18자 이내)은 카드의 <b>큰 강조 문구</b>가 돼요.</li>
-        <li>그 아래 <b>긴 줄</b>은 같은 카드의 <b>설명</b>이 돼요.</li>
-        <li>강조 문구와 설명 한 쌍이 <b>카드 한 장</b>이에요. 첫 쌍은 첫 화면에 들어가요.</li>
-        <li><b>가격</b>(예: 29,800원)을 적으면 구매 안내 카드에 크게 들어가요.</li>
-        <li>사진을 여러 장 올리면 카드마다 다른 사진이 들어가요. 첫 사진이 대표 사진이에요.</li>
+        <li>특징은 <b>한 줄에 하나씩</b> 적어 주세요. 특징 하나가 상세페이지의 한 구역이 돼요.</li>
+        <li>용량·구성·가격처럼 <b>확인된 사실을 구체적으로</b> 적어 주세요. 적지 않은 숫자나 혜택은 AI가 만들지 않아요.</li>
+        <li><b>누가, 언제</b> 쓰면 좋은지 적으면 첫 화면 문구가 살아나요(예: 출근길, 운전할 때).</li>
+        <li>혜택에 <b>조건</b>이 있으면 함께 적어 주세요(예: 제주 외 무료배송).</li>
+        <li><b>추가요청</b>에는 원하는 분위기(깔끔·따뜻·고급·활기)와 꼭 넣을 혜택을 적어 주세요.</li>
+        <li>사진은 <b>상품 전체 사진을 먼저</b>, 그다음 특징이 보이는 사진을 올려 주세요. 구역마다 맞는 사진이 들어가요.</li>
       </ul>
       <p><strong>텀블러 예시 · 가상 상품</strong></p>
       <p><strong>상품/서비스명</strong></p>
       <blockquote>스테인리스 보온 텀블러 500ml</blockquote>
       <p><strong>상세설명</strong></p>
-      <blockquote className="dcs-guide-pre">{'오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n원터치 뚜껑이라 운전 중에도 한 손으로 열 수 있어요.\n세 가지 색상\n아이보리·블랙·네이비 중에서 고를 수 있어요.\n가격은 29,800원이에요.'}</blockquote>
+      <blockquote className="dcs-guide-pre">{'이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n색상은 아이보리·블랙·네이비 3가지예요.\n세척솔을 함께 드려요.\n가격은 29,800원이에요.'}</blockquote>
       <p><strong>추가요청</strong></p>
       <blockquote>고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.</blockquote>
-      <p>분위기는 <b>깔끔·따뜻·고급·활기</b> 중 하나를 적으면 그 분위기로 시작해요. 만든 뒤에도 버튼 하나로 바꿀 수 있어요.</p>
+      <p>분위기는 만든 뒤에도 버튼 하나로 바꿀 수 있어요. ‘무료로 바로 만들기’는 AI 없이 적은 문장을 그대로 나눠 넣어요.</p>
       <p className="input-example-note">가상 예시입니다. 입력칸에 자동으로 추가되지 않아요. 적지 않은 가격·혜택·성능은 만들지 않으니, 실제 상품에 맞는 사실만 적어 주세요.</p>
     </div>
   </details>;
@@ -385,7 +386,7 @@ function CardEditor({page, card, index, onClose, onDone, onRemove}: {page: CardP
         {page.photos.map(p => <button key={p.id} aria-pressed={c.photo === p.id} className={c.photo === p.id ? 'on' : ''} onClick={() => set({photo: p.id})}><img src={p.src} alt=""/></button>)}
       </div></div>}
       <button className="dcs-primary" onClick={() => onDone(c)}>완료</button>
-      {card.kind === 'detail' && details > 0 && <button className="dcs-link danger" onClick={onRemove}>이 카드 빼기</button>}
+      {card.kind === 'detail' && details > 0 && <button className="dcs-link danger" onClick={onRemove}>이 구역 빼기</button>}
     </div>
   </div>;
 }

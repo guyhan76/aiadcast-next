@@ -90,7 +90,7 @@ export function draftCards(input: CardInput, id: string, now = new Date().toISOS
   const copy = (u: {highlight?: string; sub?: string} | undefined, fallback: string) => ({highlight: u?.highlight ?? fallback, sub: u?.sub ?? ''});
   const [main, ...rest] = input.photos;
   const cards: Card[] = [{id: 'hero', kind: 'hero', photo: main?.id, title: name, ...copy(units[0], '새롭게 만나보세요')}];
-  const details = Math.min(maxCards - 2, Math.max(rest.length, input.photos.length > 1 ? units.length - 1 : Math.min(1, units.length - 1)));
+  const details = Math.min(maxCards - 2, Math.max(rest.length, Math.min(2, units.length - 1)));
   for (let i = 0; i < details; i++) {
     const photo = rest[i] ?? input.photos[(i + 1) % input.photos.length];
     cards.push({id: `detail-${i + 1}`, kind: 'detail', photo: photo?.id, title: detailTitles[i % 3], ...copy(units[i + 1], detailHighlights[i % 3])});
