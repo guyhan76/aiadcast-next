@@ -54,6 +54,26 @@ if (args.includes('--export') || args.includes('--motion')) {
       const names = await tab.$$eval('section[data-section]', s => s.map(e => e.dataset.section));
       for (const name of names) await tab.locator(`section[data-section="${name}"]`).screenshot({path: join(out, 'sections', `${name}.jpg`), type: 'jpeg', quality: 88});
       console.log(`정지 이미지: detail-page-full.jpg + 구역 ${names.length}장`);
+      // 쇼핑몰별 분할본. 규격은 2026-12-11 조사값(Gemini)이며 판매자센터 공식 안내로 재확인이 필요하다.
+      const channels = {coupang: {width: 780, maxHeight: 3000}, smartstore: {width: 860, maxHeight: 5000}};
+      const tops = await tab.$$eval('section[data-section]', s => s.map(e => e.offsetTop));
+      const meta = await sharp(full).metadata();
+      for (const [ch, spec] of Object.entries(channels)) {
+        const scale = spec.width / 860, dir = join(out, `channel-${ch}`);
+        mkdirSync(dir, {recursive: true});
+        const resized = await sharp(full).resize({width: spec.width}).png().toBuffer();
+        const H = Math.round(meta.height * scale);
+        const cuts = [...tops.map(y => Math.round(y * scale)), H];
+        let start = 0, part = 1;
+        while (start < H) {
+          // 최대 높이 안에서 가장 아래쪽 구역 경계에서 자르고, 경계가 없으면 최대 높이로 자른다
+          const limit = start + spec.maxHeight;
+          const end = limit >= H ? H : (cuts.filter(c => c > start + 400 && c <= limit).pop() ?? limit);
+          await sharp(resized).extract({left: 0, top: start, width: spec.width, height: end - start}).jpeg({quality: 88}).toFile(join(dir, `${String(part++).padStart(2, '0')}.jpg`));
+          start = end;
+        }
+        console.log(`쇼핑몰 분할: ${ch} ${spec.width}px, ${part - 1}장`);
+      }
     }
     if (args.includes('--motion')) {
       // 2) 모션 구간마다 MP4·GIF 와 대표 정지 프레임

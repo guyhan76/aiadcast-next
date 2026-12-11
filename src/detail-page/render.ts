@@ -4,6 +4,7 @@ import type {
 } from './schema.ts';
 import {themes} from './themes.ts';
 import {icon} from './icons.ts';
+import {stageOf} from './flow.ts';
 import type {Issue} from './rules.ts';
 
 // 데이터(DetailPage) → 860px 상세페이지 HTML.
@@ -81,11 +82,11 @@ ${b.badges?.length ? `<div class="badges">${b.badges.map(t => `<span class="badg
 }
 
 const empathy = (_c: Ctx, b: EmpathyBlock) => `${head(b)}
-<div class="pains">${b.pains.map(p => `<div class="pain">${icon(p.icon)}<div>${esc(p.title)}<small>${esc(p.sub)}</small></div></div>`).join('')}</div>
-<p class="answer">${lines(b.answer)}</p>`;
+<div class="pains">${b.pains.map((p, i) => `<div class="pain slide mot" style="animation-delay:${0.1 + i * 0.4}s">${icon(p.icon)}<div>${esc(p.title)}<small>${esc(p.sub)}</small></div></div>`).join('')}</div>
+<p class="answer rise mot" style="animation-delay:1.5s">${lines(b.answer)}</p>`;
 
 const glance = (_c: Ctx, b: GlanceBlock) => `${head(b)}
-<div class="summary">${b.points.map((p, i) => `<div><b>${String(i + 1).padStart(2, '0')}</b><strong>${esc(p.title)}</strong><span>${lines(p.sub)}</span></div>`).join('')}</div>`;
+<div class="summary">${b.points.map((p, i) => `<div class="rise mot" style="animation-delay:${0.2 + i * 0.5}s"><b>${String(i + 1).padStart(2, '0')}</b><strong>${esc(p.title)}</strong><span>${lines(p.sub)}</span></div>`).join('')}</div>`;
 
 const features = (c: Ctx, b: FeaturesBlock) => `<div class="head">${head(b)}</div>
 ${b.items.map((it, i) => `<div class="feat"><div class="feat-img${it.wide ? ' wide' : ''}">${imgTag(c, it.image)}</div>
@@ -131,7 +132,7 @@ const swatches = (_c: Ctx, b: SwatchesBlock) => `${head(b)}
 const stats = (c: Ctx, b: StatsBlock) => `${head(b)}
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 ${b.image ? `<div class="stats-shot">${imgTag(c, b.image)}</div>` : ''}
-<div class="stats" style="grid-template-columns:repeat(${b.stats.length},1fr)">${b.stats.map(s => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>`;
+<div class="stats" style="grid-template-columns:repeat(${b.stats.length},1fr)">${b.stats.map((s, i) => `<div class="rise mot" style="animation-delay:${0.2 + i * 0.4}s"><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>`;
 
 function spec(c: Ctx, b: SpecBlock) {
   const rows = c.page.product.facts.filter(f => f.showInSpec !== false);
@@ -151,8 +152,8 @@ function buy(c: Ctx, b: BuyBlock) {
   const o = c.page.product.offer;
   const price = o.price != null ? `${won(o.price)}<span>원</span>` : slot('가격 입력');
   return `${head({...b, title: b.title ?? ['구매 안내']})}
-<div class="price-card"><div class="price-row"><div class="price"><small>판매가</small><strong>${price}</strong></div>
-${o.badge ? `<div class="pill">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
+<div class="price-card"><div class="price-row"><div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>
+${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
 <dl class="policy"><div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>
 ${o.policies.map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
 }
@@ -166,7 +167,7 @@ const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) =
 const sectionClass: Partial<Record<Block['type'], string>> = {
   hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad',
 };
-const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature']);
+const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'glance', 'stats', 'empathy', 'buy']);
 
 /** 모션 구간과 내보낼 길이(초). MP4·GIF 는 이 길이로 한 바퀴를 저장한다. */
 export function motionOf(b: Block): {kind: string; seconds: number} | null {
@@ -175,6 +176,9 @@ export function motionOf(b: Block): {kind: string; seconds: number} | null {
     case 'scenes': return {kind: 'scenes', seconds: b.scenes.length * 4};
     case 'angles': return {kind: 'angles', seconds: b.shots.length * 1.5};
     case 'feature': return b.callouts?.length ? {kind: 'callouts', seconds: 3.2} : null;
+    case 'glance': case 'stats': return {kind: 'rise', seconds: 2};
+    case 'empathy': return {kind: 'reveal', seconds: 2.4};
+    case 'buy': return {kind: 'price', seconds: 2.2};
     default: return null;
   }
 }
@@ -384,9 +388,22 @@ section.empathy{background:var(--ink2)}
 .outro h2 .mark{background:none;color:var(--acc);padding:0}
 .outro p{margin-top:22px;font-size:20px;color:rgba(255,255,255,.6);letter-spacing:.14em;font-weight:700}
 
+/* 단계별 짧은 모션 (0.4~0.8초, 한 번만) */
+.rise{animation:rise .6s cubic-bezier(.2,.7,.2,1) backwards}
+.slide{animation:slide .5s ease-out backwards}
+.pulse{animation:pulse2 .8s ease-out backwards}
+@keyframes rise{from{opacity:0;transform:translateY(28px)}}
+@keyframes slide{from{opacity:0;transform:translateX(-36px)}}
+@keyframes pulse2{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.08)}100%{transform:scale(1)}}
+/* 웹 링크 하단 구매 버튼 (이미지 내보내기·정지 화면에는 없음) */
+.cta-bar{position:fixed;left:50%;bottom:0;transform:translate(-50%,110%);width:860px;max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 28px calc(18px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--ink) 94%,transparent);backdrop-filter:blur(10px);color:#fff;z-index:50;transition:transform .5s ease}
+.cta-bar.show{transform:translate(-50%,0)}
+.cta-bar b{font-size:30px;font-weight:900;letter-spacing:-.02em}.cta-bar small{display:block;font-size:15px;color:rgba(255,255,255,.65);font-weight:600}
+.cta-bar a{padding:18px 34px;border-radius:999px;background:var(--acc);color:var(--on-acc);font-size:22px;font-weight:900;text-decoration:none;white-space:nowrap}
+.static .cta-bar{display:none}
 /* 모션 접근성: 화면 밖이면 멈춤, 움직임 줄이기면 정지 화면 */
 .mo:not(.run) .mot,.mo:not(.run) .mot *,.mo:not(.run) .kb img,.mo:not(.run) .scene img{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.callouts path{stroke-dashoffset:0}.label{opacity:1}.rain,.sheen{display:none}}
+@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.rain,.sheen{display:none}}
 /* 정지 이미지 내보내기 */
 .static *{animation:none!important}
 .static .callouts path{stroke-dashoffset:0}.static .label{opacity:1}
@@ -418,8 +435,13 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
     const cls = [base, tone, b.type === 'empathy' ? 'empathy' : '', mo ? 'mo' : ''].filter(Boolean).join(' ');
     const padTop = ['spec', 'reviews'].includes(b.type) && i > 0 && toneOf(page.blocks[i - 1], i - 1) === tone ? ' style="padding-top:24px"' : '';
     const inner = (renderers[b.type] as (c: Ctx, b: Block) => string)(ctx, b);
-    return `<section class="${cls}" data-section="${String(i + 1).padStart(2, '0')}-${esc(b.id)}"${mo ? ` data-motion="${mo.kind}" data-seconds="${mo.seconds}"` : ''}${padTop}>\n${inner}\n${notesFor(ctx, b)}</section>`;
+    return `<section${b.type === 'buy' ? ' id="buy"' : ''} class="${cls}" data-section="${String(i + 1).padStart(2, '0')}-${esc(b.id)}" data-stage="${stageOf[b.type]}"${mo ? ` data-motion="${mo.kind}" data-seconds="${mo.seconds}"` : ''}${padTop}>\n${inner}\n${notesFor(ctx, b)}</section>`;
   }).join('\n');
+  const o = page.product.offer;
+  const buyIdx = page.blocks.findIndex(b => b.type === 'buy');
+  const cta = buyIdx >= 0 && opt.mode !== 'static'
+    ? `<div class="cta-bar" id="cta"><div><small>${esc(page.product.name)}</small><b>${o.price != null ? `${won(o.price)}원` : '구매 안내'}</b></div><a href="${o.url ? esc(o.url) : '#buy'}"${o.url ? ' target="_blank" rel="noopener"' : ''}>구매하기</a></div>`
+    : '';
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
@@ -427,11 +449,14 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
 <body class="${opt.mode === 'static' ? 'static' : ''}"><div class="page" id="page">
 ${sections}
 </div>
+${cta}
 <script>
 (function(){var q=new URLSearchParams(location.search);if(q.has('static'))document.body.classList.add('static');
 var s=document.querySelectorAll('.mo');if(!('IntersectionObserver' in window)){s.forEach(function(e){e.classList.add('run')});return}
 var io=new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle('run',e.isIntersecting)})},{threshold:.15});
 s.forEach(function(e){io.observe(e)});
+var cta=document.getElementById('cta'),hero=document.querySelector('section[data-stage="hook"]'),buy=document.querySelector('section[data-stage="action"]');
+if(cta&&hero&&buy){var vis={};var o2=new IntersectionObserver(function(es){es.forEach(function(e){vis[e.target===hero?'h':'b']=e.isIntersecting});cta.classList.toggle('show',!vis.h&&!vis.b)},{threshold:0});o2.observe(hero);o2.observe(buy);}
 document.body.dataset.layout=JSON.stringify([].map.call(document.querySelectorAll('section[data-section]'),function(e){return [e.dataset.section,e.offsetTop,e.offsetHeight]}));})();
 </script></body></html>`;
 }

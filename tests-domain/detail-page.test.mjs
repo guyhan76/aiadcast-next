@@ -79,3 +79,29 @@ test('디테일·각도 구역에 연출 장면을 넣으면 오류 (원본만 �
   page.blocks.find(b => b.type === 'gallery').tiles[0].image = 'rain';
   assert.ok(validatePage(page).some(i => i.code === 'image.original'));
 });
+
+test('기획 AI가 실제로 만든 페이지(모니터·화장품)는 검수를 통과하고 설득 흐름 순서를 지킨다', () => {
+  for (const name of ['monitor-49.auto', 'snail-cream.auto']) {
+    const issues = validatePage(load(name));
+    assert.equal(hasErrors(issues), false, name);
+    assert.equal(issues.filter(i => i.code.startsWith('flow.')).length, 0, `${name}: ${issues.map(i => i.message).join(' / ')}`);
+  }
+});
+
+test('설득 흐름: 장점보다 문제 해결이 먼저 나오면 경고, 구매 단계가 없으면 오류', () => {
+  const page = load('monitor-49');
+  const swapped = clone(page);
+  const [a, b] = [swapped.blocks.findIndex(x => x.type === 'stats'), swapped.blocks.findIndex(x => x.type === 'empathy')];
+  [swapped.blocks[a], swapped.blocks[b]] = [swapped.blocks[b], swapped.blocks[a]];
+  assert.ok(validatePage(swapped).some(i => i.code === 'flow.order' && i.level === 'warn'));
+  const noBuy = clone(page);
+  noBuy.blocks = noBuy.blocks.filter(x => x.type !== 'buy' && x.type !== 'outro');
+  assert.ok(validatePage(noBuy).some(i => i.code === 'flow.missing' && i.level === 'error'));
+});
+
+test('웹 링크에는 하단 구매 버튼이 있고, 이미지 내보내기에는 없다', () => {
+  const page = load('monitor-49');
+  page.product.offer.url = 'https://example.com/p/1';
+  assert.match(renderDetailPage(page), /class="cta-bar"[\s\S]*href="https:\/\/example.com\/p\/1"/);
+  assert.doesNotMatch(renderDetailPage(page, {mode: 'static'}), /class="cta-bar"/);
+});

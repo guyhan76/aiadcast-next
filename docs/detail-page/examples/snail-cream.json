@@ -31,7 +31,7 @@
     {"id": "hook", "type": "hero", "variant": "scene", "motion": "zoom", "image": "jar-close",
      "eyebrow": "SNAIL MUCIN · 50ml",
      "title": ["매일 바르는", "[[탄력 케어]]", "크림 한 통"],
-     "lead": ["블랙스네일 MMF를 담은 리프팅 크림으로", "피부를 촉촉하고 탄탄하게 가꿔 보세요."],
+     "lead": ["블랙스네일 MMF를 담은 탄력 크림으로", "피부를 촉촉하고 탄탄하게 가꿔 보세요."],
      "badges": ["블랙스네일 MMF", "50ml", "당일 로켓배송"]},
     {"id": "glance", "type": "glance", "eyebrow": "AT A GLANCE", "title": ["한눈에 보는", "**스네일 뮤신 크림**"],
      "points": [

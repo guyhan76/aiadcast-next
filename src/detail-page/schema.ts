@@ -40,6 +40,8 @@ export type Offer = {
   /** 가격 옆 둥근 배지, 예: "당일 로켓배송" */
   badge?: string | null;
   policies: {label: string; value: string | null}[];
+  /** 웹 링크용 구매 페이지 주소. 없으면 하단 구매 버튼은 구매 안내 구역으로 이동한다 */
+  url?: string | null;
 };
 
 /** 실제 주문과 연결된 후기만 받는다. 없으면 후기 구역은 빈 안내로 남는다. */

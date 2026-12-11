@@ -8,68 +8,320 @@
     "brandLine": "49\" DQHD 1500R CURVED MONITOR",
     "category": "tech",
     "facts": [
-      {"key": "size", "label": "화면 크기", "value": "49인치 (125cm)", "source": "판매자 입력"},
-      {"key": "res", "label": "해상도", "value": "5120×1440 DQHD (32:9)", "source": "판매자 입력"},
-      {"key": "hz", "label": "주사율", "value": "165Hz", "source": "판매자 입력"},
-      {"key": "curve", "label": "곡률", "value": "1500R", "source": "판매자 입력"},
-      {"key": "hdr", "label": "색·밝기", "value": "HDR400 · sRGB 127% · 명암비 3000:1 · 330cd/m²", "source": "판매자 상세 이미지"},
-      {"key": "func", "label": "기능", "value": "PBP 2·3·4분할 · FreeSync Premium Pro", "source": "판매자 상세 이미지"},
-      {"key": "ports", "label": "단자", "value": "HDMI 2.1×2 · DP 1.4×2 · 오디오 출력", "source": "판매자 상세 이미지"},
-      {"key": "stand", "label": "스탠드", "value": "높이 조절 150mm · 틸트 -5°~20° · VESA 100×100", "source": "판매자 상세 이미지"},
-      {"key": "dim", "label": "패널 크기", "value": "1189 × 366.6 × 13 mm", "source": "판매자 도면"},
-      {"key": "box", "label": "구성품", "value": "모니터, 메탈 스탠드, 전원 어댑터, DP 케이블, 설명서", "source": "판매자 입력"},
-      {"key": "warranty", "label": "보증", "value": "3년", "source": "판매자 입력"},
-      {"key": "response", "label": "응답 속도", "value": null},
-      {"key": "maker", "label": "제조사·제조국", "value": null}
+      {
+        "key": "size",
+        "label": "화면 크기",
+        "value": "49인치 (125cm)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "res",
+        "label": "해상도",
+        "value": "5120×1440 DQHD (32:9)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "hz",
+        "label": "주사율",
+        "value": "165Hz",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "curve",
+        "label": "곡률",
+        "value": "1500R",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "hdr",
+        "label": "색·밝기",
+        "value": "HDR400 · sRGB 127% · 명암비 3000:1 · 330cd/m²",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "func",
+        "label": "기능",
+        "value": "PBP 2·3·4분할 · FreeSync Premium Pro",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "ports",
+        "label": "단자",
+        "value": "HDMI 2.1×2 · DP 1.4×2 · 오디오 출력",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "stand",
+        "label": "스탠드",
+        "value": "높이 조절 150mm · 틸트 -5°~20° · VESA 100×100",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "dim",
+        "label": "패널 크기",
+        "value": "1189 × 366.6 × 13 mm",
+        "source": "판매자 도면"
+      },
+      {
+        "key": "box",
+        "label": "구성품",
+        "value": "모니터, 메탈 스탠드, 전원 어댑터, DP 케이블, 설명서",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "warranty",
+        "label": "보증",
+        "value": "3년",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "response",
+        "label": "응답 속도",
+        "value": null
+      },
+      {
+        "key": "maker",
+        "label": "제조사·제조국",
+        "value": null
+      }
     ],
     "offer": {
       "price": 620000,
       "delivery": "무료배송 · 오늘 주문하면 내일 도착 보장",
       "badge": "내일 도착 보장",
-      "policies": [{"label": "보증", "value": "3년"}, {"label": "교환·반품", "value": null}]
+      "policies": [
+        {
+          "label": "보증",
+          "value": "3년"
+        },
+        {
+          "label": "교환·반품",
+          "value": null
+        }
+      ]
     },
     "reviews": []
   },
   "images": [
-    {"id": "desk", "src": "img/hero.jpg", "role": "scene", "alt": "네온 조명 책상 위 49인치 커브드 모니터", "focus": "50% 60%"},
-    {"id": "pbp", "src": "img/pbp.jpg", "role": "scene", "alt": "차트와 게임을 나눠 띄운 화면 분할"},
-    {"id": "race", "src": "img/hz.jpg", "role": "scene", "alt": "빠르게 달리는 자동차 게임 장면"},
-    {"id": "hdr", "src": "img/hdr.jpg", "role": "scene", "alt": "선명한 색이 퍼지는 HDR 화면"},
-    {"id": "front", "src": "img/cutHDR.webp", "role": "cutout", "alt": "49인치 커브드 모니터 정면 (화면 속 영상은 예시)", "fit": "contain"}
+    {
+      "id": "desk",
+      "src": "img/hero.jpg",
+      "role": "scene",
+      "alt": "네온 조명 책상 위 49인치 커브드 모니터",
+      "focus": "50% 60%"
+    },
+    {
+      "id": "pbp",
+      "src": "img/pbp.jpg",
+      "role": "scene",
+      "alt": "차트와 게임을 나눠 띄운 화면 분할"
+    },
+    {
+      "id": "race",
+      "src": "img/hz.jpg",
+      "role": "scene",
+      "alt": "빠르게 달리는 자동차 게임 장면"
+    },
+    {
+      "id": "hdr",
+      "src": "img/hdr.jpg",
+      "role": "scene",
+      "alt": "선명한 색이 퍼지는 HDR 화면"
+    },
+    {
+      "id": "front",
+      "src": "img/cutHDR.webp",
+      "role": "cutout",
+      "alt": "49인치 커브드 모니터 정면 (화면 속 영상은 예시)",
+      "fit": "contain"
+    }
   ],
   "blocks": [
-    {"id": "hook", "type": "hero", "variant": "scene", "motion": "zoom", "image": "desk",
-     "eyebrow": "49인치 DQHD · 1500R 커브드 모니터",
-     "title": ["모니터 두 대,", "[[한 대로 끝낸다]]"],
-     "lead": ["5120×1440 화면에 QHD 두 장을 나란히.", "차트, 게임, 작업 창을 한눈에 펼치세요."],
-     "badges": ["49인치 DQHD", "165Hz", "1500R 커브드"]},
-    {"id": "empathy", "type": "empathy", "eyebrow": "DESK SETUP", "title": ["모니터를 늘릴수록", "책상은 복잡해집니다"],
-     "pains": [
-       {"icon": "split", "title": "두 화면 사이를 가르는 베젤", "sub": "이어 붙인 화면 가운데가 끊겨서"},
-       {"icon": "plug", "title": "케이블과 받침대로 꽉 찬 책상", "sub": "모니터마다 전원과 선이 따로 필요해서"},
-       {"icon": "arrows", "title": "PC와 노트북을 오가는 작업", "sub": "기기를 바꿀 때마다 화면을 다시 띄워서"}],
-     "answer": ["49인치 한 대로", "**이음새 없이 넓게** 씁니다."]},
-    {"id": "numbers", "type": "stats", "tone": "light", "eyebrow": "AT A GLANCE", "title": ["숫자로 보는", "[[49인치 커브드]]"],
-     "image": "front",
-     "stats": [{"value": "49인치", "label": "32:9 DQHD"}, {"value": "165Hz", "label": "고주사율"}, {"value": "1500R", "label": "커브드"}, {"value": "3년", "label": "보증"}]},
-    {"id": "scenes", "type": "scenes", "eyebrow": "ONE SCREEN, THREE WAYS", "title": ["게임도, 업무도, 영상도", "[[한 화면에서]]"],
-     "scenes": [
-       {"image": "pbp", "tag": "WORK", "title": "차트 보면서 게임까지", "body": "PBP 분할로 두 기기 화면을 나란히 띄웁니다"},
-       {"image": "race", "tag": "GAME", "title": "165Hz로 부드럽게", "body": "빠른 장면도 매끄럽게, FreeSync Premium Pro"},
-       {"image": "hdr", "tag": "MOVIE", "title": "HDR400 선명한 색", "body": "sRGB 127% 색 표현과 명암비 3000:1"}]},
-    {"id": "stand", "type": "feature", "num": 1, "eyebrow": "DESIGN", "image": "front",
-     "title": ["1500R 곡률이", "**시야를 감싸는 화면**"],
-     "lead": ["가장자리까지 눈과의 거리가 비슷해", "넓은 화면도 고개를 덜 돌리고 봅니다."],
-     "callouts": [
-       {"x": 95, "y": 30, "lx": 82, "ly": 6, "title": "1500R 커브드", "sub": "화면 끝까지 고른 시야"},
-       {"x": 53, "y": 74, "lx": 64, "ly": 74, "title": "높이 조절 150mm", "sub": "틸트 -5°~20°"}],
-     "tiles": [
-       {"icon": "box", "title": "VESA 100×100", "sub": "모니터암 장착"},
-       {"icon": "plug", "title": "HDMI 2.1×2", "sub": "DP 1.4×2"},
-       {"icon": "split", "title": "PBP 2·3·4분할", "sub": "여러 기기 동시 연결"}]},
-    {"id": "spec", "type": "spec", "eyebrow": "SPEC"},
-    {"id": "reviews", "type": "reviews", "eyebrow": "REVIEW"},
-    {"id": "buy", "type": "buy", "eyebrow": "ORDER", "title": ["오늘 주문하면", "[[내일 책상 위에]]"]},
-    {"id": "outro", "type": "outro", "title": ["두 개의 작업 공간을,", "[[한 화면에.]]"]}
+    {
+      "id": "hook",
+      "type": "hero",
+      "variant": "scene",
+      "motion": "zoom",
+      "image": "desk",
+      "eyebrow": "49인치 DQHD · 1500R 커브드 모니터",
+      "title": [
+        "모니터 두 대,",
+        "[[한 대로 끝낸다]]"
+      ],
+      "lead": [
+        "5120×1440 화면에 QHD 두 장을 나란히.",
+        "차트, 게임, 작업 창을 한눈에 펼치세요."
+      ],
+      "badges": [
+        "49인치 DQHD",
+        "165Hz",
+        "1500R 커브드"
+      ]
+    },
+    {
+      "id": "numbers",
+      "type": "stats",
+      "tone": "light",
+      "eyebrow": "AT A GLANCE",
+      "title": [
+        "숫자로 보는",
+        "[[49인치 커브드]]"
+      ],
+      "image": "front",
+      "stats": [
+        {
+          "value": "49인치",
+          "label": "32:9 DQHD"
+        },
+        {
+          "value": "165Hz",
+          "label": "고주사율"
+        },
+        {
+          "value": "1500R",
+          "label": "커브드"
+        },
+        {
+          "value": "3년",
+          "label": "보증"
+        }
+      ]
+    },
+    {
+      "id": "empathy",
+      "type": "empathy",
+      "eyebrow": "DESK SETUP",
+      "title": [
+        "모니터를 늘릴수록",
+        "책상은 복잡해집니다"
+      ],
+      "pains": [
+        {
+          "icon": "split",
+          "title": "두 화면 사이를 가르는 베젤",
+          "sub": "이어 붙인 화면 가운데가 끊겨서"
+        },
+        {
+          "icon": "plug",
+          "title": "케이블과 받침대로 꽉 찬 책상",
+          "sub": "모니터마다 전원과 선이 따로 필요해서"
+        },
+        {
+          "icon": "arrows",
+          "title": "PC와 노트북을 오가는 작업",
+          "sub": "기기를 바꿀 때마다 화면을 다시 띄워서"
+        }
+      ],
+      "answer": [
+        "49인치 한 대로",
+        "**이음새 없이 넓게** 씁니다."
+      ]
+    },
+    {
+      "id": "scenes",
+      "type": "scenes",
+      "eyebrow": "ONE SCREEN, THREE WAYS",
+      "title": [
+        "게임도, 업무도, 영상도",
+        "[[한 화면에서]]"
+      ],
+      "scenes": [
+        {
+          "image": "pbp",
+          "tag": "WORK",
+          "title": "차트 보면서 게임까지",
+          "body": "PBP 분할로 두 기기 화면을 나란히 띄웁니다"
+        },
+        {
+          "image": "race",
+          "tag": "GAME",
+          "title": "165Hz로 부드럽게",
+          "body": "빠른 장면도 매끄럽게, FreeSync Premium Pro"
+        },
+        {
+          "image": "hdr",
+          "tag": "MOVIE",
+          "title": "HDR400 선명한 색",
+          "body": "sRGB 127% 색 표현과 명암비 3000:1"
+        }
+      ]
+    },
+    {
+      "id": "stand",
+      "type": "feature",
+      "num": 1,
+      "eyebrow": "DESIGN",
+      "image": "front",
+      "title": [
+        "1500R 곡률이",
+        "**시야를 감싸는 화면**"
+      ],
+      "lead": [
+        "가장자리까지 눈과의 거리가 비슷해",
+        "넓은 화면도 고개를 덜 돌리고 봅니다."
+      ],
+      "callouts": [
+        {
+          "x": 95,
+          "y": 30,
+          "lx": 82,
+          "ly": 6,
+          "title": "1500R 커브드",
+          "sub": "화면 끝까지 고른 시야"
+        },
+        {
+          "x": 53,
+          "y": 74,
+          "lx": 64,
+          "ly": 74,
+          "title": "높이 조절 150mm",
+          "sub": "틸트 -5°~20°"
+        }
+      ],
+      "tiles": [
+        {
+          "icon": "box",
+          "title": "VESA 100×100",
+          "sub": "모니터암 장착"
+        },
+        {
+          "icon": "plug",
+          "title": "HDMI 2.1×2",
+          "sub": "DP 1.4×2"
+        },
+        {
+          "icon": "split",
+          "title": "PBP 2·3·4분할",
+          "sub": "여러 기기 동시 연결"
+        }
+      ]
+    },
+    {
+      "id": "spec",
+      "type": "spec",
+      "eyebrow": "SPEC"
+    },
+    {
+      "id": "reviews",
+      "type": "reviews",
+      "eyebrow": "REVIEW"
+    },
+    {
+      "id": "buy",
+      "type": "buy",
+      "eyebrow": "ORDER",
+      "title": [
+        "오늘 주문하면",
+        "[[내일 책상 위에]]"
+      ]
+    },
+    {
+      "id": "outro",
+      "type": "outro",
+      "title": [
+        "두 개의 작업 공간을,",
+        "[[한 화면에.]]"
+      ]
+    }
   ]
 }

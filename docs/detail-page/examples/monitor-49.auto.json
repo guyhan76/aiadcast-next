@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "projectId": "monitor49-auto-001",
+  "theme": "night-violet",
+  "product": {
+    "id": "monitor49-auto-001",
+    "name": "49인치 DQHD 커브드 게이밍 모니터",
+    "category": "tech",
+    "facts": [
+      {
+        "key": "size",
+        "label": "화면 크기",
+        "value": "49인치 (125cm)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "res",
+        "label": "해상도",
+        "value": "5120×1440 DQHD (32:9)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "hz",
+        "label": "주사율",
+        "value": "165Hz",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "curve",
+        "label": "곡률",
+        "value": "1500R",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "hdr",
+        "label": "색·밝기",
+        "value": "HDR400 · sRGB 127% · 명암비 3000:1 · 330cd/m²",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "func",
+        "label": "기능",
+        "value": "PBP 2·3·4분할 · FreeSync Premium Pro",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "ports",
+        "label": "단자",
+        "value": "HDMI 2.1×2 · DP 1.4×2 · 오디오 출력",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "stand",
+        "label": "스탠드",
+        "value": "높이 조절 150mm · 틸트 -5°~20° · VESA 100×100",
+        "source": "판매자 상세 이미지"
+      },
+      {
+        "key": "box",
+        "label": "구성품",
+        "value": "모니터, 메탈 스탠드, 전원 어댑터, DP 케이블, 설명서",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "warranty",
+        "label": "보증",
+        "value": "3년",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "response",
+        "label": "응답 속도",
+        "value": null
+      }
+    ],
+    "offer": {
+      "price": 620000,
+      "delivery": "무료배송 · 오늘 주문하면 내일 도착 보장",
+      "badge": "내일 도착 보장",
+      "policies": [
+        {
+          "label": "보증",
+          "value": "3년"
+        },
+        {
+          "label": "교환·반품",
+          "value": null
+        }
+      ]
+    },
+    "reviews": []
+  },
+  "images": [
+    {
+      "id": "desk",
+      "src": "img/hero.jpg",
+      "role": "scene",
+      "alt": "네온 조명 책상 위 49인치 커브드 모니터"
+    },
+    {
+      "id": "pbp",
+      "src": "img/pbp.jpg",
+      "role": "scene",
+      "alt": "차트와 게임을 나눠 띄운 화면 분할"
+    },
+    {
+      "id": "race",
+      "src": "img/hz.jpg",
+      "role": "scene",
+      "alt": "빠르게 달리는 자동차 게임 장면"
+    },
+    {
+      "id": "hdr",
+      "src": "img/hdr.jpg",
+      "role": "scene",
+      "alt": "선명한 색이 퍼지는 HDR 화면"
+    },
+    {
+      "id": "front",
+      "src": "img/cutHDR.webp",
+      "role": "cutout",
+      "alt": "49인치 커브드 모니터 정면"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "hero",
+      "type": "hero",
+      "title": [
+        "49인치,",
+        "[[한 화면에]]",
+        "펼치다"
+      ],
+      "eyebrow": "WIDE VIEW",
+      "variant": "scene",
+      "image": "desk",
+      "motion": "zoom",
+      "lead": [
+        "5120×1440 DQHD, 32:9 화면.",
+        "작업과 게임을 넓게 나란히 펼치세요."
+      ],
+      "badges": [
+        "49인치 DQHD",
+        "165Hz",
+        "1500R 커브드"
+      ]
+    },
+    {
+      "id": "features",
+      "type": "features",
+      "title": [
+        "한 대로 정리하는",
+        "[[와이드 화면]]"
+      ],
+      "eyebrow": "KEY POINT",
+      "items": [
+        {
+          "title": "5120×1440 DQHD",
+          "body": [
+            "DQHD 32:9 화면으로",
+            "작업 창을 길게 펼쳐 봅니다."
+          ],
+          "chip": "DQHD",
+          "image": "front"
+        },
+        {
+          "title": "PBP 2·3·4분할",
+          "body": [
+            "여러 기기를 한 화면에",
+            "나눠 띄워 볼 수 있습니다."
+          ],
+          "chip": "PBP",
+          "image": "hdr"
+        },
+        {
+          "title": "165Hz와 FreeSync",
+          "body": [
+            "FreeSync Premium Pro 지원 사양으로",
+            "게임 설정을 맞춰 보세요."
+          ],
+          "chip": "165Hz",
+          "image": "race"
+        }
+      ],
+      "icons": [
+        {
+          "icon": "monitor",
+          "label": [
+            "49인치"
+          ]
+        },
+        {
+          "icon": "split",
+          "label": [
+            "PBP",
+            "분할"
+          ]
+        },
+        {
+          "icon": "speed",
+          "label": [
+            "165Hz"
+          ]
+        },
+        {
+          "icon": "palette",
+          "label": [
+            "HDR400"
+          ]
+        },
+        {
+          "icon": "arrows",
+          "label": [
+            "높이",
+            "조절"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "type": "stats",
+      "title": [
+        "숫자로 확인하는",
+        "핵심 사양"
+      ],
+      "eyebrow": "SPEC",
+      "image": "front",
+      "stats": [
+        {
+          "value": "49인치",
+          "label": "화면"
+        },
+        {
+          "value": "32:9",
+          "label": "비율"
+        },
+        {
+          "value": "165Hz",
+          "label": "주사율"
+        },
+        {
+          "value": "1500R",
+          "label": "곡률"
+        }
+      ]
+    },
+    {
+      "id": "empathy",
+      "type": "empathy",
+      "title": [
+        "넓게 쓰고 싶은데",
+        "책상은 복잡했나요?"
+      ],
+      "eyebrow": "WHY",
+      "pains": [
+        {
+          "icon": "split",
+          "title": "창을 옮기느라 바쁜 작업",
+          "sub": "문서와 차트를 번갈아 봐서"
+        },
+        {
+          "icon": "monitor",
+          "title": "모니터 사이 베젤",
+          "sub": "화면 가운데가 끊겨 보여서"
+        },
+        {
+          "icon": "speed",
+          "title": "게임과 정보 화면",
+          "sub": "한쪽으로 몰아 보기 아쉬워서"
+        }
+      ],
+      "answer": [
+        "49인치 32:9로",
+        "**한 번에 펼쳐** 봅니다."
+      ]
+    },
+    {
+      "id": "scenes",
+      "type": "scenes",
+      "title": [
+        "하루의 화면을",
+        "넓게 나누는 순간"
+      ],
+      "eyebrow": "SCENE",
+      "scenes": [
+        {
+          "image": "desk",
+          "tag": "DESK",
+          "title": "네온 데스크",
+          "body": "긴 화면이 책상 분위기를 잡아 줍니다."
+        },
+        {
+          "image": "pbp",
+          "tag": "WORK",
+          "title": "분할 작업",
+          "body": "PBP로 여러 화면을 함께 띄웁니다."
+        },
+        {
+          "image": "race",
+          "tag": "GAME",
+          "title": "레이싱 게임",
+          "body": "32:9 화면으로 코스를 넓게 봅니다."
+        },
+        {
+          "image": "hdr",
+          "tag": "HDR",
+          "title": "HDR 콘텐츠",
+          "body": "HDR400 사양으로 색 표현을 확인하세요."
+        }
+      ]
+    },
+    {
+      "id": "spec",
+      "type": "spec",
+      "title": [
+        "상품 정보"
+      ],
+      "eyebrow": "SPEC"
+    },
+    {
+      "id": "reviews",
+      "type": "reviews",
+      "title": [
+        "구매 후기"
+      ],
+      "eyebrow": "REVIEW"
+    },
+    {
+      "id": "buy",
+      "type": "buy",
+      "title": [
+        "49인치 DQHD 모니터를",
+        "옵션에서 확인하세요"
+      ],
+      "eyebrow": "BUY"
+    },
+    {
+      "id": "outro",
+      "type": "outro",
+      "title": [
+        "49인치,",
+        "한 화면에",
+        "하루를 펼치세요."
+      ],
+      "eyebrow": "WIDE END"
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "projectId": "snail-cream-auto-001",
+  "theme": "ivory-gold",
+  "product": {
+    "id": "snail-cream-auto-001",
+    "name": "스네일 뮤신 실 리프팅 탄력 크림",
+    "category": "beauty",
+    "facts": [
+      {
+        "key": "volume",
+        "label": "용량",
+        "value": "50ml",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "key",
+        "label": "주요 성분",
+        "value": "블랙스네일 MMF (달팽이점액여과물 2000PPM)",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "set",
+        "label": "구성",
+        "value": "50ml 5개",
+        "source": "판매자 입력"
+      },
+      {
+        "key": "usage",
+        "label": "사용 방법",
+        "value": null
+      },
+      {
+        "key": "ingredients",
+        "label": "전성분",
+        "value": null
+      },
+      {
+        "key": "expiry",
+        "label": "사용기한",
+        "value": null
+      }
+    ],
+    "offer": {
+      "price": 54100,
+      "delivery": "당일 로켓배송",
+      "badge": "당일 로켓배송",
+      "policies": [
+        {
+          "label": "교환·반품",
+          "value": null
+        }
+      ]
+    },
+    "reviews": []
+  },
+  "images": [
+    {
+      "id": "jar-close",
+      "src": "img/jar-close.jpg",
+      "role": "scene",
+      "alt": "대리석 위 스네일 크림"
+    },
+    {
+      "id": "jar-leaf",
+      "src": "img/jar-leaf.jpg",
+      "role": "scene",
+      "alt": "잎과 달팽이 옆의 크림"
+    },
+    {
+      "id": "apply",
+      "src": "img/apply.jpg",
+      "role": "scene",
+      "alt": "크림을 손등에 덜어 바르는 장면"
+    },
+    {
+      "id": "set",
+      "src": "img/set.jpg",
+      "role": "scene",
+      "alt": "크림 50ml 5개 구성"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "hero",
+      "type": "hero",
+      "title": [
+        "보습감과 영양으로,",
+        "[[매일의 피부 루틴을]]",
+        "차분하게"
+      ],
+      "eyebrow": "DAILY CARE",
+      "variant": "scene",
+      "image": "jar-close",
+      "motion": "zoom",
+      "lead": [
+        "블랙스네일 MMF 2000PPM 함유.",
+        "보습감과 영양 케어를 일상에 더하세요."
+      ],
+      "badges": [
+        "블랙스네일 MMF",
+        "50ml",
+        "5개 구성"
+      ]
+    },
+    {
+      "id": "features",
+      "type": "features",
+      "title": [
+        "매일 쓰는 크림,",
+        "확인할 것은 [[분명하게]]"
+      ],
+      "eyebrow": "KEY POINT",
+      "items": [
+        {
+          "title": "달팽이점액여과물",
+          "body": [
+            "블랙스네일 MMF를 담아",
+            "스킨케어 루틴에 더합니다."
+          ],
+          "chip": "2000PPM",
+          "image": "set"
+        },
+        {
+          "title": "보습감과 영양 케어",
+          "body": [
+            "피부가 건조해 보이는 날에도",
+            "차분한 루틴을 이어가세요."
+          ],
+          "image": "apply"
+        },
+        {
+          "title": "50ml 5개 구성",
+          "body": [
+            "매일 쓰는 크림을",
+            "넉넉한 구성으로 준비하세요."
+          ],
+          "chip": "5개",
+          "image": "jar-leaf"
+        }
+      ],
+      "icons": [
+        {
+          "icon": "leaf",
+          "label": [
+            "블랙",
+            "스네일"
+          ]
+        },
+        {
+          "icon": "drop",
+          "label": [
+            "보습감"
+          ]
+        },
+        {
+          "icon": "box",
+          "label": [
+            "5개",
+            "구성"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stats",
+      "type": "stats",
+      "title": [
+        "구성부터 성분까지,",
+        "숫자로 확인하세요"
+      ],
+      "eyebrow": "CHECK",
+      "stats": [
+        {
+          "value": "50ml",
+          "label": "용량"
+        },
+        {
+          "value": "2000PPM",
+          "label": "주요성분"
+        },
+        {
+          "value": "50ml 5개",
+          "label": "구성"
+        }
+      ]
+    },
+    {
+      "id": "empathy",
+      "type": "empathy",
+      "title": [
+        "스킨케어를 고를 때",
+        "무엇을 보시나요?"
+      ],
+      "eyebrow": "BEFORE CARE",
+      "pains": [
+        {
+          "icon": "drop",
+          "title": "건조함이 신경 쓰일 때",
+          "sub": "보습감 있는 루틴을 찾게 될 때"
+        },
+        {
+          "icon": "eye",
+          "title": "성분을 확인하고 싶을 때",
+          "sub": "무엇이 들어갔는지 보고 싶어서"
+        },
+        {
+          "icon": "box",
+          "title": "넉넉히 준비하고 싶을 때",
+          "sub": "하나씩 꺼내 쓰기 편한 구성을 원해서"
+        }
+      ],
+      "answer": [
+        "블랙스네일 MMF와",
+        "**50ml 5개 구성**으로 준비하세요."
+      ]
+    },
+    {
+      "id": "scenes",
+      "type": "scenes",
+      "title": [
+        "하루의 루틴 속에",
+        "자연스럽게 더하세요"
+      ],
+      "eyebrow": "CARE SCENE",
+      "scenes": [
+        {
+          "image": "jar-close",
+          "tag": "MORNING",
+          "title": "아침 루틴에",
+          "body": "보습감과 영양 케어를 일상에 더하세요."
+        },
+        {
+          "image": "jar-leaf",
+          "tag": "APPLY",
+          "title": "손등에 덜어 확인",
+          "body": "덜어 바르며 나에게 맞는 양을 찾으세요."
+        },
+        {
+          "image": "apply",
+          "tag": "ROOM",
+          "title": "화장대 위에",
+          "body": "아이보리 골드 무드로 차분히 놓아두세요."
+        },
+        {
+          "image": "set",
+          "tag": "SET",
+          "title": "5개 구성으로",
+          "body": "자주 쓰는 공간마다 하나씩 준비해 보세요."
+        }
+      ]
+    },
+    {
+      "id": "spec",
+      "type": "spec",
+      "title": [
+        "상품 정보"
+      ],
+      "eyebrow": "SPEC"
+    },
+    {
+      "id": "reviews",
+      "type": "reviews",
+      "title": [
+        "구매 후기"
+      ],
+      "eyebrow": "REVIEW"
+    },
+    {
+      "id": "buy",
+      "type": "buy",
+      "title": [
+        "50ml 5개 구성을",
+        "지금 확인해 보세요"
+      ],
+      "eyebrow": "BUY NOW"
+    },
+    {
+      "id": "outro",
+      "type": "outro",
+      "title": [
+        "보습감과 영양으로,",
+        "오늘의 루틴을",
+        "차분하게."
+      ],
+      "eyebrow": "DAILY CARE"
+    }
+  ]
+}

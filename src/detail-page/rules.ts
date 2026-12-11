@@ -1,4 +1,5 @@
 import type {Block, DetailPage, RichText} from './schema.ts';
+import {flowIssues} from './flow.ts';
 
 // 생성 결과를 고객에게 보여주기 전에 거치는 자동 검수.
 // error 가 하나라도 있으면 화면에 내보내지 않고 기획 단계로 돌려보낸다.
@@ -12,6 +13,12 @@ export const bannedPatterns: {re: RegExp; why: string}[] = [
   {re: /최고의?|최상의?|1위|넘버\s?원|No\.?\s?1/i, why: '근거 없는 최상급'},
   {re: /100\s?%|완벽(?:한|하게)?|완전\s?방수|유일(?:한)?|최초/, why: '근거 없는 단정 표현'},
   {re: /부작용\s?없|누구나\s?효과/, why: '효과 보장 표현'},
+];
+
+/** 화장품: 기능성 심사 사실이 없으면 의료 시술·기능성 오인 표현 금지 (화장품 표시·광고 관리 지침) */
+export const beautyFunctionalPatterns: {re: RegExp; why: string}[] = [
+  {re: /실\s?리프팅|안면\s?거상|V\s?라인|윤곽\s?개선/, why: '의료 시술 연상 표현'},
+  {re: /주름\s?개선|미백|자외선\s?차단/, why: '기능성 화장품 효능 표현 (심사 사실 필요)'},
 ];
 
 const plain = (t: RichText) => t.replace(/\[\[|\]\]|\*\*/g, '');
@@ -83,6 +90,8 @@ export function validatePage(page: DetailPage): Issue[] {
   if (!types.includes('buy')) add('error', '-', 'order.buy', '구매 안내(buy) 구역이 없습니다.');
   const last = types[types.length - 1];
   if (last !== 'buy' && last !== 'outro') add('error', page.blocks[page.blocks.length - 1]?.id ?? '-', 'order.last', '마지막 구역은 구매 안내나 마무리여야 합니다.');
+  for (const f of flowIssues(page.blocks)) add(f.level, '-', f.code, f.message);
+  if (page.product.offer.url != null && !/^https:\/\/[^\s"'<>]+$/.test(page.product.offer.url)) add('error', 'buy', 'offer.url', '구매 링크는 https 주소여야 합니다.');
   const seen = new Set<string>();
   for (const b of page.blocks) {
     if (seen.has(b.id)) add('error', b.id, 'id.duplicate', '구역 ID가 겹칩니다.');
@@ -97,6 +106,8 @@ export function validatePage(page: DetailPage): Issue[] {
     page.product.offer.delivery ?? '', page.product.offer.badge ?? '',
     ...page.product.offer.policies.map(p => p.value ?? ''),
   ].join(' '));
+  const functionalCertified = page.product.facts.some(f => /기능성/.test(f.label) && !!f.value && !/없음|해당\s?없/.test(f.value));
+  if (page.product.category === 'beauty' && !functionalCertified) for (const {re, why} of beautyFunctionalPatterns) if (re.test(page.product.name)) add('warn', 'product', 'name.beauty', `상품명에 ${why}이 있습니다. 광고 문구에서는 반복하지 않습니다: "${page.product.name}"`);
   const factNumbers = new Set(haystack.match(/\d+(?:\.\d+)?/g) ?? []);
 
   for (const b of page.blocks) {
@@ -113,6 +124,7 @@ export function validatePage(page: DetailPage): Issue[] {
     for (const c of blockCopy(b)) {
       // 4. 금지 표현
       for (const {re, why} of bannedPatterns) if (re.test(plain(c.text))) add('error', b.id, 'banned', `${why}: "${plain(c.text)}"`);
+      if (page.product.category === 'beauty' && !functionalCertified) for (const {re, why} of beautyFunctionalPatterns) if (re.test(plain(c.text))) add('error', b.id, 'banned.beauty', `${why}: "${plain(c.text)}"`);
       // 5. 줄 길이·줄 수
       if (c.limit && textUnits(c.text) > c.limit) add('error', b.id, 'line.long', `${c.field} 한 줄이 깁니다 (${textUnits(c.text)} > ${c.limit}): "${plain(c.text)}"`);
       if (c.maxLines && (c.lines ?? 0) > c.maxLines) add('error', b.id, 'line.count', `${c.field}는 ${c.maxLines}줄 이하로 씁니다.`);

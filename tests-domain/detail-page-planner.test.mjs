@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {validatePage} from '../src/detail-page/rules.ts';
+import {
+  DETAIL_PAGE_MODEL, normalizeDetailPageRequest, detailPagePlanPayload,
+  normalizeDetailPagePlan, detailPageRepairPayload,
+} from '../server/detail-page-planner.mjs';
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
+const monitorInput = () => ({
+  requestId: 'monitor_49_request', productName: '49인치 모니터', category: 'tech',
+  description: '커브드 화면\n높이 조절',
+  photos: [{id: 'front', src: 'img/front.png', role: 'original'}, {id: 'side', src: './img/side.png', role: 'original'}],
+  facts: [
+    {key: 'size', label: '화면 크기', value: '49인치', source: '판매자 입력'},
+    {key: 'refresh', label: '주사율', value: '165Hz'},
+    {key: 'response', label: '응답 속도', value: null},
+  ],
+  offer: {price: 620000, delivery: null, policies: []},
+});
+
+const sceneMonitorInput = () => {
+  const input = monitorInput();
+  input.photos[1].role = 'cutout';
+  input.photos.push(...['desk', 'work', 'game'].map(id => ({id, src: `img/${id}.png`, role: 'scene'})));
+  return input;
+};
+
+// Handwritten fixture for flow A, not a record of a live model call.
+const monitorCopy = () => ({blocks: {
+  hero: {eyebrow: 'DESK SETUP', title: ['넓게 펼치는', '[[나의 작업대]]'], lead: ['49인치 커브드 화면에 작업 창을 펼쳐 보세요.'], badges: ['49인치', '165Hz']},
+  empathy: {eyebrow: 'DAILY WORK', title: ['창을 펼칠 자리가', '아쉬웠나요?'], items: [
+    {icon: 'split', title: '창을 겹쳐 띄운 책상', body: ['보고 싶은 창이 자꾸 뒤로 숨어서']},
+    {icon: 'plug', title: '모니터마다 늘어나는 선', body: ['책상 뒤가 늘 복잡해서']},
+    {icon: 'arrows', title: '기기를 오가는 작업', body: ['화면을 다시 띄우는 게 번거로워서']},
+  ], answer: ['넓은 화면에', '**작업 창을 펼쳐 보세요.**']},
+  features: {eyebrow: 'KEY POINTS', title: ['책상 위의 변화'], items: [
+    {title: '커브드 화면', chip: 'CURVED', body: ['하루의 작업을 눈앞에 펼쳐 보세요.']},
+    {title: '높이 조절', chip: null, body: ['앉은 자리에 맞춰 높이를 조절하세요.']},
+  ], icons: [{icon: 'monitor', label: ['커브드', '화면']}, {icon: 'arrows', label: ['높이 조절']}]},
+  stats: {eyebrow: 'KEY SPECS', title: ['숫자로 보는 화면'], stats: [{value: '49인치', label: '화면 크기'}, {value: '165Hz', label: '주사율'}]},
+  scenes: {eyebrow: 'AT YOUR DESK', title: ['하루의 화면들'], items: [
+    {tag: 'DESK', title: '하루를 여는 책상', body: ['커피를 놓고 작업을 시작하는 자리']},
+    {tag: 'WORK', title: '일에 몰두하는 시간', body: ['문서와 메모를 펼쳐 두는 오후']},
+    {tag: 'GAME', title: '일과가 끝나면', body: ['좋아하는 게임을 켜는 시간']},
+  ]},
+  gallery: {eyebrow: 'DETAIL', title: ['사진으로 살펴보기'], items: [{title: '상품 사진', body: []}, {title: '제품 사진', body: []}]},
+  spec: {eyebrow: 'SPEC', title: ['상품 정보']}, reviews: {eyebrow: null, title: ['후기 안내']},
+  buy: {eyebrow: 'ORDER', title: ['책상에 놓기 전에']}, outro: {eyebrow: null, title: ['오늘의 작업을,', '[[넓게 펼쳐 보세요.]]']},
+}});
+
+function assertStrict(schema) {
+  if (schema.type === 'object') {
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort());
+    for (const value of Object.values(schema.properties)) assertStrict(value);
+  }
+  if (schema.type === 'array') assertStrict(schema.items);
+}
+
+function getBrief(payload) {
+  return JSON.parse(payload.messages[1].content[0].text);
+}
+
+function minimalCopy(payload) {
+  return {blocks: Object.fromEntries(getBrief(payload).slots.map(slot => {
+    const block = {eyebrow: null, title: ['상품 사진']};
+    if (['hero', 'feature'].includes(slot.type)) block.lead = [];
+    if (slot.type === 'hero') block.badges = [];
+    if (slot.type === 'empathy') block.answer = ['사진으로 살펴보세요'];
+    if (slot.type === 'features') block.icons = [];
+    if (slot.type === 'stats') block.stats = slot.statsFacts.map(({label, value}) => ({label, value}));
+    if (slot.itemCount) block.items = Array.from({length: slot.itemCount}, () => ({
+      title: '상품 사진', body: ['empathy', 'scenes'].includes(slot.type) ? ['사진으로 확인하세요'] : [],
+      ...(slot.type === 'empathy' ? {icon: 'box'} : {}),
+      ...(slot.type === 'features' ? {chip: null} : {}),
+      ...(slot.type === 'scenes' ? {tag: 'SCENE'} : {}),
+    }));
+    if (slot.visionCallouts) block.callouts = [];
+    return [slot.id, block];
+  }))};
+}
+
+const baseCopy = request => minimalCopy(detailPagePlanPayload(request));
+const blockOf = (page, type) => page.blocks.find(block => block.type === type);
+
+function assertError(request, model, code) {
+  const result = normalizeDetailPagePlan(request, model);
+  assert.equal(result.page, null);
+  assert.ok(result.issues.some(issue => issue.level === 'error' && issue.code === code), JSON.stringify(result.issues));
+  return result.issues;
+}
+
+function assertPage(result) {
+  assert.ok(result.page, JSON.stringify(result.issues));
+  assert.deepEqual(result.issues.filter(issue => issue.level === 'error'), []);
+  return result.page;
+}
+
+ test('rejects invalid IDs, categories, descriptions, image sources, prices and duplicate IDs', () => {
+  const cases = [
+    [{requestId: 'bad id'}, /requestId/], [{category: 'toString'}, /category/],
+    [{description: '한 줄뿐'}, /description/], [{photos: []}, /photos/],
+    [{photos: [{id: 'p', src: '../private.png'}]}, /src/],
+    [{photos: [{id: 'p', src: 'https://example.com/a.jpg'}]}, /src/],
+    [{photos: [{id: 'p', src: 'data:image/png;base64,AAAA'}]}, /MIME/],
+    [{photos: [{id: 'p', src: 'a.png', role: 'other'}]}, /role/],
+    [{photos: [{id: 'p', src: 'a.png'}, {id: 'p', src: 'b.png'}]}, /중복/],
+    [{offer: {price: 1200.5}}, /offer.price/], [{brandColor: '#xyz'}, /brandColor/],
+    [{facts: [{key: 'x', label: '주사율'}, {key: 'x', label: '응답 속도'}]}, /중복/],
+  ];
+  for (const [override, expected] of cases) {
+    assert.throws(() => normalizeDetailPageRequest({...monitorInput(), ...override}), expected);
+  }
+});
+
+test('uses the fixed model and strict schema; only attached photos go to vision', () => {
+  const input = monitorInput();
+  input.photos[0].src = PNG;
+  const request = normalizeDetailPageRequest(input);
+  const payload = detailPagePlanPayload(request);
+  assert.equal(DETAIL_PAGE_MODEL, 'gpt-5.5');
+  assert.equal(payload.model, DETAIL_PAGE_MODEL);
+  assert.equal(payload.max_completion_tokens, 6000);
+  assert.equal(payload.response_format.type, 'json_schema');
+  const {strict, schema} = payload.response_format.json_schema;
+  assert.equal(strict, true);
+  assertStrict(schema);
+  assert.deepEqual(Object.keys(schema.properties), ['blocks']);
+  const props = schema.properties.blocks.properties;
+  assert.deepEqual(Object.keys(props['feature-1'].properties), ['eyebrow', 'title', 'lead', 'callouts']);
+  assert.deepEqual(Object.keys(props['feature-2'].properties), ['eyebrow', 'title', 'lead']);
+  for (const block of Object.values(props)) assert.deepEqual(block.properties.eyebrow.type, ['string', 'null']);
+  assert.equal(props.hero.properties.badges.maxItems, 3);
+  assert.equal(props.glance.properties.items.minItems, 3);
+  assert.equal(props.glance.properties.items.maxItems, 3);
+  for (const type of ['buy', 'outro']) assert.equal(props[type].properties.title.minItems, 1);
+  const content = payload.messages[1].content;
+  assert.equal(JSON.parse(content[1].text).photoId, 'front');
+  assert.deepEqual(content[2], {type: 'image_url', image_url: {url: PNG, detail: 'low'}});
+  assert.equal(JSON.parse(content[3].text).attached, false);
+  assert.equal(content.length, 4);
+  assert.equal(getBrief(payload).theme, 'night-violet');
+  assert.equal(getBrief(payload).flow, 'B');
+  assert.equal(Object.hasOwn(getBrief(payload), 'allowedCopy'), false);
+  assert.match(payload.messages[0].content, /description·확인된 사양에 없는 기능·소재·효능을 새로 주장하지 말 것/u);
+  assert.match(payload.messages[0].content, /톤 예시/u);
+  assert.match(payload.messages[0].content, /비가 와도,/u);
+  assert.match(payload.messages[0].content, /모니터 두 대,/u);
+});
+
+test('flow A monitor fixture renders creative copy and the new fields without replacing seller slots', () => {
+  const request = normalizeDetailPageRequest(sceneMonitorInput());
+  const payload = detailPagePlanPayload(request);
+  const {flow, slots} = getBrief(payload);
+  assert.equal(flow, 'A');
+  assert.deepEqual(slots.map(slot => slot.type), ['hero', 'features', 'stats', 'empathy', 'scenes', 'gallery', 'spec', 'reviews', 'buy', 'outro']);
+  assert.deepEqual(slots.find(slot => slot.type === 'gallery').refs, ['front', 'side']);
+  const {schema} = payload.response_format.json_schema;
+  assertStrict(schema);
+  const props = schema.properties.blocks.properties;
+  const schemaSource = readFileSync(new URL('../src/detail-page/schema.ts', import.meta.url), 'utf8');
+  const iconSource = /export type IconName\s*=([^;]+);/u.exec(schemaSource)[1];
+  const iconNames = [...iconSource.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  assert.deepEqual(props.empathy.properties.items.items.properties.icon.enum, iconNames);
+  assert.deepEqual(props.features.properties.icons.items.properties.icon.enum, iconNames);
+  assert.deepEqual(props.features.properties.items.items.properties.chip.type, ['string', 'null']);
+  const result = normalizeDetailPagePlan(request, monitorCopy());
+  const page = assertPage(result);
+  assert.deepEqual(result.issues, validatePage(page));
+  assert.ok(result.issues.some(issue => issue.code === 'slot.fact'));
+  assert.deepEqual(page.product.reviews, []);
+  assert.equal(blockOf(page, 'hero').image, 'desk');
+  assert.equal(blockOf(page, 'hero').eyebrow, 'DESK SETUP');
+  assert.deepEqual(blockOf(page, 'hero').badges, ['49인치', '165Hz']);
+  assert.equal(blockOf(page, 'empathy').pains[0].icon, 'split');
+  assert.equal(blockOf(page, 'empathy').answer.length, 2);
+  assert.equal(blockOf(page, 'features').items[0].chip, 'CURVED');
+  assert.equal(Object.hasOwn(blockOf(page, 'features').items[1], 'chip'), false);
+  assert.equal(blockOf(page, 'features').icons[0].icon, 'monitor');
+  assert.equal(blockOf(page, 'scenes').scenes[1].tag, 'WORK');
+  assert.equal(blockOf(page, 'stats').image, 'side');
+  assert.deepEqual(blockOf(page, 'stats').stats, monitorCopy().blocks.stats.stats);
+  assert.equal(Object.hasOwn(blockOf(page, 'outro'), 'eyebrow'), false);
+});
+
+test('model metadata cannot override seller facts, offer, photos, theme or block layout', () => {
+  const request = normalizeDetailPageRequest(monitorInput());
+  const model = baseCopy(request);
+  model.product = {facts: [{key: 'fake', value: '1000Hz'}], offer: {price: 1}, reviews: [{orderId: 'fake'}]};
+  model.facts = model.product.facts;
+  model.offer = model.product.offer;
+  model.images = [{id: 'fake', src: 'fake.png'}];
+  model.theme = 'ivory-gold';
+  Object.assign(model.blocks.hero, {type: 'buy', image: 'fake', variant: 'scene'});
+  model.blocks.stats.image = 'fake';
+  const page = assertPage(normalizeDetailPagePlan(request, model));
+  assert.deepEqual(page.product.facts, request.facts);
+  assert.deepEqual(page.product.offer, request.offer);
+  assert.deepEqual(page.product.reviews, []);
+  assert.deepEqual(page.images, request.photos);
+  assert.equal(page.theme, 'night-violet');
+  assert.equal(page.blocks[0].type, 'hero');
+  assert.equal(page.blocks[0].variant, 'studio');
+  assert.equal(page.blocks[0].image, 'front');
+  assert.equal(blockOf(page, 'stats').image, 'front');
+  assert.equal(blockOf(page, 'gallery').layout, 'duo');
+});
+
+test('banned wording, fabricated numbers and broken markup still fail and reach repair', () => {
+  const request = normalizeDetailPageRequest(monitorInput());
+  const model = baseCopy(request);
+  model.blocks.hero.title = ['최고의 모니터'];
+  model.blocks['feature-1'].lead = ['240Hz', '[[화면'];
+  const issues = assertError(request, JSON.stringify(model), 'banned');
+  for (const code of ['fact.unsupported', 'markup']) {
+    assert.ok(issues.some(issue => issue.level === 'error' && issue.code === code), code);
+  }
+  const repair = detailPageRepairPayload(request, model, issues);
+  assert.equal(repair.model, 'gpt-5.5');
+  assert.equal(repair.max_completion_tokens, 6000);
+  assert.deepEqual(repair.response_format, detailPagePlanPayload(request).response_format);
+  const feedback = JSON.parse(repair.messages[1].content.at(-1).text);
+  assert.deepEqual(JSON.parse(feedback.previous), model);
+  assert.ok(feedback.errors.some(issue => issue.code === 'banned'));
+  assert.ok(feedback.errors.every(issue => !issue.code.startsWith('slot.')));
+});
+
+test('checks new shapes, required titles, line counts and display widths at assembly', () => {
+  const request = normalizeDetailPageRequest(sceneMonitorInput());
+  const cases = [
+    ['plan.shape', b => { delete b.hero.eyebrow; }],
+    ['plan.shape', b => { b.hero.eyebrow = 'Rain Run'; }],
+    ['plan.shape', b => { b.hero.badges = ['가', '나', '다', '라']; }],
+    ['copy.width', b => { b.hero.badges = ['[[가나다라마바사아자차카타파]]']; }],
+    ['plan.shape', b => { b.empathy.items[0].icon = 'unknown'; }],
+    ['plan.shape', b => { b.empathy.answer = []; }],
+    ['plan.shape', b => { delete b.features.items[0].chip; }],
+    ['plan.shape', b => { b.features.icons = Array(6).fill({icon: 'monitor', label: ['화면']}); }],
+    ['copy.width', b => { b.features.icons[0].label = ['가나다라마바사']; }],
+    ['plan.shape', b => { b.scenes.items[0].tag = 'WORK DAY'; }],
+    ['copy.width', b => { b.stats.stats[0].label = '가나다라마바사아자'; }],
+    ['stats.value', b => { b.stats.stats[0].value = '165Hz'; }],
+    ['plan.shape', b => { b.stats.stats.pop(); }],
+    ['plan.shape', b => { delete b.buy.title; }],
+    ['plan.shape', b => { b.outro.title = []; }],
+  ];
+  for (const [code, mutate] of cases) {
+    const model = monitorCopy();
+    mutate(model.blocks);
+    assertError(request, model, code);
+  }
+  const studio = normalizeDetailPageRequest(monitorInput());
+  const model = baseCopy(studio);
+  model.blocks.glance.items.pop();
+  assertError(studio, model, 'plan.shape');
+});
+
+test('stats follow the benefit blocks (glance or features), cap at four and require two numeric facts in tech or beauty', () => {
+  const input = monitorInput();
+  input.facts[0].value = '49인치 (125cm)';
+  input.facts.push(...['1500R', '3년', '2개'].map((value, i) => ({key: `extra-${i}`, label: '사양', value})));
+  const slotsFor = override => getBrief(detailPagePlanPayload(normalizeDetailPageRequest({...input, ...override}))).slots;
+  const slots = slotsFor({});
+  const index = slots.findIndex(slot => slot.type === 'stats');
+  assert.ok(['glance', 'features'].includes(slots[index - 1].type));
+  assert.equal(slots[index + 1].type, 'empathy');
+  assert.deepEqual(slots[index].statsFacts.map(fact => fact.value), ['49인치', '165Hz', '1500R', '3년']);
+  assert.equal(slotsFor({category: 'sports'}).some(slot => slot.type === 'stats'), false);
+  assert.equal(slotsFor({facts: [input.facts[0], {key: 'color-ink', label: '색상', value: '#123456'}]}).some(slot => slot.type === 'stats'), false);
+  assert.ok(slotsFor({category: 'beauty'}).some(slot => slot.type === 'stats'));
+  const sceneOnly = slotsFor({photos: [{id: 'desk', src: 'desk.jpg', role: 'scene'}]});
+  assert.equal(Object.hasOwn(sceneOnly.find(slot => slot.type === 'stats'), 'image'), false);
+});
+
+test('beauty claims need matching evidence and are not repeated from the product name', () => {
+  const input = {
+    requestId: 'beauty_cream', productName: 'V라인 데일리 크림', category: 'beauty',
+    description: ['데일리 크림', '아침에 바르는 크림'], photos: [{id: 'jar', src: 'jar.jpg'}],
+    facts: [{key: 'seller-note', label: '판매자 메모', value: '주름 개선'}],
+  };
+  const request = normalizeDetailPageRequest(input);
+  assert.deepEqual(getBrief(detailPagePlanPayload(request)).forbiddenBeautyClaims, ['실 리프팅', '안면 거상', 'V라인', '주름 개선', '미백']);
+  for (const title of [['실 리프팅'], ['안면 거상'], ['[[Ｖ]]-라인'], ['주름', '**개선**'], ['미백']]) {
+    const model = baseCopy(request);
+    model.blocks.hero.title = title;
+    assertError(request, model, 'beauty.claim');
+  }
+  const proof = {key: 'functional-certification-wrinkle', label: '기능성 인증', value: '주름 개선', source: '식약처 보고번호: SAMPLE-ABC'};
+  const certified = normalizeDetailPageRequest({...input, facts: [proof]});
+  const model = baseCopy(certified);
+  model.blocks.hero.badges = ['주름 개선'];
+  assertPage(normalizeDetailPagePlan(certified, model));
+  for (const override of [
+    {facts: [{...proof, source: '판매자 입력'}]},
+    {facts: [{...proof, value: '미백'}]},
+    {productName: '주름 개선 데일리 크림', facts: [proof]},
+  ]) {
+    assertError(normalizeDetailPageRequest({...input, ...override}), model, 'beauty.claim');
+  }
+  model.blocks.hero.badges = ['미백'];
+  assertError(certified, model, 'beauty.claim');
+});
+
+test('photo-only input accepts situational copy and leaves seller values unfilled', () => {
+  const request = normalizeDetailPageRequest({requestId: 'vomero_min', productName: '보메로', category: 'sports', photos: [{id: 'shoe', src: 'shoe.jpg'}]});
+  const payload = detailPagePlanPayload(request);
+  assert.equal(getBrief(payload).theme, 'night-lime');
+  assert.equal(getBrief(payload).flow, 'B');
+  assert.deepEqual(getBrief(payload).slots.map(slot => slot.type), ['hero', 'glance', 'empathy', 'feature', 'spec', 'reviews', 'buy', 'outro']);
+  const model = minimalCopy(payload);
+  model.blocks.hero.title = ['비가 와도,', '[[오늘의 러닝을]]'];
+  const result = normalizeDetailPagePlan(request, model);
+  const page = assertPage(result);
+  assert.deepEqual(blockOf(page, 'hero').title, model.blocks.hero.title);
+  assert.equal(page.product.offer.price, null);
+  assert.equal(page.product.offer.delivery, null);
+  assert.deepEqual(page.product.facts, []);
+  assert.ok(result.issues.some(issue => issue.code === 'slot.price'));
+});
+
+test('only attached originals permit callouts; out-of-range coordinates block the page', () => {
+  const input = monitorInput();
+  input.photos[0].src = PNG;
+  input.photos[1] = {id: 'side', src: PNG, role: 'cutout'};
+  const request = normalizeDetailPageRequest(input);
+  const model = baseCopy(request);
+  model.blocks['feature-1'].callouts = [{x: 101, y: 50, lx: 70, ly: 25, title: '커브드 화면', sub: null}];
+  model.blocks['feature-2'].callouts = [{x: 50, y: 50, lx: 70, ly: 25, title: '높이 조절', sub: null}];
+  assertError(request, model, 'callout.range');
+  model.blocks['feature-1'].callouts[0].x = 100;
+  const page = assertPage(normalizeDetailPagePlan(request, model));
+  assert.equal(page.blocks.find(block => block.id === 'feature-1').callouts.length, 1);
+  assert.deepEqual(page.blocks.find(block => block.id === 'feature-2').callouts, []);
+});
+
+test('malformed or incomplete responses return errors instead of partial pages', () => {
+  const request = normalizeDetailPageRequest(monitorInput());
+  for (const model of ['{', null, {blocks: {}}, {blocks: null}]) assertError(request, model, 'plan.shape');
+});
