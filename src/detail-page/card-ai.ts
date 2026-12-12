@@ -1,12 +1,14 @@
 import {apiRequest, ApiRequestFailure} from '../generation-client';
-import {formatPrice, type Card, type CardPage, type CardPhoto, type Mood} from './cards.ts';
+import {formatPrice, isListKind, type Card, type CardPage, type CardPhoto, type Mood} from './cards.ts';
 
 // AI 문구(5크레딧, 기존 AI 기획 경로). 서버가 크레딧을 예약하고, 검수를 통과한 결과를 전달할 때만 차감한다.
 
 export type CardCopy = {
   mood: Mood;
-  cards: {kind: Card['kind']; photo: string; title: string; highlight: string; sub: string}[];
+  cards: {kind: Card['kind']; photo: string; title: string; highlight: string; sub: string; items?: {label: string; text: string}[]}[];
   buy: {price: string; badge: string; note: string};
+  /** 입력 표기 → 고친 표기 제안. 자동으로 고치지 않는다. */
+  spelling?: {text: string; suggestion: string}[];
 };
 type Status = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: CardCopy; error?: string; charged: boolean};
 
@@ -53,11 +55,13 @@ export function applyCardCopy(base: CardPage, copy: CardCopy): CardPage {
   const byIndex = (id: string) => base.photos[Number(id.replace(/^p/, '')) - 1]?.id ?? base.photos[0]?.id;
   let n = 0;
   const cards: Card[] = copy.cards.map(c => {
-    const id = c.kind === 'hero' ? 'hero' : c.kind === 'buy' ? 'buy' : `detail-${++n}`;
-    const card: Card = {id, kind: c.kind, photo: byIndex(c.photo), title: c.title, highlight: c.highlight, sub: c.sub};
+    const id = c.kind === 'hero' ? 'hero' : c.kind === 'buy' ? 'buy' : `${c.kind}-${++n}`;
+    const card: Card = isListKind(c.kind)
+      ? {id, kind: c.kind, photo: c.photo ? byIndex(c.photo) : undefined, title: c.title, highlight: '', sub: '', items: (c.items ?? []).map(i => ({label: i.label, text: i.text}))}
+      : {id, kind: c.kind, photo: byIndex(c.photo), title: c.title, highlight: c.highlight, sub: c.sub};
     return c.kind === 'buy' ? {...card, price: copy.buy.price ? formatPrice(copy.buy.price) : '', badge: copy.buy.badge, note: copy.buy.note} : card;
   });
-  return {...base, mood: copy.mood, cards};
+  return {...base, mood: copy.mood, cards, spelling: copy.spelling?.length ? copy.spelling : undefined};
 }
 
 export const cardAiErrorText = (code: string) => ({
@@ -67,3 +71,9 @@ export const cardAiErrorText = (code: string) => ({
   DETAIL_PAGE_REVIEW_FAILED: 'AI 문구가 사실 확인 점검을 통과하지 못했어요. 크레딧은 차감되지 않았어요.',
   PLAN_TIMEOUT: 'AI 문구가 오래 걸리고 있어요. 잠시 뒤 다시 눌러 주세요.',
 } as Record<string, string>)[code] ?? 'AI 문구를 만들지 못했어요. 크레딧은 차감되지 않았어요.';
+
+/** 맞춤법 제안을 모든 구역 글자에 적용한다(판매자가 '고치기'를 누를 때만). */
+export function applySpelling(page: CardPage, fix: {text: string; suggestion: string}): CardPage {
+  const r = (s?: string) => s?.split(fix.text).join(fix.suggestion);
+  return {...page, name: r(page.name)!, cards: page.cards.map(c => ({...c, title: r(c.title)!, highlight: r(c.highlight)!, sub: r(c.sub)!, note: r(c.note), badge: r(c.badge), items: c.items?.map(i => ({label: r(i.label)!, text: r(i.text)}))}))};
+}

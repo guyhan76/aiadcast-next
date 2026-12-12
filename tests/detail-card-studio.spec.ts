@@ -134,9 +134,11 @@ test('AI로 만들기: 서버가 쓴 문구로 카드가 채워지고, 크레딧
       cards: [
         {kind: 'hero', photo: 'p1', title: '출근길 커피,', highlight: '오후까지 따뜻하게', sub: '아침에 담은 온도를 지켜요'},
         {kind: 'detail', photo: 'p2', title: '뚜껑은', highlight: '한 손으로 딸깍', sub: '원터치라 편해요'},
+        {kind: 'grid', photo: '', title: '함께 드려요', highlight: '', sub: '', items: [{label: '세척솔', text: ''}, {label: '실리콘 패킹', text: '여분 1개'}]},
         {kind: 'buy', photo: 'p1', title: '매일 쓰는 컵이니까', highlight: '하나쯤은 제대로', sub: ''},
       ],
       buy: {price: '29,800원', badge: '무료배송', note: ''},
+      spelling: [{text: '패킹', suggestion: '패킹(고무)'}],
     }}});
   });
   await page.goto('/#detail-page');
@@ -149,6 +151,12 @@ test('AI로 만들기: 서버가 쓴 문구로 카드가 채워지고, 크레딧
   await expect(preview.locator('section[data-card="hero"]')).toContainText('출근길 커피,');
   await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
   await expect(preview.locator('section[data-card="buy"]')).toContainText('무료배송');
+  await expect(preview.locator('section.k-grid')).toContainText('실리콘 패킹');
+  // 맞춤법 제안은 누를 때만 고친다.
+  await expect(studio.locator('.dcs-spell')).toContainText('패킹(고무)');
+  await studio.locator('.dcs-spell').getByRole('button', {name: '고치기'}).click();
+  await expect(preview.locator('section.k-grid')).toContainText('실리콘 패킹(고무)');
+  await expect(studio.locator('.dcs-spell')).toHaveCount(0);
   await expect(studio.getByRole('radio', {name: '따뜻하게'})).toHaveAttribute('aria-checked', 'true');
   await expect(studio.locator('.dcs-notice')).toContainText('5크레딧 사용');
   const sent = requests[0] as {request: {mode: string; photos: {src: string}[]}; expectedCredits: number};
@@ -156,4 +164,57 @@ test('AI로 만들기: 서버가 쓴 문구로 카드가 채워지고, 크레딧
   expect(sent.expectedCredits).toBe(5);
   expect(sent.request.photos).toHaveLength(2);
   expect(sent.request.photos[0].src).toMatch(/^data:image\/jpeg;base64,/);
+});
+
+/** 글자가 빽빽한 완성 상세페이지 캡처를 흉내 낸 그림(저작권 있는 실제 캡처 대신). */
+async function textCapture() {
+  const rows = Array.from({length: 26}, (_, i) => `<text x="40" y="${80 + i * 46}" font-size="30" font-family="sans-serif" fill="#fff">한국인 여성 대상 인체적용시험 완료 +32% 피부 치밀도 ${i}</text>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="860" height="1300"><rect width="860" height="1300" fill="#0b1f4d"/>${rows}</svg>`;
+  return {name: 'capture.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer()};
+}
+
+test('캡처 안내·잘라 쓰기, 사진과 문구 맞추기, 목록 구역', async ({page}) => {
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), await textCapture()]);
+  await expect(studio.locator('.dcs-capture')).toContainText('글자가 많은 캡처 사진이 1장');
+  await expect(studio.locator('.dcs-thumb.warn')).toHaveCount(1);
+  await studio.locator('.dcs-capture').getByRole('button', {name: '잘라 쓰기'}).click();
+  const crop = page.getByRole('dialog', {name: '사진 잘라 쓰기'});
+  await crop.getByLabel('아래 자르기').fill('40');
+  await crop.getByRole('button', {name: '이 부분만 쓰기'}).click();
+  await expect(crop).toHaveCount(0);
+  await expect(studio.locator('.dcs-capture')).toHaveCount(0);
+  const ratio = await studio.locator('.dcs-thumb img').nth(1).evaluate((el: HTMLImageElement) => el.naturalHeight / el.naturalWidth);
+  expect(ratio).toBeLessThan(1.0);
+
+  await studio.getByLabel('상품/서비스명').fill('랑콤 제니피끄 세럼, 50ml, 1개');
+  await studio.getByLabel('상세설명').fill('민감성 피부 사용\n빠르게 흡수되는 고밀도 세럼 텍스처예요.\n주요 성분: 베타글루칸, 히알루론산, 감초 뿌리\n저자극 마일드 포뮬라\n가볍게 마무리');
+  await studio.getByRole('button', {name: '자동으로 만들기'}).click();
+  const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  await expect(preview.locator('section[data-card="hero"] .spec')).toHaveText('50ml · 1개');
+  await expect(preview.locator('section[data-card="hero"] .t')).not.toContainText('50ml');
+  await expect(preview.locator('body')).not.toContainText('자세히 보면');
+  await expect(preview.locator('section.k-grid')).toContainText('감초 뿌리');
+
+  const pairs = studio.locator('.dcs-pairs');
+  await expect(pairs).toBeVisible();
+  await expect(pairs.locator('.dcs-unused')).toHaveCount(0);
+  await expect(pairs.getByLabel('상세 1 문구 고르기')).toHaveValue('1');
+  await pairs.getByLabel('상세 1 문구 고르기').selectOption({label: '가볍게 마무리'});
+  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('가볍게 마무리');
+  await expect(pairs.locator('.dcs-unused')).toContainText('저자극 마일드 포뮬라');
+  await pairs.locator('.dcs-unused').getByRole('button', {name: '구역으로'}).click();
+  await expect(preview.locator('section.k-detail').last()).toContainText('저자극 마일드 포뮬라');
+  await expect(pairs.locator('.dcs-unused')).toHaveCount(0);
+
+  await studio.getByRole('button', {name: '체크 목록'}).click();
+  const sheet = page.getByRole('dialog', {name: /체크 목록 고치기/});
+  await sheet.getByLabel('제목').fill('이런 점을 확인했어요');
+  await sheet.getByLabel('항목 1', {exact: true}).fill('무향');
+  await sheet.getByLabel('항목 2', {exact: true}).fill('저자극 테스트 완료');
+  await sheet.getByRole('button', {name: '완료'}).click();
+  await expect(preview.locator('section.k-checks')).toContainText('저자극 테스트 완료');
+  // 360px 화면에서 가로로 넘치지 않는다.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

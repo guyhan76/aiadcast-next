@@ -5,11 +5,12 @@ import {bannedPatterns} from '../src/detail-page/rules.ts';
 // 숫자는 입력에 있는 것만, 금지 표현 없음, 글자 수, 사진 ID, 근거 문장이 입력에 실제로 있는지.
 // 프롬프트는 대표 협업 방침에 따라 ChatGPT·Gemini 교차 검토 뒤 확정한다(v1 초안).
 
-export const CARD_COPY_VERSION = 'cards-v2';
+export const CARD_COPY_VERSION = 'cards-v3';
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,100}$/u;
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 const MOODS = ['clean', 'warm', 'premium', 'vivid'];
-export const CARD_LIMITS = {title: 14, highlight: 16, sub: 40, badge: 16, note: 30};
+export const CARD_LIMITS = {title: 14, highlight: 16, sub: 40, badge: 16, note: 30, label: 12, text: 24, spelling: 20};
+const LIST_KINDS = {grid: [2, 4], checks: [2, 3], scenes: [2, 3]};
 
 const units = s => Array.from(s).length;
 function cleanText(value, field, max, {optional = false} = {}) {
@@ -57,10 +58,12 @@ export const CARD_DEVELOPER_PROMPT = `너는 한국 이커머스 상세페이지
 6. 판매자 메모는 옮기지 않는다: 적지 않은 이유, 작성 지시, 내부 안내("당도는 따로 안 적을게요", "~라고 안내해요")는 고객 문구가 아니다.
 
 [구성 규칙]
-7. 카드 순서: hero 1장 → detail 0~4장 → buy 1장. 전체 카드 수는 (사진 수 + 2)장과 4장 중 큰 수 이하, 최대 6장이다. 사진이 1~2장이어도 서로 다른 구매 이유가 있으면 4장까지 만들고 같은 사진을 다시 쓴다.
+7. 카드 순서: hero 1장 → detail·목록 카드 0~4장 → buy 1장. 전체 카드 수는 (사진 수 + 2)장과 4장 중 큰 수 이하, 최대 6장이다. 사진이 1~2장이어도 서로 다른 구매 이유가 있으면 4장까지 만들고 같은 사진을 다시 쓴다.
 8. detail은 서로 다른 구매 이유가 있을 때만 만든다. 같은 이유를 말만 바꿔 다시 쓰지 않는다. 사진이 2장 이상이면 바로 앞 카드와 같은 사진을 쓰지 않는다.
 9. hero는 3초 안에 무엇인지와 사야 하는 이유 하나를 보여 준다. 업종별 후킹(입력에 근거가 있을 때만): 생활·가전=불편→해결, 식품=감각어+산지·신선, 뷰티=고민→사용감, 패션=착용 장면+핏, 서비스=걱정→안심.
 10. buy는 가격과 혜택을 정리하고 행동을 부른다.
+10-1. 목록 카드는 입력에 같은 종류의 사실이 2개 이상 적혀 있을 때만 만든다. grid=성분·소재·구성 이름 2~4개, checks=확인된 특징·사용 조건 2~3개, scenes=판매자가 적은 사용 상황이나 대상 2~3개. 목록 카드는 items에 label(12자)과 text(24자)를 쓰고, highlight·sub는 빈 문자열로 두며 photoId는 빈 문자열이어도 된다. 다른 카드는 items를 빈 배열로 둔다.
+10-2. 목록의 label과 text는 입력에 적힌 표기를 글자 그대로 옮긴다(text는 입력에 그 항목 설명이 있을 때만, 없으면 빈 문자열). 같은 항목을 두 번 쓰지 않는다. 목록 카드의 evidence에는 항목들이 적힌 입력 구절을 옮긴다. 성분의 일반 효능을 이 상품의 효과로 바꿔 쓰지 않는다. scenes는 효과를 약속하지 않고 사용 장면만 쓴다(좋은 예: "세안 직후", 나쁜 예: "주름 개선").
 
 [문장 규칙]
 11. title 14자, highlight 16자, sub 40자 이내(공백·문장부호 포함).
@@ -78,22 +81,27 @@ export const CARD_DEVELOPER_PROMPT = `너는 한국 이커머스 상세페이지
 19. 추가요청의 분위기를 따라 mood를 고른다: 깔끔·신선·담백·과장 금지=clean, 따뜻·감성·포근=warm, 고급·세련·프리미엄=premium, 활기·역동·강렬=vivid. 요청이 없으면 업종에 맞게 고른다.
 
 [근거]
-20. 카드마다 evidence에 그 카드 문구의 근거가 된 입력 구절을 원문 그대로 옮긴다. 사실이 없는 도입구만 있는 카드는 근거가 된 사실 구절을 옮긴다.`;
+20. 카드마다 evidence에 그 카드 문구의 근거가 된 입력 구절을 원문 그대로 옮긴다. 사실이 없는 도입구만 있는 카드는 근거가 된 사실 구절을 옮긴다.
+
+[맞춤법]
+21. 입력에 맞춤법이 틀렸다고 확실히 보이는 낱말(특히 성분·소재 이름)이 있으면 spelling에 text(입력 표기 그대로)와 suggestion(고친 표기)을 최대 5개 적는다. 카드 문구에는 입력 표기를 그대로 쓴다. 확실하지 않거나 상표·고유명사면 적지 않는다. 없으면 빈 배열.`;
 
 const cardSchema = {
-  type: 'object', additionalProperties: false, required: ['kind', 'photoId', 'title', 'highlight', 'sub', 'evidence'],
+  type: 'object', additionalProperties: false, required: ['kind', 'photoId', 'title', 'highlight', 'sub', 'items', 'evidence'],
   properties: {
-    kind: {type: 'string', enum: ['hero', 'detail', 'buy']},
+    kind: {type: 'string', enum: ['hero', 'detail', 'grid', 'checks', 'scenes', 'buy']},
     photoId: {type: 'string'},
     title: {type: 'string'}, highlight: {type: 'string'}, sub: {type: 'string'},
+    items: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['label', 'text'], properties: {label: {type: 'string'}, text: {type: 'string'}}}},
     evidence: {type: 'array', items: {type: 'string'}},
   },
 };
 export const CARD_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['mood', 'cards', 'buy'],
+  type: 'object', additionalProperties: false, required: ['mood', 'cards', 'buy', 'spelling'],
   properties: {
     mood: {type: 'string', enum: MOODS},
     cards: {type: 'array', items: cardSchema},
+    spelling: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['text', 'suggestion'], properties: {text: {type: 'string'}, suggestion: {type: 'string'}}}},
     buy: {type: 'object', additionalProperties: false, required: ['price', 'badge', 'note'], properties: {price: {type: ['string', 'null']}, badge: {type: ['string', 'null']}, note: {type: ['string', 'null']}}},
   },
 };
@@ -144,7 +152,7 @@ export function normalizeCardCopy(request, raw) {
   const cards = data.cards;
   const maxCards = Math.min(6, Math.max(4, request.photos.length + 2));
   if (cards.length < 2 || cards.length > maxCards) issues.push(`카드는 2~${maxCards}장이어야 합니다(사진 ${request.photos.length}장).`);
-  if (request.photos.length >= 2) cards.forEach((c, i) => { if (i > 0 && c.photoId === cards[i - 1].photoId) issues.push(`cards.${i}.photoId: 바로 앞 카드와 같은 사진입니다.`); });
+  if (request.photos.length >= 2) cards.forEach((c, i) => { if (i > 0 && c.photoId && c.photoId === cards[i - 1].photoId) issues.push(`cards.${i}.photoId: 바로 앞 카드와 같은 사진입니다.`); });
   if (cards[0]?.kind !== 'hero' || cards.filter(c => c.kind === 'hero').length !== 1) issues.push('첫 카드만 hero 여야 합니다.');
   if (cards.at(-1)?.kind !== 'buy' || cards.filter(c => c.kind === 'buy').length !== 1) issues.push('마지막 카드만 buy 여야 합니다.');
   const check = (where, text, max) => {
@@ -160,10 +168,33 @@ export function normalizeCardCopy(request, raw) {
   };
   const out = cards.map((c, i) => {
     const where = `cards.${i}`;
-    if (!photoIds.has(c.photoId)) issues.push(`${where}.photoId: 없는 사진 ${c.photoId}`);
+    const list = LIST_KINDS[c.kind];
+    if (!(list && c.photoId === '') && !photoIds.has(c.photoId)) issues.push(`${where}.photoId: 없는 사진 ${c.photoId}`);
     const title = check(`${where}.title`, c.title, CARD_LIMITS.title);
     const highlight = check(`${where}.highlight`, c.highlight, CARD_LIMITS.highlight);
     const sub = check(`${where}.sub`, c.sub, CARD_LIMITS.sub);
+    const rawItems = Array.isArray(c.items) ? c.items : [];
+    if (list) {
+      if (rawItems.length < list[0] || rawItems.length > list[1]) issues.push(`${where}.items: ${c.kind}는 ${list[0]}~${list[1]}개입니다.`);
+      if (!title) issues.push(`${where}.title: 목록 카드 제목이 비어 있습니다.`);
+      const items = rawItems.map((it, j) => ({label: check(`${where}.items.${j}.label`, it?.label, CARD_LIMITS.label), text: check(`${where}.items.${j}.text`, it?.text ?? '', CARD_LIMITS.text)}));
+      // 목록은 입력 표기를 그대로 옮긴 것만 받는다(지어낸 성분·효능·대상 차단).
+      items.forEach((it, j) => {
+        if (!it.label) issues.push(`${where}.items.${j}.label: 비어 있습니다.`);
+        else if (!sourceFlat.includes(squash(it.label))) issues.push(`${where}.items.${j}.label: 입력에 없는 항목 ("${it.label}")`);
+        if (it.text && !sourceFlat.includes(squash(it.text))) issues.push(`${where}.items.${j}.text: 입력에 없는 설명 ("${it.text}")`);
+      });
+      if (new Set(items.map(it => squash(it.label))).size !== items.length) issues.push(`${where}.items: 같은 항목이 반복됩니다.`);
+      if (c.highlight || c.sub) issues.push(`${where}: 목록 카드의 highlight·sub는 비웁니다.`);
+      if (priceDigits.length && [title, ...items.flatMap(it => [it.label, it.text])].some(x => valuesIn(x).some(v => priceDigits.includes(v)))) issues.push(`${where}: 가격은 buy.price 에만 씁니다.`);
+      const evidence = (Array.isArray(c.evidence) ? c.evidence : []).filter(e => typeof e === 'string' && e.trim());
+      if (!evidence.some(e => !/^photo:/u.test(e))) issues.push(`${where}.evidence: 목록 카드는 입력 구절 근거가 필요합니다.`);
+      for (const e of evidence) {
+        if (/^photo:p\d+$/u.test(e) ? !photoIds.has(e.slice(6)) : !sourceFlat.includes(squash(e))) issues.push(`${where}.evidence: 입력에 없는 근거 ("${e}")`);
+      }
+      return {kind: c.kind, photo: c.photoId || '', title, highlight: '', sub: '', items};
+    }
+    if (rawItems.length) issues.push(`${where}.items: 목록 카드가 아니면 빈 배열입니다.`);
     if (!highlight) issues.push(`${where}.highlight: 비어 있습니다.`);
     else if (/(?:해요|에요|예요|어요|아요|세요|니다)$/u.test(highlight) && c.kind !== 'buy') issues.push(`${where}.highlight: '~요'로 끝내지 않고 짧은 구로 씁니다 ("${highlight}").`);
     if (sub && squash(sub) === squash(request.name)) issues.push(`${where}.sub: 상품명만 다시 적었습니다.`);
@@ -182,7 +213,16 @@ export function normalizeCardCopy(request, raw) {
   const buyCard = out.find(c => c.kind === 'buy');
   if (badge && buyCard && [buyCard.highlight, buyCard.sub].some(x => x && squash(x).includes(squash(badge)))) issues.push('buy: 배지 내용을 강조 문구나 설명에 다시 썼습니다.');
   if (issues.length) return {issues};
-  return {issues: [], page: {version: CARD_COPY_VERSION, mood: data.mood, cards: out, buy: {price, badge, note}}};
+  // 맞춤법 제안은 검수 실패 사유가 아니다. 입력에 낱말로 있는 표기를, 글자 두 개 이내(짧은 낱말은 한 개, 두 글자 이하는 고치지 않음)로만 고친 제안만 남긴다.
+  // 다른 낱말·효능 문구로 바꿔 치는 것을 막기 위해 숫자·공백 추가, 금지 표현도 거른다. 고칠지는 판매자가 정한다.
+  const words = new Set(source.split(/[\s,.·:;/()[\]"'!?]+/u).filter(Boolean));
+  const spelling = (Array.isArray(data.spelling) ? data.spelling : []).filter(x => x && typeof x.text === 'string' && typeof x.suggestion === 'string')
+    .map(x => ({text: x.text.trim(), suggestion: x.suggestion.trim()}))
+    .filter(x => x.text && x.suggestion && x.text !== x.suggestion && words.has(x.text) && !/[\s<>\d]/u.test(x.suggestion) && !/\d/u.test(x.text)
+      && editDistance(x.text, x.suggestion) <= Math.min(2, Math.floor(units(x.text) * 2 / 5)) && Math.abs(units(x.text) - units(x.suggestion)) <= 2
+      && !bannedPatterns.some(({re}) => re.test(x.suggestion)) && !EXTRA_BANNED.some(re => re.test(x.suggestion)))
+    .slice(0, 5);
+  return {issues: [], page: {version: CARD_COPY_VERSION, mood: data.mood, cards: out, buy: {price, badge, note}, spelling}};
 }
 
 export async function runCardCopy(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000, call: callModel}) {
@@ -193,4 +233,16 @@ export async function runCardCopy(request, {apiKey, fetchImpl = globalThis.fetch
     result = normalizeCardCopy(request, raw);
   }
   return {raw, result};
+}
+
+/** 글자 단위 편집 거리(맞춤법 제안이 원래 낱말과 가까운지 본다). */
+export function editDistance(a, b) {
+  const x = Array.from(a), y = Array.from(b);
+  let prev = Array.from({length: y.length + 1}, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[y.length];
 }

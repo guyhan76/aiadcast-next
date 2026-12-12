@@ -83,3 +83,31 @@ test('기획기: 카드 요청은 카드 문구로, 첫 결과가 틀리면 한 
   // 기존 기획 요청은 그대로 기존 경로를 쓴다.
   assert.throws(() => planner.normalize({requestId: 'x'}));
 });
+
+test('검수 v3: 목록 구역 항목 수·근거, 맞춤법 제안은 입력에 있는 표기만', () => {
+  const b = {...body, description: '주요 성분: 베타글쿠칸, 히알루론산, 판테놀\n민감성 피부 사용 가능\n가격 29,800원'};
+  const r = normalizeCardRequest(b);
+  const copy = structuredClone(good);
+  copy.cards[0].evidence = ['민감성 피부 사용 가능']; copy.cards[0].sub = ''; copy.cards[0].highlight = '민감성 피부도';
+  copy.cards[1] = {kind: 'grid', photoId: '', title: '주요 성분', highlight: '', sub: '', items: [{label: '베타글쿠칸', text: ''}, {label: '히알루론산', text: ''}, {label: '판테놀', text: ''}], evidence: ['주요 성분: 베타글쿠칸, 히알루론산, 판테놀']};
+  copy.spelling = [{text: '베타글쿠칸', suggestion: '베타글루칸'}, {text: '없는표기', suggestion: '고친표기'}, {text: '판테놀', suggestion: '판테놀 5%'}, {text: '판테놀', suggestion: '레티놀'}, {text: '히알루론산', suggestion: '주름개선성분'}, {text: '루론', suggestion: '루로'}];
+  const out = normalizeCardCopy(r, copy);
+  assert.ok(out.page, out.issues.join('\n'));
+  assert.deepEqual(out.page.cards[1].items.map(i => i.label), ['베타글쿠칸', '히알루론산', '판테놀']);
+  assert.equal(out.page.cards[1].photo, '');
+  assert.deepEqual(out.page.spelling, [{text: '베타글쿠칸', suggestion: '베타글루칸'}], '입력에 없는 표기·새 숫자·다른 낱말·낱말 일부는 버린다');
+  const made = structuredClone(copy); made.cards[1].items[2] = {label: '레티놀', text: ''};
+  assert.match(normalizeCardCopy(r, made).issues.join(), /입력에 없는 항목/);
+  const dup = structuredClone(copy); dup.cards[1].items[2] = {label: '히알루론산', text: ''};
+  assert.match(normalizeCardCopy(r, dup).issues.join(), /같은 항목/);
+  const noEv = structuredClone(copy); noEv.cards[1].evidence = [];
+  assert.match(normalizeCardCopy(r, noEv).issues.join(), /입력 구절 근거/);
+  const hl = structuredClone(copy); hl.cards[1].highlight = '피부 장벽';
+  assert.match(normalizeCardCopy(r, hl).issues.join(), /highlight·sub는 비웁니다/);
+  const few = structuredClone(copy); few.cards[1].items = [{label: '판테놀', text: ''}];
+  assert.match(normalizeCardCopy(r, few).issues.join(), /grid는 2~4개/);
+  const claim = structuredClone(copy); claim.cards[1].items[0].text = '피부 진정';
+  assert.ok(normalizeCardCopy(r, claim).issues.length);
+  const stray = structuredClone(good); stray.cards[1].items = [{label: 'x', text: ''}];
+  assert.match(normalizeCardCopy(normalizeCardRequest(body), stray).issues.join(), /목록 카드가 아니면/);
+});
