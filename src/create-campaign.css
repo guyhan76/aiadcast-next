@@ -139,3 +139,12 @@
 .consumer-create .creation-section:has(>.campaign-field-hint)>.input-example-guide{order:7}
 .studio-shell .consumer-create .campaign-field-hint{margin:5px 0 0;font-size:.875rem;font-weight:400;color:var(--brand-muted);line-height:1.45}
 .studio-shell .consumer-create .campaign-length-error{color:#a51d21;font-size:.875rem;line-height:1.4}
+.studio-shell .consumer-create .carousel-action-picker{display:grid;gap:8px;background:var(--brand-light);border-radius:12px;padding:12px}
+.studio-shell .consumer-create .carousel-action-chips{display:flex;flex-wrap:wrap;gap:7px}
+.studio-shell .consumer-create .carousel-action-chips button{min-height:38px;padding:7px 13px;border:1px solid var(--brand-line);border-radius:999px;background:var(--brand-white);color:var(--brand-black);font-size:14px;font-weight:500;line-height:1.4;word-break:keep-all}
+.studio-shell .consumer-create .carousel-action-chips button[aria-pressed=true]{background:var(--brand-black);border-color:var(--brand-black);color:var(--brand-white)}
+.studio-shell .consumer-create .carousel-action-chips.sub button{min-height:34px;padding:5px 11px;font-size:13px}
+.studio-shell .consumer-create .carousel-action-chips.sub button[aria-pressed=true]{background:var(--brand-white);border:1.5px solid var(--brand-black);color:var(--brand-black);font-weight:650}
+.studio-shell .consumer-create .carousel-action-sublabel{margin:2px 0 0;font-size:13px;font-weight:500;color:var(--brand-muted)}
+.studio-shell .consumer-create .carousel-action-missing{margin:0;padding:9px 11px;border-radius:9px;background:#fbf1ec;color:#7a3a1f;font-size:13px;font-weight:400;line-height:1.55;word-break:keep-all}
+.studio-shell .consumer-create .carousel-action-missing button{padding:0;border:0;background:none;color:var(--brand-orange);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}

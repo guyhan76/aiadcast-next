@@ -11,7 +11,9 @@ import {carouselRecipeIds,validStoryPlan,validStoryReferences} from '../src/stor
 const require=createRequire(import.meta.url);
 let source=await readFile(new URL('../src/CarouselEditor.tsx',import.meta.url),'utf8');
 source=source.replace("import {useUiLanguage} from './ui-language';",'const useUiLanguage=()=>({t:ko=>ko});').replace("import './carousel-editor.css';",'');
-for(const name of ['model','product','carousel-evidence-layout','story-carousel'])source=source.replace(`from './${name}'`,`from ${JSON.stringify(new URL('../src/'+name+'.ts',import.meta.url).href)}`);
+// Quick edits call the network; the component contract here only needs their pure helpers.
+source=source.replace(/import \{[^}]*\} from '\.\/carousel-rewrite';/,'const requestRewrite=async()=>null,rewriteLimitPerPlan=20,applyShorten=plan=>({plan,changed:0}),applyHook=plan=>plan,applyClosing=plan=>plan;');
+for(const name of ['model','product','carousel-evidence-layout','story-carousel','carousel-action-presets'])source=source.replace(`from './${name}'`,`from ${JSON.stringify(new URL('../src/'+name+'.ts',import.meta.url).href)}`);
 const code=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace(/from ["'](react(?:\/jsx-runtime)?)["']/g,(_,name)=>`from ${JSON.stringify(pathToFileURL(require.resolve(name)).href)}`);
 const {CarouselEditor}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;

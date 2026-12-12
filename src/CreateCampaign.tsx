@@ -1,3 +1,4 @@
+import {CarouselActionPicker} from './CarouselActionPicker';
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
 import {validStoryPlan,validStoryReferences,isCarouselCount,carouselCounts,carouselCount,carouselFormat,type CarouselStyle} from './story-carousel';
@@ -91,6 +92,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
  const aiDimensionChoice=!project.dimensionControl&&project.generation.mode==='creative';
  const dimensionsVisible=aiDimensionChoice?(project.dimensionAnnotation?.mode??'none')!=='none':project.dimensions.visible;
  function change(fn:(p:Project)=>Project){if(submitting.current)return;setProject(fn);setConfirmation(undefined);setError('');}
+ function openCompanyField(field:'contact'|'website'){const input=document.getElementById(id+'-'+field);const details=input?.closest('details');if(details)details.open=true;input?.scrollIntoView({block:'center'});input?.focus();}
  function photoBusyChanged(value:boolean){photoImporting.current=value;setPhotosBusy(value);}
  function setCopy(field:'title'|'description'|FooterField,value:string){change(p=>({...p,copy:{...p.copy,[p.locale]:{...p.copy[p.locale],[field]:value}}}));}
  function setDimensionUse(on:boolean){
@@ -192,9 +194,10 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
      <label className="field" htmlFor={id+'-emphasis'}><span className="carousel-question-label"><b aria-hidden="true">2</b>{t('무엇을 강조할까요?','What would you like to highlight?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
       <textarea id={id+'-emphasis'} aria-label={t('무엇을 강조할까요?','What would you like to highlight?')} className="campaign-request" rows={3} maxLength={600} value={settings.note} placeholder={carouselExamples[1]} onChange={e=>change(p=>withCreative(p,{note:e.target.value}))}/>
      </label>
-     <label className="field" htmlFor={id+'-carousel-action'}><span className="carousel-question-label"><b aria-hidden="true">3</b>{t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')}<small aria-hidden="true">{t('선택','Optional')}</small></span>
-      <textarea id={id+'-carousel-action'} aria-label={t('보고 나서 무엇을 하게 할까요?','What should viewers do next?')} className="campaign-request" rows={2} maxLength={400} value={project.carouselAction??''} placeholder={carouselExamples[2]} onChange={e=>change(p=>({...p,carouselAction:e.target.value}))}/>
-     </label>
+     <div className="field carousel-action-field"><label htmlFor={id+'-carousel-action'}><span className="carousel-question-label"><b aria-hidden="true">3</b>{t('광고를 본 손님이 무엇을 하면 좋을까요?','What should viewers do after seeing the ad?')}<small aria-hidden="true">{t('선택','Optional')}</small></span></label>
+      <CarouselActionPicker project={project} onPick={text=>change(p=>({...p,carouselAction:text}))} onOpenCompany={openCompanyField}/>
+      <textarea id={id+'-carousel-action'} aria-label={t('광고를 본 손님이 무엇을 하면 좋을까요?','What should viewers do after seeing the ad?')} className="campaign-request" rows={2} maxLength={400} value={project.carouselAction??''} placeholder={carouselExamples[2]} onChange={e=>change(p=>({...p,carouselAction:e.target.value}))}/>
+     </div>
     </div>:<>
      <label className="field">{t('상세설명','Description')}
       <textarea id={id+'-description'} className="campaign-description" rows={project.productProfile.material?4:examples.description.split('\n').length} maxLength={2000} value={project.productProfile.material} placeholder={examples.description} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,material:e.target.value}}))}/>
