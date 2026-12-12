@@ -2,6 +2,7 @@ import {exportBatch} from './batch-export';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {SelectiveComparison} from './SelectiveComparison';
+import {ResultReport} from './ResultReport';
 import {verifiedPreservation,type SelectivePreservation} from './selective-preservation';
 import {apiRequest,ApiRequestFailure,verifiedArtifact,verifiedOriginalBlob,type GenerationJob,type CreditQuote} from './generation-client';
 import {storageNamespace} from './beta-session';
@@ -203,6 +204,7 @@ export function SelectiveImageEditor({source,project,quote,onClose,uploaded,init
    {job?.state==='ready'&&<button disabled={busy} onClick={()=>void reject()}>{t('원본 유지','Keep original')}</button>}
    {!preservation?.changedSelectedPixels&&<p role="alert">{t('수정 결과를 확인하지 못했습니다.','Could not verify the edit.')} <button onClick={()=>void recover()}>{t('다시 확인','Retry')}</button></p>}
   </div>}
+  {result&&job&&(job.creditCaptured||job.state==='accepted')&&<ResultReport key={job.id} jobId={job.id} reported={Boolean(job.defectReport)}/>}
   {message&&<p role="status">{message}</p>}
  </dialog>,document.body);
 }

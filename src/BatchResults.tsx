@@ -1,4 +1,5 @@
 import {VideoDraftAction} from './VideoDraftAction';
+import {ResultReport} from './ResultReport';
 import {MixedCarouselAction} from './MixedCarouselAction';
 import {Check, Download, Share2} from 'lucide-react';
 import {saveProjectSet} from './storage';
@@ -191,7 +192,7 @@ export function BatchResults({project,batch,onEdit,onNew,renderDetail}:{project:
   {!!carouselReview?.similarPairs.length&&<p role="status">{t('비슷하게 보이는 이미지가 있습니다. 확대해서 장면과 구도를 확인해주세요.','Some images look similar. Enlarge them to review the scenes and layouts.')} {carouselReview.similarPairs.map(pair=>`${pair.first}·${pair.second}`).join(', ')}{t('번','')}</p>}
   <ol className="batch-grid">{jobs.map((j,i)=>{const image=images[j.id],available=eligible.some(x=>x.id===j.id);return <li key={j.id}>
    {available?<>{manualIncomplete(image.item)&&<p role="status">{image.item.dimensionAnnotation?.manual?.landmarks?t('규격 배치 · 확인 필요','Dimension preview · review required'):t('규격 미적용 · 확인 필요','Dimensions not applied · review required')}</p>}<button className="gallery-image" type="button" aria-label={t(`${i+1}번 이미지 확대`,`Enlarge image ${i+1}`)} onClick={()=>{setPlacement(image.item);setZoom(j.id);}}><img src={image.url} alt={t(`광고 ${i+1} 미리보기`,`Ad ${i+1} preview`)} /></button>
-   <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label></>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):j.errorCode?.startsWith('DIMENSION_')?t('규격 배치 실패','Dimension placement failed'):t('결과 없음','No image')}</p>}
+   <label className="gallery-pick"><input type="checkbox" aria-label={t(`광고 ${i+1}`,`Ad ${i+1}`)} checked={selected.includes(j.id)} disabled={busy} onChange={e=>setSelected(ids=>e.target.checked?[...ids,j.id]:ids.filter(id=>id!==j.id))}/><span aria-hidden="true"><Check size={16}/></span></label>{(j.creditCaptured||j.state==='accepted')&&<ResultReport jobId={j.id} reported={Boolean(j.defectReport)}/>}</>:<p className="gallery-pending">{t(`광고 ${i+1}`,`Ad ${i+1}`)} · {['ready','accepted','running'].includes(j.state)?t('준비 중…','Preparing…'):j.errorCode?.startsWith('DIMENSION_')?t('규격 배치 실패','Dimension placement failed'):t('결과 없음','No image')}</p>}
   </li>})}</ol>
   {error&&<p role="alert">{error} <button onClick={()=>{setError('');setRetry(n=>n+1);}}>{t('다시 확인','Retry')}</button></p>}{notice&&<p role="status">{notice}</p>}
   {jobs.length>0&&!count&&!jobs.some(j=>['running','ready','accepted'].includes(j.state))&&<button onClick={onEdit}>{t('입력 내용 수정','Edit details')}</button>}
