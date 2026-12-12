@@ -519,6 +519,17 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
                 send(res, 200, { job: await s.job(job[1]), wallet: await s.wallet() }, cors);
                 return;
             }
+            if (req.method === 'POST' && url.pathname === '/api/detail-pages/plans') {
+                const body = await read(req, 14100000), s = await service(user);
+                send(res, 202, await s.planDetailPage(body), cors);
+                return;
+            }
+            const detailPlan = /^\/api\/detail-pages\/plans\/([A-Za-z0-9_-]{8,100})$/.exec(url.pathname);
+            if (req.method === 'GET' && detailPlan) {
+                const s = await service(user);
+                send(res, 200, await s.detailPagePlanStatus(detailPlan[1]), cors);
+                return;
+            }
             if (req.method === 'POST' && ['/api/generations', '/api/assistant'].includes(url.pathname)) {
                 submissionStage('body_read');
                 const body = await read(req, 14100000);

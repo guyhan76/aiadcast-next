@@ -12,6 +12,9 @@ if (publicApiOrigin) {
     publicApiOrigin = publicApiOrigin.replaceAll('/$', '')
 }
 
+// 시험 빌드 전용: true 이면 운영 웹 화면을 내려받지 않고 APK 안에 든 화면을 연다(서버 주소는 그대로).
+def packagedWebOnly = providers.gradleProperty('AIADCAST_PACKAGED_WEB').getOrElse('false') == 'true'
+
 def buildVersionCode = providers.gradleProperty('AIADCAST_BUILD_VERSION_CODE').getOrElse('130').toInteger()
 if (buildVersionCode < 83 || buildVersionCode > 2100000000) {
     throw new GradleException('AIADCAST_BUILD_VERSION_CODE must be between 83 and 2100000000.')
@@ -34,6 +37,7 @@ android {
         versionName buildVersionName
         buildConfigField 'String', 'API_ORIGIN', '"' + publicApiOrigin + '"'
         buildConfigField 'boolean', 'ALLOW_TEST_CONFIG', 'false'
+        buildConfigField 'boolean', 'PACKAGED_WEB_ONLY', packagedWebOnly ? 'true' : 'false'
         resValue 'string', 'app_name', 'aiadcast'
     }
     signingConfigs {

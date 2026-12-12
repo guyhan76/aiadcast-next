@@ -75,6 +75,18 @@
 .creation-choices[data-korean-image-cards] a {
   grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr);
 }
+/* Share one column grid so every card's photo is the same size. */
+@supports (grid-template-columns: subgrid) {
+  .creation-choices[data-korean-image-cards] {
+    grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .creation-choices[data-korean-image-cards] a {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: 0;
+  }
+}
 .creation-choices[data-korean-image-cards] .creation-choice-copy :is(strong, span) {
   white-space: nowrap;
 }

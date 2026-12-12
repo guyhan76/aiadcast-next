@@ -18,7 +18,8 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
   await expect(page).toHaveURL(/#home$/);
  }
  await startFromProjects();
- await expect(choices.getByRole('link')).toHaveCount(imageFirst?2:3);
+ // 상세페이지 만들기가 출시 화면에 포함된다(2026-12-12).
+ await expect(choices.getByRole('link')).toHaveCount(3);
  await choices.getByRole('link',{name:imageFirst?'원페이지 광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
@@ -31,7 +32,7 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
   await expect(carousel.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'이미지·모션 카드'})).toHaveCount(0);
   for(const route of ['feed-motion','shortform','carousel-media','video']){
-   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(2);
+   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(3);
    await expect(page.locator('.feed-motion,.sf-page,.vd-page')).toHaveCount(0);
   }
  }

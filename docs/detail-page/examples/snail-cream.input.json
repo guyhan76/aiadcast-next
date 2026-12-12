@@ -1,0 +1,21 @@
+{
+  "requestId": "snail-cream-auto-001",
+  "productName": "스네일 뮤신 실 리프팅 탄력 크림",
+  "description": ["블랙스네일 MMF(달팽이점액여과물 2000PPM) 함유", "보습감과 영양 케어", "50ml 5개 구성"],
+  "category": "beauty",
+  "photos": [
+    {"id": "jar-close", "src": "img/jar-close.jpg", "role": "scene", "alt": "대리석 위 스네일 크림"},
+    {"id": "jar-leaf", "src": "img/jar-leaf.jpg", "role": "scene", "alt": "잎과 달팽이 옆의 크림"},
+    {"id": "apply", "src": "img/apply.jpg", "role": "scene", "alt": "크림을 손등에 덜어 바르는 장면"},
+    {"id": "set", "src": "img/set.jpg", "role": "scene", "alt": "크림 50ml 5개 구성"}
+  ],
+  "facts": [
+    {"key": "volume", "label": "용량", "value": "50ml", "source": "판매자 입력"},
+    {"key": "key", "label": "주요 성분", "value": "블랙스네일 MMF (달팽이점액여과물 2000PPM)", "source": "판매자 입력"},
+    {"key": "set", "label": "구성", "value": "50ml 5개", "source": "판매자 입력"},
+    {"key": "usage", "label": "사용 방법", "value": null},
+    {"key": "ingredients", "label": "전성분", "value": null},
+    {"key": "expiry", "label": "사용기한", "value": null}
+  ],
+  "offer": {"price": 54100, "delivery": "당일 로켓배송", "badge": "당일 로켓배송", "policies": [{"label": "교환·반품", "value": null}]}
+}

@@ -232,6 +232,9 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
    if(req.method==='GET'&&requestLookup){send(res,200,service(user).requestStatus(requestLookup[1],url.searchParams.get('projectId')),cors);return;}
    const job=/^\/api\/generations\/([A-Za-z0-9_-]{8,100})(?:\/(accept|reject|report))?$/.exec(url.pathname);
    if(req.method==='GET'&&job&&!job[2]){const s=service(user);send(res,200,{job:s.job(job[1]),wallet:s.wallet()},cors);return;}
+   if(req.method==='POST'&&url.pathname==='/api/detail-pages/plans'){const body=await read(req,14_100_000),s=service(user);send(res,202,await s.planDetailPage(body),cors);return;}
+   const detailPlan=/^\/api\/detail-pages\/plans\/([A-Za-z0-9_-]{8,100})$/.exec(url.pathname);
+   if(req.method==='GET'&&detailPlan){const s=service(user);send(res,200,await s.detailPagePlanStatus(detailPlan[1]),cors);return;}
    if(req.method==='POST'&&['/api/generations','/api/assistant'].includes(url.pathname)){submissionStage('body_read');const body=await read(req,14_100_000);if(url.pathname==='/api/generations'&&body?.request?.output?.exactText!==undefined)throw new ApiFailure('PAID_TRIAL_NOT_APPROVED',403);submissionStage('service_initialization');const s=service(user);submissionStage('generation_admission');const result=await (url.pathname==='/api/generations'?s.create(body):s.assist(body));submissionStage('response');send(res,url.pathname==='/api/generations'?202:200,result,cors);return;}
    if(req.method==='POST'&&job?.[2]){const body=await read(req,8192),s=service(user);send(res,200,job[2]==='report'?s.reportDefect(job[1],body):job[2]==='accept'?s.accept(job[1],body.artifactId,body.dimensionReview):s.reject(job[1]),cors);return;}
    throw new ApiFailure('NOT_FOUND',404);
@@ -278,9 +281,10 @@ async function main(){
   }else if(activeVideoProvider()==='higgsfield')void higgsfieldConnection().then(result=>console.info('Higgsfield connection:',JSON.stringify(result)));
   let closing=false;const stop=async()=>{if(closing)return;closing=true;await app.close();};process.once('SIGTERM',()=>void stop());process.once('SIGINT',()=>void stop());return;
  }
+ const {createDetailPagePlanner}=await import('./detail-page-planner.mjs');
  const c=betaConfig(),store=new BetaStore(c.directory,c),gate=providerGate(2);
  const adapter=new OpenAIImageAdapter({apiKey:c.key,enableEdits:c.enabled});
- const app=createBetaServer({store,publicUrl:c.publicUrl,accounts:accountConfiguration(),staticDirectory:resolve('dist'),serviceFactory:user=>new GenerationService({databasePath:join(c.directory,'users',user.id+'.sqlite'),databaseLockManagedExternally:true,managedBudgetIncrease:true,budgetForPeriod:period=>store.effectiveBudget(user.id,period),enabled:c.enabled,assistantEnabled:c.assistantEnabled,budgetMicros:user.budget,testCredits:user.credits,providerConfigured:Boolean(c.key),adapter:guardedImageAdapter(adapter,()=>{},gate),assistantAdapter:options=>gate(()=>assistCopy({...options,apiKey:c.key}))})});
+ const app=createBetaServer({store,publicUrl:c.publicUrl,accounts:accountConfiguration(),staticDirectory:resolve('dist'),serviceFactory:user=>Object.assign(new GenerationService({databasePath:join(c.directory,'users',user.id+'.sqlite'),databaseLockManagedExternally:true,managedBudgetIncrease:true,budgetForPeriod:period=>store.effectiveBudget(user.id,period),enabled:c.enabled,assistantEnabled:c.assistantEnabled,budgetMicros:user.budget,testCredits:user.credits,providerConfigured:Boolean(c.key),adapter:guardedImageAdapter(adapter,()=>{},gate),assistantAdapter:options=>gate(()=>assistCopy({...options,apiKey:c.key}))}),{detailPagePlanner:createDetailPagePlanner(c.key)})});
  app.server.listen(c.port,'0.0.0.0',()=>console.log('Invite beta server started; real payments disabled.'));
  let closing=false;const stop=async()=>{if(closing)return;closing=true;await app.close();store.close();};process.once('SIGTERM',()=>void stop());process.once('SIGINT',()=>void stop());
 }

@@ -1,0 +1,89 @@
+import {apiRequest, ApiRequestFailure, verifiedArtifact, type ApiStatus, type GenerationJob} from '../generation-client';
+import {buildNewGenerationRequest} from '../generation';
+import {generationInputs} from '../generation-input';
+import {imageFile, newProject, type Asset} from '../model';
+import type {ProductCategory} from '../industry';
+import type {Category} from './schema.ts';
+
+// AI 연출 장면 이미지(장당 5크레딧): 기존 이미지 생성 경로를 그대로 쓴다.
+// 상품 사진을 참고로 글자 없는 연출 사진 한 장을 만들고, 서버가 결과를 전달할 때만 크레딧을 확정한다.
+// 실패·만료면 서버가 예약을 돌려준다. 같은 requestId 는 다시 보내도 한 번만 처리된다.
+
+const industry: Record<Category, ProductCategory> = {fashion: 'fashion', beauty: 'beauty', food: 'food', living: 'home', tech: 'electronics', sports: 'sports'};
+
+export const sceneIdeas: Record<Category, string[]> = {
+  food: ['밝은 주방 식탁 위, 아침 자연광, 신선한 재료가 곁들여진 장면', '여름 야외 테이블, 시원한 물방울과 그늘진 햇빛'],
+  beauty: ['욕실 선반 위 대리석, 부드러운 아침 햇살, 물방울과 수건', '화장대 위 거울 옆, 따뜻한 조명, 깔끔한 소품'],
+  living: ['밝은 거실 원목 테이블 위, 창가 자연광, 식물 하나', '아늑한 저녁 거실, 따뜻한 스탠드 조명'],
+  tech: ['정돈된 책상 위, 모니터 불빛과 은은한 푸른 조명', '밝은 카페 테이블, 노트북과 커피 옆'],
+  fashion: ['도시 거리 산책, 오후 햇살, 자연스러운 착용 장면', '미니멀한 스튜디오, 부드러운 그림자, 고급스러운 연출'],
+  sports: ['새벽 러닝 트랙, 역광 햇살, 역동적인 움직임', '실내 체육관, 강한 조명, 땀과 에너지가 느껴지는 장면'],
+};
+
+export type SceneQuote = {available: boolean; credits: number | null; balance: number | null; reason?: string};
+type Quote = NonNullable<ApiStatus['generation']['creditQuote']>;
+let lastQuote: Quote | undefined;
+
+export async function sceneAvailability(): Promise<SceneQuote> {
+  try {
+    const s = await apiRequest<ApiStatus>('/api/status');
+    lastQuote = s.generation.creditQuote;
+    const credits = s.wallet.unlimited ? 0 : lastQuote?.unit === 'credit-v2' ? lastQuote.amount : null;
+    return {available: s.generation.enabled && lastQuote?.unit === 'credit-v2', credits, balance: s.wallet.unlimited ? null : s.wallet.credits?.available ?? null, reason: s.generation.reason ?? undefined};
+  } catch { return {available: false, credits: null, balance: null}; }
+}
+
+async function assetFrom(dataUrl: string): Promise<Asset> {
+  const blob = await (await fetch(dataUrl)).blob();
+  return imageFile(new File([blob], blob.type === 'image/png' ? 'product.png' : 'product.jpg', {type: blob.type}));
+}
+
+/** 생성 요청 본문. 광고 문구·규격·연락처는 모두 비워 사진만 나오게 한다. */
+export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string}, requestId: string) {
+  const p = newProject();
+  const product = await assetFrom(input.photo);
+  p.productName = input.name.trim().slice(0, 80);
+  p.productProfile = {category: industry[input.category], specType: 'rectangular', material: ''};
+  p.product = product;
+  p.format = '4:5';
+  p.generation = {mode: 'creative', brief: `상세페이지에 들어갈 연출 사진. ${input.scene.trim().slice(0, 300)}. 글자·로고·가격 없이 사진만.`};
+  p.dimensions = {...p.dimensions, visible: false};
+  p.footer = {company: false, contact: false, email: false, website: false};
+  p.copy = {...p.copy, ko: {title: '', description: '', company: '', contact: '', website: ''}};
+  const request = buildNewGenerationRequest(p);
+  if (!lastQuote) await sceneAvailability();
+  return {projectId: p.id, requestId, request, creditQuote: lastQuote, ...generationInputs(p)};
+}
+
+export class SceneFailure extends Error {}
+
+export const sceneErrorText = (code: string) => ({
+  NO_TEST_CREDITS: '크레딧이 부족합니다. 충전한 뒤 다시 시도해 주세요.',
+  INSUFFICIENT_CREDITS: '크레딧이 부족합니다. 충전한 뒤 다시 시도해 주세요.',
+  GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
+  CREDIT_QUOTE_CHANGED: '이미지 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
+  BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
+  SCENE_TIMEOUT: '이미지가 오래 걸리고 있습니다. 잠시 뒤 다시 누르면 같은 요청의 결과를 이어서 확인합니다.',
+} as Record<string, string>)[code] ?? '연출 장면을 만들지 못했습니다. 크레딧은 차감되지 않았습니다.';
+
+/** 요청 → 결과 확인 → 검증된 이미지 반환. 결과를 받은 뒤 확정(accept)까지 마친다. */
+export async function runScene(body: Awaited<ReturnType<typeof sceneRequest>>, signal: AbortSignal, onTick?: (s: number) => void): Promise<Asset> {
+  try {
+    let {job} = await apiRequest<{job: GenerationJob}>('/api/generations', body, signal);
+    const start = Date.now();
+    while (job.state === 'running') {
+      if (Date.now() - start > 6 * 60_000) throw new SceneFailure('SCENE_TIMEOUT');
+      await new Promise(r => setTimeout(r, 3000));
+      signal.throwIfAborted();
+      onTick?.(Math.round((Date.now() - start) / 1000));
+      ({job} = await apiRequest<{job: GenerationJob}>(`/api/generations/${encodeURIComponent(job.id)}`, undefined, signal));
+    }
+    if (!['ready', 'accepted'].includes(job.state) || !job.artifact) throw new SceneFailure(job.errorCode ?? 'SCENE_FAILED');
+    const asset = await verifiedArtifact(job);
+    if (job.state === 'ready') await apiRequest(`/api/generations/${encodeURIComponent(job.id)}/accept`, {artifactId: job.artifactId}, signal).catch(() => undefined);
+    return asset;
+  } catch (e) {
+    if (e instanceof ApiRequestFailure) throw new SceneFailure(e.code);
+    throw e;
+  }
+}

@@ -1,0 +1,451 @@
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
+import {exportBatch, hasNativeExport} from './batch-export';
+import {storageNamespace} from './beta-session';
+import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
+import {looksLikeCapture} from './detail-page/capture-check.ts';
+import {batchName, newBatchId} from './detail-page/card-export.ts';
+import {exportJpgs} from './detail-page/export.ts';
+import {buildPlanRequest, planAvailability, planErrorText, restorePage, runPlan, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {listPages, loadRecord, removePage, savePage, type DetailSummary} from './detail-page/store.ts';
+import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
+import {pageFonts} from './detail-page/fonts.ts';
+import {parseQuickInput, quickDraft} from './detail-page/quick.ts';
+import {applyFields, blockLabel, removable, removeBlock, textFields} from './detail-page/edit-fields.ts';
+import type {Block, DetailPage} from './detail-page/schema.ts';
+import './detail-card-studio.css';
+
+// 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 엔진(AI 기획 5크레딧 또는 무료 초안) 미리보기, 누르면 글자 고치기·구역 빼기 → ③ 저장 하나.
+// 사진은 다시 그리지 않고, 판매자가 넣지 않은 값은 만들지 않는다.
+const PAGE_W = 860;
+/** 추가요청의 분위기 낱말로 테마를 고른다. 없으면 업종 기본 테마. */
+function themeFromRequest(text: string): DetailPage['theme'] | undefined {
+  if (/고급|프리미엄|럭셔리|우아/.test(text)) return 'ivory-gold';
+  if (/깔끔|밝|심플|산뜻|화사/.test(text)) return 'paper-mint';
+  if (/활기|스포티|역동|강렬/.test(text)) return 'night-lime';
+  if (/미래|테크|세련된 어두|네온/.test(text)) return 'night-violet';
+  return undefined;
+}
+
+const maxPhotoBytes = 20 * 1024 * 1024;
+
+/** 사진을 1600px 안으로 줄이고, 테두리가 고른 단색 배경인지(카드 배경을 이어 붙이기 위해), 글자가 많은 캡처인지 본다. */
+async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8)): Promise<CardPhoto> {
+  if (file.size > maxPhotoBytes) throw Error('PHOTO_TOO_LARGE');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const src = /png|webp/.test(file.type) ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9);
+    const s = document.createElement('canvas'); s.width = 48; s.height = 48;
+    const sg = s.getContext('2d', {willReadFrequently: true})!;
+    sg.fillStyle = '#fff'; sg.fillRect(0, 0, 48, 48);
+    sg.drawImage(img, 0, 0, 48, 48);
+    const d = sg.getImageData(0, 0, 48, 48).data;
+    const edge: number[][] = [];
+    for (let i = 0; i < 48; i++) for (const [x, y] of [[i, 0], [i, 47], [0, i], [47, i]]) { const k = (y * 48 + x) * 4; edge.push([d[k], d[k + 1], d[k + 2]]); }
+    const mean = [0, 1, 2].map(ch => edge.reduce((n, p) => n + p[ch], 0) / edge.length);
+    const spread = Math.max(...[0, 1, 2].map(ch => Math.sqrt(edge.reduce((n, p) => n + (p[ch] - mean[ch]) ** 2, 0) / edge.length)));
+    const bg = '#' + mean.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+    const plain = spread < 6;
+    const capture = looksLikeCapture(img, img.naturalWidth, img.naturalHeight);
+    return {id, src: plain ? trimBackground(c, mean, file.type) ?? src : src, bg, plain, ...(capture ? {capture} : {})};
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/**
+ * 단색 배경 사진에서 상품 둘레의 빈 배경만 잘라 상품이 카드에 크게 들어가게 한다.
+ * 상품(배경과 다른 픽셀)과 그 둘레 여백은 그대로 남기므로 상품 모양은 바뀌지 않는다.
+ */
+function trimBackground(c: HTMLCanvasElement, bg: number[], type: string): string | undefined {
+  const s = 200, k = s / Math.max(c.width, c.height);
+  const w = Math.max(1, Math.round(c.width * k)), h = Math.max(1, Math.round(c.height * k));
+  const m = document.createElement('canvas'); m.width = w; m.height = h;
+  const g = m.getContext('2d', {willReadFrequently: true})!;
+  g.drawImage(c, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])) < 14) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return undefined;
+  const pad = 0.06 * Math.max(x1 - x0, y1 - y0);
+  const left = Math.max(0, (x0 - pad) / k), top = Math.max(0, (y0 - pad) / k);
+  const right = Math.min(c.width, (x1 + 1 + pad) / k), bottom = Math.min(c.height, (y1 + 1 + pad) / k);
+  const cw = Math.round(right - left), ch = Math.round(bottom - top);
+  // 거의 다 상품이면 그대로 둔다.
+  if (cw * ch > c.width * c.height * 0.85) return undefined;
+  const out = document.createElement('canvas'); out.width = cw; out.height = ch;
+  out.getContext('2d')!.drawImage(c, left, top, cw, ch, 0, 0, cw, ch);
+  return /png|webp/.test(type) ? out.toDataURL('image/png') : out.toDataURL('image/jpeg', 0.9);
+}
+
+const needsPhoto = (photos: CardPhoto[]) => photos.filter(p => p.capture && !p.keep);
+
+/** 캡처 사진에서 쓸 부분만 남긴다. 자르기만 하고 다시 그리지 않는다. */
+async function cropPhoto(photo: CardPhoto, box: {top: number; bottom: number; left: number; right: number}): Promise<Blob> {
+  const img = new Image();
+  await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = photo.src; });
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const x = Math.round(W * box.left / 100), y = Math.round(H * box.top / 100);
+  const w = Math.max(1, Math.round(W * (100 - box.left - box.right) / 100)), h = Math.max(1, Math.round(H * (100 - box.top - box.bottom) / 100));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d')!.drawImage(img, x, y, w, h, 0, 0, w, h);
+  const png = photo.src.startsWith('data:image/png');
+  return await new Promise<Blob>((ok, fail) => c.toBlob(b => (b ? ok(b) : fail(Error('CROP'))), png ? 'image/png' : 'image/jpeg', 0.92));
+}
+
+export function DetailCardStudio() {
+  const [scope] = useState(storageNamespace);
+  const [step, setStep] = useState<'input' | 'preview'>('input');
+  const [photos, setPhotos] = useState<CardPhoto[]>([]);
+  const [name, setName] = useState(''), [description, setDescription] = useState(''), [request, setRequest] = useState('');
+  const [page, setPage] = useState<DetailPage>();
+  const [recent, setRecent] = useState<DetailSummary[]>([]);
+  const [editing, setEditing] = useState<string>();
+  const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null});
+  const [writing, setWriting] = useState<number>();
+  const [cropping, setCropping] = useState<CardPhoto>();
+  const [fonts, setFonts] = useState<RenderOptions['fonts']>();
+  useEffect(() => { void planAvailability().then(setAi); void pageFonts().then(setFonts); }, []);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => { if (step === 'input') void listPages(scope).then(setRecent).catch(() => undefined); }, [scope, step]);
+
+  const native = hasNativeExport();
+
+  async function addPhotos(files: FileList | null) {
+    if (!files?.length) return;
+    const room = maxPhotos - photos.length;
+    if (room <= 0) return setErr(`사진은 ${maxPhotos}장까지 올릴 수 있어요.`);
+    setErr(''); setAdding(true);
+    try {
+      const read = await Promise.all(Array.from(files).slice(0, room).map(f => readPhoto(f)));
+      setPhotos(p => [...p, ...read].slice(0, maxPhotos));
+      if (files.length > room) setErr(`사진은 ${maxPhotos}장까지만 넣었어요.`);
+    } catch (e) {
+      setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했어요. 다른 사진으로 해 주세요.');
+    } finally { setAdding(false); if (fileInput.current) fileInput.current.value = ''; }
+  }
+
+  function persist(next: DetailPage) {
+    setPage(next);
+    void savePage(scope, next).catch(() => setErr('이 기기에 보관하지 못했어요. 저장 공간을 확인해 주세요.'));
+  }
+  const change = (fn: (p: DetailPage) => DetailPage) => page && persist(fn(page));
+  const quick = () => ({name, description, request, photos});
+  const show = (next: DetailPage, message = '') => {
+    persist({...next, theme: themeFromRequest(request) ?? next.theme, input: {description, request}});
+    setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
+    window.scrollTo(0, 0);
+  };
+
+  function generate() {
+    if (!photos.length || !name.trim()) return;
+    show(quickDraft(quick(), page?.projectId));
+  }
+
+  async function generateWithAi() {
+    if (!photos.length || !name.trim() || !ai.available || !ai.credits || writing !== undefined) return;
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setWriting(0); setErr(''); setNotice('');
+    try {
+      const input = parseQuickInput(quick());
+      const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), input);
+      const {page: planned, charged} = await runPlan(body, ai.credits, ctl.signal, s => setWriting(s));
+      const restored = restorePage(planned, input.photos, null);
+      show({...restored, projectId: page?.projectId ?? restored.projectId}, charged ? `AI가 만들었어요 · ${ai.credits}크레딧 사용` : 'AI가 만들었어요');
+      void planAvailability().then(setAi);
+    } catch (e) {
+      if (!ctl.signal.aborted) setErr(planErrorText(e instanceof Error ? e.message : ''));
+    } finally {
+      if (abort.current === ctl) abort.current = undefined;
+      setWriting(undefined);
+    }
+  }
+
+  async function open(id: string) {
+    const r = await loadRecord(scope, id).catch(() => undefined);
+    const p = r?.versions[0]?.page;
+    if (!p) return setErr('저장한 상세페이지를 열지 못했어요.');
+    setPage(p); setPhotos(p.images.map(im => ({id: im.id, src: im.src}))); setName(p.product.name);
+    setDescription(p.input?.description ?? ''); setRequest(p.input?.request ?? '');
+    setStep('preview'); setErr(''); setNotice(''); setEditing(undefined);
+    window.scrollTo(0, 0);
+  }
+  async function remove(id: string) {
+    if (!confirm('이 상세페이지를 지울까요?')) return;
+    await removePage(scope, id).catch(() => undefined);
+    setRecent(r => r.filter(x => x.id !== id));
+  }
+  function startNew() {
+    setPage(undefined); setPhotos([]); setName(''); setDescription(''); setRequest(''); setErr(''); setNotice('');
+  }
+
+  async function saveFiles() {
+    if (!page || busy) return;
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setErr(''); setNotice(''); setEditing(undefined);
+    const batch = newBatchId();
+    try {
+      setBusy('이미지 만드는 중');
+      const made = await exportJpgs(page, ctl.signal, (d, t) => setBusy(`이미지 만드는 중 ${d}/${t}`), await pageFonts());
+      // 앱 저장 규칙(ExportPolicy.batchMime)에 맞춘 이름. 첫 장은 쇼핑몰용 긴 이미지다.
+      const files = made.map((f, i) => new File([f], batchName(batch, i, 'jpg'), {type: 'image/jpeg'}));
+      setBusy('저장하는 중');
+      await exportBatch(files, 'save', ctl.signal, !native);
+      setNotice(native ? `긴 이미지 1장과 구역별 ${files.length - 1}장을 사진첩에 저장했어요.` : `긴 이미지 1장과 구역별 ${files.length - 1}장을 압축 파일로 받았어요.`);
+    } catch {
+      if (!ctl.signal.aborted) setErr('저장하지 못했어요. 다시 눌러 주세요.');
+    } finally {
+      if (abort.current === ctl) abort.current = undefined;
+      setBusy('');
+    }
+  }
+
+  if (step === 'preview' && page) {
+    const block = page.blocks.find(b => b.id === editing);
+    return <section className="dcs dcs-preview">
+      <header className="dcs-bar">
+        <button className="dcs-back" onClick={() => { setStep('input'); setEditing(undefined); }} aria-label="입력으로 돌아가기"><ArrowLeft size={20}/></button>
+        <h1>미리보기</h1>
+        <span/>
+      </header>
+      <p className="dcs-tip">‘고치기’를 누르면 글자를 바꾸거나 구역을 뺄 수 있어요</p>
+      {notice && <p className="dcs-notice" role="status">{notice}</p>}
+      <PagePreview page={page} fonts={fonts} selected={editing} onPick={id => setEditing(id)}/>
+      {err && <p className="dcs-error" role="alert">{err}</p>}
+      <footer className="dcs-foot">
+        <button className="dcs-primary" disabled={!!busy} onClick={() => void saveFiles()}>{busy || (native ? '사진첩에 저장하기' : '이미지로 받기')}</button>
+        {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
+          : <button className="dcs-link" onClick={() => { setStep('input'); setEditing(undefined); }}>입력 고치고 다시 만들기</button>}
+      </footer>
+      {block && <SectionSheet key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
+        onDone={next => { change(next); setEditing(undefined); }}/>}
+    </section>;
+  }
+  const ready = photos.length > 0 && !!name.trim();
+  return <section className="dcs dcs-input">
+    <h1>상세페이지 만들기</h1>
+    <p className="dcs-lead">사진과 설명만 넣으면 자동으로 만들어요</p>
+    <div className={'dcs-drop' + (photos.length ? ' has' : '')}>
+      {photos.length > 0 && <div className="dcs-photos">
+        {photos.map((p, i) => <div className={'dcs-thumb' + (p.capture && !p.keep ? ' warn' : '')} key={p.id}>
+          <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
+          {i === 0 && <span>대표</span>}
+          {p.capture && !p.keep && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 잘라 쓰기`} onClick={() => setCropping(p)}><AlertTriangle size={12}/> 캡처</button>}
+          <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
+        </div>)}
+      </div>}
+      {needsPhoto(photos).length > 0 && <div className="dcs-capture" role="alert">
+        <b><AlertTriangle size={16}/> 글자가 많은 캡처 사진이 {needsPhoto(photos).length}장 있어요</b>
+        <p>글자가 겹쳐 보여요. 상품만 잘라 쓰거나 직접 찍은 사진을 넣어 주세요. 다른 회사 사진은 권한이 있을 때만 써 주세요.</p>
+        <button onClick={() => setCropping(needsPhoto(photos)[0])}><Crop size={15}/> 잘라 쓰기</button>
+        <button className="ghost" onClick={() => setPhotos(ps => ps.map(x => (x.capture ? {...x, keep: true} : x)))}>그대로 쓰기</button>
+      </div>}
+      {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
+        <ImagePlus size={20}/>{adding ? '사진 읽는 중' : photos.length ? '사진 더 첨부하기' : '사진 첨부하기'}
+      </button>}
+      <p className="dcs-drop-hint">{photos.length ? `${photos.length}/${maxPhotos}장 · 첫 사진이 대표 사진이에요` : `상품 사진을 올려 주세요 · 최대 ${maxPhotos}장`}</p>
+      <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
+    </div>
+    <label className="dcs-field">상품/서비스명
+      <input value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
+    </label>
+    <label className="dcs-field">상세설명
+      <textarea value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
+        placeholder={'예: 이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n색상은 아이보리·블랙·네이비 3가지예요.\n가격은 29,800원이에요.'}/>
+    </label>
+    <label className="dcs-field">추가요청 <em>선택</em>
+      <textarea value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
+        placeholder="예: 고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요."/>
+    </label>
+    <DetailInputGuide/>
+    {cropping && <CropSheet photo={cropping} onClose={() => setCropping(undefined)}
+      onKeep={() => { setPhotos(ps => ps.map(x => (x.id === cropping.id ? {...x, keep: true} : x))); setCropping(undefined); }}
+      onCrop={async box => {
+        try {
+          const next = await readPhoto(await cropPhoto(cropping, box), cropping.id);
+          setPhotos(ps => ps.map(x => (x.id === cropping.id ? {...next, keep: true} : x)));
+          setCropping(undefined);
+        } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }
+      }}/>}
+    <p className="dcs-safe">✓ 올린 사진은 다시 그리지 않고 그대로 써요</p>
+    {err && <p className="dcs-error" role="alert">{err}</p>}
+    {recent.length > 0 && <div className="dcs-recent">
+      <h2>최근 만든 상세페이지</h2>
+      {recent.slice(0, 5).map(r => <div className="dcs-recent-row" key={r.id}>
+        <button onClick={() => void open(r.id)}><span>{r.name}<small>{new Date(r.updatedAt).toLocaleDateString('ko-KR')}</small></span></button>
+        <button className="dcs-del" aria-label={`${r.name} 지우기`} onClick={() => void remove(r.id)}><Trash2 size={16}/></button>
+      </div>)}
+      {page && <button className="dcs-link" onClick={startNew}>새 상품으로 시작</button>}
+    </div>}
+    <footer className="dcs-foot">
+      {ai.available && ai.credits
+        ? <>
+          <button className="dcs-primary" disabled={!ready || adding || writing !== undefined} onClick={() => void generateWithAi()}>{writing !== undefined ? `AI가 만드는 중… ${writing}초` : `만들기 · ${ai.credits}크레딧`}</button>
+          {writing !== undefined ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
+            : <button className="dcs-link" disabled={!ready || adding} onClick={generate}>AI 없이 무료로 만들기</button>}
+        </>
+        : <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>}
+      {!ready && <p className="dcs-small">{photos.length ? '상품/서비스명을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
+    </footer>
+  </section>;
+}
+
+/** 원페이지 광고와 같은 모양의 접이식 입력 가이드. 예시는 가상 상품이며 입력칸에 자동으로 들어가지 않는다. */
+function DetailInputGuide() {
+  return <details className="input-example-guide" data-guide="detail-page">
+    <summary>더 좋은 결과를 위한 예시 가이드</summary>
+    <div className="input-example-content">
+      <p><strong>이렇게 적으면 AI가 더 잘 써요</strong></p>
+      <ul className="dcs-guide-list">
+        <li>특징은 <b>한 줄에 하나씩</b> 적어 주세요. 특징 하나가 상세페이지의 한 구역이 돼요.</li>
+        <li>용량·구성·가격처럼 <b>확인된 사실을 구체적으로</b> 적어 주세요. 적지 않은 숫자나 혜택은 AI가 만들지 않아요.</li>
+        <li><b>누가, 언제</b> 쓰면 좋은지 적으면 첫 화면 문구가 살아나요(예: 출근길, 운전할 때).</li>
+        <li>혜택에 <b>조건</b>이 있으면 함께 적어 주세요(예: 제주 외 무료배송).</li>
+        <li><b>추가요청</b>에는 원하는 분위기(깔끔·고급·활기)와 꼭 넣을 혜택(무료배송·당일 출발)을 적어 주세요.</li>
+        <li>사진은 <b>상품 전체 사진을 먼저</b>, 그다음 특징이 보이는 사진을 올려 주세요. 구역마다 맞는 사진이 들어가요.</li>
+        <li>용량·성분·구성처럼 정보는 <b>‘이름: 내용’</b>으로 적으면 상품 정보 표에 들어가요(예: 주요 성분: 히알루론산, 판테놀).</li>
+        <li>다른 상세페이지 <b>캡처 대신 직접 찍은 사진</b>을 넣어 주세요. 캡처 속 글자는 작아지고 겹쳐요.</li>
+      </ul>
+      <p><strong>텀블러 예시 · 가상 상품</strong></p>
+      <p><strong>상품/서비스명</strong></p>
+      <blockquote>스테인리스 보온 텀블러 500ml</blockquote>
+      <p><strong>상세설명</strong></p>
+      <blockquote className="dcs-guide-pre">{'이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n추천 상황: 출근길, 캠핑, 사무실\n세척솔을 함께 드려요.\n가격은 29,800원이에요.'}</blockquote>
+      <p><strong>추가요청</strong></p>
+      <blockquote>고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.</blockquote>
+      <p>만든 뒤에는 고칠 곳을 눌러 글자를 바꾸거나 구역을 뺄 수 있어요. ‘AI 없이 무료로 만들기’는 적은 문장을 그대로 나눠 넣어요.</p>
+      <p className="input-example-note">가상 예시입니다. 입력칸에 자동으로 추가되지 않아요. 적지 않은 가격·혜택·성능은 만들지 않으니, 실제 상품에 맞는 사실만 적어 주세요.</p>
+    </div>
+  </details>;
+}
+
+/** 미리보기: 저장될 이미지와 같은 정지 화면. 화면 폭에 맞춰 줄여 보여 주고, 누른 구역을 알려 준다. */
+function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?: RenderOptions['fonts']; selected?: string; onPick: (id: string) => void}) {
+  const box = useRef<HTMLDivElement>(null), frame = useRef<HTMLIFrameElement>(null);
+  const [width, setWidth] = useState(360), [height, setHeight] = useState(2000);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.max(240, Math.min(560, Math.floor(el.clientWidth))));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const html = useMemo(() => renderDetailPage(page, {mode: 'static', fonts, hideEmpty: true, readable: true}), [page, fonts]);
+  const scale = width / PAGE_W;
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    doc?.querySelectorAll('section[data-section]').forEach(el => (el as HTMLElement).style.outline = el.getAttribute('data-section')?.replace(/^\d+-/, '') === selected ? '6px solid #ff7a1a' : '');
+  }, [selected, html]);
+  function loaded() {
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    // 누를 수 있다는 표시: 구역마다 오른쪽 위에 작은 '고치기' 표시(미리보기에만, 저장 이미지에는 없음)
+    const hint = doc.createElement('style');
+    hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
+    doc.head.appendChild(hint);
+    const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+    measure();
+    void doc.fonts?.ready.then(measure);
+    Array.from(doc.images).forEach(img => img.addEventListener('load', measure));
+    doc.addEventListener('click', e => {
+      const section = (e.target as Element | null)?.closest?.('section[data-section]');
+      const id = section?.getAttribute('data-section')?.replace(/^\d+-/, '');
+      if (id) pick.current(id);
+    });
+  }
+  return <div className="dcs-frame dcs-page-frame" ref={box} style={{height: Math.ceil(height * scale)}}>
+    <iframe ref={frame} title="상세페이지 미리보기" sandbox="allow-same-origin" srcDoc={html} onLoad={loaded}
+      style={{width: PAGE_W, height, transform: `scale(${scale})`, transformOrigin: '0 0'}}/>
+  </div>;
+}
+
+const plain = (v: string) => v.replace(/\[\[|\]\]|\*\*/g, '');
+
+/** 구역 하나 고치기: 글자 칸, 가격·배송(구매 안내), 상품 정보, 구역 빼기. */
+function SectionSheet({page, block, onClose, onDone}: {page: DetailPage; block: Block; onClose: () => void; onDone: (fn: (p: DetailPage) => DetailPage) => void}) {
+  const fields = textFields(block).map(f => ({...f, shown: plain(f.value)}));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(f => [f.key, f.shown])));
+  const offer = page.product.offer;
+  const [price, setPrice] = useState(offer.price != null ? offer.price.toLocaleString('ko-KR') : '');
+  const [delivery, setDelivery] = useState(offer.delivery ?? '');
+  const [facts, setFacts] = useState(() => page.product.facts.map(f => ({...f})));
+  const isBuy = block.type === 'buy', isSpec = block.type === 'spec' || (isBuy && (block as {facts?: boolean}).facts);
+  function done() {
+    onDone(p => {
+      // 고치지 않은 칸은 강조 표시([[ ]], ** **)를 그대로 둔다.
+      const changed = Object.fromEntries(fields.filter(f => values[f.key] !== f.shown).map(f => [f.key, values[f.key]]));
+      let next: DetailPage = {...p, blocks: p.blocks.map(b => (b.id === block.id ? applyFields(b, changed) : b))};
+      if (isBuy) {
+        // 숫자가 없는 가격(예: '문의')은 0원으로 바꾸지 않고 이전 값을 둔다. 배지는 배송·혜택을 고쳤을 때만 바꾼다.
+        const digits = price.replace(/[^0-9]/g, '');
+        const nextPrice = !price.trim() ? null : digits ? Number(digits) : offer.price;
+        const changedDelivery = delivery.trim() !== (offer.delivery ?? '');
+        next = {...next, product: {...next.product, offer: {...next.product.offer, price: nextPrice, delivery: delivery.trim() || null, badge: changedDelivery ? delivery.trim() || null : offer.badge}}};
+      }
+      if (isSpec) next = {...next, product: {...next.product, facts: facts.filter(f => f.label.trim()).map(f => ({...f, value: f.value?.trim() || null}))}};
+      return next;
+    });
+  }
+  return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="dcs-sheet" role="dialog" aria-label={`${blockLabel(block)} 고치기`}>
+      <div className="dcs-sheet-head"><b>{blockLabel(block)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
+      {fields.map(f => <label className="dcs-field" key={f.key}>{f.label}
+        <textarea rows={Math.max(1, Math.min(4, f.value.split('\n').length))} value={values[f.key] ?? ''} onChange={e => setValues(v => ({...v, [f.key]: e.target.value}))}/>
+      </label>)}
+      {isBuy && <>
+        <label className="dcs-field">가격 <em>선택</em><input value={price} inputMode="numeric" maxLength={14} onChange={e => setPrice(e.target.value)} placeholder="예: 29,800"/></label>
+        <label className="dcs-field">배송·혜택 <em>선택 · 실제 혜택만</em><input value={delivery} maxLength={40} onChange={e => setDelivery(e.target.value)} placeholder="예: 무료배송"/></label>
+      </>}
+      {isSpec && <div className="dcs-field">상품 정보 <em>확인된 사실만</em>
+        {facts.map((f, i) => <div className="dcs-item" key={f.key}>
+          <input value={f.label} maxLength={20} aria-label={`정보 ${i + 1} 이름`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, label: e.target.value} : x)))}/>
+          <input value={f.value ?? ''} maxLength={120} aria-label={`정보 ${i + 1} 내용`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, value: e.target.value} : x)))}/>
+          <button aria-label={`정보 ${i + 1} 빼기`} onClick={() => setFacts(fs => fs.filter((_, j) => j !== i))}><X size={14}/></button>
+        </div>)}
+        {facts.length < 12 && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
+      </div>}
+      <button className="dcs-primary" onClick={done}>완료</button>
+      {removable(block) && <button className="dcs-link danger" onClick={() => onDone(p => removeBlock(p, block.id))}>이 구역 빼기</button>}
+    </div>
+  </div>;
+}
+
+/** 캡처 사진 자르기. 위·아래·왼쪽·오른쪽을 밀어 상품이 보이는 부분만 남긴다. */
+function CropSheet({photo, onClose, onKeep, onCrop}: {photo: CardPhoto; onClose: () => void; onKeep: () => void; onCrop: (box: {top: number; bottom: number; left: number; right: number}) => Promise<void>}) {
+  const [box, setBox] = useState({top: 0, bottom: 0, left: 0, right: 0});
+  const [busy, setBusy] = useState(false);
+  const sides = [['top', '위'], ['bottom', '아래'], ['left', '왼쪽'], ['right', '오른쪽']] as const;
+  const max = (k: keyof typeof box) => 90 - (k === 'top' ? box.bottom : k === 'bottom' ? box.top : k === 'left' ? box.right : box.left);
+  return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className="dcs-sheet" role="dialog" aria-label="사진 잘라 쓰기">
+      <div className="dcs-sheet-head"><b>사진 잘라 쓰기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
+      <p className="dcs-small">글자와 쇼핑몰 버튼을 빼고 상품이 보이는 부분만 남기세요. 사진은 자르기만 하고 다시 그리지 않아요.</p>
+      <div className="dcs-crop"><div><img src={photo.src} alt="자를 사진"/><span style={{top: `${box.top}%`, bottom: `${box.bottom}%`, left: `${box.left}%`, right: `${box.right}%`}}/></div></div>
+      <div className="dcs-crop-sliders">
+        {sides.map(([k, label]) => <label key={k}>{label}<input type="range" min={0} max={max(k)} value={box[k]} onChange={e => setBox(b => ({...b, [k]: Number(e.target.value)}))} aria-label={`${label} 자르기`}/></label>)}
+      </div>
+      <button className="dcs-primary" disabled={busy || (!box.top && !box.bottom && !box.left && !box.right)} onClick={() => { setBusy(true); void onCrop(box).finally(() => setBusy(false)); }}>{busy ? '자르는 중' : '이 부분만 쓰기'}</button>
+      <button className="dcs-link" onClick={onKeep}>자르지 않고 그대로 쓰기</button>
+    </div>
+  </div>;
+}
+

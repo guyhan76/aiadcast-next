@@ -1,0 +1,27 @@
+{
+  "requestId": "monitor49-auto-001",
+  "productName": "49인치 DQHD 커브드 게이밍 모니터",
+  "description": ["5120×1440 DQHD 32:9 화면, 1500R 커브드", "PBP 2·3·4분할로 여러 기기를 한 화면에", "165Hz, HDR400, FreeSync Premium Pro"],
+  "category": "tech",
+  "photos": [
+    {"id": "desk", "src": "img/hero.jpg", "role": "scene", "alt": "네온 조명 책상 위 49인치 커브드 모니터"},
+    {"id": "pbp", "src": "img/pbp.jpg", "role": "scene", "alt": "차트와 게임을 나눠 띄운 화면 분할"},
+    {"id": "race", "src": "img/hz.jpg", "role": "scene", "alt": "빠르게 달리는 자동차 게임 장면"},
+    {"id": "hdr", "src": "img/hdr.jpg", "role": "scene", "alt": "선명한 색이 퍼지는 HDR 화면"},
+    {"id": "front", "src": "img/cutHDR.webp", "role": "cutout", "alt": "49인치 커브드 모니터 정면"}
+  ],
+  "facts": [
+    {"key": "size", "label": "화면 크기", "value": "49인치 (125cm)", "source": "판매자 입력"},
+    {"key": "res", "label": "해상도", "value": "5120×1440 DQHD (32:9)", "source": "판매자 입력"},
+    {"key": "hz", "label": "주사율", "value": "165Hz", "source": "판매자 입력"},
+    {"key": "curve", "label": "곡률", "value": "1500R", "source": "판매자 입력"},
+    {"key": "hdr", "label": "색·밝기", "value": "HDR400 · sRGB 127% · 명암비 3000:1 · 330cd/m²", "source": "판매자 상세 이미지"},
+    {"key": "func", "label": "기능", "value": "PBP 2·3·4분할 · FreeSync Premium Pro", "source": "판매자 상세 이미지"},
+    {"key": "ports", "label": "단자", "value": "HDMI 2.1×2 · DP 1.4×2 · 오디오 출력", "source": "판매자 상세 이미지"},
+    {"key": "stand", "label": "스탠드", "value": "높이 조절 150mm · 틸트 -5°~20° · VESA 100×100", "source": "판매자 상세 이미지"},
+    {"key": "box", "label": "구성품", "value": "모니터, 메탈 스탠드, 전원 어댑터, DP 케이블, 설명서", "source": "판매자 입력"},
+    {"key": "warranty", "label": "보증", "value": "3년", "source": "판매자 입력"},
+    {"key": "response", "label": "응답 속도", "value": null}
+  ],
+  "offer": {"price": 620000, "delivery": "무료배송 · 오늘 주문하면 내일 도착 보장", "badge": "내일 도착 보장", "policies": [{"label": "보증", "value": "3년"}, {"label": "교환·반품", "value": null}]}
+}
