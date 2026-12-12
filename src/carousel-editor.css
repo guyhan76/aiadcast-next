@@ -15,3 +15,21 @@
 .carousel-editor .carousel-crop-controls input[type="range"] { padding:0; border:0; border-radius:0; min-height:36px; background:transparent; accent-color:#ed782c; }
 .carousel-editor .carousel-crop-reset { min-height:44px; width:auto; margin-top:8px; padding:8px 12px; background:#fff; color:#171717; border:1px solid #ccc; border-radius:8px; font:inherit; font-size:13px; }
 .carousel-editor .carousel-plan-hint { margin:12px 0; padding:10px 12px; border-radius:8px; background:#f0f0f0; color:#555; font-size:13px; line-height:1.6; }
+.carousel-editor section.carousel-card-copy{background:#fff;border:1px solid var(--brand-line,#dedede)}
+.carousel-card-copy h3{justify-content:space-between}
+.carousel-card-copy h3 span{padding:0;background:none;color:var(--brand-muted,#666);font-size:13px;font-weight:500}
+.carousel-pencil{color:var(--brand-muted,#666)}
+.carousel-editor .carousel-copy-title,.carousel-editor .carousel-copy-body{margin:0}
+.carousel-editor .carousel-copy-title input,.carousel-editor .carousel-copy-body textarea{width:100%;border:1px solid transparent;border-radius:8px;padding:6px 8px;margin-left:-8px;background:transparent;color:var(--brand-black,#171717);resize:none}
+.carousel-editor .carousel-copy-title input{font-size:17px;font-weight:700;line-height:1.4}
+.carousel-editor .carousel-copy-body textarea{font-size:14.5px;line-height:1.5;color:#444;min-height:0}
+.carousel-editor .carousel-copy-title input:hover,.carousel-editor .carousel-copy-body textarea:hover,.carousel-editor .carousel-copy-title input:focus,.carousel-editor .carousel-copy-body textarea:focus{border-color:var(--brand-line,#dedede);background:#fafafa}
+.carousel-alt-link{margin-top:6px;padding:4px 0;border:0;background:none;color:var(--brand-orange,#b65a35);font-size:14px;font-weight:700;cursor:pointer}
+.carousel-card-details{margin-top:8px}
+.carousel-card-details>summary{font-size:12.5px;color:var(--brand-muted,#666)}
+.carousel-hook-options{display:grid;gap:8px;margin:0 0 8px}
+.carousel-hook-options>p{margin:0;font-size:13px;color:var(--brand-muted,#666)}
+.carousel-hook-options button{text-align:left;padding:12px;border:1px solid var(--brand-line,#dedede);border-radius:12px;background:#fff;color:var(--brand-black,#171717);font-size:15.5px;font-weight:600;line-height:1.45;word-break:keep-all}
+.carousel-hook-options button[aria-checked=true]{border:2px solid var(--brand-black,#171717)}
+.carousel-quick-notice{position:sticky;bottom:12px;z-index:5;display:flex;align-items:center;gap:10px;margin:8px 0;padding:11px 14px;border-radius:12px;background:var(--brand-black,#171717);color:#fff;font-size:14px;line-height:1.5}
+.carousel-quick-notice button{margin-left:auto;flex:none;padding:0;border:0;background:none;color:#ffcfb8;font:inherit;font-weight:700;cursor:pointer}

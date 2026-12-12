@@ -1,4 +1,6 @@
+import {useRef,useState} from 'react';
 import {useUiLanguage} from './ui-language';
+import {applyHook,requestRewrite,rewriteLimitPerPlan,type HookResult} from './carousel-rewrite';
 import {referenceAssets,type Asset,type Project} from './model';
 import {isServiceCategory} from './product';
 import {carouselPixelRect} from './carousel-evidence-layout';
@@ -49,15 +51,30 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
   const referenceRoles=new Map(plan.referenceRoles?.map(ref=>[ref.referenceId,ref.role])??[]);
   const logo=plan.campaignLogo,logoPhoto=logo&&photos.get(logo.referenceId);
   const warnings=carouselPlanWarnings(plan);
-  const label=(index:number)=>{
-    if(index===0)return t('첫 장 · 관심 끌기','Opening · hook');
-    if(index===count-1)return plan.cards[index].purpose==='closing'
-      ?t('마지막 장 · 핵심 정리','Closing · takeaway'):t('마지막 장 · 행동 안내','Closing · next step');
-    if(count===4&&index===1&&plan.cards[index].purpose==='explain')return t('흥미를 끄는 도입','Introduce the need');
-    if(count===4&&index===2&&plan.cards[index].purpose==='benefit')return t('해결 방법','Show the solution');
-    return t('이야기 전개','Story');
-  };
+  // One optional shortcut: other opening lines. Free for the customer; prices and contacts are guarded on the server.
+  const [pending,setPending]=useState(false);
+  const [notice,setNotice]=useState<{text:string;undo?:StoryPlan}|null>(null);
+  const [hookOptions,setHookOptions]=useState<{original:string;options:HookResult['options']}|null>(null);
+  const used=useRef(0);
+  const alternatives=richer&&!!project&&count>=2;
+  async function showAlternatives(){
+    if(!project||pending)return;
+    if(hookOptions){setHookOptions(null);return;}
+    if(used.current>=rewriteLimitPerPlan){setNotice({text:t('문구를 직접 고쳐 주세요.','Edit the line directly.')});return;}
+    used.current++;setPending(true);setNotice(null);
+    try{const result=await requestRewrite<HookResult>(project,plan,'hook');setHookOptions({original:plan.cards[0].caption,options:result.options});}
+    catch{setNotice({text:t('지금은 다른 문구를 못 만들었어요. 잠시 후 다시 눌러 주세요.','Could not suggest other lines right now. Try again shortly.')});}
+    finally{setPending(false);}
+  }
+  function chooseHook(caption:string){
+    if(caption===plan.cards[0].caption)return;
+    onChange(applyHook(plan,caption));
+    setNotice({undo:plan,text:t('첫 문구를 바꿨어요.','Changed the opening line.')});
+  }
+  function undo(){if(notice?.undo){onChange(notice.undo);setNotice(null);}}
   function edit<K extends keyof StoryCard>(index:number,field:K,value:StoryCard[K]){
+    // An undo snapshot would discard this newer edit, so it expires here.
+    if(notice?.undo)setNotice(null);
     onChange({...plan,cards:plan.cards.map((card,i)=>{
       if(i!==index)return card;
       const updated={...card,[field]:value};
@@ -69,7 +86,7 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
     edit(index,'protectedRegions',plan.cards[index].protectedRegions?.map((region,i)=>i===regionIndex?{...region,crop:value}:region));
   }
   const shared=<label>{t('공통 연출','Shared visual direction')}<textarea value={plan.continuity} maxLength={320} onChange={e=>onChange({...plan,continuity:e.target.value})}/></label>;
-  return <fieldset disabled={busy} className="carousel-editor">
+  return <fieldset disabled={busy||pending} className="carousel-editor">
     {logo&&logoPhoto&&<details className="carousel-direction"><summary>{t('모든 카드에 표시할 로고','Logo on every card')}</summary>
       <OriginalPhoto asset={logoPhoto.asset} region={{kind:'logo',crop:logo.crop}} cardNumber={1} photoNumber={logoPhoto.number} onChange={crop=>onChange({...plan,campaignLogo:{...logo,crop}})}/>
       <button type="button" onClick={()=>onChange({...plan,campaignLogo:null})}>{t('로고 제외','Omit logo')}</button>
@@ -84,24 +101,32 @@ export function CarouselEditor({plan,project,onChange,busy}:{plan:StoryPlan;proj
       const missing=(card.referenceIds??[]).some(id=>!photos.has(id));
       const identity=card.protectedRegions?.some(region=>region.kind==='identity')||card.referenceIds?.some(id=>referenceRoles.get(id)==='identity');
       const modelChoice=plan.version===3&&project&&isServiceCategory(project.productProfile.category)&&!identity;
-      return <section key={i} aria-label={t(`${i+1}번 카드 구성`,`Card ${i+1} plan`)}>
-        <h3><span>{i+1} / {count}</span>{label(i)}</h3>
-        <label>{t('이미지에 넣을 문구','On-image caption')}<input maxLength={richer?60:80} value={card.caption} onChange={e=>edit(i,'caption',e.target.value)}/></label>
-        {richer&&<label>{t('짧은 설명','Supporting copy')}<textarea rows={2} maxLength={140} value={card.body??''} onChange={e=>edit(i,'body',e.target.value)}/></label>}
-        <label>{t('장면','Scene')}<textarea rows={3} maxLength={360} value={card.scene} onChange={e=>edit(i,'scene',e.target.value)}/></label>
-        {plan.version===3&&<>
-          {referenced.some(id=>photos.has(id))&&<div className="carousel-reference-strip" aria-label={t('사용할 참조 사진','Reference photos for this card')}>
-            {referenced.map(id=>{const photo=photos.get(id);return photo?<figure key={id}><img src={photo.asset.data} alt={t(`참조 사진 ${photo.number}`,`Reference photo ${photo.number}`)}/><figcaption>{t(`사진 ${photo.number}`,`Photo ${photo.number}`)}</figcaption></figure>:null;})}
-          </div>}
-          {card.protectedRegions?.map((region,index)=>{const photo=photos.get(region.referenceId);return photo&&validStoryCrop(region.crop)?<OriginalPhoto key={`${region.referenceId}-${index}`} asset={photo.asset} region={region} cardNumber={i+1} photoNumber={photo.number} onChange={value=>crop(i,index,value)}/>:null;})}
-          {missing&&<p className="carousel-plan-hint" role="status">{t('이 구성에 연결된 원본 사진을 찾을 수 없어요. 사진을 다시 첨부해 주세요.','An original photo for this plan is missing. Add the photo again.')}</p>}
-        </>}
-        {richer&&<details className="carousel-direction"><summary>{modelChoice?t('배치·인물·움직임 조정','Adjust layout, people and motion'):t('배치·움직임 조정','Adjust layout and motion')}</summary>
+      const photoDetails=plan.version===3&&<>
+        {referenced.some(id=>photos.has(id))&&<div className="carousel-reference-strip" aria-label={t('사용할 참조 사진','Reference photos for this card')}>
+          {referenced.map(id=>{const photo=photos.get(id);return photo?<figure key={id}><img src={photo.asset.data} alt={t(`참조 사진 ${photo.number}`,`Reference photo ${photo.number}`)}/><figcaption>{t(`사진 ${photo.number}`,`Photo ${photo.number}`)}</figcaption></figure>:null;})}
+        </div>}
+        {card.protectedRegions?.map((region,index)=>{const photo=photos.get(region.referenceId);return photo&&validStoryCrop(region.crop)?<OriginalPhoto key={`${region.referenceId}-${index}`} asset={photo.asset} region={region} cardNumber={i+1} photoNumber={photo.number} onChange={value=>crop(i,index,value)}/>:null;})}
+      </>;
+      const scene=<label>{t('장면','Scene')}<textarea rows={3} maxLength={360} value={card.scene} onChange={e=>edit(i,'scene',e.target.value)}/></label>;
+      return <section key={i} className="carousel-card-copy" aria-label={t(`${i+1}번 카드 구성`,`Card ${i+1} plan`)}>
+        <h3><span>{t(`${i+1}장`,`Card ${i+1}`)}</span><svg aria-hidden="true" className="carousel-pencil" viewBox="0 0 24 24" width="16" height="16"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/></svg></h3>
+        {i===0&&hookOptions?<div className="carousel-hook-options" role="radiogroup" aria-label={t('첫 문구 고르기','Choose the opening line')}>
+          <p>{t('마음에 드는 문구를 누르세요','Tap the line you like')}</p>
+          {[hookOptions.original,...hookOptions.options.map(option=>option.caption)].map(caption=><button type="button" role="radio" key={caption} aria-checked={card.caption===caption} onClick={()=>chooseHook(caption)}>{caption}</button>)}
+        </div>:null}
+        <label className="carousel-copy-title"><span className="sr-only">{t('이미지에 넣을 문구','On-image caption')}</span><input aria-label={t('이미지에 넣을 문구','On-image caption')} maxLength={richer?60:80} value={card.caption} onChange={e=>edit(i,'caption',e.target.value)}/></label>
+        {richer&&<label className="carousel-copy-body"><span className="sr-only">{t('짧은 설명','Supporting copy')}</span><textarea aria-label={t('짧은 설명','Supporting copy')} rows={2} maxLength={140} value={card.body??''} onChange={e=>edit(i,'body',e.target.value)}/></label>}
+        {i===0&&alternatives&&<button type="button" className="carousel-alt-link" aria-expanded={!!hookOptions} onClick={()=>void showAlternatives()}>{pending?t('문구 쓰는 중…','Writing…'):hookOptions?t('다른 문구 닫기','Close other lines'):t('↻ 다른 문구 보기','↻ See other lines')}</button>}
+        {missing&&<p className="carousel-plan-hint" role="status">{t('이 구성에 연결된 원본 사진을 찾을 수 없어요. 사진을 다시 첨부해 주세요.','An original photo for this plan is missing. Add the photo again.')}</p>}
+        {richer?<details className="carousel-direction carousel-card-details"><summary>{t('장면·사진 자세히','Scene and photo details')}</summary>
+          {scene}
+          {photoDetails}
           <label>{t('화면 배치','Layout')}<select value={card.layout} onChange={e=>edit(i,'layout',e.target.value as StoryCard['layout'])}><option value="immersive">{t('이미지를 크게','Large visual')}</option><option value="editorial">{t('설명과 이미지 나란히','Text beside the visual')}</option></select></label>
           {modelChoice&&<label>{t('광고 속 인물','Person in the ad')}<select value={card.modelPolicy} onChange={e=>edit(i,'modelPolicy',e.target.value as StoryCard['modelPolicy'])}><option value="preserve">{t('원본 인물 유지','Keep the original person')}</option><option value="new">{t('새 광고 모델','New advertising model')}</option><option value="none">{t('인물 없이','Without a person')}</option></select></label>}
           <label>{t('영상으로 만들 때의 움직임','Motion when used in a video')}<input maxLength={120} value={card.motion??''} onChange={e=>edit(i,'motion',e.target.value)}/></label>
-        </details>}
+        </details>:scene}
       </section>;
     })}
+    {notice&&<p className="carousel-quick-notice" role="status">{notice.text}{notice.undo&&<button type="button" onClick={undo}>{t('되돌리기','Undo')}</button>}</p>}
   </fieldset>;
 }
