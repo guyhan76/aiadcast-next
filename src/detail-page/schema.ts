@@ -193,4 +193,6 @@ export type DetailPage = {
   blocks: Block[];
   /** mobile: 360px 휴대폰 폭으로 줄여도 읽히는 큰 글자 기준 (최소 28px, 본문 34px) */
   typeScale?: 'mobile';
+  /** 간단 입력 화면의 원문(다시 만들 때 입력칸을 채운다) */
+  input?: {description: string; request: string};
 };

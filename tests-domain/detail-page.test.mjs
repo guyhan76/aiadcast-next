@@ -179,7 +179,8 @@ test('무료 초안: 판매자 입력만으로 규칙을 지키는 페이지를 
     facts: [{label: '브랜드', value: null}], price: 144370, delivery: '당일 로켓배송', event: '크리스마스 특가',
   }, 'dp-test');
   assert.deepEqual(validatePage(page).filter(i => i.level === 'error'), []);
-  assert.deepEqual(page.blocks.map(b => b.type), ['hero', 'glance', 'features', 'gallery', 'spec', 'reviews', 'buy', 'outro']);
+  // 사진 수에 맞춰 짧게: 첫 화면 다음 장점은 남은 사진과 짝지어 한 번씩, 후기 빈 칸은 넣지 않는다.
+  assert.deepEqual(page.blocks.map(b => b.type), ['hero', 'features', 'spec', 'buy', 'outro']);
   assert.equal(page.blocks[0].motion, 'rain');
   assert.equal(page.blocks.at(-1).fx, 'lights');
   assert.deepEqual(page.product.reviews, []);

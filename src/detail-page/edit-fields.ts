@@ -1,0 +1,70 @@
+import type {Block, DetailPage} from './schema.ts';
+
+// 미리보기에서 구역을 눌렀을 때 고칠 수 있는 글자 칸. 칸 하나 = 줄 여러 개(줄바꿈으로 구분).
+// 사진·순서·테마는 바꾸지 않는다. 가격·배송·상품 정보는 판매자 값이라 따로 고친다.
+
+export type TextField = {key: string; label: string; value: string};
+
+const lines = (v: unknown) => (Array.isArray(v) ? v.join('\n') : typeof v === 'string' ? v : '');
+const split = (v: string) => v.split('\n').map(s => s.trim()).filter(Boolean);
+
+type Row = Record<string, unknown>;
+const listOf = (b: Block): [string, Row[], [string, string][]] | undefined => {
+  switch (b.type) {
+    case 'empathy': return ['pains', b.pains, [['title', '고민'], ['sub', '설명']]];
+    case 'glance': return ['points', b.points, [['title', '포인트'], ['sub', '설명']]];
+    case 'features': return ['items', b.items, [['title', '이유'], ['body', '설명']]];
+    case 'feature': return b.tiles ? ['tiles', b.tiles, [['title', '항목'], ['sub', '설명']]] : undefined;
+    case 'scenes': return ['scenes', b.scenes, [['title', '장면'], ['body', '설명']]];
+    case 'angles': return ['shots', b.shots, [['label', '사진 이름']]];
+    case 'gallery': return ['tiles', b.tiles, [['title', '사진 이름'], ['sub', '설명']]];
+    case 'stats': return ['stats', b.stats, [['label', '숫자 설명']]];
+    default: return undefined;
+  }
+};
+
+export function textFields(b: Block): TextField[] {
+  const out: TextField[] = [];
+  if (b.title) out.push({key: 'title', label: '제목', value: lines(b.title)});
+  if ('lead' in b && b.lead) out.push({key: 'lead', label: '설명', value: lines(b.lead)});
+  if (b.type === 'empathy') out.push({key: 'answer', label: '정리 문장', value: lines(b.answer)});
+  const list = listOf(b);
+  if (list) {
+    const [name, rows, cols] = list;
+    rows.forEach((row, i) => cols.forEach(([col, label]) => {
+      if (row[col] === undefined && col !== 'title' && col !== 'label') return;
+      out.push({key: `${name}.${i}.${col}`, label: `${label} ${i + 1}`, value: lines(row[col])});
+    }));
+  }
+  return out;
+}
+
+/** 칸 값을 구역에 되돌려 넣는다. 원래 배열이던 칸은 줄 배열로, 글자 하나이던 칸은 한 줄로. */
+export function applyFields(b: Block, values: Record<string, string>): Block {
+  const next = structuredClone(b) as Block & Row;
+  for (const [key, value] of Object.entries(values)) {
+    const [name, index, col] = key.split('.');
+    if (index === undefined) {
+      if (name === 'title' || name === 'lead' || name === 'answer') next[name] = split(value);
+      continue;
+    }
+    const rows = next[name] as Row[] | undefined;
+    const row = rows?.[Number(index)];
+    if (!row) continue;
+    row[col] = Array.isArray(row[col]) ? split(value) : split(value).join(' ');
+  }
+  return next;
+}
+
+/** 첫 화면과 구매 안내는 빼지 않는다. */
+export const removable = (b: Block) => b.type !== 'hero' && b.type !== 'buy';
+
+export function removeBlock(page: DetailPage, id: string): DetailPage {
+  return {...page, blocks: page.blocks.filter(b => b.id !== id || !removable(b))};
+}
+
+export const blockLabel = (b: Block): string => ({
+  hero: '첫 화면', empathy: '고민', glance: '한눈에 보기', features: '선택 이유', feature: '특징', demo: '시연',
+  scenes: '사용 장면', angles: '여러 각도', gallery: '사진 모음', swatches: '색상', stats: '숫자',
+  spec: '상품 정보', reviews: '후기', buy: '구매 안내', outro: '마무리',
+} as Record<Block['type'], string>)[b.type];

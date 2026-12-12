@@ -101,7 +101,7 @@ function assertPage(result) {
  test('rejects invalid IDs, categories, descriptions, image sources, prices and duplicate IDs', () => {
   const cases = [
     [{requestId: 'bad id'}, /requestId/], [{category: 'toString'}, /category/],
-    [{description: '한 줄뿐'}, /description/], [{photos: []}, /photos/],
+    [{description: ['1', '2', '3', '4', '5', '6', '7']}, /description/], [{photos: []}, /photos/],
     [{photos: [{id: 'p', src: '../private.png'}]}, /src/],
     [{photos: [{id: 'p', src: 'https://example.com/a.jpg'}]}, /src/],
     [{photos: [{id: 'p', src: 'data:image/png;base64,AAAA'}]}, /MIME/],
@@ -129,8 +129,9 @@ test('uses the fixed model and strict schema; only attached photos go to vision'
   assertStrict(schema);
   assert.deepEqual(Object.keys(schema.properties), ['blocks']);
   const props = schema.properties.blocks.properties;
-  assert.deepEqual(Object.keys(props['feature-1'].properties), ['eyebrow', 'title', 'lead', 'callouts']);
-  assert.deepEqual(Object.keys(props['feature-2'].properties), ['eyebrow', 'title', 'lead']);
+  // 사진 2장: 첫 화면에 쓴 사진은 기능 구역에 다시 쓰지 않아 기능 구역은 1개, 콜아웃은 요청하지 않는다.
+  assert.deepEqual(Object.keys(props['feature-1'].properties), ['eyebrow', 'title', 'lead']);
+  assert.equal(props['feature-2'], undefined);
   for (const block of Object.values(props)) assert.deepEqual(block.properties.eyebrow.type, ['string', 'null']);
   assert.equal(props.hero.properties.badges.maxItems, 3);
   assert.equal(props.glance.properties.items.minItems, 3);
@@ -155,7 +156,7 @@ test('flow A monitor fixture renders creative copy and the new fields without re
   const payload = detailPagePlanPayload(request);
   const {flow, slots} = getBrief(payload);
   assert.equal(flow, 'A');
-  assert.deepEqual(slots.map(slot => slot.type), ['hero', 'features', 'stats', 'empathy', 'scenes', 'gallery', 'spec', 'reviews', 'buy', 'outro']);
+  assert.deepEqual(slots.map(slot => slot.type), ['hero', 'features', 'stats', 'empathy', 'scenes', 'gallery', 'spec', 'buy', 'outro']);
   assert.deepEqual(slots.find(slot => slot.type === 'gallery').refs, ['front', 'side']);
   const {schema} = payload.response_format.json_schema;
   assertStrict(schema);
@@ -194,7 +195,6 @@ test('model metadata cannot override seller facts, offer, photos, theme or block
   model.images = [{id: 'fake', src: 'fake.png'}];
   model.theme = 'ivory-gold';
   Object.assign(model.blocks.hero, {type: 'buy', image: 'fake', variant: 'scene'});
-  model.blocks.stats.image = 'fake';
   const page = assertPage(normalizeDetailPagePlan(request, model));
   assert.deepEqual(page.product.facts, request.facts);
   assert.deepEqual(page.product.offer, request.offer);
@@ -204,8 +204,9 @@ test('model metadata cannot override seller facts, offer, photos, theme or block
   assert.equal(page.blocks[0].type, 'hero');
   assert.equal(page.blocks[0].variant, 'studio');
   assert.equal(page.blocks[0].image, 'front');
-  assert.equal(blockOf(page, 'stats').image, 'front');
-  assert.equal(blockOf(page, 'gallery').layout, 'duo');
+  // 사진 2장·숫자 2개: 숫자·사진 모음·후기 구역은 만들지 않는다(2026-12-12 비평 반영).
+  for (const type of ['stats', 'gallery', 'angles', 'reviews']) assert.equal(blockOf(page, type), undefined, type);
+  assert.equal(blockOf(page, 'feature').image, 'side');
 });
 
 test('banned wording, fabricated numbers and broken markup still fail and reach repair', () => {
@@ -308,7 +309,7 @@ test('photo-only input accepts situational copy and leaves seller values unfille
   const payload = detailPagePlanPayload(request);
   assert.equal(getBrief(payload).theme, 'night-lime');
   assert.equal(getBrief(payload).flow, 'B');
-  assert.deepEqual(getBrief(payload).slots.map(slot => slot.type), ['hero', 'glance', 'empathy', 'feature', 'spec', 'reviews', 'buy', 'outro']);
+  assert.deepEqual(getBrief(payload).slots.map(slot => slot.type), ['hero', 'glance', 'empathy', 'feature', 'spec', 'buy', 'outro']);
   const model = minimalCopy(payload);
   model.blocks.hero.title = ['비가 와도,', '[[오늘의 러닝을]]'];
   const result = normalizeDetailPagePlan(request, model);
@@ -320,19 +321,16 @@ test('photo-only input accepts situational copy and leaves seller values unfille
   assert.ok(result.issues.some(issue => issue.code === 'slot.price'));
 });
 
-test('only attached originals permit callouts; out-of-range coordinates block the page', () => {
-  const input = monitorInput();
-  input.photos[0].src = PNG;
-  input.photos[1] = {id: 'side', src: PNG, role: 'cutout'};
-  const request = normalizeDetailPageRequest(input);
-  const model = baseCopy(request);
-  model.blocks['feature-1'].callouts = [{x: 101, y: 50, lx: 70, ly: 25, title: '커브드 화면', sub: null}];
-  model.blocks['feature-2'].callouts = [{x: 50, y: 50, lx: 70, ly: 25, title: '높이 조절', sub: null}];
-  assertError(request, model, 'callout.range');
-  model.blocks['feature-1'].callouts[0].x = 100;
-  const page = assertPage(normalizeDetailPagePlan(request, model));
-  assert.equal(page.blocks.find(block => block.id === 'feature-1').callouts.length, 1);
-  assert.deepEqual(page.blocks.find(block => block.id === 'feature-2').callouts, []);
+test('photo-only pages stay short: each photo at most twice, angles from four photos, no callouts', () => {
+  const four = monitorInput();
+  four.photos.push({id: 'back', src: 'img/back.png'}, {id: 'port', src: 'img/port.png'});
+  const slots = getBrief(detailPagePlanPayload(normalizeDetailPageRequest(four))).slots;
+  assert.deepEqual(slots.map(slot => slot.type), ['hero', 'glance', 'empathy', 'feature', 'feature', 'angles', 'spec', 'buy', 'outro']);
+  assert.deepEqual(slots.filter(slot => slot.type === 'feature').map(slot => slot.image), ['side', 'back']);
+  assert.ok(slots.every(slot => !slot.visionCallouts));
+  const uses = new Map();
+  for (const slot of slots) for (const id of [slot.image, ...(slot.refs ?? [])].filter(Boolean)) uses.set(id, (uses.get(id) ?? 0) + 1);
+  assert.ok([...uses.values()].every(n => n <= 2), JSON.stringify([...uses]));
 });
 
 test('malformed or incomplete responses return errors instead of partial pages', () => {

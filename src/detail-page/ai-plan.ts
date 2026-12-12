@@ -40,10 +40,10 @@ export async function buildPlanRequest(requestId: string, input: PlanInput) {
   const photos = input.photos.slice(0, 12);
   const small: string[] = [];
   for (const p of photos) small.push(await planPhoto(p.src));
-  const points = input.points.map(x => clip(x, 180)).filter(Boolean).slice(0, 3);
+  const points = input.points.map(x => clip(x, 180)).filter(Boolean).slice(0, 6);
   return {
     requestId, productName: clip(input.name, 160), category: input.category,
-    ...(points.length >= 2 ? {description: points} : {}),
+    ...(points.length ? {description: points} : {}),
     photos: photos.map((p, i) => ({id: `p${i + 1}`, src: small[i], role: p.role, ...(p.alt?.trim() ? {alt: clip(p.alt, 160)} : {})})),
     facts: input.facts.filter(f => f.label.trim()).slice(0, 40).map((f, i) => ({key: `f${i + 1}`, label: clip(f.label, 80), value: f.value?.trim() ? clip(f.value, 240) : null})),
     offer: {price: input.price, delivery: input.delivery ? clip(input.delivery, 180) : null, badge: input.badge ? clip(input.badge, 80) : null},

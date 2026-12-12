@@ -1,19 +1,32 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {AlertTriangle, ArrowLeft, Check, Crop, ImagePlus, Plus, Trash2, X} from 'lucide-react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {AlertTriangle, ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
-import {CARD_H, CARD_W, copyUnits, draftCards, formatPrice, isListKind, listLimits, maxCards, maxPhotos, moodIds, moods, newCard, renderCards, unusedUnits, videoSeconds, type Card, type CardPage, type CardPhoto, type CopyUnit, type Mood} from './detail-page/cards.ts';
+import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
-import {exportCardImages, exportCardVideo, newBatchId} from './detail-page/card-export.ts';
-import {videoMime} from './detail-page/export.ts';
-import {planAvailability, type PlanAvailability} from './detail-page/ai-plan.ts';
-import {applyCardCopy, applySpelling, buildCardRequest, cardAiErrorText, runCardAi} from './detail-page/card-ai.ts';
-import {listCards, loadCards, removeCards, saveCards, type CardSummary} from './detail-page/card-store.ts';
+import {batchName, newBatchId} from './detail-page/card-export.ts';
+import {exportJpgs} from './detail-page/export.ts';
+import {buildPlanRequest, planAvailability, planErrorText, restorePage, runPlan, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {listPages, loadRecord, removePage, savePage, type DetailSummary} from './detail-page/store.ts';
+import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
+import {pageFonts} from './detail-page/fonts.ts';
+import {parseQuickInput, quickDraft} from './detail-page/quick.ts';
+import {applyFields, blockLabel, removable, removeBlock, textFields} from './detail-page/edit-fields.ts';
+import type {Block, DetailPage} from './detail-page/schema.ts';
 import './create-campaign.css';
 import './detail-card-studio.css';
 
-// 상세페이지 만들기: ① 사진·이름 → ② 자동 생성 미리보기(분위기 선택·글자 누르면 수정) → ③ 저장 버튼 하나.
-// 사진은 다시 그리지 않고, 판매자가 넣지 않은 값은 만들지 않는다. 유료 요청은 없다.
+// 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 엔진(AI 기획 5크레딧 또는 무료 초안) 미리보기, 누르면 글자 고치기·구역 빼기 → ③ 저장 하나.
+// 사진은 다시 그리지 않고, 판매자가 넣지 않은 값은 만들지 않는다.
+const PAGE_W = 860;
+/** 추가요청의 분위기 낱말로 테마를 고른다. 없으면 업종 기본 테마. */
+function themeFromRequest(text: string): DetailPage['theme'] | undefined {
+  if (/고급|프리미엄|럭셔리|우아/.test(text)) return 'ivory-gold';
+  if (/깔끔|밝|심플|산뜻|화사/.test(text)) return 'paper-mint';
+  if (/활기|스포티|역동|강렬/.test(text)) return 'night-lime';
+  if (/미래|테크|세련된 어두|네온/.test(text)) return 'night-violet';
+  return undefined;
+}
 
 const maxPhotoBytes = 20 * 1024 * 1024;
 
@@ -75,10 +88,6 @@ function trimBackground(c: HTMLCanvasElement, bg: number[], type: string): strin
   return /png|webp/.test(type) ? out.toDataURL('image/png') : out.toDataURL('image/jpeg', 0.9);
 }
 
-const kindLabel = (c: Card, i: number) => (c.kind === 'hero' ? '첫 화면' : c.kind === 'buy' ? '구매 안내' : isListKind(c.kind) ? listLimits[c.kind].label : `상세 ${i}`);
-const unitText = (u: CopyUnit) => u.highlight ?? u.sub ?? '';
-const sameUnit = (c: Card, u: CopyUnit) => (u.highlight ? c.highlight === u.highlight : !!u.sub && c.sub === u.sub);
-const cardText = (c: Card) => isListKind(c.kind) ? (c.items ?? []).map(i => i.label.trim()).filter(Boolean).join(' · ') : [c.title && c.kind !== 'hero' && c.kind !== 'buy' ? c.title : '', c.highlight, c.kind === 'buy' ? c.price : ''].filter(Boolean).join(' ') || c.sub;
 const needsPhoto = (photos: CardPhoto[]) => photos.filter(p => p.capture && !p.keep);
 
 /** 캡처 사진에서 쓸 부분만 남긴다. 자르기만 하고 다시 그리지 않는다. */
@@ -94,30 +103,27 @@ async function cropPhoto(photo: CardPhoto, box: {top: number; bottom: number; le
   return await new Promise<Blob>((ok, fail) => c.toBlob(b => (b ? ok(b) : fail(Error('CROP'))), png ? 'image/png' : 'image/jpeg', 0.92));
 }
 
-type SaveChoice = {images: boolean; video: boolean};
-
 export function DetailCardStudio() {
   const [scope] = useState(storageNamespace);
   const [step, setStep] = useState<'input' | 'preview'>('input');
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
   const [name, setName] = useState(''), [description, setDescription] = useState(''), [request, setRequest] = useState('');
-  const [page, setPage] = useState<CardPage>();
-  const [recent, setRecent] = useState<CardSummary[]>([]);
-  const [editing, setEditing] = useState<Card>();
-  const [saveOpen, setSaveOpen] = useState(false), [choice, setChoice] = useState<SaveChoice>({images: true, video: true});
+  const [page, setPage] = useState<DetailPage>();
+  const [recent, setRecent] = useState<DetailSummary[]>([]);
+  const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
   const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null});
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState<number>();
   const [cropping, setCropping] = useState<CardPhoto>();
-  useEffect(() => { void planAvailability().then(setAi); }, []);
+  const [fonts, setFonts] = useState<RenderOptions['fonts']>();
+  useEffect(() => { void planAvailability().then(setAi); void pageFonts().then(setFonts); }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => { if (step === 'input') void listCards(scope).then(setRecent).catch(() => undefined); }, [scope, step]);
+  useEffect(() => { if (step === 'input') void listPages(scope).then(setRecent).catch(() => undefined); }, [scope, step]);
 
   const native = hasNativeExport();
-  const canVideo = !!videoMime();
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -133,56 +139,55 @@ export function DetailCardStudio() {
     } finally { setAdding(false); if (fileInput.current) fileInput.current.value = ''; }
   }
 
-  function persist(next: CardPage) {
+  function persist(next: DetailPage) {
     setPage(next);
-    void saveCards(scope, next).catch(() => setErr('이 기기에 보관하지 못했어요. 저장 공간을 확인해 주세요.'));
+    void savePage(scope, next).catch(() => setErr('이 기기에 보관하지 못했어요. 저장 공간을 확인해 주세요.'));
   }
-  const change = (fn: (p: CardPage) => CardPage) => page && persist({...fn(page), updatedAt: new Date().toISOString()});
+  const change = (fn: (p: DetailPage) => DetailPage) => page && persist(fn(page));
+  const quick = () => ({name, description, request, photos});
+  const show = (next: DetailPage, message = '') => {
+    persist({...next, theme: themeFromRequest(request) ?? next.theme, input: {description, request}});
+    setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
+    window.scrollTo(0, 0);
+  };
 
   function generate() {
     if (!photos.length || !name.trim()) return;
-    const id = page?.id ?? 'd' + crypto.randomUUID().slice(0, 12);
-    const next = draftCards({name, description, request, photos}, id);
-    if (page && !request.trim()) next.mood = page.mood;
-    persist(next);
-    setNotice(''); setErr(''); setStep('preview');
-    window.scrollTo(0, 0);
+    show(quickDraft(quick(), page?.projectId));
   }
 
   async function generateWithAi() {
-    if (!photos.length || !name.trim() || !ai.available || !ai.credits || writing) return;
+    if (!photos.length || !name.trim() || !ai.available || !ai.credits || writing !== undefined) return;
     const ctl = new AbortController();
     abort.current = ctl;
-    setWriting(true); setErr(''); setNotice('');
+    setWriting(0); setErr(''); setNotice('');
     try {
-      const id = page?.id ?? 'd' + crypto.randomUUID().slice(0, 12);
-      const base = draftCards({name, description, request, photos}, id);
-      const body = await buildCardRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {name, description, request, photos});
-      const {copy, charged} = await runCardAi(body, ai.credits, ctl.signal);
-      persist(applyCardCopy(base, copy));
-      setNotice(charged ? `AI가 문구를 썼어요 · ${ai.credits}크레딧 사용` : 'AI가 문구를 썼어요');
-      setStep('preview');
-      window.scrollTo(0, 0);
+      const input = parseQuickInput(quick());
+      const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), input);
+      const {page: planned, charged} = await runPlan(body, ai.credits, ctl.signal, s => setWriting(s));
+      const restored = restorePage(planned, input.photos, null);
+      show({...restored, projectId: page?.projectId ?? restored.projectId}, charged ? `AI가 만들었어요 · ${ai.credits}크레딧 사용` : 'AI가 만들었어요');
       void planAvailability().then(setAi);
     } catch (e) {
-      if (!ctl.signal.aborted) setErr(cardAiErrorText(e instanceof Error ? e.message : ''));
+      if (!ctl.signal.aborted) setErr(planErrorText(e instanceof Error ? e.message : ''));
     } finally {
       if (abort.current === ctl) abort.current = undefined;
-      setWriting(false);
+      setWriting(undefined);
     }
   }
 
   async function open(id: string) {
-    const p = await loadCards(scope, id).catch(() => undefined);
+    const r = await loadRecord(scope, id).catch(() => undefined);
+    const p = r?.versions[0]?.page;
     if (!p) return setErr('저장한 상세페이지를 열지 못했어요.');
-    setPage(p); setPhotos(p.photos); setName(p.name);
+    setPage(p); setPhotos(p.images.map(im => ({id: im.id, src: im.src}))); setName(p.product.name);
     setDescription(p.input?.description ?? ''); setRequest(p.input?.request ?? '');
-    setStep('preview'); setErr(''); setNotice('');
+    setStep('preview'); setErr(''); setNotice(''); setEditing(undefined);
     window.scrollTo(0, 0);
   }
   async function remove(id: string) {
     if (!confirm('이 상세페이지를 지울까요?')) return;
-    await removeCards(scope, id).catch(() => undefined);
+    await removePage(scope, id).catch(() => undefined);
     setRecent(r => r.filter(x => x.id !== id));
   }
   function startNew() {
@@ -190,36 +195,21 @@ export function DetailCardStudio() {
   }
 
   async function saveFiles() {
-    if (!page || busy || (!choice.images && !choice.video)) return;
+    if (!page || busy) return;
     const ctl = new AbortController();
     abort.current = ctl;
-    setErr(''); setNotice('');
+    setErr(''); setNotice(''); setEditing(undefined);
     const batch = newBatchId();
     try {
-      let images: File[] = [], video: File | undefined;
-      if (choice.images) {
-        setBusy('이미지 만드는 중');
-        images = await exportCardImages(page, batch, ctl.signal, (d, t) => setBusy(`이미지 만드는 중 ${d}/${t}`));
-      }
-      if (choice.video && canVideo) {
-        setBusy('영상 만드는 중');
-        video = await exportCardVideo(page, batch, ctl.signal, (d, t) => setBusy(d >= t ? '영상 마무리 중' : `영상 만드는 중 ${Math.round(d / t * 100)}%`));
-      }
+      setBusy('이미지 만드는 중');
+      const made = await exportJpgs(page, ctl.signal, (d, t) => setBusy(`이미지 만드는 중 ${d}/${t}`), await pageFonts());
+      // 앱 저장 규칙(ExportPolicy.batchMime)에 맞춘 이름. 첫 장은 쇼핑몰용 긴 이미지다.
+      const files = made.map((f, i) => new File([f], batchName(batch, i, 'jpg'), {type: 'image/jpeg'}));
       setBusy('저장하는 중');
-      if (native) {
-        // 앱 저장은 한 번에 영상 하나만 받는다. 이미지 묶음과 영상을 따로 보낸다.
-        if (images.length) await exportBatch(images, 'save', ctl.signal);
-        if (video) await exportBatch([video], 'save', ctl.signal);
-      } else {
-        await exportBatch(video ? [...images, video] : images, 'save', ctl.signal, true);
-      }
-      const parts = [images.length ? `이미지 ${images.length}장` : '', video ? '영상 1개' : ''].filter(Boolean).join('과 ');
-      setNotice(native ? `${parts}을 사진첩에 저장했어요.` : `${parts}을 압축 파일로 받았어요.`);
-      setSaveOpen(false);
-    } catch (e) {
-      if (!ctl.signal.aborted) setErr(e instanceof Error && e.message === 'VIDEO_UNSUPPORTED'
-        ? '이 브라우저는 영상 저장을 지원하지 않아요. 이미지만 저장해 주세요.'
-        : '저장하지 못했어요. 다시 눌러 주세요.');
+      await exportBatch(files, 'save', ctl.signal, !native);
+      setNotice(native ? `긴 이미지 1장과 구역별 ${files.length - 1}장을 사진첩에 저장했어요.` : `긴 이미지 1장과 구역별 ${files.length - 1}장을 압축 파일로 받았어요.`);
+    } catch {
+      if (!ctl.signal.aborted) setErr('저장하지 못했어요. 다시 눌러 주세요.');
     } finally {
       if (abort.current === ctl) abort.current = undefined;
       setBusy('');
@@ -227,61 +217,26 @@ export function DetailCardStudio() {
   }
 
   if (step === 'preview' && page) {
+    const block = page.blocks.find(b => b.id === editing);
     return <section className="dcs dcs-preview">
       <header className="dcs-bar">
-        <button className="dcs-back" onClick={() => { setStep('input'); setSaveOpen(false); setEditing(undefined); }} aria-label="입력으로 돌아가기"><ArrowLeft size={20}/></button>
+        <button className="dcs-back" onClick={() => { setStep('input'); setEditing(undefined); }} aria-label="입력으로 돌아가기"><ArrowLeft size={20}/></button>
         <h1>미리보기</h1>
         <span/>
       </header>
-      <div className="dcs-moods" role="radiogroup" aria-label="분위기">
-        {moodIds.map(id => <button key={id} role="radio" aria-checked={page.mood === id} className={page.mood === id ? 'on' : ''} onClick={() => change(p => ({...p, mood: id as Mood}))}>{moods[id].label}</button>)}
-      </div>
-      <p className="dcs-tip">글자나 사진을 누르면 바로 고칠 수 있어요</p>
-      {page.spelling?.map(f => <div className="dcs-spell" role="status" key={f.text}>
-        <span>맞춤법 확인: <s>{f.text}</s> → <b>{f.suggestion}</b></span>
-        <button onClick={() => change(p => ({...applySpelling(p, f), spelling: p.spelling?.filter(x => x !== f)}))}>고치기</button>
-        <button className="ghost" onClick={() => change(p => ({...p, spelling: p.spelling?.filter(x => x !== f)}))}>그대로</button>
-      </div>)}
-      <CardPreview page={page} selected={editing?.id} onPick={id => { const c = page.cards.find(x => x.id === id); if (c) { setEditing({...c}); setSaveOpen(false); } }}/>
-      <PairPanel page={page}
-        onEdit={c => { setEditing({...c}); setSaveOpen(false); }}
-        onPickUnit={(id, u) => change(p => ({...p, cards: p.cards.map(c => (c.id === id ? {...c, highlight: u?.highlight ?? '', sub: u?.sub ?? ''} : c))}))}
-        onAddUnit={u => change(p => addCard(p, newCard('detail', nextPhoto(p), u)))}/>
-      {page.cards.length < maxCards && <div className="dcs-add-row" aria-label="구역 추가">
-        <span><Plus size={14}/> 구역 추가</span>
-        {page.photos.length > 0 && <button onClick={() => change(p => addCard(p, newCard('detail', nextPhoto(p))))}>사진 구역</button>}
-        {(['grid', 'checks', 'scenes'] as const).map(k => <button key={k} onClick={() => { const c = newCard(k); change(p => addCard(p, c)); setEditing(c); }}>{listLimits[k].label}</button>)}
-      </div>}
+      <p className="dcs-tip">고칠 곳을 누르세요. 글자를 고치거나 구역을 뺄 수 있어요</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
-      {err && !saveOpen && <p className="dcs-error" role="alert">{err}</p>}
-      <footer className="dcs-foot"><button className="dcs-primary" onClick={() => { setEditing(undefined); setSaveOpen(true); setErr(''); }}>저장하기</button></footer>
-
-      {editing && <CardEditor key={editing.id} page={page} card={editing} index={page.cards.filter(c => c.kind === 'detail').findIndex(c => c.id === editing.id) + 1}
-        onClose={() => setEditing(undefined)}
-        onDone={c => { change(p => ({...p, cards: p.cards.map(x => (x.id === c.id ? c : x))})); setEditing(undefined); }}
-        onRemove={() => { change(p => ({...p, cards: p.cards.filter(x => x.id !== editing.id)})); setEditing(undefined); }}
-        onCancelNew={() => { if (!page.cards.find(x => x.id === editing.id && isListKind(x.kind) && !(x.items ?? []).some(i => i.label.trim()))) return setEditing(undefined); change(p => ({...p, cards: p.cards.filter(x => x.id !== editing.id)})); setEditing(undefined); }}/>}
-
-      {saveOpen && <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget && !busy) setSaveOpen(false); }}>
-        <div className="dcs-sheet" role="dialog" aria-label="저장하기">
-          <div className="dcs-sheet-head"><b>저장하기</b>{!busy && <button className="dcs-x" aria-label="닫기" onClick={() => setSaveOpen(false)}><X size={20}/></button>}</div>
-          <label className={'dcs-opt' + (choice.images ? ' on' : '')}>
-            <input type="checkbox" checked={choice.images} disabled={!!busy} onChange={e => setChoice(c => ({...c, images: e.target.checked}))}/>
-            <i><Check size={14}/></i><div><b>상세페이지 이미지</b><small>스마트스토어·쿠팡용 긴 이미지 1장 + 구역별 {page.cards.length}장</small></div>
-          </label>
-          <label className={'dcs-opt' + (choice.video && canVideo ? ' on' : '')}>
-            <input type="checkbox" checked={choice.video && canVideo} disabled={!!busy || !canVideo} onChange={e => setChoice(c => ({...c, video: e.target.checked}))}/>
-            <i><Check size={14}/></i><div><b>광고 영상 {videoSeconds(page)}초</b><small>{canVideo ? '소리 없는 세로 영상 · 릴스·광고에 바로 사용' : '이 브라우저는 영상 저장을 지원하지 않아요'}</small></div>
-          </label>
-          {err && <p className="dcs-error" role="alert">{err}</p>}
-          <button className="dcs-primary" disabled={!!busy || (!choice.images && !(choice.video && canVideo))} onClick={() => void saveFiles()}>{busy || (native ? '갤러리에 저장' : '파일로 받기')}</button>
-          {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
-            : <p className="dcs-small">{native ? '저장되면 사진첩에서 바로 볼 수 있어요' : '이미지와 영상을 압축 파일 하나로 받아요'}</p>}
-        </div>
-      </div>}
+      <PagePreview page={page} fonts={fonts} selected={editing} onPick={id => setEditing(id)}/>
+      {err && <p className="dcs-error" role="alert">{err}</p>}
+      <footer className="dcs-foot">
+        <button className="dcs-primary" disabled={!!busy} onClick={() => void saveFiles()}>{busy || (native ? '사진첩에 저장하기' : '이미지로 받기')}</button>
+        {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
+          : <button className="dcs-link" onClick={() => { setStep('input'); setEditing(undefined); }}>입력 고치고 다시 만들기</button>}
+      </footer>
+      {block && <SectionSheet key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
+        onDone={next => { change(next); setEditing(undefined); }}/>}
     </section>;
   }
-
   const ready = photos.length > 0 && !!name.trim();
   return <section className="dcs dcs-input">
     <h1>상세페이지 만들기</h1>
@@ -333,7 +288,7 @@ export function DetailCardStudio() {
     {recent.length > 0 && <div className="dcs-recent">
       <h2>최근 만든 상세페이지</h2>
       {recent.slice(0, 5).map(r => <div className="dcs-recent-row" key={r.id}>
-        <button onClick={() => void open(r.id)}>{r.cover && <img src={r.cover} alt=""/>}<span>{r.name}<small>{new Date(r.updatedAt).toLocaleDateString('ko-KR')}</small></span></button>
+        <button onClick={() => void open(r.id)}><span>{r.name}<small>{new Date(r.updatedAt).toLocaleDateString('ko-KR')}</small></span></button>
         <button className="dcs-del" aria-label={`${r.name} 지우기`} onClick={() => void remove(r.id)}><Trash2 size={16}/></button>
       </div>)}
       {page && <button className="dcs-link" onClick={startNew}>새 상품으로 시작</button>}
@@ -341,9 +296,9 @@ export function DetailCardStudio() {
     <footer className="dcs-foot">
       {ai.available && ai.credits
         ? <>
-          <button className="dcs-primary" disabled={!ready || adding || writing} onClick={() => void generateWithAi()}>{writing ? 'AI가 문구를 쓰는 중…' : `AI로 만들기 · ${ai.credits}크레딧`}</button>
-          {writing ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
-            : <button className="dcs-link" disabled={!ready || adding} onClick={generate}>무료로 바로 만들기 (적은 문장 그대로)</button>}
+          <button className="dcs-primary" disabled={!ready || adding || writing !== undefined} onClick={() => void generateWithAi()}>{writing !== undefined ? `AI가 만드는 중… ${writing}초` : `만들기 · ${ai.credits}크레딧`}</button>
+          {writing !== undefined ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
+            : <button className="dcs-link" disabled={!ready || adding} onClick={generate}>AI 없이 무료로 만들기</button>}
         </>
         : <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>}
       {!ready && <p className="dcs-small">{photos.length ? '상품/서비스명을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
@@ -362,9 +317,9 @@ function DetailInputGuide() {
         <li>용량·구성·가격처럼 <b>확인된 사실을 구체적으로</b> 적어 주세요. 적지 않은 숫자나 혜택은 AI가 만들지 않아요.</li>
         <li><b>누가, 언제</b> 쓰면 좋은지 적으면 첫 화면 문구가 살아나요(예: 출근길, 운전할 때).</li>
         <li>혜택에 <b>조건</b>이 있으면 함께 적어 주세요(예: 제주 외 무료배송).</li>
-        <li><b>추가요청</b>에는 원하는 분위기(깔끔·따뜻·고급·활기)와 꼭 넣을 혜택을 적어 주세요.</li>
+        <li><b>추가요청</b>에는 원하는 분위기(깔끔·고급·활기)와 꼭 넣을 혜택(무료배송·당일 출발)을 적어 주세요.</li>
         <li>사진은 <b>상품 전체 사진을 먼저</b>, 그다음 특징이 보이는 사진을 올려 주세요. 구역마다 맞는 사진이 들어가요.</li>
-        <li>성분·특징·추천 대상은 <b>이름표와 쉼표</b>로 적으면 목록 구역이 돼요(예: 주요 성분: 히알루론산, 판테놀).</li>
+        <li>용량·성분·구성처럼 정보는 <b>‘이름: 내용’</b>으로 적으면 상품 정보 표에 들어가요(예: 주요 성분: 히알루론산, 판테놀).</li>
         <li>다른 상세페이지 <b>캡처 대신 직접 찍은 사진</b>을 넣어 주세요. 캡처 속 글자는 작아지고 겹쳐요.</li>
       </ul>
       <p><strong>텀블러 예시 · 가상 상품</strong></p>
@@ -374,86 +329,98 @@ function DetailInputGuide() {
       <blockquote className="dcs-guide-pre">{'이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n추천 상황: 출근길, 캠핑, 사무실\n세척솔을 함께 드려요.\n가격은 29,800원이에요.'}</blockquote>
       <p><strong>추가요청</strong></p>
       <blockquote>고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.</blockquote>
-      <p>분위기는 만든 뒤에도 버튼 하나로 바꿀 수 있어요. ‘무료로 바로 만들기’는 AI 없이 적은 문장을 그대로 나눠 넣어요.</p>
+      <p>만든 뒤에는 고칠 곳을 눌러 글자를 바꾸거나 구역을 뺄 수 있어요. ‘AI 없이 무료로 만들기’는 적은 문장을 그대로 나눠 넣어요.</p>
       <p className="input-example-note">가상 예시입니다. 입력칸에 자동으로 추가되지 않아요. 적지 않은 가격·혜택·성능은 만들지 않으니, 실제 상품에 맞는 사실만 적어 주세요.</p>
     </div>
   </details>;
 }
 
-/** 카드 미리보기. 누르면 그 카드를 고친다. 다시 그릴 때 보던 위치를 지킨다. */
-function CardPreview({page, selected, onPick}: {page: CardPage; selected?: string; onPick: (id: string) => void}) {
+/** 미리보기: 저장될 이미지와 같은 정지 화면. 화면 폭에 맞춰 줄여 보여 주고, 누른 구역을 알려 준다. */
+function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?: RenderOptions['fonts']; selected?: string; onPick: (id: string) => void}) {
   const box = useRef<HTMLDivElement>(null), frame = useRef<HTMLIFrameElement>(null);
-  const [width, setWidth] = useState(CARD_W);
-  const scroll = useRef(0);
+  const [width, setWidth] = useState(360), [height, setHeight] = useState(2000);
   const pick = useRef(onPick);
   pick.current = onPick;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setWidth(Math.max(240, Math.min(420, Math.floor(el.clientWidth))));
+    const measure = () => setWidth(Math.max(240, Math.min(560, Math.floor(el.clientWidth))));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const height = Math.round(Math.min(CARD_H * width / CARD_W * 1.08, typeof window === 'undefined' ? 700 : window.innerHeight * 0.66));
-  const html = renderCards(page, {mode: 'live', width, edit: true, selected});
+  const html = useMemo(() => renderDetailPage(page, {mode: 'static', fonts}), [page, fonts]);
+  const scale = width / PAGE_W;
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    doc?.querySelectorAll('section[data-section]').forEach(el => (el as HTMLElement).style.outline = el.getAttribute('data-section')?.replace(/^\d+-/, '') === selected ? '6px solid #ff7a1a' : '');
+  }, [selected, html]);
   function loaded() {
-    const doc = frame.current?.contentDocument, win = frame.current?.contentWindow;
-    if (!doc || !win) return;
-    win.scrollTo(0, scroll.current);
-    win.addEventListener('scroll', () => { scroll.current = win.scrollY; }, {passive: true});
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+    measure();
+    void doc.fonts?.ready.then(measure);
+    Array.from(doc.images).forEach(img => img.addEventListener('load', measure));
     doc.addEventListener('click', e => {
-      const card = (e.target as Element | null)?.closest?.('[data-card]') as HTMLElement | null;
-      if (card?.dataset.card) pick.current(card.dataset.card);
+      const section = (e.target as Element | null)?.closest?.('section[data-section]');
+      const id = section?.getAttribute('data-section')?.replace(/^\d+-/, '');
+      if (id) pick.current(id);
     });
   }
-  return <div className="dcs-frame" ref={box}>
-    <iframe ref={frame} title="상세페이지 미리보기" sandbox="allow-same-origin" srcDoc={html} onLoad={loaded} style={{width, height}}/>
+  return <div className="dcs-frame dcs-page-frame" ref={box} style={{height: Math.ceil(height * scale)}}>
+    <iframe ref={frame} title="상세페이지 미리보기" sandbox="allow-same-origin" srcDoc={html} onLoad={loaded}
+      style={{width: PAGE_W, height, transform: `scale(${scale})`, transformOrigin: '0 0'}}/>
   </div>;
 }
 
-function addCard(p: CardPage, card: Card): CardPage {
-  const at = p.cards.findIndex(c => c.kind === 'buy');
-  const cards = [...p.cards]; cards.splice(at < 0 ? cards.length : at, 0, card);
-  return {...p, cards};
-}
-/** 아직 덜 쓴 사진을 먼저 고른다. */
-function nextPhoto(p: CardPage): string | undefined {
-  const used = new Map<string, number>();
-  for (const c of p.cards) if (c.photo) used.set(c.photo, (used.get(c.photo) ?? 0) + 1);
-  return [...p.photos].sort((a, b) => (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0))[0]?.id;
-}
+const plain = (v: string) => v.replace(/\[\[|\]\]|\*\*/g, '');
 
-/** 사진과 문구 맞추기: 구역마다 사진과 문구를 나란히 보여 주고, 상세설명의 문구를 골라 넣거나, 넣지 않은 문구를 알려 준다. */
-function PairPanel({page, onEdit, onPickUnit, onAddUnit}: {page: CardPage; onEdit: (c: Card) => void; onPickUnit: (id: string, u?: CopyUnit) => void; onAddUnit: (u: CopyUnit) => void}) {
-  const units = copyUnits(page.input?.description ?? '').units;
-  const unused = unusedUnits(page);
-  let detail = 0;
-  return <section className="dcs-pairs" aria-label="사진과 문구 맞추기">
-    <h2>사진과 문구 맞추기</h2>
-    <p className="dcs-small">사진과 문구가 맞는지 확인하세요. 줄을 누르면 고칠 수 있어요.</p>
-    {page.cards.map(c => {
-      const photo = page.photos.find(p => p.id === c.photo);
-      const text = cardText(c);
-      const n = c.kind === 'detail' ? ++detail : 0;
-      const pick = c.kind === 'hero' || c.kind === 'detail' ? units.findIndex(u => sameUnit(c, u)) : -2;
-      return <div className="dcs-pair" key={c.id}>
-        <button className="dcs-pair-main" onClick={() => onEdit(c)} aria-label={`${kindLabel(c, n)} 고치기`}>
-          {photo ? <img src={photo.src} alt=""/> : <i>{isListKind(c.kind) ? '목록' : '사진 없음'}</i>}
-          <span><small>{kindLabel(c, n)}</small>{text ? <b>{text}</b> : <b className="empty">문구 없음 · 눌러서 넣기</b>}</span>
-        </button>
-        {pick > -2 && units.length > 0 && <select aria-label={`${kindLabel(c, n)} 문구 고르기`} value={pick} onChange={e => onPickUnit(c.id, units[Number(e.target.value)])}>
-          <option value={-1}>{pick === -1 && text ? '직접 쓴 문구' : '문구 고르기'}</option>
-          {units.map((u, i) => <option key={i} value={i}>{unitText(u).slice(0, 26)}</option>)}
-        </select>}
-      </div>;
-    })}
-    {unused.length > 0 && <div className="dcs-unused" role="status">
-      <b>아직 넣지 않은 문구 {unused.length}개</b>
-      {unused.map((u, i) => <div key={i}><span>{unitText(u)}</span>{page.cards.length < maxCards && <button onClick={() => onAddUnit(u)}><Plus size={13}/> 구역으로</button>}</div>)}
-    </div>}
-  </section>;
+/** 구역 하나 고치기: 글자 칸, 가격·배송(구매 안내), 상품 정보, 구역 빼기. */
+function SectionSheet({page, block, onClose, onDone}: {page: DetailPage; block: Block; onClose: () => void; onDone: (fn: (p: DetailPage) => DetailPage) => void}) {
+  const fields = textFields(block).map(f => ({...f, shown: plain(f.value)}));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(f => [f.key, f.shown])));
+  const offer = page.product.offer;
+  const [price, setPrice] = useState(offer.price != null ? offer.price.toLocaleString('ko-KR') : '');
+  const [delivery, setDelivery] = useState(offer.delivery ?? '');
+  const [facts, setFacts] = useState(() => page.product.facts.map(f => ({...f})));
+  const isBuy = block.type === 'buy', isSpec = block.type === 'spec' || (isBuy && (block as {facts?: boolean}).facts);
+  function done() {
+    onDone(p => {
+      // 고치지 않은 칸은 강조 표시([[ ]], ** **)를 그대로 둔다.
+      const changed = Object.fromEntries(fields.filter(f => values[f.key] !== f.shown).map(f => [f.key, values[f.key]]));
+      let next: DetailPage = {...p, blocks: p.blocks.map(b => (b.id === block.id ? applyFields(b, changed) : b))};
+      if (isBuy) {
+        const n = Number(price.replace(/[^0-9]/g, ''));
+        next = {...next, product: {...next.product, offer: {...next.product.offer, price: price.trim() && Number.isFinite(n) ? n : null, delivery: delivery.trim() || null, badge: delivery.trim() || null}}};
+      }
+      if (isSpec) next = {...next, product: {...next.product, facts: facts.filter(f => f.label.trim()).map(f => ({...f, value: f.value?.trim() || null}))}};
+      return next;
+    });
+  }
+  return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="dcs-sheet" role="dialog" aria-label={`${blockLabel(block)} 고치기`}>
+      <div className="dcs-sheet-head"><b>{blockLabel(block)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
+      {fields.map(f => <label className="dcs-field" key={f.key}>{f.label}
+        <textarea rows={Math.max(1, Math.min(4, f.value.split('\n').length))} value={values[f.key] ?? ''} onChange={e => setValues(v => ({...v, [f.key]: e.target.value}))}/>
+      </label>)}
+      {isBuy && <>
+        <label className="dcs-field">가격 <em>선택</em><input value={price} inputMode="numeric" maxLength={14} onChange={e => setPrice(e.target.value)} placeholder="예: 29,800"/></label>
+        <label className="dcs-field">배송·혜택 <em>선택 · 실제 혜택만</em><input value={delivery} maxLength={40} onChange={e => setDelivery(e.target.value)} placeholder="예: 무료배송"/></label>
+      </>}
+      {isSpec && <div className="dcs-field">상품 정보 <em>확인된 사실만</em>
+        {facts.map((f, i) => <div className="dcs-item" key={f.key}>
+          <input value={f.label} maxLength={20} aria-label={`정보 ${i + 1} 이름`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, label: e.target.value} : x)))}/>
+          <input value={f.value ?? ''} maxLength={120} aria-label={`정보 ${i + 1} 내용`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, value: e.target.value} : x)))}/>
+          <button aria-label={`정보 ${i + 1} 빼기`} onClick={() => setFacts(fs => fs.filter((_, j) => j !== i))}><X size={14}/></button>
+        </div>)}
+        {facts.length < 12 && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
+      </div>}
+      <button className="dcs-primary" onClick={done}>완료</button>
+      {removable(block) && <button className="dcs-link danger" onClick={() => onDone(p => removeBlock(p, block.id))}>이 구역 빼기</button>}
+    </div>
+  </div>;
 }
 
 /** 캡처 사진 자르기. 위·아래·왼쪽·오른쪽을 밀어 상품이 보이는 부분만 남긴다. */
@@ -476,40 +443,3 @@ function CropSheet({photo, onClose, onKeep, onCrop}: {photo: CardPhoto; onClose:
   </div>;
 }
 
-function CardEditor({page, card, index, onClose, onDone, onRemove, onCancelNew}: {page: CardPage; card: Card; index: number; onClose: () => void; onDone: (c: Card) => void; onRemove: () => void; onCancelNew: () => void}) {
-  const [c, setC] = useState(card);
-  const set = (patch: Partial<Card>) => setC(v => ({...v, ...patch}));
-  const list = isListKind(card.kind) ? listLimits[card.kind] : undefined;
-  const items = c.items ?? [];
-  const setItem = (i: number, patch: Partial<{label: string; text: string}>) => set({items: items.map((x, j) => (j === i ? {...x, ...patch} : x))});
-  const removable = card.kind !== 'hero' && card.kind !== 'buy';
-  const close = list ? onCancelNew : onClose;
-  return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dcs-sheet" role="dialog" aria-label={`${kindLabel(card, index)} 고치기`}>
-      <div className="dcs-sheet-head"><b>{kindLabel(card, index)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={close}><X size={20}/></button></div>
-      <label className="dcs-field">{list ? '제목' : card.kind === 'detail' ? <>첫 줄 <em>선택</em></> : '첫 줄'}<input value={c.title} maxLength={24} onChange={e => set({title: e.target.value})} placeholder={list ? (card.kind === 'grid' ? '예: 주요 성분' : card.kind === 'checks' ? '예: 이런 점을 확인했어요' : '예: 이럴 때 쓰세요') : ''}/></label>
-      {list ? <div className="dcs-field">항목 <em>{list.min}~{list.max}개 · 확인된 사실만</em>
-        {items.map((it, i) => <div className="dcs-item" key={i}>
-          <input value={it.label} maxLength={16} aria-label={`항목 ${i + 1}`} onChange={e => setItem(i, {label: e.target.value})} placeholder={card.kind === 'grid' ? '예: 히알루론산' : card.kind === 'checks' ? '예: 무향' : '예: 세안 직후'}/>
-          <input value={it.text ?? ''} maxLength={24} aria-label={`항목 ${i + 1} 설명`} onChange={e => setItem(i, {text: e.target.value})} placeholder="짧은 설명 (선택)"/>
-          {items.length > list.min && <button aria-label={`항목 ${i + 1} 빼기`} onClick={() => set({items: items.filter((_, j) => j !== i)})}><X size={14}/></button>}
-        </div>)}
-        {items.length < list.max && <button className="dcs-link" onClick={() => set({items: [...items, {label: ''}]})}>+ 항목 추가</button>}
-      </div> : <>
-        <label className="dcs-field">강조 문구 <em>색 띠가 그어져요</em><input value={c.highlight} maxLength={24} onChange={e => set({highlight: e.target.value})}/></label>
-        <label className="dcs-field">설명 <em>선택</em><input value={c.sub} maxLength={44} onChange={e => set({sub: e.target.value})} placeholder="한 문장으로 짧게"/></label>
-      </>}
-      {card.kind === 'buy' && <>
-        <label className="dcs-field">가격 <em>선택</em><input value={c.price ?? ''} maxLength={20} inputMode="numeric" onChange={e => set({price: e.target.value})} onBlur={() => c.price && set({price: formatPrice(c.price)})} placeholder="예: 29,800원"/></label>
-        <label className="dcs-field">작은 배지 <em>선택 · 실제 혜택만</em><input value={c.badge ?? ''} maxLength={16} onChange={e => set({badge: e.target.value})} placeholder="예: 무료배송"/></label>
-        <label className="dcs-field">안내 문구 <em>선택</em><input value={c.note ?? ''} maxLength={30} onChange={e => set({note: e.target.value})} placeholder="예: 색상 3종 · 세척솔 포함"/></label>
-      </>}
-      {page.photos.length > 0 && (page.photos.length > 1 || list) && <div className="dcs-field">사진{list && <em>선택</em>}<div className="dcs-pick">
-        {list && <button aria-pressed={!c.photo} className={'none' + (!c.photo ? ' on' : '')} onClick={() => set({photo: undefined})}>없음</button>}
-        {page.photos.map(p => <button key={p.id} aria-pressed={c.photo === p.id} className={c.photo === p.id ? 'on' : ''} onClick={() => set({photo: p.id})}><img src={p.src} alt=""/></button>)}
-      </div></div>}
-      <button className="dcs-primary" onClick={() => onDone(list ? {...c, items: items.filter(i => i.label.trim())} : c)}>완료</button>
-      {removable && <button className="dcs-link danger" onClick={onRemove}>이 구역 빼기</button>}
-    </div>
-  </div>;
-}

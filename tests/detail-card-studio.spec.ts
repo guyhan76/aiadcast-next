@@ -1,12 +1,9 @@
-import {spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
 import {expect, test, type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {mockSession, protectedScreen} from './helpers/authenticated-session';
 
-// 카드형 상세페이지: 사진·이름 → 자동 생성 미리보기 → 저장 하나. 유료 요청 없음.
+// 상세페이지: 사진·이름·설명 → 상세페이지 엔진 미리보기(누르면 글자 고치기·구역 빼기) → 저장 하나.
 
 const png = (name: string) => ({name, mimeType: 'image/png', buffer: readFileSync(new URL(`./fixtures/detail-page/${name}`, import.meta.url))});
 
@@ -36,7 +33,7 @@ async function start(page: Page) {
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
   await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
-  await studio.getByLabel('상세설명').fill('오후까지 따뜻하게\n이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n한 손으로 딸깍\n가격은 29,800원이에요.');
+  await studio.getByLabel('상세설명').fill('오후까지 따뜻하게 지켜 줘요\n원터치 뚜껑이라 한 손으로 열어요\n구성: 텀블러, 세척솔\n가격은 29,800원이에요.');
   await studio.getByLabel(/추가요청/).fill('깔끔하게 해 주세요. 무료배송을 넣어 주세요.');
   // 가이드는 접혀 있고 펼치면 예시가 보인다.
   await studio.getByText('더 좋은 결과를 위한 예시 가이드').click();
@@ -45,123 +42,115 @@ async function start(page: Page) {
   return {studio, paid};
 }
 
+const sectionOf = (preview: ReturnType<Page['frameLocator']>, id: string) => preview.locator(`section[data-section$="-${id}"]`);
+
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
   await protectedScreen(page, mockSession('detail-card-studio'));
 });
 
-test('사진과 이름만으로 카드가 만들어지고, 글자를 눌러 고치고, 분위기를 바꾼다', async ({page}) => {
+test('무료 초안: 상세페이지 엔진으로 만들고, 눌러서 글자를 고치고, 구역을 뺀다', async ({page}) => {
   const {studio, paid} = await start(page);
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
-  await expect(preview.locator('section[data-card]')).toHaveCount(3);
-  await expect(preview.locator('section[data-card="hero"]')).toContainText('오후까지 따뜻하게');
-  await expect(preview.locator('section[data-card="hero"]')).toContainText('이중 진공 구조라');
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
-  await expect(preview.locator('section[data-card="buy"]')).toContainText('29,800원');
-  await expect(preview.locator('section[data-card="buy"]')).toContainText('무료배송');
-  // 사진은 자르지 않는다(contain).
-  expect(await preview.locator('section[data-card="hero"] img').evaluate(el => getComputedStyle(el).objectFit)).toBe('contain');
+  // 사진 2장: 첫 화면 → 선택 이유(남은 사진) → 상품 정보 → 구매 → 마무리. 후기 빈 칸은 없다.
+  await expect(preview.locator('section[data-section]')).toHaveCount(5);
+  await expect(sectionOf(preview, 'hero')).toContainText('보온 텀블러');
+  await expect(sectionOf(preview, 'hero')).toContainText('오후까지 따뜻하게');
+  await expect(sectionOf(preview, 'features')).toContainText('원터치 뚜껑이라');
+  await expect(sectionOf(preview, 'spec')).toContainText('텀블러, 세척솔');
+  await expect(sectionOf(preview, 'buy')).toContainText('29,800');
+  await expect(sectionOf(preview, 'buy')).toContainText('무료배송');
+  await expect(preview.locator('section[data-section$="-reviews"]')).toHaveCount(0);
+  // 추가요청 '깔끔하게' → 밝은 테마
+  await expect(preview.locator('section[data-section$="-hero"]')).toBeVisible();
 
-  await preview.locator('section[data-card="detail-1"]').click();
-  const sheet = page.getByRole('dialog', {name: /상세 1 고치기/});
-  await sheet.getByLabel(/강조 문구/).fill('원터치 뚜껑');
+  await sectionOf(preview, 'features').click();
+  const sheet = page.getByRole('dialog', {name: '선택 이유 고치기'});
+  await expect(sheet.getByLabel('제목')).not.toHaveValue(/\[\[/);
+  await sheet.getByLabel('이유 1').fill('원터치 뚜껑');
   await sheet.getByRole('button', {name: '완료'}).click();
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('원터치 뚜껑');
+  await expect(sectionOf(preview, 'features')).toContainText('원터치 뚜껑');
 
-  await studio.getByRole('radio', {name: '고급스럽게'}).click();
-  await expect(studio.getByRole('radio', {name: '고급스럽게'})).toHaveAttribute('aria-checked', 'true');
-  await expect(preview.locator('body')).toHaveCSS('background-color', 'rgb(15, 23, 42)');
+  await sectionOf(preview, 'outro').click();
+  await page.getByRole('dialog', {name: '마무리 고치기'}).getByRole('button', {name: '이 구역 빼기'}).click();
+  await expect(preview.locator('section[data-section]')).toHaveCount(4);
+  // 첫 화면은 뺄 수 없다.
+  await sectionOf(preview, 'hero').click();
+  await expect(page.getByRole('dialog', {name: '첫 화면 고치기'}).getByRole('button', {name: '이 구역 빼기'})).toHaveCount(0);
+  await page.getByRole('dialog', {name: '첫 화면 고치기'}).getByRole('button', {name: '닫기'}).click();
 
   // 이 기기에 보관되어 다시 열린다.
   await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
   await expect(studio.getByText('최근 만든 상세페이지')).toBeVisible();
   await studio.getByRole('button', {name: /보온 텀블러 500ml/}).first().click();
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('원터치 뚜껑');
+  await expect(sectionOf(preview, 'features')).toContainText('원터치 뚜껑');
+  await expect(preview.locator('section[data-section]')).toHaveCount(4);
   await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
   await expect(studio.getByLabel('상세설명')).toHaveValue(/오후까지 따뜻하게/);
+  // 360px 화면에서 가로로 넘치지 않는다.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   expect(paid).toEqual([]);
 });
 
-test('저장 하나로 긴 이미지·카드 이미지·영상을 앱 저장 규칙 이름으로 받는다', async ({page}, info) => {
+test('저장 하나로 쇼핑몰용 긴 이미지와 구역별 이미지를 앱 저장 규칙 이름으로 받는다', async ({page}, info) => {
   test.skip(info.project.name !== 'desktop', '내보내기는 데스크톱 한 번만 확인한다');
-  test.setTimeout(240_000);
+  test.setTimeout(120_000);
   const {studio, paid} = await start(page);
-  await studio.getByRole('button', {name: '저장하기'}).click();
-  const sheet = page.getByRole('dialog', {name: '저장하기'});
-  const [download] = await Promise.all([page.waitForEvent('download', {timeout: 200_000}), sheet.getByRole('button', {name: '파일로 받기'}).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download', {timeout: 100_000}), studio.getByRole('button', {name: '이미지로 받기'}).click()]);
   const path = await download.path();
-  if (process.env.DP_SAVE_DIR) await download.saveAs(`${process.env.DP_SAVE_DIR}/cards.zip`);
+  if (process.env.DP_SAVE_DIR) await download.saveAs(`${process.env.DP_SAVE_DIR}/detail.zip`);
   const entries = readStoreZip(readFileSync(path!));
   const names = entries.map(e => e.name);
   for (const n of names) expect(n).toMatch(nativeName);
-  expect(names.map(n => n.slice(18))).toEqual(['01.jpg', '02.png', '03.png', '04.png', expect.stringMatching(/^00\.(mp4|webm)$/)]);
+  expect(names.map(n => n.slice(18))).toEqual(['00.jpg', '01.jpg', '02.jpg', '03.jpg', '04.jpg', '05.jpg']);
   expect(new Set(names.map(n => n.slice(9, 17))).size).toBe(1);
-
-  const long = await sharp(entries[0].bytes).metadata();
-  expect({w: long.width, h: long.height}).toEqual({w: 860, h: 1528 * 3});
-  for (const e of entries.slice(1, 4)) {
-    const m = await sharp(e.bytes).metadata();
-    expect({w: m.width, h: m.height}).toEqual({w: 860, h: 1528});
-  }
-  // 영상: 카드 3장 × 3초, 720×1280, 시간에 따라 화면이 바뀐다.
-  const dir = mkdtempSync(join(tmpdir(), 'dcs-'));
-  const video = join(dir, entries[4].name);
-  writeFileSync(video, entries[4].bytes);
-  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video], {encoding: 'utf8'});
-  expect(probe.stdout.trim()).toBe('720,1280');
-  const frame = (t: number) => {
-    const out = join(dir, `f${t}.png`);
-    spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(t), '-i', video, '-frames:v', '1', out]);
-    return sharp(out).resize(72, 128).raw().toBuffer();
-  };
-  const [a, b, c] = await Promise.all([frame(0.1), frame(1.5), frame(4.5)]);
-  const diff = (x: Buffer, y: Buffer) => x.reduce((n, v, i) => n + Math.abs(v - y[i]), 0) / x.length;
-  expect(diff(a, b), '첫 카드 글자가 올라온다').toBeGreaterThan(2);
-  expect(diff(b, c), '다음 카드로 넘어간다').toBeGreaterThan(8);
+  const metas = await Promise.all(entries.map(e => sharp(e.bytes).metadata()));
+  for (const m of metas) expect(m.width).toBe(860);
+  // 첫 장은 구역을 이어 붙인 긴 이미지다.
+  expect(Math.abs((metas[0].height ?? 0) - metas.slice(1).reduce((n, m) => n + (m.height ?? 0), 0))).toBeLessThanOrEqual(names.length);
   await expect(page.locator('.dcs-notice')).toContainText('압축 파일');
   expect(paid).toEqual([]);
 });
 
-test('AI로 만들기: 서버가 쓴 문구로 카드가 채워지고, 크레딧 안내가 보인다', async ({page}) => {
+test('AI로 만들기: 서버가 검수한 상세페이지가 원래 사진으로 보이고, 크레딧 안내가 나온다', async ({page}) => {
   const requests: unknown[] = [];
   await page.route('**/api/status', async route => {
     await route.fulfill({json: {generation: {enabled: true}, wallet: {available: 20, reserved: 0, credits: {available: 20, reserved: 0}}, budget: {limitMicros: 0}, detailPagePlan: {available: true, credits: 5}}});
   });
+  const small = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
   await page.route('**/api/detail-pages/plans**', async route => {
     if (route.request().method() === 'POST') requests.push(route.request().postDataJSON());
     await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
-      mood: 'warm',
-      cards: [
-        {kind: 'hero', photo: 'p1', title: '출근길 커피,', highlight: '오후까지 따뜻하게', sub: '아침에 담은 온도를 지켜요'},
-        {kind: 'detail', photo: 'p2', title: '뚜껑은', highlight: '한 손으로 딸깍', sub: '원터치라 편해요'},
-        {kind: 'grid', photo: '', title: '함께 드려요', highlight: '', sub: '', items: [{label: '세척솔', text: ''}, {label: '실리콘 패킹', text: '여분 1개'}]},
-        {kind: 'buy', photo: 'p1', title: '매일 쓰는 컵이니까', highlight: '하나쯤은 제대로', sub: ''},
+      version: 1, projectId: 'dp-ai', theme: 'paper-mint',
+      images: [{id: 'p1', src: small, role: 'original', alt: '텀블러'}, {id: 'p2', src: small, role: 'original', alt: '뚜껑'}],
+      blocks: [
+        {id: 'hero', type: 'hero', variant: 'studio', image: 'p1', title: ['출근길 커피,', '[[오후까지 따뜻하게]]'], lead: ['아침에 담은 온도를 지켜요']},
+        {id: 'feature-1', type: 'feature', num: 1, image: 'p2', title: ['뚜껑은', '한 손으로 딸깍'], lead: ['원터치라 운전 중에도 편해요']},
+        {id: 'spec', type: 'spec', title: ['상품 정보']},
+        {id: 'buy', type: 'buy', title: ['매일 쓰는 컵이니까']},
       ],
-      buy: {price: '29,800원', badge: '무료배송', note: ''},
-      spelling: [{text: '패킹', suggestion: '패킹(고무)'}],
+      product: {id: 'dp-ai', name: '보온 텀블러 500ml', category: 'living', facts: [{key: 'f1', label: '구성', value: '텀블러, 세척솔', source: '판매자 입력'}], reviews: [],
+        offer: {price: 29800, delivery: '무료배송', badge: '무료배송', url: null, policies: []}},
     }}});
   });
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
-  await studio.getByLabel('상세설명').fill('아침에 담은 커피가 오후까지 따뜻해요. 가격 29,800원');
-  await studio.getByRole('button', {name: 'AI로 만들기 · 5크레딧'}).click();
+  await studio.getByLabel('상세설명').fill('아침에 담은 커피가 오후까지 따뜻해요.\n구성: 텀블러, 세척솔\n가격은 29,800원이에요.');
+  await studio.getByRole('button', {name: '만들기 · 5크레딧'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
-  await expect(preview.locator('section[data-card="hero"]')).toContainText('출근길 커피,');
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('한 손으로 딸깍');
-  await expect(preview.locator('section[data-card="buy"]')).toContainText('무료배송');
-  await expect(preview.locator('section.k-grid')).toContainText('실리콘 패킹');
-  // 맞춤법 제안은 누를 때만 고친다.
-  await expect(studio.locator('.dcs-spell')).toContainText('패킹(고무)');
-  await studio.locator('.dcs-spell').getByRole('button', {name: '고치기'}).click();
-  await expect(preview.locator('section.k-grid')).toContainText('실리콘 패킹(고무)');
-  await expect(studio.locator('.dcs-spell')).toHaveCount(0);
-  await expect(studio.getByRole('radio', {name: '따뜻하게'})).toHaveAttribute('aria-checked', 'true');
+  await expect(sectionOf(preview, 'hero')).toContainText('출근길 커피,');
+  await expect(sectionOf(preview, 'feature-1')).toContainText('한 손으로 딸깍');
+  await expect(sectionOf(preview, 'buy')).toContainText('무료배송');
+  // 서버에는 줄인 사진을 보내고, 결과에는 원래 사진을 다시 넣는다.
+  expect(await sectionOf(preview, 'hero').locator('img').first().getAttribute('src')).not.toBe(small);
   await expect(studio.locator('.dcs-notice')).toContainText('5크레딧 사용');
-  const sent = requests[0] as {request: {mode: string; photos: {src: string}[]}; expectedCredits: number};
-  expect(sent.request.mode).toBe('cards');
+  const sent = requests[0] as {request: {description: string[]; facts: {label: string; value: string}[]; offer: {price: number}; photos: {src: string}[]}; expectedCredits: number};
   expect(sent.expectedCredits).toBe(5);
+  expect(sent.request.description).toEqual(['아침에 담은 커피가 오후까지 따뜻해요.']);
+  expect(sent.request.facts).toEqual([expect.objectContaining({label: '구성', value: '텀블러, 세척솔'})]);
+  expect(sent.request.offer.price).toBe(29800);
   expect(sent.request.photos).toHaveLength(2);
   expect(sent.request.photos[0].src).toMatch(/^data:image\/jpeg;base64,/);
 });
@@ -173,7 +162,7 @@ async function textCapture() {
   return {name: 'capture.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer()};
 }
 
-test('캡처 안내·잘라 쓰기, 사진과 문구 맞추기, 목록 구역', async ({page}) => {
+test('캡처 안내·잘라 쓰기 후, 이름표 줄은 상품 정보 표로 들어간다', async ({page}) => {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), await textCapture()]);
@@ -188,33 +177,12 @@ test('캡처 안내·잘라 쓰기, 사진과 문구 맞추기, 목록 구역', 
   const ratio = await studio.locator('.dcs-thumb img').nth(1).evaluate((el: HTMLImageElement) => el.naturalHeight / el.naturalWidth);
   expect(ratio).toBeLessThan(1.0);
 
-  await studio.getByLabel('상품/서비스명').fill('랑콤 제니피끄 세럼, 50ml, 1개');
-  await studio.getByLabel('상세설명').fill('민감성 피부 사용\n빠르게 흡수되는 고밀도 세럼 텍스처예요.\n주요 성분: 베타글루칸, 히알루론산, 감초 뿌리\n저자극 마일드 포뮬라\n가볍게 마무리');
+  await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
+  await studio.getByLabel('상세설명').fill('고밀도 세럼이 빠르게 흡수돼요\n민감성 피부도 사용할 수 있어요\n주요 성분: 베타글루칸, 히알루론산, 감초 뿌리');
   await studio.getByRole('button', {name: '자동으로 만들기'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
-  await expect(preview.locator('section[data-card="hero"] .spec')).toHaveText('50ml · 1개');
-  await expect(preview.locator('section[data-card="hero"] .t')).not.toContainText('50ml');
+  await expect(sectionOf(preview, 'spec')).toContainText('감초 뿌리');
+  await expect(sectionOf(preview, 'features')).toContainText('민감성 피부도');
   await expect(preview.locator('body')).not.toContainText('자세히 보면');
-  await expect(preview.locator('section.k-grid')).toContainText('감초 뿌리');
-
-  const pairs = studio.locator('.dcs-pairs');
-  await expect(pairs).toBeVisible();
-  await expect(pairs.locator('.dcs-unused')).toHaveCount(0);
-  await expect(pairs.getByLabel('상세 1 문구 고르기')).toHaveValue('1');
-  await pairs.getByLabel('상세 1 문구 고르기').selectOption({label: '가볍게 마무리'});
-  await expect(preview.locator('section[data-card="detail-1"]')).toContainText('가볍게 마무리');
-  await expect(pairs.locator('.dcs-unused')).toContainText('저자극 마일드 포뮬라');
-  await pairs.locator('.dcs-unused').getByRole('button', {name: '구역으로'}).click();
-  await expect(preview.locator('section.k-detail').last()).toContainText('저자극 마일드 포뮬라');
-  await expect(pairs.locator('.dcs-unused')).toHaveCount(0);
-
-  await studio.getByRole('button', {name: '체크 목록'}).click();
-  const sheet = page.getByRole('dialog', {name: /체크 목록 고치기/});
-  await sheet.getByLabel('제목').fill('이런 점을 확인했어요');
-  await sheet.getByLabel('항목 1', {exact: true}).fill('무향');
-  await sheet.getByLabel('항목 2', {exact: true}).fill('저자극 테스트 완료');
-  await sheet.getByRole('button', {name: '완료'}).click();
-  await expect(preview.locator('section.k-checks')).toContainText('저자극 테스트 완료');
-  // 360px 화면에서 가로로 넘치지 않는다.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

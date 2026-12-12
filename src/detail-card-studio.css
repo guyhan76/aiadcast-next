@@ -118,3 +118,6 @@
 .dcs-crop-sliders label{font-size:13px;font-weight:700;display:flex;flex-direction:column}
 .dcs-crop-sliders input{width:100%}
 @media (max-width:380px){.dcs-item{grid-template-columns:1fr auto}.dcs-item input+input{grid-column:1}}
+/* 상세페이지 엔진 미리보기: 860px 페이지를 화면 폭에 맞춰 줄인다 */
+.dcs-page-frame{position:relative;display:block;overflow:hidden;border-radius:14px;box-shadow:0 2px 14px rgba(0,0,0,.1);margin-bottom:96px}
+.dcs-page-frame iframe{position:absolute;left:0;top:0;border-radius:0;box-shadow:none}

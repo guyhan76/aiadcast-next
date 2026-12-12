@@ -36,6 +36,20 @@ export function wrapUnits(text: string, limit: number, maxLines = 2): string[] {
   if (line && out.length < maxLines) out.push(line);
   return out;
 }
+/** 한 문장을 짧은 제목과 설명으로 나눈다. 조사·연결 어미에서 끊고, 설명이 낱말 하나만 남지 않게 한다. */
+export function splitPoint(text: string, limit: number): [string, string] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (textUnits(words.join(' ')) <= limit) return [words.join(' '), ''];
+  const fits = [];
+  for (let i = 1; i < words.length; i++) if (textUnits(words.slice(0, i).join(' ')) <= limit) fits.push(i);
+  if (!fits.length) return [wrapUnits(text, limit, 1)[0] ?? '', text];
+  const ok = fits.filter(i => words.length - i >= 2);
+  const pool = ok.length ? ok : fits;
+  const ends = (re: RegExp) => pool.filter(i => re.test(words[i - 1]));
+  const clause = ends(/(?:라|고|서|며|면|는데|니까)$/), particle = ends(/(?:이|가|은|는|도|로|에|의|와|과|을|를)$/);
+  const cut = (clause.length ? clause : particle.length ? particle : pool).at(-1)!;
+  return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
+}
 const picks = ['가까이 보기', '다른 각도', '디테일', '함께 보기'];
 
 export function newPageId() {
@@ -51,28 +65,30 @@ export function draftFromInput(input: DraftInput, projectId = newPageId()): Deta
   const text = [...points, ...(input.facts ?? []).map(f => `${f.label} ${f.value ?? ''}`)].join(' ');
   const facts: Fact[] = (input.facts ?? []).filter(f => f.label.trim()).map((f, i) => ({key: `f${i + 1}`, label: f.label.trim(), value: f.value?.trim() || null, source: '판매자 입력'}));
 
+  // 사진이 적으면 페이지를 짧게 (2026-12-12 ChatGPT·Gemini 비평): 같은 사진은 한 번씩, 빈 후기·억지 구역은 넣지 않는다.
   const blocks: Block[] = [];
   if (heroImage) blocks.push({
     id: 'hero', type: 'hero', variant: scene ? 'scene' : 'studio', image: heroImage.id,
     title: wrapUnits(input.name, 10, 3), lead: points[0] ? wrapUnits(points[0], 28, 2) : [],
     motion: pickHeroMotion(scene ? 'scene' : 'studio', input.category, text, input.name),
   });
-  // '한눈에' 구역은 정확히 3개 포인트일 때만 (rules.ts 밀도 규칙)
-  if (points.length >= 3) blocks.push({
+  const others = images.filter(i => i.id !== heroImage?.id);
+  const rest = points.slice(1).length ? points.slice(1) : points.slice(0, 1);
+  const featureCount = Math.min(3, others.length, rest.length);
+  if (featureCount > 0) blocks.push({
+    id: 'features', type: 'features', eyebrow: 'POINT', title: [`${wrapUnits(input.name, 12, 1)[0] ?? ''}`, '[[선택하는 이유]]'],
+    items: others.slice(0, featureCount).map((im, i) => { const [t, body] = splitPoint(rest[i], 12); return {image: im.id, title: t, body: wrapUnits(body, 28, 2)}; }),
+  });
+  else if (points.length >= 3) blocks.push({
     id: 'glance', type: 'glance', eyebrow: 'POINT', title: ['한눈에 보는', '[[핵심 포인트]]'],
-    points: points.slice(0, 3).map(p => { const [t, ...rest] = wrapUnits(p, 8, 4); return {title: t, sub: wrapUnits(rest.join(' '), 12, 2)}; }),
+    points: points.slice(0, 3).map(p => { const [t, ...more] = wrapUnits(p, 8, 4); return {title: t, sub: wrapUnits(more.join(' '), 12, 2)}; }),
   });
-  if (products.length >= 2) blocks.push({
-    id: 'features', type: 'features', eyebrow: 'DETAIL', title: ['자세히', '[[살펴보기]]'],
-    items: products.slice(0, 3).map((im, i) => { const [t, ...rest] = points[i] ? wrapUnits(points[i], 12, 4) : [picks[i]]; return {image: im.id, title: t, body: wrapUnits(rest.join(' '), 28, 2)}; }),
-  });
-  const gallery = images.filter(i => i.id !== heroImage?.id).slice(0, 4);
+  const gallery = others.slice(featureCount, featureCount + 4);
   if (gallery.length >= 2) blocks.push({
     id: 'gallery', type: 'gallery', eyebrow: 'GALLERY', title: ['구석구석', '[[확인해 보세요]]'],
     tiles: gallery.map((im, i) => ({image: im.id, title: picks[i]})),
   });
-  blocks.push({id: 'spec', type: 'spec', eyebrow: 'SPEC', title: ['상품 정보']});
-  blocks.push({id: 'reviews', type: 'reviews', eyebrow: 'REVIEW', title: ['구매 후기']});
+  if (facts.length) blocks.push({id: 'spec', type: 'spec', eyebrow: 'SPEC', title: ['상품 정보']});
   blocks.push({id: 'buy', type: 'buy', title: ['구매 안내']});
   const fx = pickActionFx([input.event ?? '', input.badge ?? '', text].join(' '), input.event ?? '');
   blocks.push({id: 'outro', type: 'outro', title: wrapUnits(input.name, 12, 2), ...(fx ? {fx} : {})});

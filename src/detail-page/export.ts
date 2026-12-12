@@ -1,4 +1,4 @@
-import {renderDetailPage} from './render.ts';
+import {renderDetailPage, type RenderOptions} from './render.ts';
 import type {DetailPage} from './schema.ts';
 
 const WIDTH = 860;
@@ -130,9 +130,10 @@ export async function exportImages(
   format: ImageFormat,
   signal: AbortSignal,
   onProgress?: ExportProgress,
+  fonts?: RenderOptions['fonts'],
 ): Promise<File[]> {
   const date = new Date();
-  const m = await mount(renderDetailPage(page, {mode: 'static'}), signal);
+  const m = await mount(renderDetailPage(page, {mode: 'static', fonts}), signal);
   try {
     const {doc} = m;
     const root = doc.getElementById('page')!;
@@ -165,8 +166,8 @@ export async function exportImages(
   }
 }
 
-export function exportJpgs(page: DetailPage, signal: AbortSignal, onProgress?: ExportProgress): Promise<File[]> {
-  return exportImages(page, 'jpg', signal, onProgress);
+export function exportJpgs(page: DetailPage, signal: AbortSignal, onProgress?: ExportProgress, fonts?: RenderOptions['fonts']): Promise<File[]> {
+  return exportImages(page, 'jpg', signal, onProgress, fonts);
 }
 
 export function motionSections(page: DetailPage): string[] {
