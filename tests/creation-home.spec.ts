@@ -17,9 +17,9 @@ for(const language of ['ko','en'] as const){
   const choices=page.locator('.creation-choices');
   const labels=language==='ko'?['피드 광고 만들기','캐러셀 광고 만들기','릴스·숏츠 광고 만들기']:['Create a feed ad','Create a carousel ad','Create Reels & Shorts ads'];
   const headings=language==='ko'?['광고 이미지 만들기','캐러셀 이미지 만들기','릴스·숏츠 광고 만들기']:['Create an ad image','Create carousel images','Create Reels & Shorts ads'];
-  await expect(choices.getByRole('link')).toHaveCount(3);
+  await expect(choices.getByRole('link')).toHaveCount(4);
   for (const link of await choices.getByRole('link').all()) {
-   await expect(link).toHaveAttribute('href',/#(?:create|carousel|shortform)$/);
+   await expect(link).toHaveAttribute('href',/#(?:create|carousel|shortform|detail-page)$/);
    await expect(link).toHaveCSS('background-color','rgb(245, 246, 247)');
    await expect(link).toHaveAccessibleDescription(/.+/);
    await expect(link.locator('img')).toHaveJSProperty('complete', true);
