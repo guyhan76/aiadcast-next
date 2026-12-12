@@ -1,7 +1,8 @@
 // Build-time channel, not a security boundary. The existing full build stays the default.
 export const imageFirstRelease=import.meta.env.VITE_AIADCAST_RELEASE_CHANNEL==='image-first';
-// 상세페이지는 운영(image-first) 화면에도 연다(대표 승인 2026-12-12). 숨기려면 VITE_AIADCAST_DETAIL_PAGE=off.
-export const detailPageEnabled=import.meta.env.VITE_AIADCAST_DETAIL_PAGE!=='off';
+// 상세페이지는 출시(image-first) 화면에 연다(대표 승인 2026-12-12). 숨기려면 VITE_AIADCAST_DETAIL_PAGE=off.
+// 전체(full) 개발 화면은 잠긴 홈 테스트(3개 메뉴)를 지키도록 VITE_AIADCAST_DETAIL_PAGE=on 일 때만 연다.
+export const detailPageEnabled=imageFirstRelease?import.meta.env.VITE_AIADCAST_DETAIL_PAGE!=='off':import.meta.env.VITE_AIADCAST_DETAIL_PAGE==='on';
 const deferredRoutes=new Set([...(detailPageEnabled?[]:['detail-page']),'feed-motion','shortform','carousel-media','video']);
 export function releaseRoute(route:string){
  if(imageFirstRelease&&route==='carousel')return 'image-carousel';

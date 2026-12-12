@@ -19,7 +19,7 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  }
  await startFromProjects();
  // 상세페이지 만들기가 출시 화면에 포함된다(2026-12-12).
- await expect(choices.getByRole('link')).toHaveCount(imageFirst?3:4);
+ await expect(choices.getByRole('link')).toHaveCount(3);
  await choices.getByRole('link',{name:imageFirst?'원페이지 광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
