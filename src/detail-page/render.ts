@@ -17,6 +17,10 @@ export type RenderOptions = {
   mode?: 'live' | 'static';
   /** 검수 메모와 빈칸 안내를 보일지 (판매자 미리보기) */
   review?: boolean;
+  /** 판매자가 채우지 않은 칸('판매자 입력', '가격 입력')을 그리지 않는다. 앱 미리보기·저장 이미지용 */
+  hideEmpty?: boolean;
+  /** 휴대폰에서 860px 페이지가 절반 이하로 줄어 보여도 읽히도록 본문·작은 글자를 키운다(앱 결과용) */
+  readable?: boolean;
   issues?: Issue[];
   /** 글꼴 파일 위치. fonts.<weight> 에 data URL 을 넣으면 단일 파일이 된다 */
   fonts?: Partial<Record<400 | 500 | 700 | 800 | 900, string>>;
@@ -136,7 +140,7 @@ ${b.image ? `<div class="stats-shot">${imgTag(c, b.image)}</div>` : ''}
 <div class="stats" style="grid-template-columns:repeat(${b.stats.length},1fr)">${b.stats.map((s, i) => `<div class="rise mot" style="animation-delay:${0.2 + i * 0.4}s"><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>`;
 
 function spec(c: Ctx, b: SpecBlock) {
-  const rows = c.page.product.facts.filter(f => f.showInSpec !== false);
+  const rows = c.page.product.facts.filter(f => f.showInSpec !== false && (f.value != null || !c.opt.hideEmpty));
   return `${head({...b, title: b.title ?? ['상품 정보']}, 'h2 sm')}
 <table class="spec">${rows.map(f => `<tr><th>${esc(f.label)}</th><td>${f.value != null ? esc(f.value) : slot('판매자 입력')}</td></tr>`).join('')}</table>`;
 }
@@ -151,16 +155,17 @@ function reviews(c: Ctx, b: ReviewsBlock) {
 
 function buy(c: Ctx, b: BuyBlock) {
   const o = c.page.product.offer;
-  const price = o.price != null ? `${won(o.price)}<span>원</span>` : slot('가격 입력');
+  const hide = !!c.opt.hideEmpty;
+  const price = o.price != null ? `${won(o.price)}<span>원</span>` : hide ? '' : slot('가격 입력');
   // 확인된 값만 표에 싣는다. 비어 있으면 판매자 입력 칸으로 남긴다.
-  const facts = b.facts ? c.page.product.facts.filter(f => f.showInSpec !== false) : [];
+  const facts = b.facts ? c.page.product.facts.filter(f => f.showInSpec !== false && (f.value != null || !hide)) : [];
   const factRows = facts.map(f => `<div><dt>${esc(f.label)}</dt><dd>${f.value != null ? esc(f.value) : slot('판매자 입력')}</dd></div>`).join('');
   return `${effectLayer(b.fx, 13)}${head({...b, title: b.title ?? ['구매 안내']})}
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
-<div class="price-card"><div class="price-row"><div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>
+<div class="price-card"><div class="price-row">${price ? `<div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>` : '<div></div>'}
 ${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
-<dl class="policy">${factRows}<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>
-${o.policies.map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
+<dl class="policy">${factRows}${o.delivery || !hide ? `<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>` : ''}
+${o.policies.filter(p => p.value != null || !hide).map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
 }
 
 // 기능 시연: 원본 사진을 그대로 두고 카메라만 움직인다(확대·이동). 설명 선과 라벨은 확대가 끝난 뒤 나타난다.
@@ -455,6 +460,17 @@ ${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.page *{animati
 .static .demo-cam{transform:none}.static .demo-marks{opacity:1}.static .demo-ring{display:none}
 ${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.demo-marks{opacity:1}.demo-ring{display:none}}`}
 /* 360px 휴대폰 기준 큰 글자: 860px 페이지가 0.42배로 줄어도 최소 약 12px, 본문 약 14px */
+.rd .eyebrow{font-size:19px}
+.rd .lead{font-size:28px;line-height:1.6}
+.rd .badge,.rd .chip{font-size:21px}
+.rd .pain small,.rd .summary span,.rd .stats span,.rd .icons div{font-size:22px}
+.rd .feat p{font-size:26px;line-height:1.6}
+.rd .wx div{font-size:23px}.rd .wx small,.rd .tile figcaption small,.rd .sw p small{font-size:20px}
+.rd .tile figcaption,.rd .angle-grid figcaption,.rd .sw p{font-size:23px}
+.rd .label{font-size:20px}.rd .label small{font-size:17px}
+.rd .policy div{grid-template-columns:170px 1fr;font-size:24px}
+.rd .spec{font-size:24px}.rd .spec th{width:200px}
+.rd .price small{font-size:20px}.rd .pill{font-size:22px}
 .m360 .eyebrow{font-size:28px}
 .m360 .hero h1,.m360 .hero h1.uline{font-size:82px}
 .m360 .h2,.m360 .h2.sm{font-size:64px}
@@ -499,7 +515,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
 <style>${css(page, opt)}</style></head>
-<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
+<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd' : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
 ${cta}

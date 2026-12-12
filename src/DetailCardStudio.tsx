@@ -224,7 +224,7 @@ export function DetailCardStudio() {
         <h1>미리보기</h1>
         <span/>
       </header>
-      <p className="dcs-tip">고칠 곳을 누르세요. 글자를 고치거나 구역을 뺄 수 있어요</p>
+      <p className="dcs-tip">‘고치기’를 누르면 글자를 바꾸거나 구역을 뺄 수 있어요</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       <PagePreview page={page} fonts={fonts} selected={editing} onPick={id => setEditing(id)}/>
       {err && <p className="dcs-error" role="alert">{err}</p>}
@@ -252,7 +252,7 @@ export function DetailCardStudio() {
       </div>}
       {needsPhoto(photos).length > 0 && <div className="dcs-capture" role="alert">
         <b><AlertTriangle size={16}/> 글자가 많은 캡처 사진이 {needsPhoto(photos).length}장 있어요</b>
-        <p>캡처 속 글자는 작아지고 문구와 겹쳐요. 상품만 보이게 잘라 쓰거나 직접 찍은 사진으로 바꿔 주세요. 다른 회사 사진은 사용 권한이 있을 때만 써 주세요.</p>
+        <p>글자가 겹쳐 보여요. 상품만 잘라 쓰거나 직접 찍은 사진을 넣어 주세요. 다른 회사 사진은 권한이 있을 때만 써 주세요.</p>
         <button onClick={() => setCropping(needsPhoto(photos)[0])}><Crop size={15}/> 잘라 쓰기</button>
         <button className="ghost" onClick={() => setPhotos(ps => ps.map(x => (x.capture ? {...x, keep: true} : x)))}>그대로 쓰기</button>
       </div>}
@@ -350,7 +350,7 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const html = useMemo(() => renderDetailPage(page, {mode: 'static', fonts}), [page, fonts]);
+  const html = useMemo(() => renderDetailPage(page, {mode: 'static', fonts, hideEmpty: true, readable: true}), [page, fonts]);
   const scale = width / PAGE_W;
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -359,6 +359,10 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
   function loaded() {
     const doc = frame.current?.contentDocument;
     if (!doc) return;
+    // 누를 수 있다는 표시: 구역마다 오른쪽 위에 작은 '고치기' 표시(미리보기에만, 저장 이미지에는 없음)
+    const hint = doc.createElement('style');
+    hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
+    doc.head.appendChild(hint);
     const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
     measure();
     void doc.fonts?.ready.then(measure);

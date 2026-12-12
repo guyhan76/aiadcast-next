@@ -133,7 +133,7 @@ export async function exportImages(
   fonts?: RenderOptions['fonts'],
 ): Promise<File[]> {
   const date = new Date();
-  const m = await mount(renderDetailPage(page, {mode: 'static', fonts}), signal);
+  const m = await mount(renderDetailPage(page, {mode: 'static', fonts, hideEmpty: true, readable: true}), signal);
   try {
     const {doc} = m;
     const root = doc.getElementById('page')!;
