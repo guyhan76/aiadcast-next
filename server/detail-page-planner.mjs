@@ -97,7 +97,7 @@ export function normalizeDetailPageRequest(body) {
   let description = [];
   if (body.description != null && body.description !== '') {
     const lines = typeof body.description === 'string' ? body.description.split(/\r?\n/u) : body.description;
-    description = list(lines.filter(line => String(line).trim()), 'description', 1, 6).map((line, i) => sellerText(line, `description[${i}]`, 180));
+    description = list(Array.isArray(lines) ? lines.filter(line => typeof line !== 'string' || line.trim()) : lines, 'description', 1, 6).map((line, i) => sellerText(line, `description[${i}]`, 180));
   }
 
   let totalBytes = 0;

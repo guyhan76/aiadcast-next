@@ -392,8 +392,11 @@ function SectionSheet({page, block, onClose, onDone}: {page: DetailPage; block: 
       const changed = Object.fromEntries(fields.filter(f => values[f.key] !== f.shown).map(f => [f.key, values[f.key]]));
       let next: DetailPage = {...p, blocks: p.blocks.map(b => (b.id === block.id ? applyFields(b, changed) : b))};
       if (isBuy) {
-        const n = Number(price.replace(/[^0-9]/g, ''));
-        next = {...next, product: {...next.product, offer: {...next.product.offer, price: price.trim() && Number.isFinite(n) ? n : null, delivery: delivery.trim() || null, badge: delivery.trim() || null}}};
+        // 숫자가 없는 가격(예: '문의')은 0원으로 바꾸지 않고 이전 값을 둔다. 배지는 배송·혜택을 고쳤을 때만 바꾼다.
+        const digits = price.replace(/[^0-9]/g, '');
+        const nextPrice = !price.trim() ? null : digits ? Number(digits) : offer.price;
+        const changedDelivery = delivery.trim() !== (offer.delivery ?? '');
+        next = {...next, product: {...next.product, offer: {...next.product.offer, price: nextPrice, delivery: delivery.trim() || null, badge: changedDelivery ? delivery.trim() || null : offer.badge}}};
       }
       if (isSpec) next = {...next, product: {...next.product, facts: facts.filter(f => f.label.trim()).map(f => ({...f, value: f.value?.trim() || null}))}};
       return next;
