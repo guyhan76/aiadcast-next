@@ -28,7 +28,8 @@ async function render(initial=plan(),p=project){
   function Harness(){const [value,setValue]=useState(initial),[busy,setBusy]=useState(false);state.plan=value;state.setBusy=setBusy;return React.createElement(CarouselEditor,{plan:value,project:p,busy,onChange:setValue});}
   await act(()=>{state.renderer=create(React.createElement(Harness));});return state;
 }
-const labelled=(node,text,type)=>node.findAllByType('label').find(label=>label.children.includes(text)).findByType(type);
+// Copy fields are named by aria-label; other fields by their visible label text.
+const labelled=(node,text,type)=>node.findAllByType('label').find(label=>label.children.includes(text))?.findByType(type)??node.findAll(item=>item.type===type&&item.props['aria-label']===text)[0];
 
 test('original review binds by source hash and crop edits keep immutable originals and valid boundaries',async()=>{
   const original=structuredClone(project),state=await render(),root=state.renderer.root;
@@ -85,7 +86,7 @@ test('legacy cards keep their exact fields and v3 warnings do not invent preserv
     const root=state.renderer.root,visible=JSON.stringify(state.renderer.toJSON());
     assert.ok(visible.includes('비슷한 구성이 반복됩니다. 장면을 조정할 수 있어요.'));
     assert.ok(visible.includes('이 구성에 연결된 원본 사진을 찾을 수 없어요. 사진을 다시 첨부해 주세요.'));
-    assert.equal(root.findByProps({'aria-label':'2번 카드 구성'}).findAllByType('svg').length,0);
+    assert.equal(root.findByProps({'aria-label':'2번 카드 구성'}).findAllByType('svg').filter(svg=>svg.props.role==='img').length,0,'only the decorative pencil remains');
     assert.equal(root.findByType('fieldset').props.disabled,false);
   }finally{await act(()=>state.renderer.unmount());}
 });

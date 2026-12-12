@@ -11,10 +11,12 @@ async function state(page:Page){return JSON.parse(await page.getByTestId('plan-s
 test('v3 reviews the exact original by hash, edits its crop, and restores the same source-bound plan',async({page},testInfo)=>{
   await fixture(page);
   const card=page.getByRole('region',{name:'2번 카드 구성',exact:true}),preview=card.getByRole('img',{name:'2번 카드 원본 사진 3',exact:true});
+  await card.getByText('장면·사진 자세히',{exact:true}).click();
   await expect(preview).toHaveAttribute('viewBox','80 330 640 210');
   const photos=JSON.parse(await page.getByTestId('photo-state').textContent()??'[]');
   await expect(preview.locator('image')).toHaveAttribute('href',photos[2].data);
   await expect(card.getByText('전후 사진은 이 범위를 그대로 넣습니다.',{exact:true})).toBeVisible();
+  await page.getByRole('region',{name:'1번 카드 구성',exact:true}).getByText('장면·사진 자세히',{exact:true}).click();
   await expect(page.getByRole('region',{name:'1번 카드 구성',exact:true}).getByRole('img',{name:'참조 사진 1',exact:true})).toHaveAttribute('src',photos[0].data);
   const before=await state(page);
   await card.getByText('사진 범위 조정',{exact:true}).click();
@@ -44,13 +46,13 @@ test('model choice stays optional, real staff has no replacement control, and bu
   await fixture(page);
   const model=page.getByRole('region',{name:'1번 카드 구성',exact:true}),staff=page.getByRole('region',{name:'3번 카드 구성',exact:true});
   await expect(model.getByRole('combobox',{name:'광고 속 인물',exact:true})).not.toBeVisible();
-  await model.getByText('배치·인물·움직임 조정',{exact:true}).click();
+  await model.getByText('장면·사진 자세히',{exact:true}).click();
   const choice=model.getByRole('combobox',{name:'광고 속 인물',exact:true});
   await expect(choice.locator('option')).toHaveText(['원본 인물 유지','새 광고 모델','인물 없이']);
   await expect(choice).toHaveValue('new');
   await choice.selectOption('none');await expect(choice).toBeVisible();await choice.selectOption('preserve');
   expect((await state(page)).cards[0].modelPolicy).toBe('preserve');
-  await staff.getByText('배치·움직임 조정',{exact:true}).click();
+  await staff.getByText('장면·사진 자세히',{exact:true}).click();
   await expect(staff.getByRole('combobox',{name:'광고 속 인물',exact:true})).toHaveCount(0);
   expect((await state(page)).cards[2].modelPolicy).toBe('preserve');
   const editor=page.locator('.carousel-editor'),plan=await state(page);

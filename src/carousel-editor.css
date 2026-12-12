@@ -15,33 +15,21 @@
 .carousel-editor .carousel-crop-controls input[type="range"] { padding:0; border:0; border-radius:0; min-height:36px; background:transparent; accent-color:#ed782c; }
 .carousel-editor .carousel-crop-reset { min-height:44px; width:auto; margin-top:8px; padding:8px 12px; background:#fff; color:#171717; border:1px solid #ccc; border-radius:8px; font:inherit; font-size:13px; }
 .carousel-editor .carousel-plan-hint { margin:12px 0; padding:10px 12px; border-radius:8px; background:#f0f0f0; color:#555; font-size:13px; line-height:1.6; }
-.carousel-quick-edit{display:grid;gap:8px;margin:4px 0 2px}
-.carousel-quick-edit-title{display:flex;align-items:center;margin:0;font-size:13px;font-weight:600;color:var(--brand-muted,#666)}
-.carousel-quick-edit-title small{margin-left:auto;padding:2px 9px;border-radius:999px;background:#e6f2e8;color:#2f6b3a;font-size:11.5px;font-weight:700}
-.carousel-quick-edit-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.carousel-quick-edit-tools button{min-height:46px;padding:8px 4px;border:1px solid var(--brand-black,#171717);border-radius:10px;background:#fff;color:var(--brand-black,#171717);font-size:13.5px;font-weight:650;line-height:1.3;word-break:keep-all}
-.carousel-quick-edit-tools button[aria-pressed=true]{background:var(--brand-black,#171717);color:#fff}
-.carousel-quick-edit-tools button:disabled{opacity:.6}
-.carousel-quick-edit-help{margin:0;font-size:12.5px;line-height:1.55;color:var(--brand-muted,#666);word-break:keep-all}
-.carousel-quick-notice{position:sticky;bottom:12px;z-index:5;display:flex;align-items:center;gap:10px;margin:8px 0;padding:11px 14px;border-radius:12px;background:var(--brand-black,#171717);color:#fff;font-size:13.5px;line-height:1.5;word-break:keep-all}
-.carousel-quick-notice button{margin-left:auto;flex:none;padding:0;border:0;background:none;color:#ffcfb8;font:inherit;font-weight:700;cursor:pointer}
-.carousel-edited-badge{margin-left:auto;padding:2px 9px;border-radius:999px;background:var(--brand-light,#f3f3f3);color:var(--brand-black,#171717);font-size:11.5px;font-weight:600;white-space:nowrap}
-.carousel-hook-options{display:grid;gap:6px;margin:0 0 6px}
+.carousel-editor section.carousel-card-copy{background:#fff;border:1px solid var(--brand-line,#dedede)}
+.carousel-card-copy h3{justify-content:space-between}
+.carousel-card-copy h3 span{padding:0;background:none;color:var(--brand-muted,#666);font-size:13px;font-weight:500}
+.carousel-pencil{color:var(--brand-muted,#666)}
+.carousel-editor .carousel-copy-title,.carousel-editor .carousel-copy-body{margin:0}
+.carousel-editor .carousel-copy-title input,.carousel-editor .carousel-copy-body textarea{width:100%;border:1px solid transparent;border-radius:8px;padding:6px 8px;margin-left:-8px;background:transparent;color:var(--brand-black,#171717);resize:none}
+.carousel-editor .carousel-copy-title input{font-size:17px;font-weight:700;line-height:1.4}
+.carousel-editor .carousel-copy-body textarea{font-size:14.5px;line-height:1.5;color:#444;min-height:0}
+.carousel-editor .carousel-copy-title input:hover,.carousel-editor .carousel-copy-body textarea:hover,.carousel-editor .carousel-copy-title input:focus,.carousel-editor .carousel-copy-body textarea:focus{border-color:var(--brand-line,#dedede);background:#fafafa}
+.carousel-alt-link{margin-top:6px;padding:4px 0;border:0;background:none;color:var(--brand-orange,#b65a35);font-size:14px;font-weight:700;cursor:pointer}
+.carousel-card-details{margin-top:8px}
+.carousel-card-details>summary{font-size:12.5px;color:var(--brand-muted,#666)}
+.carousel-hook-options{display:grid;gap:8px;margin:0 0 8px}
 .carousel-hook-options>p{margin:0;font-size:13px;color:var(--brand-muted,#666)}
-.carousel-hook-options button{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--brand-line,#dedede);border-radius:10px;background:#fff;color:var(--brand-black,#171717);font-size:14.5px;line-height:1.45;word-break:keep-all}
+.carousel-hook-options button{text-align:left;padding:12px;border:1px solid var(--brand-line,#dedede);border-radius:12px;background:#fff;color:var(--brand-black,#171717);font-size:15.5px;font-weight:600;line-height:1.45;word-break:keep-all}
 .carousel-hook-options button[aria-checked=true]{border:2px solid var(--brand-black,#171717)}
-.carousel-hook-options button small{font-size:12px;color:var(--brand-muted,#666)}
-.carousel-quick-chips{display:flex;flex-wrap:wrap;gap:7px}
-.carousel-quick-chips button{min-height:38px;padding:7px 13px;border:1px solid var(--brand-line,#dedede);border-radius:999px;background:#fff;color:var(--brand-black,#171717);font-size:14px}
-.carousel-quick-chips button[aria-pressed=true]{background:var(--brand-black,#171717);border-color:var(--brand-black,#171717);color:#fff}
-.carousel-sheet-backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.4)}
-.carousel-sheet{display:grid;gap:12px;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:18px 20px calc(20px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;background:#fff;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
-.carousel-sheet h3{margin:0;font-size:18px}
-.carousel-sheet-preview{display:grid;gap:4px}
-.carousel-sheet-preview>span{font-size:13px;color:var(--brand-muted,#666)}
-.carousel-sheet-preview p{display:grid;gap:3px;margin:0;padding:12px 13px;border:1px solid var(--brand-line,#dedede);border-radius:10px;font-size:15px;line-height:1.5}
-.carousel-sheet-preview small{font-size:13.5px;color:var(--brand-muted,#666);white-space:pre-line}
-.carousel-sheet-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px}
-.carousel-sheet-actions button{min-height:48px;border:1px solid var(--brand-line,#dedede);border-radius:11px;background:#fff;font-size:15px;font-weight:600}
-.carousel-sheet-actions button.primary{border-color:var(--brand-black,#171717);background:var(--brand-black,#171717);color:#fff}
-.carousel-sheet-actions button:disabled{opacity:.5}
+.carousel-quick-notice{position:sticky;bottom:12px;z-index:5;display:flex;align-items:center;gap:10px;margin:8px 0;padding:11px 14px;border-radius:12px;background:var(--brand-black,#171717);color:#fff;font-size:14px;line-height:1.5}
+.carousel-quick-notice button{margin-left:auto;flex:none;padding:0;border:0;background:none;color:#ffcfb8;font:inherit;font-weight:700;cursor:pointer}

@@ -95,10 +95,11 @@ test('a photo and a custom carousel prompt can be reviewed, edited, reopened and
  expect(plans[0].references).toHaveLength(1);
  expect(JSON.parse(plans[1].brief).authorPrompt).toBe(prompt);
  const scene='피자 한 조각의 단면';
+ await dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByText('장면·사진 자세히',{exact:true}).click();
  await dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/}).fill(scene);
  await dialog.getByRole('button',{name:'취소',exact:true}).click();
  await review.click();
- await expect(dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/})).toHaveValue(scene);
+ await expect(dialog.getByRole('region',{name:'2번 카드 구성',exact:true}).getByRole('textbox',{name:/^장면/,includeHidden:true})).toHaveValue(scene);
  expect(plans).toHaveLength(2);
  expect(submissions).toHaveLength(0);
  await dialog.getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
@@ -153,7 +154,8 @@ test('three questions restore with business details and send every reference and
   await form.getByRole('button',{name:'확인하고 진행',exact:true}).click();
   const introduction=form.getByLabel('무엇을 소개할까요?',{exact:true});
   const emphasis=form.getByLabel('무엇을 강조할까요?',{exact:true});
-  const action=form.getByLabel('광고를 본 손님이 무엇을 하면 좋을까요?',{exact:true});
+  const action=form.getByLabel('손님이 무엇을 하면 좋을까요?',{exact:true});
+  await form.getByRole('button',{name:'직접 쓰기',exact:true}).click();
   await expect(form.getByLabel('원하는 광고 한 줄',{exact:true})).toHaveCount(0);
   await expect(form.getByLabel('추가 요청',{exact:true})).toHaveCount(0);
   await expect(introduction).toHaveAttribute('placeholder','예: 얼굴 탄력과 처짐으로 고민하는 고객을 위한 성형외과 리프팅 진료를 소개해주세요. 피부 고민에 공감하고 상담 예약으로 이어지는 광고를 만들어주세요.');
@@ -231,6 +233,8 @@ for(const count of [2,3,4,5,7,9,10]){
     await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.getByLabel('이미지에 넣을 문구')).toHaveCount(count);
+    // Scene settings are folded under each card; open them to edit.
+    for(const summary of await dialog.getByText('장면·사진 자세히',{exact:true}).all())await summary.click();
     const scenes=dialog.getByRole('textbox',{name:'장면',exact:true});
     await expect(scenes).toHaveCount(count);
     await expect(dialog.locator('dd')).toHaveText(['100',String(count*5),String(100-count*5)]);
@@ -270,7 +274,8 @@ test('the dedicated English carousel route keeps standard feed controls separate
   const form=page.locator('.consumer-create'),counts=form.getByRole('combobox',{name:'Carousel card count',exact:true});
   const introduction=form.getByRole('textbox',{name:'What would you like to introduce?',exact:true});
   const emphasis=form.getByRole('textbox',{name:'What would you like to highlight?',exact:true});
-  const action=form.getByRole('textbox',{name:'What should viewers do after seeing the ad?',exact:true});
+  const action=form.getByRole('textbox',{name:'What should customers do next?',exact:true});
+  await form.getByRole('button',{name:'Write my own',exact:true}).click();
   await introduction.fill('Introduce the supplied product.');
   await emphasis.fill('Keep the original shape and label.');
   await action.fill('Visit the supplied website.');
@@ -690,8 +695,8 @@ test('six ordered clinic uploads and an eight-card description reach the image c
  expect(submissions).toHaveLength(0);
 });
 
-test('closing action chips fill the editable answer and point to a missing contact route',async({page},testInfo)=>{
-  await carouselFixture(page);
+test('four closing chips choose the last action, and writing my own stays available',async({page},testInfo)=>{
+  const {plans}=await carouselFixture(page);
   await page.goto('/#carousel');
   const form=page.locator('.consumer-create');
   await form.getByRole('button',{name:'서비스',exact:true}).click();
@@ -699,24 +704,27 @@ test('closing action chips fill the editable answer and point to a missing conta
   await form.getByLabel('세부 업종',{exact:true}).selectOption('hospital');
   await form.getByRole('checkbox',{name:'위 내용을 확인했으며 광고 제작 시 반영하겠습니다.',exact:true}).check();
   await form.getByRole('button',{name:'확인하고 진행',exact:true}).click();
-  const action=form.getByLabel('광고를 본 손님이 무엇을 하면 좋을까요?',{exact:true});
   const chips=form.getByRole('group',{name:'마지막 행동 빠른 선택',exact:true});
-  await chips.getByRole('button',{name:'예약받기',exact:true}).click();
-  await expect(action).toHaveValue('원하는 날짜로 예약하기');
-  await expect(chips.getByRole('button',{name:'예약받기',exact:true})).toHaveAttribute('aria-pressed','true');
-  await chips.getByRole('button',{name:'문의받기',exact:true}).click();
-  await expect(action).toHaveValue('전화로 편하게 문의하기');
-  await expect(form.getByRole('status').filter({hasText:'전화번호가 없어요.'})).toBeVisible();
-  await form.getByRole('group',{name:'문의받는 방법',exact:true}).getByRole('button',{name:'인스타 DM',exact:true}).click();
-  await expect(action).toHaveValue('인스타그램 DM으로 문의하기');
-  await expect(form.getByText('전화번호가 없어요.',{exact:false})).toHaveCount(0);
-  await form.getByRole('group',{name:'문의받는 방법',exact:true}).getByRole('button',{name:'카카오톡',exact:true}).click();
+  await expect(chips.getByRole('button')).toHaveText(['구매','문의','예약','방문']);
+  await expect(form.getByLabel('손님이 무엇을 하면 좋을까요?',{exact:true})).toHaveCount(0);
+  await chips.getByRole('button',{name:'예약',exact:true}).click();
+  await expect(chips.getByRole('button',{name:'예약',exact:true})).toHaveAttribute('aria-pressed','true');
+  await chips.getByRole('button',{name:'예약',exact:true}).click();
+  await expect(chips.getByRole('button',{name:'예약',exact:true})).toHaveAttribute('aria-pressed','false');
+  await chips.getByRole('button',{name:'문의',exact:true}).click();
+  await form.getByLabel('무엇을 소개할까요?',{exact:true}).fill('리프팅 진료를 소개해주세요.');
   await page.screenshot({path:testInfo.outputPath('closing-action-chips.png'),fullPage:false});
-  await form.getByRole('button',{name:'회사 정보 추가하기',exact:true}).click();
-  await expect(form.getByLabel('홈페이지',{exact:true})).toBeFocused();
-  await form.getByLabel('홈페이지',{exact:true}).fill('https://pf.kakao.com/_clinic');
-  await expect(form.getByText('카카오톡 채널 주소가 없어요.',{exact:false})).toHaveCount(0);
-  await action.fill('카카오톡으로 편하게 문의하기 (평일)');
-  await expect(form.getByRole('group',{name:'문의받는 방법',exact:true})).toBeVisible();
-  await expect(chips.getByRole('button',{name:'문의받기',exact:true})).toHaveAttribute('aria-pressed','true');
+  await form.getByRole('button',{name:'캐러셀 구성 만들기',exact:true}).click();
+  await expect.poll(()=>plans.length).toBe(1);
+  expect(JSON.parse(plans[0].brief).questions.action).toBe('편하게 문의하기');
+  await expect(page.getByRole('dialog').getByLabel('이미지에 넣을 문구').first()).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('simple-review-app.png'),fullPage:false});
+  await page.getByRole('dialog').getByRole('button',{name:'취소',exact:true}).click();
+  await form.getByRole('button',{name:'직접 쓰기',exact:true}).click();
+  const own=form.getByLabel('손님이 무엇을 하면 좋을까요?',{exact:true});
+  await expect(own).toHaveValue('');
+  await expect(chips.getByRole('button',{name:'문의',exact:true})).toHaveAttribute('aria-pressed','false');
+  await own.fill('평일 오후에 전화 상담 안내');
+  await chips.getByRole('button',{name:'방문',exact:true}).click();
+  await expect(own).toHaveCount(0);
 });

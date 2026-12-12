@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeCarouselRewrite,reviewCarouselRewrite,carouselRewritePayload,rewriteFacts} from '../server/carousel-rewrite.mjs';
 import {assistCopy,normalizeAssistantRequest} from '../server/text-assistant.mjs';
-import {carouselActionPreset,carouselActionSelection,carouselChannelMissing} from '../src/carousel-action-presets.ts';
+import {carouselActionPreset,carouselActionSelection} from '../src/carousel-action-presets.ts';
 
 const base={requestId:'rewrite-12345',targetLocale:'ko',cards:[
   {caption:'오전 10시면 사라지는 소금빵',body:'버터 소금빵 1개 3,200원'},
@@ -78,15 +78,12 @@ test('assistant returns reviewed rewrite with a cost and rejects unusable output
   await assert.rejects(assistCopy({request:{...base,kind:'carousel-rewrite',action:'hook'},apiKey:'k',fetchImpl:reply({options:[{caption:'오늘만 50% 할인',angle:'x'},{caption:'99% 만족',angle:'y'},{caption:'1+1',angle:'z'}]})}),e=>e.code==='PROVIDER_INVALID_RESPONSE'&&e.uncertain===false);
 });
 
-test('closing action presets fill text and detect missing contact routes',()=>{
-  assert.equal(carouselActionPreset('inquiry','ko','kakao'),'카카오톡으로 편하게 문의하기');
-  assert.deepEqual(carouselActionSelection('카카오톡으로 편하게 문의하기','ko'),{kind:'inquiry',channel:'kakao'});
-  assert.deepEqual(carouselActionSelection('카카오톡으로 편하게 문의하기 (평일만)','ko'),{});
-  const project={locale:'ko',copy:{ko:{title:'',description:'',company:'',contact:'',website:'https://pf.kakao.com/_abc'}},footer:{company:true,contact:true,email:true,website:false}};
-  assert.equal(carouselChannelMissing(project,'phone'),'contact');
-  assert.equal(carouselChannelMissing(project,'kakao'),'kakao','hidden website is not a route');
-  assert.equal(carouselChannelMissing({...project,footer:undefined},'kakao'),null);
-  assert.equal(carouselChannelMissing(project,'dm'),null);
+test('closing action presets fill text and recognise only untouched presets',()=>{
+  assert.equal(carouselActionPreset('inquiry','ko'),'편하게 문의하기');
+  assert.equal(carouselActionSelection('편하게 문의하기','ko'),'inquiry');
+  assert.equal(carouselActionSelection(' 원하는 날짜로 예약하기 ','ko'),'book');
+  assert.equal(carouselActionSelection('편하게 문의하기 (평일)','ko'),undefined);
+  assert.equal(carouselActionSelection('','ko'),undefined);
 });
 
 test('a phone number stays whole and new contact routes are rejected',()=>{
