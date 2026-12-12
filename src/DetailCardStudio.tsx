@@ -13,7 +13,6 @@ import {pageFonts} from './detail-page/fonts.ts';
 import {parseQuickInput, quickDraft} from './detail-page/quick.ts';
 import {applyFields, blockLabel, removable, removeBlock, textFields} from './detail-page/edit-fields.ts';
 import type {Block, DetailPage} from './detail-page/schema.ts';
-import './create-campaign.css';
 import './detail-card-studio.css';
 
 // 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 엔진(AI 기획 5크레딧 또는 무료 초안) 미리보기, 누르면 글자 고치기·구역 빼기 → ③ 저장 하나.
