@@ -12,7 +12,8 @@ export type DraftInput = {
   category: Category;
   /** 한 줄에 하나씩, 상품의 장점·특징 */
   points: string[];
-  photos: {src: string; role: PageImage['role']; alt?: string}[];
+  /** text: 글자가 들어간 상세 이미지(캡처). 자르지 않고 상세 이미지 구역에 통째로 넣는다. */
+  photos: {src: string; role: PageImage['role']; alt?: string; text?: boolean}[];
   facts?: {label: string; value: string | null}[];
   price?: number | null;
   delivery?: string | null;
@@ -57,9 +58,12 @@ export function newPageId() {
 }
 
 export function draftFromInput(input: DraftInput, projectId = newPageId()): DetailPage {
-  const images: PageImage[] = input.photos.map((p, i) => ({id: `p${i + 1}`, src: p.src, role: p.role, alt: p.alt?.trim() || `${input.name} 사진 ${i + 1}`}));
-  const scene = images.find(i => i.role === 'scene');
-  const products = images.filter(i => i.role !== 'scene');
+  const images: PageImage[] = input.photos.map((p, i) => ({id: `p${i + 1}`, src: p.src, role: p.role, alt: p.alt?.trim() || `${input.name} 사진 ${i + 1}`, ...(p.text ? {text: true} : {})}));
+  // 글자가 있는 사진은 네모 칸에 잘라 넣지 않는다(대표 확인 2026-12-13): 상세 이미지 구역에 원래 비율 그대로.
+  const clean = images.filter(i => !i.text);
+  const textImages = images.filter(i => i.text);
+  const scene = clean.find(i => i.role === 'scene');
+  const products = clean.filter(i => i.role !== 'scene');
   const heroImage = scene ?? products[0];
   const points = input.points.map(s => s.trim()).filter(Boolean).slice(0, 6);
   const text = [...points, ...(input.facts ?? []).map(f => `${f.label} ${f.value ?? ''}`)].join(' ');
@@ -67,12 +71,12 @@ export function draftFromInput(input: DraftInput, projectId = newPageId()): Deta
 
   // 사진이 적으면 페이지를 짧게 (2026-12-12 ChatGPT·Gemini 비평): 같은 사진은 한 번씩, 빈 후기·억지 구역은 넣지 않는다.
   const blocks: Block[] = [];
-  if (heroImage) blocks.push({
-    id: 'hero', type: 'hero', variant: scene ? 'scene' : 'studio', image: heroImage.id,
+  blocks.push({
+    id: 'hero', type: 'hero', variant: scene ? 'scene' : 'studio', image: heroImage?.id ?? '',
     title: wrapUnits(input.name, 10, 3), lead: points[0] ? wrapUnits(points[0], 28, 2) : [],
-    motion: pickHeroMotion(scene ? 'scene' : 'studio', input.category, text, input.name),
+    motion: heroImage ? pickHeroMotion(scene ? 'scene' : 'studio', input.category, text, input.name) : 'none',
   });
-  const others = images.filter(i => i.id !== heroImage?.id);
+  const others = clean.filter(i => i.id !== heroImage?.id);
   const rest = points.slice(1).length ? points.slice(1) : points.slice(0, 1);
   const featureCount = Math.min(3, others.length, rest.length);
   if (featureCount > 0) blocks.push({
@@ -88,6 +92,8 @@ export function draftFromInput(input: DraftInput, projectId = newPageId()): Deta
     id: 'gallery', type: 'gallery', eyebrow: 'GALLERY', title: ['구석구석', '[[확인해 보세요]]'],
     tiles: gallery.map((im, i) => ({image: im.id, title: picks[i]})),
   });
+  // 첫 상세 이미지 위에만 짧은 머리말(앱이 만든 구역과 판매자 이미지 사이를 잇는다).
+  textImages.forEach((im, i) => blocks.push({id: `panel-${i + 1}`, type: 'panel', image: im.id, ...(i === 0 ? {eyebrow: 'DETAIL', title: ['상세 정보']} : {})}));
   if (facts.length) blocks.push({id: 'spec', type: 'spec', eyebrow: 'SPEC', title: ['상품 정보']});
   blocks.push({id: 'buy', type: 'buy', title: ['구매 안내']});
   const fx = pickActionFx([input.event ?? '', input.badge ?? '', text].join(' '), input.event ?? '');

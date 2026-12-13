@@ -162,19 +162,41 @@ async function textCapture() {
   return {name: 'capture.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer()};
 }
 
-test('캡처 안내·잘라 쓰기 후, 이름표 줄은 상품 정보 표로 들어간다', async ({page}) => {
+test('글자 있는 사진은 막지 않고 자르지 않은 상세 이미지로 들어간다', async ({page}) => {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
-  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), await textCapture()]);
-  await expect(studio.locator('.dcs-capture')).toContainText('글자가 많은 캡처 사진이 1장');
-  await expect(studio.locator('.dcs-thumb.warn')).toHaveCount(1);
-  await studio.locator('.dcs-capture').getByRole('button', {name: '잘라 쓰기'}).click();
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png'), await textCapture()]);
+  await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장은 자르지 않고 그대로 넣어요');
+  await expect(studio.locator('.dcs-capture')).not.toHaveAttribute('role', 'alert');
+  await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
+  await studio.getByLabel('상세설명').fill('고밀도 세럼이 빠르게 흡수돼요\n민감성 피부도 사용할 수 있어요');
+  await studio.getByRole('button', {name: '자동으로 만들기'}).click();
+  const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  const panel = sectionOf(preview, 'panel-1');
+  await expect(panel).toHaveCount(1);
+  // 원래 비율 그대로(860×1300), 위에 얹은 글자 없음
+  await expect(panel).toContainText('상세 정보');
+  const box = await panel.locator('img').evaluate((el: HTMLImageElement) => {
+    const head = el.parentElement!.querySelector('.panel-head')!.getBoundingClientRect();
+    return {ratio: el.clientHeight / el.clientWidth, below: el.getBoundingClientRect().top >= head.bottom - 1, position: getComputedStyle(el).position};
+  });
+  expect(Math.abs(box.ratio - 1300 / 860)).toBeLessThan(0.02);
+  expect(box).toMatchObject({below: true, position: 'static'});
+  await expect(sectionOf(preview, 'features').locator('img')).toHaveCount(1);
+});
+
+test('글자 있는 사진은 잘라도 다시 판별하고(메뉴만 자른 캡처는 상세 이미지), 이름표 줄은 상품 정보 표로 들어간다', async ({page}) => {
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png'), await textCapture()]);
+  await studio.locator('.dcs-capture').getByRole('button', {name: '사진 자르기'}).click();
   const crop = page.getByRole('dialog', {name: '사진 잘라 쓰기'});
   await crop.getByLabel('아래 자르기').fill('40');
   await crop.getByRole('button', {name: '이 부분만 쓰기'}).click();
   await expect(crop).toHaveCount(0);
-  await expect(studio.locator('.dcs-capture')).toHaveCount(0);
-  const ratio = await studio.locator('.dcs-thumb img').nth(1).evaluate((el: HTMLImageElement) => el.naturalHeight / el.naturalWidth);
+  // 남은 부분도 글자뿐이라 여전히 상세 이미지로 들어간다.
+  await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장');
+  const ratio = await studio.locator('.dcs-thumb img').nth(2).evaluate((el: HTMLImageElement) => el.naturalHeight / el.naturalWidth);
   expect(ratio).toBeLessThan(1.0);
 
   await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
@@ -184,5 +206,6 @@ test('캡처 안내·잘라 쓰기 후, 이름표 줄은 상품 정보 표로 �
   await expect(sectionOf(preview, 'spec')).toContainText('감초 뿌리');
   await expect(sectionOf(preview, 'features')).toContainText('민감성 피부도');
   await expect(preview.locator('body')).not.toContainText('자세히 보면');
+  await expect(sectionOf(preview, 'panel-1')).toContainText('상세 정보');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

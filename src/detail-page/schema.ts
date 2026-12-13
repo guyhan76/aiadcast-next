@@ -20,6 +20,8 @@ export type PageImage = {
   focus?: string;
   /** cover(기본) 또는 contain */
   fit?: 'cover' | 'contain';
+  /** 글자가 들어간 상세 이미지(캡처 등). 자르거나 위에 글자를 얹지 않고 상세 이미지 구역에 통째로 넣는다. */
+  text?: boolean;
 };
 
 export type Fact = {
@@ -84,6 +86,7 @@ export type HeroBlock = BlockBase & {
   variant: 'scene' | 'studio';
   lead?: RichText[];
   badges?: string[];
+  /** 빈 문자열이면 사진 없이 글자만 (모든 사진이 글자 있는 상세 이미지일 때) */
   image: string;
   /** 코드로 그리는 무료 효과 (src/detail-page/effects.ts) */
   motion?: HeroMotion;
@@ -173,6 +176,8 @@ export type StatsBlock = BlockBase & {
 };
 
 export type SpecBlock = BlockBase & {type: 'spec'};
+/** 상세 이미지: 글자가 있는 사진 한 장을 자르지 않고 원래 비율 그대로 화면 폭에 맞춰 넣는다. */
+export type PanelBlock = BlockBase & {type: 'panel'; image: string};
 export type ReviewsBlock = BlockBase & {type: 'reviews'};
 /** 구매 유도 구역의 시즌·행사 효과 (src/detail-page/effects.ts). 글자 아래 층에 깔린다. */
 export type BuyBlock = BlockBase & {type: 'buy'; fx?: ActionFx | 'none'; lead?: RichText[]; /** 확인된 규격·사양을 구매 안내 안에 함께 보여 준다 */ facts?: boolean};
@@ -180,7 +185,7 @@ export type OutroBlock = BlockBase & {type: 'outro'; fx?: ActionFx | 'none'};
 
 export type Block =
   | HeroBlock | EmpathyBlock | GlanceBlock | FeaturesBlock | FeatureBlock | DemoBlock | ScenesBlock
-  | AnglesBlock | GalleryBlock | SwatchesBlock | StatsBlock | SpecBlock | ReviewsBlock | BuyBlock | OutroBlock;
+  | AnglesBlock | GalleryBlock | SwatchesBlock | StatsBlock | SpecBlock | PanelBlock | ReviewsBlock | BuyBlock | OutroBlock;
 
 export type BlockType = Block['type'];
 
