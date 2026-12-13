@@ -9,7 +9,7 @@ export function recommendedShots(originals: number) {
 
 export function supportsSplitScreen(evidence: string) {
   const lines = evidence.split(/[\n。;]/).filter(line => /\bPBP\b/i.test(line));
-  return !!lines.length && !lines.some(s => /미지원|비지원|불가|안\s*됨|없|제외|지원하지|미확인|확인\s*필요|아님|불명|불확실|미정|[:：]\s*(?:X|N|false)\b|[?？]|not supported/i.test(s));
+  return !!lines.length && !lines.some(s => /미지원|비지원|지원\s*안|미제공|불가|안\s*됨|없|제외|지원하지|미확인|확인\s*필요|아님|불명|불확실|미정|[:：]\s*(?:X|N|false)\b|[?？]|\b(?:no|not|unsupported|unknown|false|without|optional)\b/i.test(s));
 }
 
 type Plan = {name: string; category: Category; request: string; evidence: string};

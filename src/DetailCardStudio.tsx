@@ -13,7 +13,7 @@ import {fullCredits, fullSceneCount, sceneBase, stopScenes} from './detail-page/
 import {listPages, loadRecord, removePage, savePage, type DetailSummary} from './detail-page/store.ts';
 import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
 import {pageFonts} from './detail-page/fonts.ts';
-import {recommendedShots, storyboard, withDemonstration} from './detail-page/storyboard.ts';
+import {recommendedShots, storyboard, supportsSplitScreen, withDemonstration} from './detail-page/storyboard.ts';
 import {parseQuickInput, quickDraft, categoryNames} from './detail-page/quick.ts';
 import {applyFields, pictureFields, replacePictures, blockLabel, removable, removeBlock, textFields} from './detail-page/edit-fields.ts';
 import type {Block, Category, DetailPage} from './detail-page/schema.ts';
@@ -474,7 +474,7 @@ function DetailInputGuide() {
         <li>특징은 <b>한 줄에 하나씩</b> 적어 주세요. 특징 하나가 상세페이지의 한 구역이 돼요.</li>
         <li>용량·구성·가격처럼 <b>확인된 사실을 구체적으로</b> 적어 주세요. 적지 않은 숫자나 혜택은 AI가 만들지 않아요.</li>
         <li><b>누가, 언제</b> 쓰면 좋은지 적으면 첫 화면 문구가 살아나요(예: 출근길, 운전할 때).</li>
-        <li>혜택에 <b>조건</b>이 있으면 함께 적어 주세요(예: 제주 외 무료배송).</li>
+        <li>지역·금액 조건이 있는 배송 안내는 완성 후 <b>구매 안내</b>에 직접 적어 주세요.</li>
         <li><b>추가요청</b>에는 원하는 분위기(깔끔·고급·활기)와 꼭 넣을 혜택(무료배송·당일 출발)을 적어 주세요.</li>
         <li>사진은 <b>상품 전체 사진을 먼저</b>, 그다음 특징이 보이는 사진을 올려 주세요. 구역마다 맞는 사진이 들어가요.</li>
         <li>용량·성분·구성처럼 정보는 <b>‘이름: 내용’</b>으로 적으면 상품 정보 표에 들어가요(예: 주요 성분: 히알루론산, 판테놀).</li>
@@ -574,7 +574,14 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         const changedDelivery = delivery.trim() !== (offer.delivery ?? '');
         next = {...next, product: {...next.product, offer: {...next.product.offer, price: nextPrice, delivery: delivery.trim() || null, badge: changedDelivery ? delivery.trim() || null : offer.badge}}};
       }
-      if (isSpec) next = {...next, product: {...next.product, facts: facts.filter(f => f.label.trim()).map(f => ({...f, value: f.value?.trim() || null}))}};
+      if (isSpec) {
+        const values = facts.filter(f => f.label.trim()).map(f => ({...f, value: f.value?.trim() || null}));
+        const evidence = (fs: typeof values) => fs.filter(f => f.value).map(f => f.label + ': ' + f.value).join('\n');
+        const removed = supportsSplitScreen(evidence(next.product.facts)) && !supportsSplitScreen(evidence(values));
+        const denied = /\bPBP\b/i.test(evidence(values)) && !supportsSplitScreen(evidence(values));
+        next = {...next, product: {...next.product, facts: values}, blocks: removed || denied
+          ? next.blocks.filter(b => b.type !== 'demo' || b.illustration !== 'pbp') : next.blocks};
+      }
       return next;
     });
   }

@@ -547,6 +547,13 @@ test('concrete product noun wins; exclusions and supported functions guide the s
   const {recommendedShots,storyboard,withDemonstration}=await import('../src/detail-page/storyboard.ts');
   for (const [input,want] of [['러닝화\n280g','sports'],['보메로 18\n부드러운 쿠션','sports'],['아이스크림 500g','food'],['세럼 30ml','beauty']]) assert.equal(guessCategory(input),want);
   assert.equal(parseQuickInput({name:'시계',description:'',request:'무료배송 제외',photos:[]}).delivery,null);
+  const shipping = description => parseQuickInput({name:'텀블러',description,request:'',photos:[]}).delivery;
+  assert.equal(shipping('제주 외 무료배송'), null);
+  assert.equal(shipping('무료배송\n도서산간 배송비 별도'), null);
+  assert.equal(shipping('무료배송과 당일 출발'), '무료배송 · 당일 출발');
+  const readPrice = description => parseQuickInput({name:'텀블러',description,request:'',photos:[]}).price;
+  assert.equal(readPrice('배송비: 3,000원\n판매가는 29,800원입니다.'), 29800);
+  assert.equal(readPrice('할인 금액: 1,500원'), null);
   assert.deepEqual([0,1,2,3,4,5,10].map(recommendedShots),[0,4,3,2,1,0,0]);
   const plan = {name:'모니터', evidence:'PBP 지원', request:'분위기. '.repeat(83)+'얼굴 금지', category:'tech'};
   const shots = storyboard(plan,4);
@@ -555,5 +562,7 @@ test('concrete product noun wins; exclusions and supported functions guide the s
   const req = normalizeDetailPageRequest({...monitorInput(), category:'detail2/tech', sourceDescription:'PBP 지원'});
   const page = assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
   assert.equal(blockOf(withDemonstration(page),'demo').illustration,'pbp');
-  assert.equal(blockOf(withDemonstration({...page,sourceDescription:'PBP 미지원'}),'demo'),undefined);
+  for (const deny of ['PBP 미지원','PBP 지원 안 함','PBP: no','PBP?']) {
+    assert.equal(blockOf(withDemonstration({...page,sourceDescription:deny}),'demo'),undefined);
+  }
 });

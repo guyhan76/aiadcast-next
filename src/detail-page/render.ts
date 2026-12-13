@@ -169,7 +169,7 @@ function buy(c: Ctx, b: BuyBlock) {
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="price-card"><div class="price-row">${price ? `<div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>` : '<div></div>'}
 ${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
-<dl class="policy">${factRows}${o.delivery || !hide ? `<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>` : ''}
+<dl class="policy">${factRows}${(!c.opt.readable || o.delivery !== o.badge) && (o.delivery || !hide) ? `<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>` : ''}
 ${o.policies.filter(p => p.value != null || !hide).map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
 }
 
@@ -193,7 +193,11 @@ ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="demo-marks mot">${svg}${dots}${labels}</div><div class="demo-ring mot" style="left:${fx}%;top:${fy}%"></div></div>`;
 }
 
-const outro = (c: Ctx, b: OutroBlock) => `${effectLayer(b.fx, 11)}<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
+function outro(c: Ctx, b: OutroBlock) {
+  const brand = c.page.product.brandLine ?? c.page.product.name;
+  const repeat = c.opt.readable && (b.title ?? []).join('').replace(/[\s\[\]*]/g, '') === brand.replace(/\s/g, '');
+  return effectLayer(b.fx, 11) + '<h2>' + lines(b.title) + '</h2>' + (repeat ? '' : '<p>' + esc(brand) + '</p>');
+}
 
 const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) => string} = {
   hero, empathy, glance, features, feature, demo, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
@@ -523,7 +527,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
 <style>${css(page, opt)}${editorialCss}</style></head>
-<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + page.theme : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
+<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + esc(page.theme) : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
 ${cta}

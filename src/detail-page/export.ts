@@ -263,7 +263,16 @@ async function renderVideo(
     m.dispose();
   }
   onProgress?.(blobs.length + 1, blobs.length + 1);
-  return record(blobs, WIDTH, h, fps, mime, signal);
+  // Some WebViews advertise hardware AVC and emit no frames. Retry the same
+  // rendered frames with software VP8; never repeat a generation or an abort.
+  try {
+    return await record(blobs, WIDTH, h, fps, mime, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    const fallback = 'video/webm;codecs=vp8';
+    if (mime === fallback || !MediaRecorder.isTypeSupported(fallback)) throw error;
+    return record(blobs, WIDTH, h, fps, fallback, signal);
+  }
 }
 
 async function makeVideo(
@@ -276,9 +285,9 @@ async function makeVideo(
   fps = 24,
   options: RenderOptions = {},
 ): Promise<File> {
-  const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
   const blob = await renderVideo(page, blockId, mime, signal, onProgress, fps, options);
   signal.throwIfAborted();
+  const ext = blob.type.startsWith('video/mp4') ? 'mp4' : 'webm';
   return new File([blob], exportFileName(blockId, ext, date), {type: `video/${ext}`});
 }
 

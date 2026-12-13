@@ -34,7 +34,8 @@ export function guessCategory(text: string): Category {
   return 'living';
 }
 
-const priceLine = /(?:가격|판매가|정가)?[^0-9]{0,12}([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,8})\s*원/;
+// Extract a standalone product price. Never promote a shipping fee or discount to a price.
+const priceLine = /^(?:(?:판매\s*가격|판매가|가격|특가|정가|할인가|구매가|상품가|제품가)(?:은|는)?\s*[:：]?\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,10})\s*원(?:이에요|입니다|이야)?[.!]?\s*$/;
 const deliveryWords = /(무료\s*배송|당일\s*(?:출발|발송|배송)|로켓\s*배송|새벽\s*배송|익일\s*(?:출발|발송|배송)|오늘\s*출발)/;
 
 /** "주요 성분: A, B" 처럼 이름표가 있는 줄은 상품 정보로, 가격 줄은 가격으로, 나머지는 특징으로 나눈다. */
@@ -45,7 +46,7 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
   for (const line of lines) {
     const label = /^([^:：]{1,12})\s*[:：]\s*(.+)$/.exec(line);
     const money = priceLine.exec(line);
-    if (money && /가격|판매가|정가|원이에요|원입니다|원$/.test(line) && price === null && line.length <= 30) {
+    if (money && Number.isSafeInteger(Number(money[1].replace(/,/g, ''))) && price === null && line.length <= 30) {
       price = Number(money[1].replace(/,/g, ''));
       continue;
     }
@@ -53,10 +54,10 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
     points.push(line);
   }
   const all = `${input.description}\n${input.request}`;
-  const shipping = all.split(/[\n.!?]/).filter(s => deliveryWords.test(s));
+  const shipping = all.split(/[\n.!]/).filter(s => deliveryWords.test(s) || /제주|도서\s*산간|배송비/.test(s));
   // A condition must stay attached to the offer. Never turn "무료배송 제외" into a promise.
-  const delivery = shipping.some(s => /제외|금지|없|아님|아니|지\s*마|불가|유료|이상|초과|한정|조건|경우/.test(s))
-    ? null : deliveryWords.exec(all)?.[1]?.replace(/\s+/g, '') ?? null;
+  const delivery = shipping.some(s => /제외|금지|없|아님|아니|지\s*마|불가|유료|이상|초과|한정|조건|경우|제주|도서|산간|일부|회원|지역|구매\s*시|주문\s*시|배송비|외\s|추가\s*(?:요금|비용)|\?|미정|불명/.test(s))
+    ? null : [...new Set([...all.matchAll(new RegExp(deliveryWords, 'g'))].map(m => m[1].replace(/\s+/g, '')))].join(' · ') || null;
   const event = /(크리스마스|연말|설날|추석|블랙\s*프라이데이|발렌타인|화이트데이|어버이날|오픈\s*기념|신년)/.exec(input.request)?.[1] ?? null;
   return {
     name: input.name.trim(),
@@ -68,8 +69,8 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
     photos: input.photos.map(p => ({src: p.src, role: 'original' as const, ...(p.capture ? {text: true} : {})})),
     facts,
     price,
-    delivery: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/, '$1 $2') ?? null,
-    badge: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/, '$1 $2') ?? null,
+    delivery: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/g, '$1 $2') ?? null,
+    badge: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/g, '$1 $2') ?? null,
   };
 }
 

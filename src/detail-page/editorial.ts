@@ -6,7 +6,8 @@ export const splitIllustration = `<div class="split-demo">
 
 export const editorialCss = `
 .split-demo{margin:46px auto 0;color:#1a3342}
-.split-demo p{text-align:center;margin:26px 0 0;color:var(--muted);font-weight:600;font-size:29px}
+.split-demo p{text-align:center;margin:26px 0 0;color:#d0dee9;font-weight:600;font-size:31px}
+.light .split-demo p{color:#384958}
 .split-glass{position:relative;height:266px;border:12px solid #182937;border-radius:24px;overflow:hidden;background:#182937;box-shadow:0 20px 52px #18304020}
 .pane{position:absolute;top:0;bottom:0;padding:32px 35px;width:49.6%;overflow:hidden}
 .pane b{font-size:32px;display:block;margin-bottom:25px}
@@ -41,6 +42,11 @@ export const editorialCss = `
 .rd .hero-shot.full,.rd .hero-shot.studio{margin-top:50px;height:auto}
 .rd .hero-shot.full img,.rd .hero-shot.studio img,.rd .feat-img img,.rd .feat-img.wide img{
 position:relative;inset:auto;display:block;width:100%;height:auto;max-height:1120px;object-fit:contain;transform:none;animation:none}
+.rd .light em{color:var(--leye)}
+.rd .policy:empty{display:none}
+.static.rd .hero-shot.kb img{transform:none}
+.rd:not(.static) .hero-shot.kb img{animation:heroFit 6s ease-in-out infinite}
+@keyframes heroFit{0%,100%{transform:scale(.965)}50%{transform:scale(1)}}
 .rd .feat-img,.rd .feat-img.wide{height:auto;margin:0 40px;border-radius:24px;background:var(--paper)}
 .rd .feat{margin-bottom:66px}.rd .feat:last-child{margin-bottom:18px}
 .rd .feat-body{grid-template-columns:79px minmax(0,1fr);padding:36px 50px 0;gap:13px}
