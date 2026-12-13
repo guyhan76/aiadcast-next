@@ -65,6 +65,6 @@ export function removeBlock(page: DetailPage, id: string): DetailPage {
 
 export const blockLabel = (b: Block): string => ({
   hero: '첫 화면', empathy: '고민', glance: '한눈에 보기', features: '선택 이유', feature: '특징', demo: '시연',
-  scenes: '사용 장면', angles: '여러 각도', gallery: '사진 모음', swatches: '색상', stats: '숫자', panel: '상세 이미지',
+  scenes: '사용 장면', angles: '여러 각도', gallery: '사진 모음', swatches: '색상', stats: '숫자',
   spec: '상품 정보', reviews: '후기', buy: '구매 안내', outro: '마무리',
 } as Record<Block['type'], string>)[b.type];

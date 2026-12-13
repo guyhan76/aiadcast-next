@@ -87,7 +87,7 @@ function trimBackground(c: HTMLCanvasElement, bg: number[], type: string): strin
   return /png|webp/.test(type) ? out.toDataURL('image/png') : out.toDataURL('image/jpeg', 0.9);
 }
 
-// 글자 있는 사진(캡처)은 막지 않는다: 상세 이미지로 자르지 않고 통째로 넣는다 (대표 확인 2026-12-13).
+// 글자 있는 사진(캡처)은 참고 자료다(대표 확인 2026-12-13): AI가 글자를 읽어 문구·사양에 담고, 결과물에는 넣지 않는다.
 const textPhotos = (photos: CardPhoto[]) => photos.filter(p => p.capture);
 
 /** 캡처 사진에서 쓸 부분만 남긴다. 자르기만 하고 다시 그리지 않는다. */
@@ -246,13 +246,15 @@ export function DetailCardStudio() {
         {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
           <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
           {i === 0 && <span>대표</span>}
-          {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 글자 있는 사진 · 사진 자르기`} onClick={() => setCropping(p)}>글자 있음</button>}
+          {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 참고용 · 사진 자르기`} onClick={() => setCropping(p)}>참고용</button>}
           <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
         </div>)}
       </div>}
       {textPhotos(photos).length > 0 && <div className="dcs-capture info" role="note">
-        <b>글자 있는 사진 {textPhotos(photos).length}장은 자르지 않고 그대로 넣어요</b>
-        <p>상세 이미지로 원래 모양 그대로 들어가요. 휴대폰 화면 캡처라면 위아래 메뉴는 잘라 주세요. 다른 회사 사진은 권한이 있을 때만 써 주세요.</p>
+        <b>글자 있는 사진 {textPhotos(photos).length}장은 참고 자료로 써요</b>
+        <p>{ai.available
+          ? 'AI가 사진 속 글자를 읽어 기능·성분을 상세페이지에 담아요. 결과물에는 글자 없는 상품 사진만 들어가요.'
+          : '무료 만들기는 사진 속 글자를 읽지 못해서 이 사진은 빼고 만들어요.'} 상품 부분만 잘라 내면 사진으로 쓸 수 있어요.</p>
         <button className="ghost" onClick={() => setCropping(textPhotos(photos)[0])}><Crop size={15}/> 사진 자르기</button>
       </div>}
       {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
@@ -278,7 +280,7 @@ export function DetailCardStudio() {
       onCrop={async box => {
         try {
           const next = await readPhoto(await cropPhoto(cropping, box), cropping.id);
-          // 자른 사진은 다시 판별한다: 메뉴만 잘라 낸 캡처는 여전히 상세 이미지로, 상품만 남기면 일반 사진으로 쓴다.
+          // 자른 사진은 다시 판별한다: 상품만 남기면 결과물 사진으로, 글자가 남아 있으면 계속 참고 자료로 쓴다.
           setPhotos(ps => ps.map(x => (x.id === cropping.id ? next : x)));
           setCropping(undefined);
         } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }

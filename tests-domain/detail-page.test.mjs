@@ -232,23 +232,22 @@ test('four-section prototype passes review and keeps the demo on original photos
   for (const c of ['image.original', 'demo.zoom', 'fact.unsupported']) assert.ok(codes.includes(c), c);
 });
 
-test('글자 있는 사진은 자르지 않고 상세 이미지 구역에 통째로 넣는다', async () => {
+test('무료 초안: 글자 있는 사진은 참고 자료라 결과물에 넣지 않는다', async () => {
   const {quickDraft} = await import('../src/detail-page/quick.ts');
   const {renderDetailPage} = await import('../src/detail-page/render.ts');
   const page = quickDraft({name: '보습 세럼', description: '촉촉하게 마무리돼요\n끈적이지 않아요\n용량: 50ml', request: '', photos: [
     {src: 'cap-a.jpg', capture: true}, {src: 'bottle.jpg'}, {src: 'side.jpg'}, {src: 'cap-b.jpg', capture: true},
   ]}, 'p-text');
-  const hero = page.blocks.find(b => b.type === 'hero');
-  assert.equal(page.images.find(im => im.id === hero.image).src, 'bottle.jpg');
-  const panels = page.blocks.filter(b => b.type === 'panel');
-  assert.deepEqual(panels.map(b => page.images.find(im => im.id === b.image).src), ['cap-a.jpg', 'cap-b.jpg']);
-  const elsewhere = JSON.stringify(page.blocks.filter(b => b.type !== 'panel'));
-  for (const id of panels.map(b => b.image)) assert.ok(!elsewhere.includes(`"${id}"`), id);
+  assert.deepEqual(page.images.map(im => im.src), ['bottle.jpg', 'side.jpg']);
+  assert.equal(page.images.find(im => im.id === page.blocks[0].image).src, 'bottle.jpg');
+  assert.ok(!JSON.stringify(page).includes('cap-'));
   assert.deepEqual(validatePage(page).filter(i => i.level === 'error'), []);
-  const html = renderDetailPage(page, {mode: 'static', hideEmpty: true});
-  assert.match(html, /class="panel [^"]*"[^>]*data-section="\d+-panel-1"/);
   const onlyText = quickDraft({name: '보습 세럼', description: '촉촉해요', request: '', photos: [{src: 'cap-a.jpg', capture: true}]}, 'p-text2');
   assert.equal(onlyText.blocks[0].image, '');
+  assert.deepEqual(onlyText.images, []);
   assert.deepEqual(validatePage(onlyText).filter(i => i.level === 'error'), []);
   assert.doesNotMatch(renderDetailPage(onlyText, {mode: "static"}), /class="hero-shot/);
+  // 이전 시험판에 저장된 상세 이미지 구역은 건너뛴다.
+  const legacy = {...page, blocks: [...page.blocks, {id: 'panel-1', type: 'panel', image: 'p1'}]};
+  assert.doesNotMatch(renderDetailPage(legacy, {mode: 'static'}), /panel-1/);
 });

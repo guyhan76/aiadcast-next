@@ -162,30 +162,24 @@ async function textCapture() {
   return {name: 'capture.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer()};
 }
 
-test('글자 있는 사진은 막지 않고 자르지 않은 상세 이미지로 들어간다', async ({page}) => {
+test('글자 있는 사진은 참고 자료로 안내하고, 무료 초안 결과물에는 넣지 않는다', async ({page}) => {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png'), await textCapture()]);
-  await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장은 자르지 않고 그대로 넣어요');
-  await expect(studio.locator('.dcs-capture')).not.toHaveAttribute('role', 'alert');
+  await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장은 참고 자료로 써요');
+  await expect(studio.locator('.dcs-capture')).toContainText('무료 만들기는 사진 속 글자를 읽지 못해서');
+  await expect(studio.locator('.dcs-thumb-warn')).toHaveText('참고용');
   await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
   await studio.getByLabel('상세설명').fill('고밀도 세럼이 빠르게 흡수돼요\n민감성 피부도 사용할 수 있어요');
   await studio.getByRole('button', {name: '자동으로 만들기'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
-  const panel = sectionOf(preview, 'panel-1');
-  await expect(panel).toHaveCount(1);
-  // 원래 비율 그대로(860×1300), 위에 얹은 글자 없음
-  await expect(panel).toContainText('상세 정보');
-  const box = await panel.locator('img').evaluate((el: HTMLImageElement) => {
-    const head = el.parentElement!.querySelector('.panel-head')!.getBoundingClientRect();
-    return {ratio: el.clientHeight / el.clientWidth, below: el.getBoundingClientRect().top >= head.bottom - 1, position: getComputedStyle(el).position};
-  });
-  expect(Math.abs(box.ratio - 1300 / 860)).toBeLessThan(0.02);
-  expect(box).toMatchObject({below: true, position: 'static'});
-  await expect(sectionOf(preview, 'features').locator('img')).toHaveCount(1);
+  await expect(sectionOf(preview, 'hero')).toBeVisible();
+  // 미리보기에 쓰인 사진은 글자 없는 상품 사진 2장뿐이다.
+  const sources = await preview.locator('img').evaluateAll(els => [...new Set(els.map(el => (el as HTMLImageElement).src))]);
+  expect(sources).toHaveLength(2);
 });
 
-test('글자 있는 사진은 잘라도 다시 판별하고(메뉴만 자른 캡처는 상세 이미지), 이름표 줄은 상품 정보 표로 들어간다', async ({page}) => {
+test('글자 있는 사진은 잘라도 다시 판별하고(글자가 남으면 참고용), 이름표 줄은 상품 정보 표로 들어간다', async ({page}) => {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png'), await textCapture()]);
@@ -194,7 +188,7 @@ test('글자 있는 사진은 잘라도 다시 판별하고(메뉴만 자른 캡
   await crop.getByLabel('아래 자르기').fill('40');
   await crop.getByRole('button', {name: '이 부분만 쓰기'}).click();
   await expect(crop).toHaveCount(0);
-  // 남은 부분도 글자뿐이라 여전히 상세 이미지로 들어간다.
+  // 남은 부분도 글자뿐이라 여전히 참고 자료다.
   await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장');
   const ratio = await studio.locator('.dcs-thumb img').nth(2).evaluate((el: HTMLImageElement) => el.naturalHeight / el.naturalWidth);
   expect(ratio).toBeLessThan(1.0);
@@ -206,6 +200,5 @@ test('글자 있는 사진은 잘라도 다시 판별하고(메뉴만 자른 캡
   await expect(sectionOf(preview, 'spec')).toContainText('감초 뿌리');
   await expect(sectionOf(preview, 'features')).toContainText('민감성 피부도');
   await expect(preview.locator('body')).not.toContainText('자세히 보면');
-  await expect(sectionOf(preview, 'panel-1')).toContainText('상세 정보');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

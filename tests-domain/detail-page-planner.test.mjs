@@ -4,7 +4,7 @@ import test from 'node:test';
 import {validatePage} from '../src/detail-page/rules.ts';
 import {
   DETAIL_PAGE_MODEL, normalizeDetailPageRequest, detailPagePlanPayload,
-  normalizeDetailPagePlan, detailPageRepairPayload,
+  normalizeDetailPagePlan, detailPageRepairPayload, referenceExtractPayload, mergeReference, runDetailPagePlan, REFERENCE_SOURCE,
 } from '../server/detail-page-planner.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
@@ -353,40 +353,66 @@ test('mood effects: event text picks a closing effect, sellers can override or t
   assert.throws(() => normalizeDetailPageRequest({...sceneMonitorInput(), effects: {action: 'rain'}}));
 });
 
-test('photos with text are placed whole as detail images, never cropped into copy sections', () => {
+test('photos with text are reference material: read first, never placed in the page', () => {
   const input = monitorInput();
   input.photos.push({id: 'cap1', src: PNG, text: true}, {id: 'cap2', src: 'img/cap2.png', text: true});
   const request = normalizeDetailPageRequest(input);
-  const payload = detailPagePlanPayload(request);
-  const brief = getBrief(payload);
-  // Copy slots never reference a text photo; the panels carry no AI copy.
-  assert.ok(brief.slots.every(slot => slot.type !== 'panel'));
-  for (const slot of brief.slots) for (const id of [slot.image, ...(slot.refs ?? [])].filter(Boolean)) assert.ok(!id.startsWith('cap'), slot.id);
-  assert.deepEqual(brief.sellerDetailImages, ['cap1', 'cap2']);
-  assert.equal(Object.hasOwn(payload.response_format.json_schema.schema.properties.blocks.properties, 'panel-1'), false);
-  // Attached text photos are read in high detail.
-  const images = payload.messages[1].content.filter(part => part.type === 'image_url');
+  // Only attached reference photos are read, in high detail.
+  const reference = referenceExtractPayload(request);
+  const images = reference.messages[1].content.filter(part => part.type === 'image_url');
   assert.deepEqual(images.map(part => part.image_url.detail), ['high']);
+  assert.equal(referenceExtractPayload(normalizeDetailPageRequest(monitorInput())), null);
+  // The plan never sees or places a reference photo.
+  const payload = detailPagePlanPayload(request);
+  for (const slot of getBrief(payload).slots) for (const id of [slot.image, ...(slot.refs ?? [])].filter(Boolean)) assert.ok(!id.startsWith('cap'), slot.id);
+  assert.ok(!JSON.stringify(payload.messages[1].content).includes('cap1'));
   const page = assertPage(normalizeDetailPagePlan(request, minimalCopy(payload)));
-  const types = page.blocks.map(block => block.type);
-  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.image), ['cap1', 'cap2']);
-  assert.ok(types.indexOf('panel') < types.indexOf('spec'));
-  assert.equal(page.images.find(im => im.id === 'cap1').text, true);
-  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.title ?? null), [['상세 정보'], null]);
-  // High detail is capped at eight text photos.
-  const many = monitorInput();
-  many.photos = Array.from({length: 10}, (_, i) => ({id: `c${i}`, src: PNG, text: true}));
-  const details = detailPagePlanPayload(normalizeDetailPageRequest(many)).messages[1].content.filter(part => part.type === 'image_url').map(part => part.image_url.detail);
-  assert.deepEqual(details, [...Array(8).fill('high'), 'low', 'low']);
+  assert.deepEqual(page.images.map(im => im.id), ['front', 'side']);
   assert.throws(() => normalizeDetailPageRequest({...monitorInput(), photos: [{id: 'p', src: 'a.png', text: 'yes'}]}), /text/);
+  const many = monitorInput();
+  many.photos = [{id: 'shot', src: PNG}, ...Array.from({length: 10}, (_, i) => ({id: `c${i}`, src: PNG, text: true}))];
+  assert.equal(referenceExtractPayload(normalizeDetailPageRequest(many)).messages[1].content.filter(part => part.type === 'image_url').length, 8);
 });
 
-test('when every photo has text the first screen is copy only and all photos are detail images', () => {
-  const input = monitorInput();
-  input.photos = [{id: 'cap1', src: 'img/cap1.png', text: true}, {id: 'cap2', src: 'img/cap2.png', text: true}];
+test('reference text becomes description and seller-image facts after checks', () => {
+  const input = {requestId: 'serum_ref_01', productName: '보습 세럼 50ml', category: 'beauty', description: '촉촉하게 마무리돼요',
+    photos: [{id: 'bottle', src: 'img/bottle.png'}, {id: 'cap1', src: PNG, text: true}],
+    facts: [{key: 'size', label: '용량', value: '50ml'}], offer: {price: 59000, policies: []}};
   const request = normalizeDetailPageRequest(input);
-  const page = assertPage(normalizeDetailPagePlan(request, baseCopy(request)));
-  assert.equal(blockOf(page, 'hero').image, '');
-  assert.equal(blockOf(page, 'hero').motion, 'none');
-  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.image), ['cap1', 'cap2']);
+  const merged = mergeReference(request, JSON.stringify({
+    points: ['촉촉하게 마무리돼요', '민감한 피부도 쓸 수 있어요', '업계 최고의 세럼', '미백 효과'],
+    facts: [
+      {label: '피부 두께(24일)', value: '+58%', photoId: 'cap1'}, {label: '피부 치밀도', value: '+32%', photoId: 'cap1'},
+      {label: '보습', value: '+30%', photoId: 'cap1'}, {label: '주름', value: '-16%', photoId: 'cap1'}, {label: '용량', value: '30ml', photoId: 'cap1'},
+      {label: '수상', value: 'No.1', photoId: 'cap1'}, {label: '성분', value: '히알루론산', photoId: 'bottle'},
+    ],
+  }));
+  assert.deepEqual(merged.description, ['촉촉하게 마무리돼요', '민감한 피부도 쓸 수 있어요']);
+  assert.deepEqual(merged.facts.slice(1).map(({label, value, source}) => [label, value, source]), [
+    ['피부 두께(24일)', '+58%', REFERENCE_SOURCE], ['피부 치밀도', '+32%', REFERENCE_SOURCE], ['보습', '+30%', REFERENCE_SOURCE],
+  ]);
+  assert.equal(merged.facts[0].value, '50ml');
+  assert.equal(mergeReference(request, '{'), request);
+  // Seller-image numbers are confirmed facts, so the numbers section and copy may use them.
+  const slots = getBrief(detailPagePlanPayload(merged)).slots;
+  assert.deepEqual(slots.find(slot => slot.type === 'stats').statsFacts.map(f => f.value), ['50ml', '+58%', '+32%', '+30%']);
+});
+
+test('the plan run reads reference photos once before planning', async () => {
+  const input = monitorInput();
+  input.photos.push({id: 'cap1', src: PNG, text: true});
+  const request = normalizeDetailPageRequest(input);
+  const bodies = [];
+  const reply = content => ({ok: true, json: async () => ({usage: {prompt_tokens: 1000, completion_tokens: 100}, choices: [{message: {content: JSON.stringify(content)}}]})});
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if (body.response_format.json_schema.name === 'detail_page_reference') return reply({points: ['책상 위 선이 줄어요'], facts: [{label: '밝기', value: '400nit', photoId: 'cap1'}]});
+    const merged = mergeReference(request, {points: ['책상 위 선이 줄어요'], facts: [{label: '밝기', value: '400nit', photoId: 'cap1'}]});
+    return reply(minimalCopy(detailPagePlanPayload(merged)));
+  };
+  const result = await runDetailPagePlan(request, {apiKey: 'test', fetchImpl});
+  assert.deepEqual(bodies.map(body => body.response_format.json_schema.name), ['detail_page_reference', 'detail_page_copy']);
+  assert.ok(result.page.product.facts.some(fact => fact.label === '밝기' && fact.source === REFERENCE_SOURCE));
+  assert.ok(!result.page.images.some(im => im.id === 'cap1'));
 });
