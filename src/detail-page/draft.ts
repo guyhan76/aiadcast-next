@@ -12,7 +12,7 @@ export type DraftInput = {
   category: Category;
   /** 한 줄에 하나씩, 상품의 장점·특징 */
   points: string[];
-  /** text: 글자가 들어간 상세 이미지(캡처). 자르지 않고 상세 이미지 구역에 통째로 넣는다. */
+  /** text: 글자가 들어간 참고 이미지(캡처). 무료 초안은 글자를 읽지 못하므로 결과물에 넣지 않는다. */
   photos: {src: string; role: PageImage['role']; alt?: string; text?: boolean}[];
   facts?: {label: string; value: string | null}[];
   price?: number | null;
@@ -58,10 +58,9 @@ export function newPageId() {
 }
 
 export function draftFromInput(input: DraftInput, projectId = newPageId()): DetailPage {
-  const images: PageImage[] = input.photos.map((p, i) => ({id: `p${i + 1}`, src: p.src, role: p.role, alt: p.alt?.trim() || `${input.name} 사진 ${i + 1}`, ...(p.text ? {text: true} : {})}));
-  // 글자가 있는 사진은 네모 칸에 잘라 넣지 않는다(대표 확인 2026-12-13): 상세 이미지 구역에 원래 비율 그대로.
-  const clean = images.filter(i => !i.text);
-  const textImages = images.filter(i => i.text);
+  const all: PageImage[] = input.photos.map((p, i) => ({id: `p${i + 1}`, src: p.src, role: p.role, alt: p.alt?.trim() || `${input.name} 사진 ${i + 1}`, ...(p.text ? {text: true} : {})}));
+  // 글자가 있는 사진은 참고 자료다(대표 확인 2026-12-13): 결과물 사진으로 쓰지 않는다.
+  const clean = all.filter(i => !i.text), images = clean;
   const scene = clean.find(i => i.role === 'scene');
   const products = clean.filter(i => i.role !== 'scene');
   const heroImage = scene ?? products[0];
@@ -92,8 +91,6 @@ export function draftFromInput(input: DraftInput, projectId = newPageId()): Deta
     id: 'gallery', type: 'gallery', eyebrow: 'GALLERY', title: ['구석구석', '[[확인해 보세요]]'],
     tiles: gallery.map((im, i) => ({image: im.id, title: picks[i]})),
   });
-  // 첫 상세 이미지 위에만 짧은 머리말(앱이 만든 구역과 판매자 이미지 사이를 잇는다).
-  textImages.forEach((im, i) => blocks.push({id: `panel-${i + 1}`, type: 'panel', image: im.id, ...(i === 0 ? {eyebrow: 'DETAIL', title: ['상세 정보']} : {})}));
   if (facts.length) blocks.push({id: 'spec', type: 'spec', eyebrow: 'SPEC', title: ['상품 정보']});
   blocks.push({id: 'buy', type: 'buy', title: ['구매 안내']});
   const fx = pickActionFx([input.event ?? '', input.badge ?? '', text].join(' '), input.event ?? '');
