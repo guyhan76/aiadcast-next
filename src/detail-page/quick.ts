@@ -5,22 +5,37 @@ import type {PlanInput} from './ai-plan.ts';
 // 간단 입력(사진·상품명·상세설명·추가요청)을 상세페이지 엔진 입력으로 바꾼다.
 // 판매자가 적은 문장만 옮기고, 없는 값은 만들지 않는다.
 
-export type QuickInput = {name: string; description: string; request: string; photos: {src: string; capture?: boolean}[]};
+export type QuickInput = {name: string; description: string; request: string; category?: Category; photos: {src: string; capture?: boolean}[]};
 
-const categoryWords: [Category, RegExp][] = [
-  ['beauty', /세럼|크림|앰플|토너|로션|에센스|피부|화장|립|쿠션|파운데이션|선크림|클렌징|샴푸|트리트먼트|향수|마스크팩|보습|미백|주름/],
-  ['tech', /모니터|이어폰|헤드폰|충전|노트북|키보드|마우스|스마트|블루투스|USB|HDMI|배터리|스피커|태블릿|\d+\s*Hz|\d+\s*인치|mAh/i],
-  ['food', /맛|원산지|국내산|커피|원두|빵|과자|쌀|김치|고기|한우|과일|사과|딸기|음료|차 |견과|꿀|소스|간식|도시락|떡|\d+\s*kg|\d+\s*g\b/],
-  ['sports', /러닝|운동|헬스|골프|요가|캠핑|등산|자전거|축구|테니스|수영|필라테스/],
-  ['fashion', /신발|운동화|티셔츠|셔츠|바지|청바지|자켓|재킷|코트|원피스|니트|가방|모자|양말|스커트|사이즈/],
+// Prefer a concrete product noun in the name. Weight and size are never categories.
+export const categoryNames: Record<Category, string> = {
+  tech: '전자제품', sports: '스포츠', beauty: '뷰티', food: '식품', fashion: '패션', living: '생활·기타',
+};
+const nouns: [Category, RegExp][] = [
+  ['living', /사료|반려동물|소파|베개|방석|텀블러|책상|책장|의자|매트리스|침대|가구|커튼/],
+  ['sports', /러닝화|런닝화|운동화|등산화|축구화|러닝머신|자전거|라켓|골프채|요가매트|보메로|러닝\s?슈즈|running shoes?/i],
+  ['tech', /모니터|이어폰|헤드폰|노트북|키보드|마우스|스마트폰|스피커|태블릿|충전기|보조배터리|냉장고|청소기|커피머신|텔레비전|\b(tv|monitor|headphones?)\b/i],
+  ['fashion', /신발|시계|셔츠|바지|재킷|자켓|코트|원피스|니트|가방|모자|양말|스커트|패딩|목걸이|반지/],
+  ['food', /아이스\s*크림|생크림|크림빵|크림치즈|크림소스|과자|케이크|요거트|원두|김치|한우|음료|간식|도시락|국수|파스타|ice cream/i],
+  ['beauty', /세럼|앰플|토너|로션|에센스|화장품|립스틱|립밤|파운데이션|클렌징|샴푸|트리트먼트|향수|마스크팩|선크림|크림|스킨케어|제니피끄|serum/i],
+  ['food', /커피|빵|쌀|고기|과일|사과|딸기|견과|꿀|소스|떡|피자/],
 ];
-
+const hints: [Category, RegExp][] = [
+  ['sports', /러닝|운동|헬스|골프|요가|캠핑|등산|축구|테니스|수영|필라테스/],
+  ['tech', /블루투스|USB|HDMI|DQHD|충전|배터리/i],
+  ['beauty', /보습|미백|주름|메이크업|피부|쿠션 팩트/],
+];
 export function guessCategory(text: string): Category {
-  for (const [category, words] of categoryWords) if (words.test(text)) return category;
+  const [name, ...description] = text.split('\n');
+  for (const words of [nouns, hints]) for (const part of [name, description.join(' ')]) {
+    const match = words.find(([, pattern]) => pattern.test(part));
+    if (match) return match[0];
+  }
   return 'living';
 }
 
-const priceLine = /(?:가격|판매가|정가)?[^0-9]{0,12}([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,8})\s*원/;
+// Extract a standalone product price. Never promote a shipping fee or discount to a price.
+const priceLine = /^(?:(?:판매\s*가격|판매가|가격|특가|정가|할인가|구매가|상품가|제품가)(?:은|는)?\s*[:：]?\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,10})\s*원(?:이에요|입니다|이야)?[.!]?\s*$/;
 const deliveryWords = /(무료\s*배송|당일\s*(?:출발|발송|배송)|로켓\s*배송|새벽\s*배송|익일\s*(?:출발|발송|배송)|오늘\s*출발)/;
 
 /** "주요 성분: A, B" 처럼 이름표가 있는 줄은 상품 정보로, 가격 줄은 가격으로, 나머지는 특징으로 나눈다. */
@@ -31,7 +46,7 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
   for (const line of lines) {
     const label = /^([^:：]{1,12})\s*[:：]\s*(.+)$/.exec(line);
     const money = priceLine.exec(line);
-    if (money && /가격|판매가|정가|원이에요|원입니다|원$/.test(line) && price === null && line.length <= 30) {
+    if (money && Number.isSafeInteger(Number(money[1].replace(/,/g, ''))) && price === null && line.length <= 30) {
       price = Number(money[1].replace(/,/g, ''));
       continue;
     }
@@ -39,18 +54,23 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
     points.push(line);
   }
   const all = `${input.description}\n${input.request}`;
-  const delivery = deliveryWords.exec(all)?.[1]?.replace(/\s+/g, '') ?? null;
+  const shipping = all.split(/[\n.!]/).filter(s => deliveryWords.test(s) || /제주|도서\s*산간|배송비/.test(s));
+  // A condition must stay attached to the offer. Never turn "무료배송 제외" into a promise.
+  const delivery = shipping.some(s => /제외|금지|없|아님|아니|지\s*마|불가|유료|이상|초과|한정|조건|경우|제주|도서|산간|일부|회원|지역|구매\s*시|주문\s*시|배송비|외\s|추가\s*(?:요금|비용)|\?|미정|불명/.test(s))
+    ? null : [...new Set([...all.matchAll(new RegExp(deliveryWords, 'g'))].map(m => m[1].replace(/\s+/g, '')))].join(' · ') || null;
   const event = /(크리스마스|연말|설날|추석|블랙\s*프라이데이|발렌타인|화이트데이|어버이날|오픈\s*기념|신년)/.exec(input.request)?.[1] ?? null;
   return {
     name: input.name.trim(),
-    category: guessCategory(`${input.name}\n${input.description}`),
+    category: input.category ?? guessCategory(`${input.name}\n${input.description}`),
     points: points.slice(0, 6),
+    sourceDescription: input.description.trim(),
+    sellerRequest: input.request.trim(),
     event,
     photos: input.photos.map(p => ({src: p.src, role: 'original' as const, ...(p.capture ? {text: true} : {})})),
     facts,
     price,
-    delivery: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/, '$1 $2') ?? null,
-    badge: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/, '$1 $2') ?? null,
+    delivery: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/g, '$1 $2') ?? null,
+    badge: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/g, '$1 $2') ?? null,
   };
 }
 

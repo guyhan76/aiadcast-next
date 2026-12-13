@@ -68,3 +68,30 @@ export const blockLabel = (b: Block): string => ({
   scenes: '사용 장면', angles: '여러 각도', gallery: '사진 모음', swatches: '색상', stats: '숫자',
   spec: '상품 정보', reviews: '후기', buy: '구매 안내', outro: '마무리',
 } as Record<Block['type'], string>)[b.type];
+
+// Only change the selected image pointer. Text, other sections and the
+// original image assets remain untouched, even on a project restored from v1.
+export function pictureFields(block: Block): {image: string; originalOnly: boolean}[] {
+  if (block.type === 'hero') return [{image:block.image, originalOnly:false}];
+  if (block.type === 'feature') return [{image:block.image, originalOnly:true}];
+  const rows = block.type === 'features' ? block.items : block.type === 'scenes' ? block.scenes
+    : block.type === 'angles' ? block.shots : block.type === 'gallery' ? block.tiles : [];
+  return rows.map(r => ({image:r.image, originalOnly:block.type === 'angles' || block.type === 'gallery'}));
+}
+export function replacePictures(block: Block, pics: string[], page: DetailPage): Block {
+  const b = structuredClone(block);
+  pictureFields(b).forEach((field, i) => {
+    if (field.image === pics[i]) return;
+    const photo = page.images.find(p => p.id === pics[i] && !p.text);
+    if (!photo || (field.originalOnly && photo.role === 'scene')) return;
+    switch (b.type) {
+      case 'hero': b.image = photo.id; b.variant = photo.role === 'scene' ? 'scene' : 'studio'; break;
+      case 'feature': b.image = photo.id; delete b.callouts; break;
+      case 'features': b.items[i].image = photo.id; break;
+      case 'scenes': b.scenes[i].image = photo.id; break;
+      case 'angles': b.shots[i].image = photo.id; break;
+      case 'gallery': b.tiles[i].image = photo.id; break;
+    }
+  });
+  return b;
+}

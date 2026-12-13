@@ -12,6 +12,8 @@ import type {Issue} from './rules.ts';
 // 레이아웃 수치는 보메로 18 기준 시안(2026-12-10 대표 전달)에서 그대로 가져왔다.
 // 블록은 테마와 독립적이며, 같은 블록이 어떤 테마에서도 깨지지 않아야 한다.
 
+import {editorialCss, splitIllustration} from './editorial.ts';
+
 export type RenderOptions = {
   /** live: 모션 재생 / static: 쇼핑몰용 정지 이미지(모션 구간을 펼침) */
   mode?: 'live' | 'static';
@@ -71,15 +73,18 @@ function notesFor(c: Ctx, b: Block) {
 
 
 function hero(c: Ctx, b: HeroBlock) {
+  const compact = (s: string) => s.replace(/[\s\[\]*]/g, '');
+  const label = c.opt.readable && !compact((b.title ?? []).join('')).includes(compact(c.page.product.name))
+    ? '<div class="product-line">' + esc(c.page.product.name) + '</div>' : '';
   if (b.variant === 'studio') {
-    return `<div class="hero-copy"><p class="eyebrow">${esc(b.eyebrow ?? '')}</p>
+    return `<div class="hero-copy">${label}<p class="eyebrow">${esc(b.eyebrow ?? '')}</p>
 <h1 class="uline">${lines(b.title)}</h1>
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}</div>
 ${b.image ? `<div class="hero-shot studio">${imgTag(c, b.image)}${b.motion !== 'none' ? '<div class="sheen mot"></div>' : ''}</div>` : ''}
 ${b.badges?.length ? `<div class="chips">${b.badges.map(t => `<span class="chip"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}`;
   }
   const fx = effectLayer(b.motion ?? 'zoom');
-  return `<div class="hero-copy">${b.eyebrow ? `<p class="eyebrow">${esc(b.eyebrow)}</p>` : ''}
+  return `<div class="hero-copy">${label}${b.eyebrow ? `<p class="eyebrow">${esc(b.eyebrow)}</p>` : ''}
 <h1>${lines(b.title)}</h1>
 ${b.lead?.length ? `<p class="lead bar">${lines(b.lead)}</p>` : ''}
 ${b.badges?.length ? `<div class="badges">${b.badges.map(t => `<span class="badge"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}</div>
@@ -116,7 +121,7 @@ ${b.tiles?.length ? `<div class="wx" style="grid-template-columns:repeat(${b.til
 function scenes(c: Ctx, b: ScenesBlock) {
   const n = b.scenes.length, dur = n * 4;
   return `<div class="head">${head(b)}</div>
-<div class="stage" style="--n:${n};--dur:${dur}s">${b.scenes.map((s, i) => `<div class="scene mot" style="animation-delay:${i * 4}s">${imgTag(c, s.image)}
+<div class="stage n${n}" style="--n:${n};--dur:${dur}s">${b.scenes.map((s, i) => `<div class="scene mot" style="animation-delay:${i * 4}s">${imgTag(c, s.image)}
 <div class="cap"><b>${esc(s.tag)}</b><h3>${esc(s.title)}</h3><p>${esc(s.body)}</p></div></div>`).join('')}
 <div class="dots">${b.scenes.map((_, i) => `<i class="mot" style="--d:${i * 4}s"></i>`).join('')}</div></div>`;
 }
@@ -125,7 +130,7 @@ function angles(c: Ctx, b: AnglesBlock) {
   const n = b.shots.length, step = 1.5, dur = n * step;
   return `<div class="head">${head(b)}</div>
 <div class="turn" style="--dur:${dur}s">${b.shots.map((s, i) => `<div class="ang mot" style="animation-delay:${(i * step).toFixed(1)}s">${imgTag(c, s.image)}<p>${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}<b>${esc(s.label)}</b></p></div>`).join('')}</div>
-<div class="angle-grid">${b.shots.slice(0, n >= 4 ? 4 : n).map(s => `<figure>${imgTag(c, s.image)}<figcaption>${esc(s.label)}</figcaption></figure>`).join('')}</div>`;
+<div class="angle-grid">${b.shots.map(s => `<figure>${imgTag(c, s.image)}<figcaption>${esc(s.label)}</figcaption></figure>`).join('')}</div>`;
 }
 
 const gallery = (c: Ctx, b: GalleryBlock) => `${head(b)}
@@ -164,13 +169,14 @@ function buy(c: Ctx, b: BuyBlock) {
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="price-card"><div class="price-row">${price ? `<div class="price"><small>판매가</small><strong class="rise mot" style="animation-delay:.2s">${price}</strong></div>` : '<div></div>'}
 ${o.badge ? `<div class="pill pulse mot" style="animation-delay:1s">${icon('truck')}${esc(o.badge)}</div>` : ''}</div>
-<dl class="policy">${factRows}${o.delivery || !hide ? `<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>` : ''}
+<dl class="policy">${factRows}${(!c.opt.readable || o.delivery !== o.badge) && (o.delivery || !hide) ? `<div><dt>배송</dt><dd>${o.delivery ? esc(o.delivery) : slot('판매자 입력')}</dd></div>` : ''}
 ${o.policies.filter(p => p.value != null || !hide).map(p => `<div><dt>${esc(p.label)}</dt><dd>${p.value != null ? esc(p.value) : slot('판매자 입력')}</dd></div>`).join('')}</dl></div>`;
 }
 
 // 기능 시연: 원본 사진을 그대로 두고 카메라만 움직인다(확대·이동). 설명 선과 라벨은 확대가 끝난 뒤 나타난다.
 // 정지 화면(.static)에서는 확대 없이 전체 사진 + 설명 표시가 함께 보인다.
 function demo(c: Ctx, b: DemoBlock) {
+  if (b.illustration === 'pbp') return head(b) + splitIllustration;
   const co = (b.callouts ?? []).slice(0, 2);
   const sec = Math.min(6, Math.max(4, b.seconds ?? 5));
   const fx = Math.min(100, Math.max(0, b.focus.x)), fy = Math.min(100, Math.max(0, b.focus.y)), z = Math.min(2.5, Math.max(1.2, b.zoom));
@@ -187,7 +193,11 @@ ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="demo-marks mot">${svg}${dots}${labels}</div><div class="demo-ring mot" style="left:${fx}%;top:${fy}%"></div></div>`;
 }
 
-const outro = (c: Ctx, b: OutroBlock) => `${effectLayer(b.fx, 11)}<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
+function outro(c: Ctx, b: OutroBlock) {
+  const brand = c.page.product.brandLine ?? c.page.product.name;
+  const repeat = c.opt.readable && (b.title ?? []).join('').replace(/[\s\[\]*]/g, '') === brand.replace(/\s/g, '');
+  return effectLayer(b.fx, 11) + '<h2>' + lines(b.title) + '</h2>' + (repeat ? '' : '<p>' + esc(brand) + '</p>');
+}
 
 const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) => string} = {
   hero, empathy, glance, features, feature, demo, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
@@ -516,8 +526,8 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
-<style>${css(page, opt)}</style></head>
-<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd' : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
+<style>${css(page, opt)}${editorialCss}</style></head>
+<body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + esc(page.theme) : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
 ${cta}

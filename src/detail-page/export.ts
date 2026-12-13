@@ -145,6 +145,9 @@ export async function exportImages(
       long.g.fillRect(0, 0, WIDTH, height);
     }
 
+    for (const image of Array.from(doc.images)) {
+      if (!image.naturalWidth) throw Error('EXPORT_IMAGE_UNAVAILABLE');
+    }
     const files: File[] = [];
     const type = imageMime(format);
     for (const [i, section] of sections.entries()) {
@@ -173,7 +176,7 @@ export function exportJpgs(page: DetailPage, signal: AbortSignal, onProgress?: E
 export function motionSections(page: DetailPage): string[] {
   return page.blocks.filter(block => {
     switch (block.type) {
-      case 'demo': return true;
+      case 'scenes': case 'demo': return true;
       case 'hero': return block.variant === 'scene' && block.motion !== 'none';
       case 'buy':
       case 'outro': return Boolean(block.fx);
@@ -231,15 +234,16 @@ async function renderVideo(
   signal: AbortSignal,
   onProgress?: ExportProgress,
   fps = 24,
+  options: RenderOptions = {},
 ): Promise<Blob> {
-  const m = await mount(renderDetailPage(page, {mode: 'live', forceMotion: true}), signal);
+  const m = await mount(renderDetailPage(page, {...options, mode: 'live', forceMotion: true}), signal);
   const blobs: Blob[] = [];
   let h: number;
   try {
     const section = findSection(m.doc, blockId);
     section.classList.add('run');
     const minimum = page.blocks.some(block => block.id === blockId && block.type === 'demo') ? 4 : 3;
-    const seconds = Math.min(6, Math.max(minimum, Number(section.dataset.seconds) || 4));
+    const seconds = Math.min(section.dataset.motion === 'scenes' ? 16 : 6, Math.max(minimum, Number(section.dataset.seconds) || 4));
     const frames = Math.round(seconds * fps);
     // H.264는 짝수 높이가 필요하다. 내림으로 마지막 줄을 자르지 않는다.
     h = Math.ceil(sectionHeight(section) / 2) * 2;
@@ -259,7 +263,16 @@ async function renderVideo(
     m.dispose();
   }
   onProgress?.(blobs.length + 1, blobs.length + 1);
-  return record(blobs, WIDTH, h, fps, mime, signal);
+  // Some WebViews advertise hardware AVC and emit no frames. Retry the same
+  // rendered frames with software VP8; never repeat a generation or an abort.
+  try {
+    return await record(blobs, WIDTH, h, fps, mime, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    const fallback = 'video/webm;codecs=vp8';
+    if (mime === fallback || !MediaRecorder.isTypeSupported(fallback)) throw error;
+    return record(blobs, WIDTH, h, fps, fallback, signal);
+  }
 }
 
 async function makeVideo(
@@ -270,10 +283,11 @@ async function makeVideo(
   signal: AbortSignal,
   onProgress?: ExportProgress,
   fps = 24,
+  options: RenderOptions = {},
 ): Promise<File> {
-  const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
-  const blob = await renderVideo(page, blockId, mime, signal, onProgress, fps);
+  const blob = await renderVideo(page, blockId, mime, signal, onProgress, fps, options);
   signal.throwIfAborted();
+  const ext = blob.type.startsWith('video/mp4') ? 'mp4' : 'webm';
   return new File([blob], exportFileName(blockId, ext, date), {type: `video/${ext}`});
 }
 
@@ -283,10 +297,11 @@ export async function exportSectionVideo(
   signal: AbortSignal,
   onProgress?: ExportProgress,
   fps = 24,
+  options: RenderOptions = {},
 ): Promise<File> {
   const mime = videoMime();
   if (!mime) throw Error('VIDEO_UNSUPPORTED');
-  return makeVideo(page, blockId, mime, new Date(), signal, onProgress, fps);
+  return makeVideo(page, blockId, mime, new Date(), signal, onProgress, fps, options);
 }
 
 export async function exportSectionMotion(

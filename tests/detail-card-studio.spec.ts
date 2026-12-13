@@ -169,11 +169,16 @@ test('AI로 완성하기: 연출 장면 4장을 하나씩 만든 뒤 장면으�
     const body = route.request().postDataJSON() as {requestId: string; request: {brief: string}};
     // 두 번째 장면은 한 번 실패한다: 차감 없이 건너뛰고 나머지를 만든다.
     if (scenes.length === 1 && failOnce) { failOnce = false; scenes.push({requestId: body.requestId, brief: ''}); return route.fulfill({status: 502, json: {error: {code: 'PROVIDER_FAILED', message: 'x'}}}); }
+    expect(body.request).toMatchObject({specifications:[]});
     scenes.push({requestId: body.requestId, brief: body.request.brief});
     await route.fulfill({status: 202, json: {job: {id: 'job' + scenes.length, projectId: 'p', state: 'ready', mode: 'creative', sourceHash: null, createdAt: '', model: '', errorCode: null, artifactId: sha256, artifact: {id: sha256, sha256, dataUrl: small, width: 1, height: 1, role: 'creative'}}}});
   });
   await page.route('**/api/detail-pages/plans**', async route => {
     const sent = route.request().postDataJSON() as {request: {photos: {id: string; role: string}[]}};
+    if ('checkOnly' in sent.request && sent.request.checkOnly) {
+      expect(sent.request).toMatchObject({category:'detail2/living'});
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:null}}});
+    }
     plans.push(sent);
     const scene = sent.request.photos.filter(p => p.role === 'scene').map(p => p.id);
     await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
@@ -285,4 +290,48 @@ test('글자 있는 사진은 잘라도 다시 판별하고(글자가 남으면 
   await expect(sectionOf(preview, 'features')).toContainText('민감성 피부도');
   await expect(preview.locator('body')).not.toContainText('자세히 보면');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test('older API rejects the preflight before any paid scene starts', async ({page}) => {
+  let paid=0;
+  await page.route('**/api/status', route => route.fulfill({json: {generation: {enabled:true, creditQuote: {unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}, wallet:{available:40,reserved:0,credits:{available:40,reserved:0}},budget:{limitMicros:0},detailPagePlan:{available:true,credits:5}}}));
+  await page.route('**/api/generations**',route=>{paid++;return route.abort();});
+  await page.route('**/api/detail-pages/plans',route=>{
+    expect(route.request().postDataJSON().request).toMatchObject({checkOnly:true,category:'detail2/sports'});
+    return route.fulfill({status:400,json:{error:{code:'INVALID_DETAIL_PAGE_REQUEST'}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
+  await studio.getByLabel('상품/서비스명').fill('러닝화');
+  await studio.getByLabel('상세설명').fill('쿠션 280g');
+  await studio.getByRole('button',{name:'AI로 완성하기 · 20크레딧'}).click();
+  await expect(studio.getByRole('alert')).toContainText('서버 버전');
+  expect(paid).toBe(0);
+});
+test('mobile spec type, section photo replacement and PBP motion keep the same facts', async ({page})=>{
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs');
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
+  await s.getByLabel('상품/서비스명').fill('49인치 모니터');
+  await s.getByLabel('상세설명').fill('기능: PBP 화면 분할\n주사율: 165Hz');
+  await s.getByRole('button',{name:'자동으로 만들기'}).click();
+  const p=page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  const spec=sectionOf(p,'spec');
+  await expect(spec).toContainText('165Hz');
+  expect(await spec.locator('td').first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize)*360/860)).toBeGreaterThanOrEqual(14);
+  const old=await sectionOf(p,'hero').locator('img').first().getAttribute('src');
+  await sectionOf(p,'hero').click();
+  await page.getByText('사진 바꾸기',{exact:true}).click();
+  await page.getByRole('button',{name:'사진 1에 이미지 2 사용'}).click();
+  await page.getByRole('button',{name:'완료',exact:true}).click();
+  await expect.poll(()=>sectionOf(p,'hero').locator('img').first().getAttribute('src')).not.toEqual(old);
+  await s.getByRole('button',{name:'모션 보기'}).click();
+  await expect(p.locator('body')).not.toHaveClass(/static/);
+  await p.locator('.split-glass').scrollIntoViewIfNeeded();
+  await expect(sectionOf(p,'pbp')).toHaveClass(/run/);
+  await expect(spec).toContainText('165Hz');
+  await s.getByRole('button',{name:'정지 이미지'}).click();
+  await expect(p.locator('body')).toHaveClass(/static/);
+  await expect(sectionOf(p,'pbp')).toContainText('입력 B');
 });

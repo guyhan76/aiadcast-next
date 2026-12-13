@@ -102,6 +102,18 @@ const maxItems: Partial<Record<Block['type'], [string, number, number]>> = {
 
 const normNum = (s: string) => s.replace(/,/g, '');
 
+// Keep a quantity together with its unit (and a resolution or dimension tuple
+// in its original order). A price, a year and a frequency are not interchangeable.
+function quantities(value: string): string[] {
+  const src = normNum(value.normalize('NFKC')).toLowerCase().replace(/(\d)\s*[x×*]\s*(?=\d)/g, '$1×');
+  const aliases: Record<string, string> = {'인치': 'inch', inches: 'inch', '″':'inch', '′′':'inch', '"':'inch', '헤르츠':'hz', '밀리리터':'ml', '그램':'g', '개입':'개', '퍼센트':'%'};
+  const result: string[] = [];
+  const measurements = /(\d+(?:\.\d+)?(?:×\d+(?:\.\d+)?)*)[ \t]*(인치|인치형|″|′′|"|헤르츠|밀리리터|그램|개입|개|년|원|퍼센트|%|(?:inches|inch|ghz|mhz|khz|hz|mm|cm|ml|kg|mg|mah|ms|ppm|gb|tb|g|w|r|m|l)(?![a-z]))/g;
+  for (const [, num, unit] of src.matchAll(measurements)) result.push(num + ':' + (aliases[unit] ?? unit));
+  for (const [tuple] of src.matchAll(/\d+(?:\.\d+)?(?:×\d+(?:\.\d+)?)+/g)) result.push(tuple);
+  return result;
+}
+
 export function validatePage(page: DetailPage): Issue[] {
   const issues: Issue[] = [];
   const add = (level: Issue['level'], block: string, code: string, message: string) => issues.push({level, block, code, message});
@@ -139,7 +151,7 @@ export function validatePage(page: DetailPage): Issue[] {
 
   // 2. 사실 근거: 문구 속 숫자는 확인된 사양·가격·상품명에 있어야 한다
   const haystack = normNum([
-    page.product.name, page.product.brandLine ?? '',
+    page.product.name, page.product.brandLine ?? '', page.sourceDescription ?? '',
     ...page.product.facts.map(f => f.value ?? ''),
     page.product.offer.price != null ? String(page.product.offer.price) : '',
     page.product.offer.delivery ?? '', page.product.offer.badge ?? '',
@@ -147,6 +159,11 @@ export function validatePage(page: DetailPage): Issue[] {
   ].join(' '));
   const functionalCertified = page.product.facts.some(f => /기능성/.test(f.label) && !!f.value && !/없음|해당\s?없/.test(f.value));
   if (page.product.category === 'beauty' && !functionalCertified) for (const {re, why} of beautyFunctionalPatterns) if (re.test(page.product.name)) add('warn', 'product', 'name.beauty', `상품명에 ${why}이 있습니다. 광고 문구에서는 반복하지 않습니다: "${page.product.name}"`);
+  const evidence = [page.product.name, page.product.brandLine ?? '', page.sourceDescription ?? '',
+    ...page.product.facts.map(f => f.value ?? ''), ...page.product.offer.policies.map(p => p.value ?? ''),
+    page.product.offer.badge ?? '', page.product.offer.delivery ?? '',
+    page.product.offer.price == null ? '' : page.product.offer.price + '원'];
+  const supported = new Set(evidence.flatMap(quantities));
   const factNumbers = new Set(haystack.match(/\d+(?:\.\d+)?/g) ?? []);
 
   for (const b of page.blocks) {
@@ -177,6 +194,9 @@ export function validatePage(page: DetailPage): Issue[] {
       // 6. 숫자 근거 (각도 전환 구역의 '360°' 같은 연출 표기는 제외)
       if (!(b.type === 'angles' && c.field === 'eyebrow')) for (const n of normNum(plain(c.text)).match(/\d+(?:\.\d+)?/g) ?? []) {
         if (!factNumbers.has(n)) add('error', b.id, 'fact.unsupported', `확인되지 않은 수치 "${n}": "${plain(c.text)}"`);
+      }
+      for (const amount of quantities(plain(c.text))) {
+        if (!supported.has(amount)) add('error', b.id, 'fact.unit', `사양의 값과 단위를 확인해 주세요. "${plain(c.text)}"`);
       }
       // 7. 강조 표기 짝
       if ((c.text.match(/\[\[/g) ?? []).length !== (c.text.match(/\]\]/g) ?? []).length) add('error', b.id, 'markup', `강조 표기 짝이 맞지 않습니다: "${c.text}"`);

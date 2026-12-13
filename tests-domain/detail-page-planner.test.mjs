@@ -491,3 +491,78 @@ test('check-only reads reference photos, reports claims without charging, and th
   const noConsent = normalizeDetailPageRequest({...monitorInput(), photos: input.photos, reference: read});
   await assert.rejects(runDetailPagePlan(noConsent, {apiKey: 'test', fetchImpl: copyFetch}), error => error.code === 'AD_CLAIMS_NEED_CONSENT' && error.check.claims.length === 2);
 });
+
+function storyboardCopy(req) {
+  const payload = detailPagePlanPayload(req);
+  assertStrict(payload.response_format.json_schema.schema);
+  const m = minimalCopy(payload);
+  for (const s of getBrief(payload).slots) {
+    if (s.pick) m.blocks[s.id].items.forEach((it,i) => it.photoId = s.refs[i]);
+  }
+  return m;
+}
+test('versioned input retains long seller copy and uses each photo once for 0 to 4 completed scenes', () => {
+  const sellerRequest = '가'.repeat(430) + ' 인물 금지';
+  for(let n=0;n<=4;n++) for(let p=1;p<=10;p++) {
+    const photos = Array.from({length:n+p},(_,i) => ({id:'ph'+i, src:'img/photo.png', role:i<p?'original':'scene'}));
+    const q = normalizeDetailPageRequest({...monitorInput(),category:'detail2/tech',photos,sellerRequest,sourceDescription:'가'.repeat(1410)+'\n마지막 줄'});
+    const brief = getBrief(detailPagePlanPayload(q));
+    assert.equal(brief.sellerPreferences, sellerRequest);
+    assert.match(brief.sellerDescription,/마지막 줄$/);
+    const refs = brief.slots.flatMap(s=>s.refs ?? (s.image?[s.image]:[]));
+    assert.deepEqual([...refs].sort(),photos.map(p=>p.id).sort());
+    assertPage(normalizeDetailPagePlan(q,storyboardCopy(q)));
+  }
+});
+test('storyboard rejects duplicated, foreign or mismatched photo IDs, binds stats labels and numeric units', () => {
+  const input = sceneMonitorInput();
+  input.photos[3].alt = 'PBP 화면 분할'; input.photos[4].alt = 'HDR 색 표현';
+  const req = normalizeDetailPageRequest({...input, category:'detail2/tech'});
+  const model = storyboardCopy(req);
+  model.blocks.stats.stats[0].label = '주사율';
+  const result = assertPage(normalizeDetailPagePlan(req, model));
+  assert.equal(blockOf(result,'stats').stats[0].label,'화면 크기');
+  for (const id of ['work','wrong']) {
+    model.blocks.scenes.items[1].photoId = id;
+    assertError(req,model,'plan.shape');
+  }
+  model.blocks.scenes.items[1].photoId = 'game';
+  model.blocks.scenes.items[1].title = 'PBP 화면 분할';
+  assertError(req,model,'image.topic');
+  model.blocks.scenes.items[1].photoId = 'work'; model.blocks.scenes.items[0].photoId = 'game';
+  assertPage(normalizeDetailPagePlan(req,model));
+  model.blocks.hero.title = ['165인치 49Hz'];
+  assertError(req,model,'fact.unit');
+});
+test('preflight without captures is uncharged and makes no provider call',async()=>{
+  const req = normalizeDetailPageRequest({...monitorInput(),category:'detail2/tech',checkOnly:true});
+  let calls=0;
+  await assert.rejects(runDetailPagePlan(req,{apiKey:'mock',fetchImpl:()=>{ calls++; throw Error(); }}),
+    err=>err.code==='AD_CHECK_DONE' && err.costMicros===0);
+  assert.equal(calls,0);
+  assert.throws(()=>normalizeDetailPageRequest({...monitorInput(),category:'detail3/tech'}));
+});
+test('concrete product noun wins; exclusions and supported functions guide the shot list',async()=>{
+  const {parseQuickInput,guessCategory}=await import('../src/detail-page/quick.ts');
+  const {recommendedShots,storyboard,withDemonstration}=await import('../src/detail-page/storyboard.ts');
+  for (const [input,want] of [['러닝화\n280g','sports'],['보메로 18\n부드러운 쿠션','sports'],['아이스크림 500g','food'],['세럼 30ml','beauty']]) assert.equal(guessCategory(input),want);
+  assert.equal(parseQuickInput({name:'시계',description:'',request:'무료배송 제외',photos:[]}).delivery,null);
+  const shipping = description => parseQuickInput({name:'텀블러',description,request:'',photos:[]}).delivery;
+  assert.equal(shipping('제주 외 무료배송'), null);
+  assert.equal(shipping('무료배송\n도서산간 배송비 별도'), null);
+  assert.equal(shipping('무료배송과 당일 출발'), '무료배송 · 당일 출발');
+  const readPrice = description => parseQuickInput({name:'텀블러',description,request:'',photos:[]}).price;
+  assert.equal(readPrice('배송비: 3,000원\n판매가는 29,800원입니다.'), 29800);
+  assert.equal(readPrice('할인 금액: 1,500원'), null);
+  assert.deepEqual([0,1,2,3,4,5,10].map(recommendedShots),[0,4,3,2,1,0,0]);
+  const plan = {name:'모니터', evidence:'PBP 지원', request:'분위기. '.repeat(83)+'얼굴 금지', category:'tech'};
+  const shots = storyboard(plan,4);
+  assert.match(shots[1].label,/분할/);
+  assert.equal(shots.every(s=>s.brief.includes('얼굴 금지')),true);
+  const req = normalizeDetailPageRequest({...monitorInput(), category:'detail2/tech', sourceDescription:'PBP 지원'});
+  const page = assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
+  assert.equal(blockOf(withDemonstration(page),'demo').illustration,'pbp');
+  for (const deny of ['PBP 미지원','PBP 지원 안 함','PBP: no','PBP?']) {
+    assert.equal(blockOf(withDemonstration({...page,sourceDescription:deny}),'demo'),undefined);
+  }
+});
