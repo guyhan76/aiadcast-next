@@ -54,8 +54,23 @@ function sellerText(value, field, max) {
   return result;
 }
 
+// 판매자 입력에 금지 표현(최고, No.1, 치료 등)이 섞여 있어도 요청 전체를 거절하지 않는다(대표 시험 2026-12-13).
+// 그 줄·항목만 빼고 진행한다. 형식 오류(길이·제어 문자)는 그대로 거절한다.
+const isBanned = value => bannedPatterns.some(({re}) => re.test(stripMarks(value)));
+function softText(value, field, max) {
+  const result = text(value, field, max);
+  return isBanned(result) ? null : result;
+}
+function softName(value) {
+  let name = text(value, 'productName', 160);
+  for (const {re} of bannedPatterns) name = name.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'), ' ');
+  name = name.replace(/\s+/gu, ' ').trim();
+  if (!name) invalid('productName', '금지 표현만으로 된 상품명은 쓸 수 없습니다.');
+  return name;
+}
+
 function nullableText(value, field, max) {
-  return value == null || value === '' ? null : sellerText(value, field, max);
+  return value == null || value === '' ? null : softText(value, field, max);
 }
 
 function id(value, field, re = ITEM_ID) {
@@ -90,14 +105,15 @@ function imageSource(value, field) {
 export function normalizeDetailPageRequest(body) {
   object(body, 'body');
   const requestId = id(body.requestId, 'requestId', REQUEST_ID);
-  const productName = sellerText(body.productName, 'productName', 160);
+  const productName = softName(body.productName);
   const category = body.category;
   if (typeof category !== 'string' || !own(defaultThemeFor, category)) invalid('category', '지원하지 않는 업종입니다.');
 
   let description = [];
   if (body.description != null && body.description !== '') {
     const lines = typeof body.description === 'string' ? body.description.split(/\r?\n/u) : body.description;
-    description = list(Array.isArray(lines) ? lines.filter(line => typeof line !== 'string' || line.trim()) : lines, 'description', 1, 6).map((line, i) => sellerText(line, `description[${i}]`, 180));
+    description = list(Array.isArray(lines) ? lines.filter(line => typeof line !== 'string' || line.trim()) : lines, 'description', 1, 6)
+      .map((line, i) => softText(line, `description[${i}]`, 180)).filter(Boolean);
   }
 
   let totalBytes = 0;
@@ -113,8 +129,8 @@ export function normalizeDetailPageRequest(body) {
     const {src, bytes} = imageSource(entry.src, `${field}.src`);
     totalBytes += bytes;
     if (totalBytes > MAX_TOTAL_PHOTO_BYTES) invalid('photos', '이미지 데이터 합계는 12 MiB 이하여야 합니다.');
-    const alt = entry.alt === undefined ? {original: '상품 사진', scene: '연출 사진', cutout: '배경 제거 사진'}[role]
-      : sellerText(entry.alt, `${field}.alt`, 160);
+    const alt = (entry.alt === undefined ? null : softText(entry.alt, `${field}.alt`, 160))
+      ?? {original: '상품 사진', scene: '연출 사진', cutout: '배경 제거 사진'}[role];
     if (entry.text !== undefined && typeof entry.text !== 'boolean') invalid(`${field}.text`, 'true 또는 false여야 합니다.');
     return {id: photoId, src, role, alt, ...(entry.text === true ? {text: true} : {})};
   });
@@ -126,14 +142,14 @@ export function normalizeDetailPageRequest(body) {
     const key = id(entry.key, `${field}.key`);
     if (factKeys.has(key)) invalid(`${field}.key`, '사양 키가 중복됩니다.');
     factKeys.add(key);
-    const fact = {
-      key,
-      label: sellerText(entry.label, `${field}.label`, 80),
-      value: nullableText(entry.value, `${field}.value`, 240),
-    };
+    const label = softText(entry.label, `${field}.label`, 80);
+    const value = entry.value == null || entry.value === '' ? null : softText(entry.value, `${field}.value`, 240);
+    // 금지 표현이 든 항목은 통째로 뺀다(값만 지우면 판매자 입력 칸으로 남는다).
+    if (label === null || (value === null && entry.value != null && entry.value !== '')) return null;
+    const fact = {key, label, value};
     if (entry.source !== undefined) fact.source = sellerText(entry.source, `${field}.source`, 100);
     return fact;
-  });
+  }).filter(Boolean);
 
   const rawOffer = body.offer === undefined ? {} : object(body.offer, 'offer');
   const price = rawOffer.price ?? null;
@@ -145,8 +161,9 @@ export function normalizeDetailPageRequest(body) {
     policies: list(rawOffer.policies === undefined ? [] : rawOffer.policies, 'offer.policies', 0, 12).map((entry, i) => {
       const field = `offer.policies[${i}]`;
       object(entry, field);
-      return {label: sellerText(entry.label, `${field}.label`, 80), value: nullableText(entry.value, `${field}.value`, 240)};
-    }),
+      const label = softText(entry.label, `${field}.label`, 80);
+      return label === null ? null : {label, value: nullableText(entry.value, `${field}.value`, 240)};
+    }).filter(Boolean),
   };
 
   let brandColor = null;
@@ -155,7 +172,7 @@ export function normalizeDetailPageRequest(body) {
     brandColor = body.brandColor.toLowerCase();
   }
   // 행사·시즌(예: "크리스마스 특가")과 판매자가 직접 고른 효과. 둘 다 선택 항목이다.
-  const event = body.event == null || body.event === '' ? null : sellerText(body.event, 'event', 60);
+  const event = body.event == null || body.event === '' ? null : softText(body.event, 'event', 60);
   const effects = {hero: null, action: null};
   if (body.effects != null) {
     object(body.effects, 'effects');

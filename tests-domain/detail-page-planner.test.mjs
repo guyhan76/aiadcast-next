@@ -416,3 +416,20 @@ test('the plan run reads reference photos once before planning', async () => {
   assert.ok(result.page.product.facts.some(fact => fact.label === '밝기' && fact.source === REFERENCE_SOURCE));
   assert.ok(!result.page.images.some(im => im.id === 'cap1'));
 });
+
+test('banned seller wording drops only that line or item instead of rejecting the request', () => {
+  const request = normalizeDetailPageRequest({
+    ...monitorInput(), productName: '아시아 No.1 49인치 모니터',
+    description: ['커브드 화면', '업계 최고의 화질', '높이 조절'],
+    facts: [{key: 'size', label: '화면 크기', value: '49인치'}, {key: 'award', label: '수상', value: '판매 1위'}],
+    offer: {price: 620000, delivery: '무료배송', badge: '100% 만족', policies: [{label: '교환', value: '7일 이내'}]},
+    event: '최초 공개',
+  });
+  assert.equal(request.productName, '아시아 49인치 모니터');
+  assert.deepEqual(request.description, ['커브드 화면', '높이 조절']);
+  assert.deepEqual(request.facts.map(fact => fact.key), ['size']);
+  assert.equal(request.offer.badge, null);
+  assert.equal(request.offer.delivery, '무료배송');
+  assert.equal(request.event, null);
+  assert.throws(() => normalizeDetailPageRequest({...monitorInput(), productName: 'No.1'}), /productName/);
+});
