@@ -39,14 +39,14 @@ async function assetFrom(dataUrl: string): Promise<Asset> {
 }
 
 /** 생성 요청 본문. 광고 문구·규격·연락처는 모두 비워 사진만 나오게 한다. */
-export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string}, requestId: string) {
+export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string; format?: '4:5' | '1:1'}, requestId: string) {
   const p = newProject();
   const product = await assetFrom(input.photo);
   p.productName = input.name.trim().slice(0, 80);
-  p.productProfile = {category: industry[input.category], specType: 'rectangular', material: ''};
+  p.productProfile = {category: industry[input.category], specType: 'none', material: ''};
   p.product = product;
-  p.format = '4:5';
-  p.generation = {mode: 'creative', brief: `상세페이지에 들어갈 연출 사진. ${input.scene.trim().slice(0, 300)}. 글자·로고·가격 없이 사진만.`};
+  p.format = input.format ?? '4:5';
+  p.generation = {mode: 'creative', brief: `상세페이지 사진. 원본 제품 형태·비율·라벨·로고 보존. 새 글자·가격·로고 합성 금지. ${input.scene.trim().slice(0, 540)}`};
   p.dimensions = {...p.dimensions, visible: false};
   p.footer = {company: false, contact: false, email: false, website: false};
   p.copy = {...p.copy, ko: {title: '', description: '', company: '', contact: '', website: ''}};
@@ -64,7 +64,7 @@ export const sceneErrorText = (code: string) => ({
   CREDIT_QUOTE_CHANGED: '이미지 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
   SCENE_TIMEOUT: '이미지가 오래 걸리고 있습니다. 잠시 뒤 다시 누르면 같은 요청의 결과를 이어서 확인합니다.',
-} as Record<string, string>)[code] ?? '연출 장면을 만들지 못했습니다. 크레딧은 차감되지 않았습니다.';
+} as Record<string, string>)[code] ?? '장면 결과를 확인하지 못했습니다. 같은 화면에서 다시 눌러 주세요.';
 
 /** 요청 → 결과 확인 → 검증된 이미지 반환. 결과를 받은 뒤 확정(accept)까지 마친다. */
 export async function runScene(body: Awaited<ReturnType<typeof sceneRequest>>, signal: AbortSignal, onTick?: (s: number) => void): Promise<Asset> {

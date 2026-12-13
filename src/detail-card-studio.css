@@ -135,3 +135,17 @@
 .dcs-claims li em{grid-column:1/-1;font-style:normal;font-size:14px;color:#0f6b4f}
 .dcs-claims-warn{margin:14px 0 6px;font-size:14px;line-height:1.5;color:#9a2a12;font-weight:700;text-align:center}
 .dcs-claims .dcs-secondary{display:block;width:100%;min-height:50px;border-radius:14px;border:1px solid #c9ced6;background:#fff;color:#1a1f2b;font-size:16px;font-weight:600}
+
+.dcs-options{display:flex;gap:10px;flex-wrap:wrap}
+.dcs-options label{display:grid;gap:6px;flex:1 1 128px;font-weight:650;font-size:14px}
+.dcs-options select{border:1px solid #d6dbe2;color:#1e2a38;background:#fff;border-radius:10px;width:100%;min-height:44px;padding:0 10px;font-size:15px}
+.dcs-switch{display:flex;background:#edf1f5;padding:4px;border-radius:13px}
+.dcs-switch button,.dcs-motion-save{border:0;border-radius:10px;min-height:42px;flex:1;font:inherit;font-weight:700;color:#314056;background:transparent}
+.dcs-switch button[aria-pressed=true],.dcs-motion-save{background:#1e3046;color:white}
+.dcs-motion-save{width:100%;min-height:45px;flex:none}
+.dcs-pictures{min-width:0;border-bottom:1px solid #edf1f5;padding:9px 0}
+.dcs-pictures summary{cursor:pointer;font-weight:700;padding:6px 0}
+.dcs-piclist{display:flex;overflow:auto;gap:8px;padding:8px 0}
+.dcs-piclist button{border:2px solid #d9dfe7;color:#283342;background:white;border-radius:12px;padding:4px;flex:0 0 80px}
+.dcs-piclist img{width:68px;height:66px;object-fit:contain;display:block}
+.dcs-piclist button[aria-pressed=true]{border-color:#265bb7;background:#edf4ff}

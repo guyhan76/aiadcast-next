@@ -133,6 +133,7 @@ export type FeatureBlock = BlockBase & {
  *  정지 화면에서는 확대 없이 전체 사진과 설명 표시가 함께 보여 같은 내용을 전한다. */
 export type DemoBlock = BlockBase & {
   type: 'demo';
+  illustration?: 'pbp';
   lead?: RichText[];
   /** 원본 또는 배경 없는 원본 사진만 */
   image: string;
@@ -197,5 +198,12 @@ export type DetailPage = {
   /** mobile: 360px 휴대폰 폭으로 줄여도 읽히는 큰 글자 기준 (최소 28px, 본문 34px) */
   typeScale?: 'mobile';
   /** 간단 입력 화면의 원문(다시 만들 때 입력칸을 채운다) */
-  input?: {description: string; request: string};
+  input?: {
+    description: string; request: string;
+    /** Source index. Clean photos point to images; reference-only captures are stored locally. */
+    photos?: {id: string; imageId?: string; src?: string; capture?: boolean; plain?: boolean; bg?: string}[];
+    category?: Category;
+  };
+  /** Seller-supplied numeric evidence, never model copy. */
+  sourceDescription?: string;
 };
