@@ -1,6 +1,6 @@
 import type {
   AnglesBlock, Block, BuyBlock, DemoBlock, DetailPage, EmpathyBlock, FeatureBlock, FeaturesBlock, GalleryBlock, GlanceBlock,
-  HeroBlock, OutroBlock, PageImage, ReviewsBlock, RichText, ScenesBlock, SpecBlock, StatsBlock, SwatchesBlock, Tone,
+  HeroBlock, OutroBlock, PageImage, PanelBlock, ReviewsBlock, RichText, ScenesBlock, SpecBlock, StatsBlock, SwatchesBlock, Tone,
 } from './schema.ts';
 import {themes} from './themes.ts';
 import {icon} from './icons.ts';
@@ -75,7 +75,7 @@ function hero(c: Ctx, b: HeroBlock) {
     return `<div class="hero-copy"><p class="eyebrow">${esc(b.eyebrow ?? '')}</p>
 <h1 class="uline">${lines(b.title)}</h1>
 ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}</div>
-<div class="hero-shot studio">${imgTag(c, b.image)}${b.motion !== 'none' ? '<div class="sheen mot"></div>' : ''}</div>
+${b.image ? `<div class="hero-shot studio">${imgTag(c, b.image)}${b.motion !== 'none' ? '<div class="sheen mot"></div>' : ''}</div>` : ''}
 ${b.badges?.length ? `<div class="chips">${b.badges.map(t => `<span class="chip"><i></i>${esc(t)}</span>`).join('')}</div>` : ''}`;
   }
   const fx = effectLayer(b.motion ?? 'zoom');
@@ -187,14 +187,17 @@ ${b.lead?.length ? `<p class="lead">${lines(b.lead)}</p>` : ''}
 <div class="demo-marks mot">${svg}${dots}${labels}</div><div class="demo-ring mot" style="left:${fx}%;top:${fy}%"></div></div>`;
 }
 
+// 상세 이미지: 판매자 사진을 자르거나 덮지 않고 원래 비율 그대로 보여 준다.
+const panel = (c: Ctx, b: PanelBlock) => `${b.title?.length ? `<div class="panel-head">${head(b)}</div>` : ''}${imgTag(c, b.image)}`;
+
 const outro = (c: Ctx, b: OutroBlock) => `${effectLayer(b.fx, 11)}<h2>${lines(b.title)}</h2><p>${esc(c.page.product.brandLine ?? c.page.product.name)}</p>`;
 
 const renderers: {[K in Block['type']]: (c: Ctx, b: Extract<Block, {type: K}>) => string} = {
-  hero, empathy, glance, features, feature, demo, scenes, angles, gallery, swatches, stats, spec, reviews, buy, outro,
+  hero, empathy, glance, features, feature, demo, scenes, angles, gallery, swatches, stats, spec, panel, reviews, buy, outro,
 };
 
 const sectionClass: Partial<Record<Block['type'], string>> = {
-  hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad', demo: 'demo pad',
+  hero: 'hero', features: 'features', scenes: 'seasons', angles: 'angles', outro: 'outro', feature: 'feature pad', demo: 'demo pad', panel: 'panel',
 };
 const motionBlocks = new Set<Block['type']>(['hero', 'scenes', 'angles', 'feature', 'demo', 'glance', 'stats', 'empathy', 'buy', 'outro']);
 
@@ -352,6 +355,7 @@ section.empathy{background:var(--ink2)}
 .ang{position:absolute;inset:0;opacity:0;animation:turn var(--dur) infinite}
 .ang:first-child{opacity:1}
 .ang img{height:100%;object-fit:contain}
+.panel{padding:0;background:#fff}.panel img{display:block;width:100%;height:auto}.panel-head{padding:72px 64px 40px;background:var(--paper)}
 @keyframes turn{0%{opacity:0}4%,16.6%{opacity:1}21%,100%{opacity:0}}
 .ang p{position:absolute;left:64px;bottom:40px;font-size:15px;font-weight:800;letter-spacing:.14em;color:var(--muted)}
 .ang p b{display:block;font-size:30px;letter-spacing:-.02em;color:var(--ltext);margin-top:4px}

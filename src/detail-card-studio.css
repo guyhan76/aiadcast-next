@@ -76,10 +76,11 @@
 .dcs-input .dcs-foot{position:static;padding:22px 0 0;background:none}
 .dcs-input{padding-bottom:120px}
 .dcs-thumb.warn{outline:2px solid #f59e0b;outline-offset:-2px}
-.dcs-thumb .dcs-thumb-warn{left:4px;right:4px;bottom:4px;top:auto;width:auto;height:22px;border-radius:99px;background:#b45309;font-size:11px;font-weight:800;display:flex;gap:3px;align-items:center;justify-content:center}
+.dcs-thumb .dcs-thumb-warn{left:4px;right:4px;bottom:4px;top:auto;width:auto;height:22px;border-radius:99px;background:rgba(17,24,39,.78);font-size:11px;font-weight:800;display:flex;gap:3px;align-items:center;justify-content:center}
 .dcs-capture{width:100%;margin-top:4px;background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;padding:12px;text-align:left}
 .dcs-capture b{display:flex;gap:6px;align-items:center;font-size:14px;color:#92400e}
 .dcs-capture p{margin:6px 0 10px;font-size:13px;line-height:1.5;color:#78350f}
+.dcs-capture.info{background:#f8fafc;border-color:#e2e8f0}.dcs-capture.info b{color:#0f172a}.dcs-capture.info p{color:#334155}
 .dcs-capture button,.dcs-spell button{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px;margin-right:6px;border:0;border-radius:99px;background:#111827;color:#fff;font-size:13px!important;font-weight:800}
 .dcs-capture button.ghost,.dcs-spell button.ghost{background:#fff;color:#111827;border:1.5px solid var(--line)}
 .dcs-spell{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin:8px 0;padding:10px 12px;border-radius:10px;background:#eff6ff;font-size:14px}

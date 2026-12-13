@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {AlertTriangle, ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
+import {ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
@@ -87,7 +87,8 @@ function trimBackground(c: HTMLCanvasElement, bg: number[], type: string): strin
   return /png|webp/.test(type) ? out.toDataURL('image/png') : out.toDataURL('image/jpeg', 0.9);
 }
 
-const needsPhoto = (photos: CardPhoto[]) => photos.filter(p => p.capture && !p.keep);
+// 글자 있는 사진(캡처)은 막지 않는다: 상세 이미지로 자르지 않고 통째로 넣는다 (대표 확인 2026-12-13).
+const textPhotos = (photos: CardPhoto[]) => photos.filter(p => p.capture);
 
 /** 캡처 사진에서 쓸 부분만 남긴다. 자르기만 하고 다시 그리지 않는다. */
 async function cropPhoto(photo: CardPhoto, box: {top: number; bottom: number; left: number; right: number}): Promise<Blob> {
@@ -242,18 +243,17 @@ export function DetailCardStudio() {
     <p className="dcs-lead">사진과 설명만 넣으면 자동으로 만들어요</p>
     <div className={'dcs-drop' + (photos.length ? ' has' : '')}>
       {photos.length > 0 && <div className="dcs-photos">
-        {photos.map((p, i) => <div className={'dcs-thumb' + (p.capture && !p.keep ? ' warn' : '')} key={p.id}>
+        {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
           <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
           {i === 0 && <span>대표</span>}
-          {p.capture && !p.keep && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 잘라 쓰기`} onClick={() => setCropping(p)}><AlertTriangle size={12}/> 캡처</button>}
+          {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 글자 있는 사진 · 사진 자르기`} onClick={() => setCropping(p)}>글자 있음</button>}
           <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
         </div>)}
       </div>}
-      {needsPhoto(photos).length > 0 && <div className="dcs-capture" role="alert">
-        <b><AlertTriangle size={16}/> 글자가 많은 캡처 사진이 {needsPhoto(photos).length}장 있어요</b>
-        <p>글자가 겹쳐 보여요. 상품만 잘라 쓰거나 직접 찍은 사진을 넣어 주세요. 다른 회사 사진은 권한이 있을 때만 써 주세요.</p>
-        <button onClick={() => setCropping(needsPhoto(photos)[0])}><Crop size={15}/> 잘라 쓰기</button>
-        <button className="ghost" onClick={() => setPhotos(ps => ps.map(x => (x.capture ? {...x, keep: true} : x)))}>그대로 쓰기</button>
+      {textPhotos(photos).length > 0 && <div className="dcs-capture info" role="note">
+        <b>글자 있는 사진 {textPhotos(photos).length}장은 자르지 않고 그대로 넣어요</b>
+        <p>상세 이미지로 원래 모양 그대로 들어가요. 휴대폰 화면 캡처라면 위아래 메뉴는 잘라 주세요. 다른 회사 사진은 권한이 있을 때만 써 주세요.</p>
+        <button className="ghost" onClick={() => setCropping(textPhotos(photos)[0])}><Crop size={15}/> 사진 자르기</button>
       </div>}
       {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
         <ImagePlus size={20}/>{adding ? '사진 읽는 중' : photos.length ? '사진 더 첨부하기' : '사진 첨부하기'}
@@ -274,11 +274,12 @@ export function DetailCardStudio() {
     </label>
     <DetailInputGuide/>
     {cropping && <CropSheet photo={cropping} onClose={() => setCropping(undefined)}
-      onKeep={() => { setPhotos(ps => ps.map(x => (x.id === cropping.id ? {...x, keep: true} : x))); setCropping(undefined); }}
+      onKeep={() => setCropping(undefined)}
       onCrop={async box => {
         try {
           const next = await readPhoto(await cropPhoto(cropping, box), cropping.id);
-          setPhotos(ps => ps.map(x => (x.id === cropping.id ? {...next, keep: true} : x)));
+          // 자른 사진은 다시 판별한다: 메뉴만 잘라 낸 캡처는 여전히 상세 이미지로, 상품만 남기면 일반 사진으로 쓴다.
+          setPhotos(ps => ps.map(x => (x.id === cropping.id ? next : x)));
           setCropping(undefined);
         } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }
       }}/>}

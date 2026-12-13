@@ -26,7 +26,7 @@ const roleLabels: [ImageRole, string][] = [['original', '상품 원본'], ['scen
 const stageLabels: Record<Stage, string> = {hook: '후킹', benefit: '장점', solve: '문제 해결', action: '구매 행동'};
 const blockLabels: Record<Block['type'], string> = {
   hero: '첫 화면', empathy: '공감', glance: '한눈에', features: '특징', feature: '기능 설명', demo: '기능 시연', scenes: '사용 장면', angles: '여러 각도',
-  gallery: '갤러리', swatches: '색상', stats: '숫자로 보기', spec: '상품 정보', reviews: '구매 후기', buy: '구매 안내', outro: '마무리',
+  gallery: '갤러리', swatches: '색상', stats: '숫자로 보기', panel: '상세 이미지', spec: '상품 정보', reviews: '구매 후기', buy: '구매 안내', outro: '마무리',
 };
 const themeLabels: Record<ThemeName, string> = {'night-lime': '나이트 라임', 'night-violet': '나이트 바이올렛', 'ivory-gold': '아이보리 골드', 'paper-mint': '페이퍼 민트'};
 const fieldLabels: Record<string, string> = {

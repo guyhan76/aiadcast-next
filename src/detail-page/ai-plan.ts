@@ -7,7 +7,7 @@ import type {Category, DetailPage, ImageRole} from './schema.ts';
 export type PlanAvailability = {available: boolean; credits: number | null; balance: number | null};
 export type PlanInput = {
   name: string; category: Category; points: string[]; event: string | null;
-  photos: {src: string; role: ImageRole; alt?: string}[];
+  photos: {src: string; role: ImageRole; alt?: string; text?: boolean}[];
   facts: {label: string; value: string | null}[];
   price: number | null; delivery: string | null; badge: string | null;
 };
@@ -21,11 +21,11 @@ export async function planAvailability(): Promise<PlanAvailability> {
   } catch { return {available: false, credits: null, balance: null}; }
 }
 
-/** 서버로 보내는 사진은 768px JPEG 로 줄인다. 완성된 페이지에는 원래 사진을 다시 넣는다. */
-async function planPhoto(src: string): Promise<string> {
+/** 서버로 보내는 사진은 768px JPEG 로 줄인다(글자 있는 사진은 글자를 읽을 수 있게 1280px). 완성된 페이지에는 원래 사진을 다시 넣는다. */
+async function planPhoto(src: string, max = 768): Promise<string> {
   const img = new Image();
   await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = src; });
-  const scale = Math.min(1, 768 / Math.max(img.naturalWidth, img.naturalHeight));
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
   const g = c.getContext('2d')!;
@@ -39,12 +39,12 @@ const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('')
 export async function buildPlanRequest(requestId: string, input: PlanInput) {
   const photos = input.photos.slice(0, 12);
   const small: string[] = [];
-  for (const p of photos) small.push(await planPhoto(p.src));
+  for (const p of photos) small.push(await planPhoto(p.src, p.text ? 1280 : 768));
   const points = input.points.map(x => clip(x, 180)).filter(Boolean).slice(0, 6);
   return {
     requestId, productName: clip(input.name, 160), category: input.category,
     ...(points.length ? {description: points} : {}),
-    photos: photos.map((p, i) => ({id: `p${i + 1}`, src: small[i], role: p.role, ...(p.alt?.trim() ? {alt: clip(p.alt, 160)} : {})})),
+    photos: photos.map((p, i) => ({id: `p${i + 1}`, src: small[i], role: p.role, ...(p.text ? {text: true} : {}), ...(p.alt?.trim() ? {alt: clip(p.alt, 160)} : {})})),
     facts: input.facts.filter(f => f.label.trim()).slice(0, 40).map((f, i) => ({key: `f${i + 1}`, label: clip(f.label, 80), value: f.value?.trim() ? clip(f.value, 240) : null})),
     offer: {price: input.price, delivery: input.delivery ? clip(input.delivery, 180) : null, badge: input.badge ? clip(input.badge, 80) : null},
     ...(input.event?.trim() ? {event: clip(input.event, 60)} : {}),

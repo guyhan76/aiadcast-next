@@ -5,7 +5,7 @@ import type {PlanInput} from './ai-plan.ts';
 // 간단 입력(사진·상품명·상세설명·추가요청)을 상세페이지 엔진 입력으로 바꾼다.
 // 판매자가 적은 문장만 옮기고, 없는 값은 만들지 않는다.
 
-export type QuickInput = {name: string; description: string; request: string; photos: {src: string}[]};
+export type QuickInput = {name: string; description: string; request: string; photos: {src: string; capture?: boolean}[]};
 
 const categoryWords: [Category, RegExp][] = [
   ['beauty', /세럼|크림|앰플|토너|로션|에센스|피부|화장|립|쿠션|파운데이션|선크림|클렌징|샴푸|트리트먼트|향수|마스크팩|보습|미백|주름/],
@@ -46,7 +46,7 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
     category: guessCategory(`${input.name}\n${input.description}`),
     points: points.slice(0, 6),
     event,
-    photos: input.photos.map(p => ({src: p.src, role: 'original' as const})),
+    photos: input.photos.map(p => ({src: p.src, role: 'original' as const, ...(p.capture ? {text: true} : {})})),
     facts,
     price,
     delivery: delivery?.replace(/(당일|익일|오늘|로켓|새벽)(출발|발송|배송)/, '$1 $2') ?? null,

@@ -352,3 +352,41 @@ test('mood effects: event text picks a closing effect, sellers can override or t
   assert.throws(() => normalizeDetailPageRequest({...sceneMonitorInput(), effects: {hero: 'confetti'}}));
   assert.throws(() => normalizeDetailPageRequest({...sceneMonitorInput(), effects: {action: 'rain'}}));
 });
+
+test('photos with text are placed whole as detail images, never cropped into copy sections', () => {
+  const input = monitorInput();
+  input.photos.push({id: 'cap1', src: PNG, text: true}, {id: 'cap2', src: 'img/cap2.png', text: true});
+  const request = normalizeDetailPageRequest(input);
+  const payload = detailPagePlanPayload(request);
+  const brief = getBrief(payload);
+  // Copy slots never reference a text photo; the panels carry no AI copy.
+  assert.ok(brief.slots.every(slot => slot.type !== 'panel'));
+  for (const slot of brief.slots) for (const id of [slot.image, ...(slot.refs ?? [])].filter(Boolean)) assert.ok(!id.startsWith('cap'), slot.id);
+  assert.deepEqual(brief.sellerDetailImages, ['cap1', 'cap2']);
+  assert.equal(Object.hasOwn(payload.response_format.json_schema.schema.properties.blocks.properties, 'panel-1'), false);
+  // Attached text photos are read in high detail.
+  const images = payload.messages[1].content.filter(part => part.type === 'image_url');
+  assert.deepEqual(images.map(part => part.image_url.detail), ['high']);
+  const page = assertPage(normalizeDetailPagePlan(request, minimalCopy(payload)));
+  const types = page.blocks.map(block => block.type);
+  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.image), ['cap1', 'cap2']);
+  assert.ok(types.indexOf('panel') < types.indexOf('spec'));
+  assert.equal(page.images.find(im => im.id === 'cap1').text, true);
+  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.title ?? null), [['상세 정보'], null]);
+  // High detail is capped at eight text photos.
+  const many = monitorInput();
+  many.photos = Array.from({length: 10}, (_, i) => ({id: `c${i}`, src: PNG, text: true}));
+  const details = detailPagePlanPayload(normalizeDetailPageRequest(many)).messages[1].content.filter(part => part.type === 'image_url').map(part => part.image_url.detail);
+  assert.deepEqual(details, [...Array(8).fill('high'), 'low', 'low']);
+  assert.throws(() => normalizeDetailPageRequest({...monitorInput(), photos: [{id: 'p', src: 'a.png', text: 'yes'}]}), /text/);
+});
+
+test('when every photo has text the first screen is copy only and all photos are detail images', () => {
+  const input = monitorInput();
+  input.photos = [{id: 'cap1', src: 'img/cap1.png', text: true}, {id: 'cap2', src: 'img/cap2.png', text: true}];
+  const request = normalizeDetailPageRequest(input);
+  const page = assertPage(normalizeDetailPagePlan(request, baseCopy(request)));
+  assert.equal(blockOf(page, 'hero').image, '');
+  assert.equal(blockOf(page, 'hero').motion, 'none');
+  assert.deepEqual(page.blocks.filter(block => block.type === 'panel').map(block => block.image), ['cap1', 'cap2']);
+});

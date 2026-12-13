@@ -172,7 +172,8 @@ export function validatePage(page: DetailPage): Issue[] {
 
     // 8. 이미지: 존재, 용도별 원본 사용
     const refs: {id: string; needOriginal: boolean}[] = [];
-    if (b.type === 'hero') refs.push({id: b.image, needOriginal: b.variant === 'studio'});
+    if (b.type === 'hero' && b.image) refs.push({id: b.image, needOriginal: b.variant === 'studio'});
+    if (b.type === 'panel') refs.push({id: b.image, needOriginal: false});
     if (b.type === 'features') b.items.forEach(i => refs.push({id: i.image, needOriginal: false}));
     if (b.type === 'feature' || b.type === 'demo') refs.push({id: b.image, needOriginal: true});
     if (b.type === 'scenes') b.scenes.forEach(s => refs.push({id: s.image, needOriginal: false}));
