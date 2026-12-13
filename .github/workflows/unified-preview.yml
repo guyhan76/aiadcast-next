@@ -64,7 +64,7 @@ jobs:
           npx playwright test tests/image-first-release.spec.ts --project=desktop --project=mobile
       # 상세페이지 시험 빌드: 운영 앱과 같은 화면(image-first)에 상세페이지만 더한다(대표 요청 2026-12-11).
       - name: Package the production layout with the detail page for the test APK
-        if: github.ref_name == 'feat/detail-page-quality-standard'
+        if: (github.ref_name == 'feat/detail-page-quality-standard' || startsWith(github.ref_name, 'claude/detail-page-apk-'))
         env:
           VITE_AIADCAST_RELEASE_CHANNEL: image-first
           VITE_AIADCAST_DETAIL_PAGE: 'on'
@@ -92,7 +92,7 @@ jobs:
             -PAIADCAST_SIGNED_PREVIEW=true \
             -PAIADCAST_API_ORIGIN=https://aiadcast-next.onrender.com \
             -PAIADCAST_BUILD_VERSION_CODE=130 -PAIADCAST_BUILD_VERSION_NAME=0.2.128 \
-            -PAIADCAST_PACKAGED_WEB=${{ github.ref_name == 'feat/detail-page-quality-standard' && 'true' || 'false' }}
+            -PAIADCAST_PACKAGED_WEB=${{ (github.ref_name == 'feat/detail-page-quality-standard' || startsWith(github.ref_name, 'claude/detail-page-apk-')) && 'true' || 'false' }}
       - name: Verify packaged version, certificate, alignment and source
         run: |
           set -euo pipefail
@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
       # 상세페이지 시제품 실기기 확인용(대표 요청 2026-12-11): 내려받기만 하고 배포·릴리스는 하지 않는다.
       - name: Keep the detail-page test APK for download
-        if: github.ref_name == 'feat/detail-page-quality-standard'
+        if: (github.ref_name == 'feat/detail-page-quality-standard' || startsWith(github.ref_name, 'claude/detail-page-apk-'))
         uses: actions/upload-artifact@v4
         with:
           name: detail-page-test-apk-${{ github.sha }}
@@ -189,6 +189,30 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-kor
           npm run test:domain
+
+  # 상세페이지 시험 APK를 폰에서 바로 받을 수 있게 시험판(prerelease)으로 올린다(대표 요청 2026-12-13). 운영 배포와 무관.
+  detail-page-test-release:
+    if: startsWith(github.ref_name, 'claude/detail-page-apk-')
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: detail-page-test-apk-${{ github.sha }}
+          path: release
+      - name: Publish the detail-page test APK as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          tag="detail-page-test-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID"
+          gh release create "$tag" release/aiadcast-0.2.128.apk release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "상세페이지 시험 APK ($(date -u +%Y-%m-%d))" \
+            --notes "main d2bea7f(PR 244)와 같은 앱 코드로 만든 시험용 APK입니다. Google Play 출시판이 아닙니다. AI 상세페이지 기획은 운영 서버 배포 후에 동작합니다."
 
   publish:
     if: github.ref_name == 'feat/patent-product-generation-20261011'
