@@ -251,3 +251,18 @@ test('무료 초안: 글자 있는 사진은 참고 자료라 결과물에 넣�
   const legacy = {...page, blocks: [...page.blocks, {id: 'panel-1', type: 'panel', image: 'p1'}]};
   assert.doesNotMatch(renderDetailPage(legacy, {mode: 'static'}), /panel-1/);
 });
+
+test('AI 완성 만들기: 장면 4개, 요청은 모든 장면에, 사람 없는 장면은 얼굴을 넣지 않는다', async () => {
+  const {sceneBriefs, sceneBase, fullCredits, stopScenes} = await import('../src/detail-page/full-make.ts');
+  for (const c of ['beauty', 'fashion', 'sports', 'food', 'living', 'tech']) assert.equal(sceneBriefs(c, '').length, 4);
+  const b = sceneBriefs('beauty', '30대 후반 한국 여성 모델, 고급스러운 느낌');
+  assert.match(b[0], /요청한 모델/);
+  assert.ok(b.every(x => x.includes('30대 후반 한국 여성 모델')));
+  assert.ok(b.filter(x => /사람 얼굴을 넣지 않는다/.test(x)).every(x => x.includes('분위기만 참고')));
+  // 사람 묘사가 없는 요청이면 업종 기본 모델을 쓴다. '대표'·'세련' 같은 낱말은 사람 묘사가 아니다.
+  assert.match(sceneBriefs('beauty', '세련되고 대표 색상 강조')[0], /30대 한국인 여성 모델/);
+  assert.equal(sceneBase([{capture: true}, {id: 2}, {id: 3}]).id, 2);
+  assert.equal(sceneBase([{capture: true}]), undefined);
+  assert.equal(fullCredits(5, 5), 25);
+  assert.ok(stopScenes('NO_TEST_CREDITS') && !stopScenes('PROVIDER_FAILED'));
+});

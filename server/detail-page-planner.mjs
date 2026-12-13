@@ -1,4 +1,4 @@
-import {bannedPatterns, beautyFunctionalPatterns, hasErrors, validatePage} from '../src/detail-page/rules.ts';
+import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, hasErrors, validatePage} from '../src/detail-page/rules.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
 import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
 import {isActionEffect, isHeroEffect} from '../src/detail-page/effects.ts';
@@ -48,14 +48,14 @@ function text(value, field, max) {
   return result;
 }
 
-function sellerText(value, field, max) {
-  const result = text(value, field, max);
-  if (bannedPatterns.some(({re}) => re.test(stripMarks(result)))) invalid(field, '금지 표현이 있습니다.');
-  return result;
+// 판매자 입력의 광고 표현(최고, No.1, 치료 등)은 AI가 임의로 빼지 않는다(대표 지시 2026-12-13).
+// 만들기 전에 판매자에게 알리고, 판매자가 그대로 진행을 고르면(adConsent) 입력 그대로 반영한다. 고르지 않았으면 요청을 멈춘다.
+export class AdClaimsNeedConsent extends TypeError {
+  constructor(claims) { super('AD_CLAIMS_NEED_CONSENT'); this.code = 'AD_CLAIMS_NEED_CONSENT'; this.claims = claims; }
 }
 
 function nullableText(value, field, max) {
-  return value == null || value === '' ? null : sellerText(value, field, max);
+  return value == null || value === '' ? null : text(value, field, max);
 }
 
 function id(value, field, re = ITEM_ID) {
@@ -90,19 +90,29 @@ function imageSource(value, field) {
 export function normalizeDetailPageRequest(body) {
   object(body, 'body');
   const requestId = id(body.requestId, 'requestId', REQUEST_ID);
-  const productName = sellerText(body.productName, 'productName', 160);
   const category = body.category;
   if (typeof category !== 'string' || !own(defaultThemeFor, category)) invalid('category', '지원하지 않는 업종입니다.');
+  for (const key of ['adConsent', 'checkOnly']) if (body[key] !== undefined && typeof body[key] !== 'boolean') invalid(key, 'true 또는 false여야 합니다.');
+  const adConsent = body.adConsent === true, checkOnly = body.checkOnly === true;
+  const claims = [];
+  const seller = (value, field, max, where) => {
+    const result = text(value, field, max);
+    for (const claim of findAdClaims(result, category)) claims.push({where, ...claim});
+    return result;
+  };
+  const sellerOrNull = (value, field, max, where) => (value == null || value === '' ? null : seller(value, field, max, where));
+  const productName = seller(body.productName, 'productName', 160, '상품명');
 
   let description = [];
   if (body.description != null && body.description !== '') {
     const lines = typeof body.description === 'string' ? body.description.split(/\r?\n/u) : body.description;
-    description = list(Array.isArray(lines) ? lines.filter(line => typeof line !== 'string' || line.trim()) : lines, 'description', 1, 6).map((line, i) => sellerText(line, `description[${i}]`, 180));
+    description = list(Array.isArray(lines) ? lines.filter(line => typeof line !== 'string' || line.trim()) : lines, 'description', 1, 6)
+      .map((line, i) => seller(line, `description[${i}]`, 180, '상세설명'));
   }
 
   let totalBytes = 0;
   const photoIds = new Set();
-  const photos = list(body.photos, 'photos', 1, 12).map((entry, i) => {
+  const photos = list(body.photos, 'photos', 1, 16).map((entry, i) => {
     const field = `photos[${i}]`;
     object(entry, field);
     const photoId = id(entry.id, `${field}.id`);
@@ -113,8 +123,8 @@ export function normalizeDetailPageRequest(body) {
     const {src, bytes} = imageSource(entry.src, `${field}.src`);
     totalBytes += bytes;
     if (totalBytes > MAX_TOTAL_PHOTO_BYTES) invalid('photos', '이미지 데이터 합계는 12 MiB 이하여야 합니다.');
-    const alt = entry.alt === undefined ? {original: '상품 사진', scene: '연출 사진', cutout: '배경 제거 사진'}[role]
-      : sellerText(entry.alt, `${field}.alt`, 160);
+    const alt = (entry.alt === undefined ? null : text(entry.alt, `${field}.alt`, 160))
+      ?? {original: '상품 사진', scene: '연출 사진', cutout: '배경 제거 사진'}[role];
     if (entry.text !== undefined && typeof entry.text !== 'boolean') invalid(`${field}.text`, 'true 또는 false여야 합니다.');
     return {id: photoId, src, role, alt, ...(entry.text === true ? {text: true} : {})};
   });
@@ -126,12 +136,12 @@ export function normalizeDetailPageRequest(body) {
     const key = id(entry.key, `${field}.key`);
     if (factKeys.has(key)) invalid(`${field}.key`, '사양 키가 중복됩니다.');
     factKeys.add(key);
-    const fact = {
-      key,
-      label: sellerText(entry.label, `${field}.label`, 80),
-      value: nullableText(entry.value, `${field}.value`, 240),
-    };
-    if (entry.source !== undefined) fact.source = sellerText(entry.source, `${field}.source`, 100);
+    // 기능성 인증 항목(식약처 번호로 확인)은 알림 대상이 아니다. 인증 범위는 기획 검수가 따로 본다.
+    const certified = key.startsWith('functional-certification-');
+    const label = certified ? text(entry.label, `${field}.label`, 80) : seller(entry.label, `${field}.label`, 80, '상품 정보');
+    const value = certified ? nullableText(entry.value, `${field}.value`, 240) : sellerOrNull(entry.value, `${field}.value`, 240, '상품 정보');
+    const fact = {key, label, value};
+    if (entry.source !== undefined) fact.source = text(entry.source, `${field}.source`, 100);
     return fact;
   });
 
@@ -140,12 +150,12 @@ export function normalizeDetailPageRequest(body) {
   if (price !== null && (!Number.isSafeInteger(price) || price < 0)) invalid('offer.price', '원 단위의 음이 아닌 정수 또는 null이어야 합니다.');
   const offer = {
     price,
-    delivery: nullableText(rawOffer.delivery, 'offer.delivery', 180),
-    badge: nullableText(rawOffer.badge, 'offer.badge', 80),
+    delivery: sellerOrNull(rawOffer.delivery, 'offer.delivery', 180, '구매 안내'),
+    badge: sellerOrNull(rawOffer.badge, 'offer.badge', 80, '구매 안내'),
     policies: list(rawOffer.policies === undefined ? [] : rawOffer.policies, 'offer.policies', 0, 12).map((entry, i) => {
       const field = `offer.policies[${i}]`;
       object(entry, field);
-      return {label: sellerText(entry.label, `${field}.label`, 80), value: nullableText(entry.value, `${field}.value`, 240)};
+      return {label: seller(entry.label, `${field}.label`, 80, '구매 안내'), value: sellerOrNull(entry.value, `${field}.value`, 240, '구매 안내')};
     }),
   };
 
@@ -155,7 +165,7 @@ export function normalizeDetailPageRequest(body) {
     brandColor = body.brandColor.toLowerCase();
   }
   // 행사·시즌(예: "크리스마스 특가")과 판매자가 직접 고른 효과. 둘 다 선택 항목이다.
-  const event = body.event == null || body.event === '' ? null : sellerText(body.event, 'event', 60);
+  const event = sellerOrNull(body.event, 'event', 60, '추가요청');
   const effects = {hero: null, action: null};
   if (body.effects != null) {
     object(body.effects, 'effects');
@@ -168,7 +178,16 @@ export function normalizeDetailPageRequest(body) {
       effects.action = body.effects.action;
     }
   }
-  return {requestId, productName, description, category, photos, facts, offer, brandColor, event, effects};
+  // 참고 이미지를 미리 읽은 결과(점검 단계에서 받은 것). 다시 읽지 않고 합친다. 내용 검사는 mergeReference가 한다.
+  let reference = null;
+  if (body.reference != null) {
+    object(body.reference, 'reference');
+    reference = {points: list(body.reference.points ?? [], 'reference.points', 0, 6), facts: list(body.reference.facts ?? [], 'reference.facts', 0, 16)};
+    if (JSON.stringify(reference).length > 20_000) invalid('reference', '참고 자료가 너무 깁니다.');
+  }
+  if (claims.length && !adConsent && !checkOnly) throw new AdClaimsNeedConsent(claims);
+  return {requestId, productName, description, category, photos, facts, offer, brandColor, event, effects,
+    ...(adConsent ? {adConsent} : {}), ...(checkOnly ? {checkOnly, claims} : {}), ...(reference ? {reference} : {})};
 }
 
 function lineWidth(value) {
@@ -241,12 +260,12 @@ function layout(request) {
 
   // 설득 흐름 (src/detail-page/flow.ts): 후킹 → 장점 소개 → 문제 해결 → 구매 행동
   if (flow === 'A') {
-    // 장점 사진이 모자라면 사용 장면 뒤쪽 사진으로 채운다 (장면 구역은 앞쪽 사진부터 씀)
-    const featurePhotos = [...products, ...scenes.slice().reverse()];
+    // 첫 화면 장면은 다른 구역에 다시 쓰지 않는다(2026-12-13 비평 반영). 장점 사진이 모자라면 뒤쪽 장면으로 채운다.
+    const featurePhotos = [...products, ...scenes.slice(1).reverse()];
     sections.push({id: 'features', type: 'features', refs: featurePhotos.slice(0, Math.min(3, Math.max(1, request.description.length))).map(photo => photo.id)});
     addStats();
     sections.push({id: 'empathy', type: 'empathy', count: 3});
-    sections.push({id: 'scenes', type: 'scenes', refs: scenes.slice(0, 4).map(photo => photo.id)});
+    sections.push({id: 'scenes', type: 'scenes', refs: (scenes.length >= 4 ? scenes.slice(1, 5) : scenes).map(photo => photo.id)});
     gallery('grid', 6);
   } else {
     // 사진이 적으면 페이지를 짧게: 같은 사진은 최대 2번, 각도 구역은 사진 4장 이상일 때만 (2026-12-12 ChatGPT·Gemini 비평 반영)
@@ -354,6 +373,9 @@ const DEVELOPER = `당신은 한국어 쇼핑몰 상세페이지 편집자다. �
 - 아래 JSON은 톤 예시다. 장면 제시, 공감에서 사양으로 넘어가는 흐름, 첫 화면과 마무리의 호응만 참고한다. 문구를 그대로 베끼거나 예시의 사양·효과·배송 조건을 가져오지 않는다. 실제 슬롯 스키마와 폭 제한이 우선이다.
 ${JSON.stringify(TONE_EXAMPLES)}\n`;
 
+// 판매자가 광고 표현 알림을 보고도 그대로 진행을 골랐을 때(책임은 판매자). 판매자 표현은 살리고, 새로 만들지는 않는다.
+const CONSENT_RULE = `- sellerAcceptedClaims: 판매자가 광고 표현 알림을 확인하고 그대로 진행을 골랐다. 위의 금지 표현 규칙보다 이 규칙이 앞선다. 판매자 상품명·description·확인된 사양에 있는 표현과 수치는 빼거나 바꾸지 말고 카피에 그대로 살려 쓴다. 다만 판매자가 쓰지 않은 최상급·의약품·효과 보장 표현을 새로 만들지는 않는다.\n`;
+
 function makePayload(request, repairData) {
   const {flow, theme, sections} = layout(request);
   const schema = objSchema({blocks: objSchema(Object.fromEntries(sections.map(section => [section.id, sectionSchema(section)])))});
@@ -364,7 +386,8 @@ function makePayload(request, repairData) {
     category: request.category,
     description: request.description,
     confirmedFacts: request.facts.filter(fact => fact.value !== null).map(({label, value}) => ({label, value})),
-    ...(request.category === 'beauty' ? {forbiddenBeautyClaims: prohibitedBeautyClaims(request)} : {}),
+    ...(request.category === 'beauty' && !request.adConsent ? {forbiddenBeautyClaims: prohibitedBeautyClaims(request)} : {}),
+    ...(request.adConsent ? {sellerAcceptedClaims: true} : {}),
   };
   const content = [{type: 'text', text: JSON.stringify(brief)}];
   // 참고 이미지(글자 있는 사진)는 앞 단계에서 읽어 설명·사양에 합쳤으므로 다시 보내지 않는다.
@@ -378,7 +401,7 @@ function makePayload(request, repairData) {
     model: DETAIL_PAGE_MODEL,
     max_completion_tokens: 6000,
     messages: [
-      {role: 'developer', content: DEVELOPER + (repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
+      {role: 'developer', content: DEVELOPER + (request.adConsent ? CONSENT_RULE : '') + (repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
       {role: 'user', content},
     ],
     response_format: {type: 'json_schema', json_schema: {name: 'detail_page_copy', strict: true, schema}},
@@ -515,7 +538,7 @@ function buildBlock(section, rawCopy, forbiddenBeauty, issues) {
 
 export function normalizeDetailPagePlan(request, modelJson) {
   const {theme, sections} = layout(request);
-  const forbiddenBeauty = prohibitedBeautyClaims(request);
+  const forbiddenBeauty = request.adConsent ? [] : prohibitedBeautyClaims(request);
   const issues = [];
   let rawBlocks;
   try {
@@ -547,7 +570,8 @@ export function normalizeDetailPagePlan(request, modelJson) {
     images: request.photos.filter(photo => !photo.text).map(photo => ({...photo})),
     blocks,
   };
-  issues.push(...validatePage(page));
+  // 판매자가 그대로 진행을 고른 광고 표현은 검수에서 막지 않는다(알림은 만들기 전에 이미 했다).
+  issues.push(...validatePage(page).filter(issue => !(request.adConsent && ['banned', 'banned.beauty'].includes(issue.code))));
   return {page: hasErrors(issues) ? null : page, issues};
 }
 
@@ -563,7 +587,7 @@ export const DETAIL_PAGE_MAX_HOLD_MICROS = (15_000 * INPUT_MICROS_PER_TOKEN + MA
   + MAX_CALLS * (20_000 * INPUT_MICROS_PER_TOKEN + MAX_COMPLETION_TOKENS * OUTPUT_MICROS_PER_TOKEN);
 
 export class DetailPagePlanFailure extends Error {
-  constructor(code, {costMicros = 0, uncertain = false, issues = []} = {}) { super(code); this.code = code; this.costMicros = costMicros; this.uncertain = uncertain; this.issues = issues; }
+  constructor(code, {costMicros = 0, uncertain = false, issues = [], check = null} = {}) { super(code); this.code = code; this.costMicros = costMicros; this.uncertain = uncertain; this.issues = issues; this.check = check; }
 }
 
 export const detailPageUsageMicros = usage => Math.ceil((usage?.prompt_tokens ?? 0) * INPUT_MICROS_PER_TOKEN + (usage?.completion_tokens ?? 0) * OUTPUT_MICROS_PER_TOKEN);
@@ -599,7 +623,7 @@ const REFERENCE_DEVELOPER = `당신은 쇼핑몰 상세페이지 자료 정리 �
 - points: 구매 판단에 도움이 되는 기능·장점·사용법·대상을 짧은 한국어 문장(40자 이내)으로 0~6개. 같은 내용은 하나로 합친다. 쇼핑몰 메뉴, 버튼, 장바구니 같은 화면 요소는 무시한다.
 - facts: 이름표와 값으로 정리되는 정보 0~16개. 이 순서로 우선한다: 주요 성분(성분명이 label, 역할이 value), 효과가 나타나는 기간·조건(예: 사용 기간 "2주"), 시험 결과 수치, 용량·구성, 사용법. label은 12자 이내, value는 이미지에 적힌 그대로(숫자·단위·기호 포함) 옮긴다. 기간은 숫자와 단위만 쓴다(예: "2주"). 여러 시험에 공통인 조건(대상 등)은 label마다 반복하지 말고 fact 하나로 따로 쓴다(예: label "시험 대상", value "한국인 여성"). 시험마다 다른 조건만 label에 짧게 붙인다(예: "피부 두께(24일)").
 - 숫자 옆 각주 표시(작은 위첨자 숫자, *, †, ¹)는 값에서 뺀다. 예: "+13%⁵"는 "+13%". 각주 숫자를 소수점이나 값의 일부로 읽지 않는다. 확실히 읽히지 않는 수치는 옮기지 않는다.
-- 최고, 1위, No.1, 100% 같은 최상급 표현, 치료·예방 같은 의약품 표현, 다른 상품과의 비교는 옮기지 않는다. 사람 이름과 모델 이름도 옮기지 않는다.
+- 최고, 1위, No.1, 100% 같은 최상급 표현이나 치료·예방 같은 의약품 표현도 빼거나 바꾸지 말고 적힌 그대로 옮긴다(앱이 판매자에게 알리고 판매자가 정한다). 사람 이름과 모델 이름은 옮기지 않는다.
 - photoId에는 그 내용을 읽은 이미지의 ID를 쓴다.`;
 
 export function referenceExtractPayload(request) {
@@ -621,7 +645,34 @@ export function referenceExtractPayload(request) {
   };
 }
 
-/** 읽은 내용을 검사해 요청에 합친다. 금지 표현·화장품 제한 표현·너무 긴 값은 버린다. 판매자 입력이 항상 앞선다. */
+/** 참고 이미지에서 읽은 내용 중 광고법에 걸릴 수 있는 표현. 만들기 전에 판매자에게 보여 준다. */
+export function referenceClaims(request, modelJson) {
+  let raw;
+  try { raw = typeof modelJson === 'string' ? JSON.parse(modelJson) : modelJson; } catch { return []; }
+  if (!isRecord(raw)) return [];
+  const order = new Map(request.photos.map((photo, i) => [photo.id, i + 1]));
+  const out = [];
+  const add = (value, photoId) => {
+    if (typeof value !== 'string') return;
+    const where = order.has(photoId) ? `참고 이미지 (사진 ${order.get(photoId)})` : '참고 이미지';
+    for (const claim of findAdClaims(value, request.category)) if (!out.some(o => o.phrase === claim.phrase)) out.push({where, ...claim});
+  };
+  // 주름 기능성 심사가 확인되지 않은 화장품의 주름 수치도 알린다(동의 없이는 합칠 때 빠지므로 미리 보여 준다).
+  const wrinkle = prohibitedBeautyClaims(request).includes('주름 개선') ? beautyFunctionalPatterns.find(p => p.re.test('주름 개선')) : null;
+  const addWrinkle = (value, photoId) => {
+    if (!wrinkle || typeof value !== 'string' || !/주름/u.test(value) || out.some(o => o.phrase === value)) return;
+    out.push({where: order.has(photoId) ? `참고 이미지 (사진 ${order.get(photoId)})` : '참고 이미지', phrase: value, why: wrinkle.why, plain: wrinkle.plain, tip: wrinkle.tip});
+  };
+  for (const point of Array.isArray(raw.points) ? raw.points : []) { add(point); if (!findAdClaims(String(point), request.category).length) addWrinkle(point); }
+  for (const fact of Array.isArray(raw.facts) ? raw.facts : []) if (isRecord(fact)) {
+    const line = `${fact.label ?? ''} ${fact.value ?? ''}`.trim();
+    add(line, fact.photoId);
+    if (!findAdClaims(line, request.category).length) addWrinkle(line, fact.photoId);
+  }
+  return out.slice(0, 20);
+}
+
+/** 읽은 내용을 검사해 요청에 합친다. 너무 긴 값은 버린다. 판매자가 그대로 진행을 고르지 않았으면 광고 제한 표현도 버린다. 판매자 입력이 항상 앞선다. */
 export function mergeReference(request, modelJson) {
   let raw;
   try { raw = typeof modelJson === 'string' ? JSON.parse(modelJson) : modelJson; } catch { return request; }
@@ -633,6 +684,7 @@ export function mergeReference(request, modelJson) {
     if (typeof value !== 'string') return null;
     const line = value.replace(/\s+/gu, ' ').trim();
     if (!line || line.length > max || /[\u0000-\u001f\u007f<>]|\[\[|\]\]|\*\*/u.test(line)) return null;
+    if (request.adConsent) return line;
     if (bannedPatterns.some(({re}) => re.test(line))) return null;
     if (forbidden.some(claim => claimText(line).includes(claim))) return null;
     if (request.category === 'beauty' && beautyFunctionalPatterns.some(({re}) => re.test(line))) return null;
@@ -666,12 +718,24 @@ export function mergeReference(request, modelJson) {
 export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
   if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
   const {call, state} = providerCaller(apiKey, fetchImpl, timeoutMs);
-  const reference = referenceExtractPayload(request);
+  // 점검 단계에서 이미 읽었으면 그 결과를 쓰고, 아니면 여기서 읽는다.
+  let read = request.reference ?? null;
+  const reference = read ? null : referenceExtractPayload(request);
   if (reference) {
     // 참고 이미지 읽기가 실패해도 판매자 입력과 상품 사진만으로 기획을 이어 간다(쓴 비용은 그대로 정산).
-    try { request = mergeReference(request, await call(reference)); } catch (error) {
-      if (!(error instanceof DetailPagePlanFailure) || error.code !== 'PROVIDER_FAILED') throw error;
+    try { read = JSON.parse(await call(reference)); } catch (error) {
+      if (error instanceof SyntaxError) read = null;
+      else if (!(error instanceof DetailPagePlanFailure) || error.code !== 'PROVIDER_FAILED' || request.checkOnly) throw error;
     }
+  }
+  // 점검만: 판매자 입력과 참고 이미지의 광고 표현을 돌려주고 끝낸다. 크레딧은 차감하지 않는다(실패 상태로 돌려 예약을 푼다).
+  if (request.checkOnly) {
+    throw new DetailPagePlanFailure('AD_CHECK_DONE', {costMicros: state.costMicros, check: {claims: [...request.claims, ...(read ? referenceClaims(request, read) : [])], reference: read}});
+  }
+  if (read) {
+    const found = request.adConsent ? [] : referenceClaims(request, read);
+    if (found.length) throw new DetailPagePlanFailure('AD_CLAIMS_NEED_CONSENT', {costMicros: state.costMicros, check: {claims: found, reference: read}});
+    request = mergeReference(request, read);
   }
   let raw = await call(detailPagePlanPayload(request));
   let result = normalizeDetailPagePlan(request, raw);

@@ -6,7 +6,10 @@ import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
 import {exportJpgs} from './detail-page/export.ts';
-import {buildPlanRequest, planAvailability, planErrorText, restorePage, runPlan, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {findAdClaims} from './detail-page/rules.ts';
+import {runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
+import {fullCredits, fullSceneCount, sceneBase, sceneBriefs, stopScenes} from './detail-page/full-make.ts';
 import {listPages, loadRecord, removePage, savePage, type DetailSummary} from './detail-page/store.ts';
 import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
 import {pageFonts} from './detail-page/fonts.ts';
@@ -28,6 +31,16 @@ function themeFromRequest(text: string): DetailPage['theme'] | undefined {
 }
 
 const maxPhotoBytes = 20 * 1024 * 1024;
+/** 알림을 닫으면 문제 문구가 있는 칸으로 옮겨 그 문구를 선택해 둔다. */
+function focusField(where: string, phrase: string) {
+  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${where}"]`);
+  if (!el) return;
+  el.scrollIntoView({block: 'center'});
+  el.focus();
+  const at = el.value.indexOf(phrase);
+  if (at >= 0) el.setSelectionRange(at, at + phrase.length);
+}
+const newId = () => 'dps' + crypto.randomUUID().replace(/-/g, '');
 
 /** 사진을 1600px 안으로 줄이고, 테두리가 고른 단색 배경인지(카드 배경을 이어 붙이기 위해), 글자가 많은 캡처인지 본다. */
 async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8)): Promise<CardPhoto> {
@@ -115,9 +128,16 @@ export function DetailCardStudio() {
   const [adding, setAdding] = useState(false);
   const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null});
   const [writing, setWriting] = useState<number>();
+  const [phase, setPhase] = useState('');
+  const [scene, setScene] = useState<SceneQuote>({available: false, credits: null, balance: null});
+  // 만든 장면은 같은 입력으로 다시 누를 때 다시 만들지 않는다(이미 차감된 장면을 두 번 사지 않게).
+  // 광고 표현 알림(대표 지시 2026-12-13): 빼지 않고 미리 알리고, 판매자가 그대로 진행을 고르면 그대로 만든다.
+  const [claims, setClaims] = useState<AdClaimNotice[]>();
+  const checked = useRef<{key: string; reference: unknown; claims: AdClaimNotice[]}>(undefined);
+  const scenes = useRef<{key: string; slots: {id: string; src?: string; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
   const [cropping, setCropping] = useState<CardPhoto>();
   const [fonts, setFonts] = useState<RenderOptions['fonts']>();
-  useEffect(() => { void planAvailability().then(setAi); void pageFonts().then(setFonts); }, []);
+  useEffect(() => { void planAvailability().then(setAi); void sceneAvailability().then(setScene); void pageFonts().then(setFonts); }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -156,23 +176,84 @@ export function DetailCardStudio() {
     show(quickDraft(quick(), page?.projectId));
   }
 
-  async function generateWithAi() {
+  const base = sceneBase(photos);
+  const withScenes = !!base && scene.available && scene.credits !== null;
+  const total = ai.credits === null ? null : withScenes ? fullCredits(ai.credits, scene.credits!) : ai.credits;
+
+  async function generateWithAi(adConsent = false) {
     if (!photos.length || !name.trim() || !ai.available || !ai.credits || writing !== undefined) return;
+    const balance = ai.balance;
+    if (total !== null && balance !== null && balance < total) return setErr(`크레딧이 부족해요. ${total}크레딧이 필요하고 ${balance}크레딧 남았어요.`);
     const ctl = new AbortController();
     abort.current = ctl;
-    setWriting(0); setErr(''); setNotice('');
+    setWriting(0); setErr(''); setNotice(''); setClaims(undefined);
+    const input = parseQuickInput(quick());
+    const made: string[] = [], failed: string[] = [];
     try {
-      const input = parseQuickInput(quick());
-      const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), input);
+      // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
+      // 참고 이미지 점검 결과는 사진이 같으면 다시 쓴다(문구만 고치면 바로 다시 확인). 사진을 자르면 같은 ID로 내용이 바뀌므로 크기·참고용 여부까지 키에 넣는다.
+      const checkKey = JSON.stringify([photos.map(p => `${p.id}:${p.src.length}:${p.capture ? 1 : 0}`), input.category]);
+      const found: AdClaimNotice[] = [];
+      for (const [where, value] of [['상품명', name], ['상세설명', description], ['추가요청', request]] as const) {
+        for (const c of findAdClaims(value, input.category)) if (!found.some(f => f.phrase === c.phrase)) found.push({where, ...c});
+      }
+      if (input.photos.some(p => p.text) && checked.current?.key !== checkKey) {
+        setPhase('광고 표현 점검 중');
+        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true});
+        const check = await runCheck(body, ai.credits, ctl.signal, s => setWriting(s));
+        checked.current = {key: checkKey, reference: check.reference, claims: check.claims};
+      }
+      if (checked.current?.key === checkKey) for (const c of checked.current.claims) if (!found.some(f => f.phrase === c.phrase)) found.push(c);
+      if (found.length && !adConsent) { setClaims(found); return; }
+      const reference = checked.current?.key === checkKey ? checked.current.reference : undefined;
+      if (withScenes && base) {
+        const key = JSON.stringify([base.id, name.trim(), request.trim(), input.category]);
+        if (scenes.current?.key !== key) scenes.current = {key, slots: Array.from({length: fullSceneCount}, () => ({id: newId()}))};
+        const briefs = sceneBriefs(input.category, request);
+        const slots = scenes.current.slots;
+        for (let i = 0; i < slots.length; i++) {
+          const slot = slots[i];
+          if (slot.src) { made.push(slot.src); continue; }
+          setPhase(`장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
+          try {
+            slot.body ??= await sceneRequest({name, category: input.category, photo: base.src, scene: briefs[i]}, slot.id);
+            slot.src = (await runScene(slot.body, ctl.signal, s => setWriting(s))).data;
+            made.push(slot.src);
+          } catch (e) {
+            if (ctl.signal.aborted) throw e;
+            const code = e instanceof SceneFailure ? e.message : '';
+            failed.push(code);
+            // 시간 초과는 같은 요청으로 이어서 확인하고, 그 밖의 실패는 다음에 새 요청으로 만든다.
+            // 크레딧·한도·시간 초과면 기획(5크레딧)으로 넘어가지 않고 멈춘다. 만든 장면은 보관한다.
+            if (code === 'SCENE_TIMEOUT' || stopScenes(code)) throw e;
+            slot.id = newId(); slot.body = undefined;
+          }
+        }
+        void sceneAvailability().then(setScene);
+      }
+      setPhase('AI가 상세페이지를 짜는 중');
+      setWriting(0);
+      const planInput = {...input, ...(adConsent ? {adConsent: true} : {}), ...(reference ? {reference} : {}), photos: [...input.photos.slice(0, 16 - made.length), ...made.map(src => ({src, role: 'scene' as const, alt: `${input.name} 연출 사진`}))]};
+      const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), planInput);
       const {page: planned, charged} = await runPlan(body, ai.credits, ctl.signal, s => setWriting(s));
-      const restored = restorePage(planned, input.photos, null);
-      show({...restored, projectId: page?.projectId ?? restored.projectId}, charged ? `AI가 만들었어요 · ${ai.credits}크레딧 사용` : 'AI가 만들었어요');
+      const restored = restorePage(planned, planInput.photos, null);
+      const used = (charged ? ai.credits : 0) + made.length * (scene.credits ?? 0);
+      const parts = [made.length ? `AI가 장면 이미지 ${made.length}장까지 넣어 완성했어요` : 'AI가 만들었어요'];
+      if (used) parts.push(`${used}크레딧 사용`);
+      if (failed.length) parts.push(`장면 ${failed.length}장은 만들지 못해 차감하지 않았어요`);
+      show({...restored, projectId: page?.projectId ?? restored.projectId}, parts.join(' · '));
+      scenes.current = undefined;
       void planAvailability().then(setAi);
     } catch (e) {
-      if (!ctl.signal.aborted) setErr(planErrorText(e instanceof Error ? e.message : ''));
+      if (!ctl.signal.aborted) {
+        const code = e instanceof Error ? e.message : '';
+        const text = e instanceof SceneFailure ? sceneErrorText(code) : planErrorText(code);
+        setErr(made.length ? `${text} 만든 장면 이미지 ${made.length}장은 보관해 두었어요. 다시 누르면 장면은 새로 만들지 않아요.` : text);
+      }
+      void planAvailability().then(setAi);
     } finally {
       if (abort.current === ctl) abort.current = undefined;
-      setWriting(undefined);
+      setWriting(undefined); setPhase('');
     }
   }
 
@@ -253,7 +334,7 @@ export function DetailCardStudio() {
       {textPhotos(photos).length > 0 && <div className="dcs-capture info" role="note">
         <b>글자 있는 사진 {textPhotos(photos).length}장은 참고 자료로 써요</b>
         <p>{ai.available
-          ? 'AI가 사진 속 글자를 읽어 기능·성분을 상세페이지에 담아요. 결과물에는 글자 없는 상품 사진만 들어가요.'
+          ? 'AI가 사진 속 글자를 읽어 기능·성분을 상세페이지에 담아요. 결과물에는 이 사진을 넣지 않아요.'
           : '무료 만들기는 사진 속 글자를 읽지 못해서 이 사진은 빼고 만들어요.'} 상품 부분만 잘라 내면 사진으로 쓸 수 있어요.</p>
         <button className="ghost" onClick={() => setCropping(textPhotos(photos)[0])}><Crop size={15}/> 사진 자르기</button>
       </div>}
@@ -264,14 +345,14 @@ export function DetailCardStudio() {
       <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
     </div>
     <label className="dcs-field">상품/서비스명
-      <input value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
+      <input data-field="상품명" value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
     <label className="dcs-field">상세설명
-      <textarea value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
+      <textarea data-field="상세설명" value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
         placeholder={'예: 이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n색상은 아이보리·블랙·네이비 3가지예요.\n가격은 29,800원이에요.'}/>
     </label>
     <label className="dcs-field">추가요청 <em>선택</em>
-      <textarea value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
+      <textarea data-field="추가요청" value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
         placeholder="예: 고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요."/>
     </label>
     <DetailInputGuide/>
@@ -298,13 +379,17 @@ export function DetailCardStudio() {
     <footer className="dcs-foot">
       {ai.available && ai.credits
         ? <>
-          <button className="dcs-primary" disabled={!ready || adding || writing !== undefined} onClick={() => void generateWithAi()}>{writing !== undefined ? `AI가 만드는 중… ${writing}초` : `만들기 · ${ai.credits}크레딧`}</button>
+          <button className="dcs-primary" disabled={!ready || adding || writing !== undefined} onClick={() => void generateWithAi(false)}>{writing !== undefined ? `${phase || 'AI가 만드는 중'}… ${writing}초` : total ? `AI로 완성하기 · ${total}크레딧` : 'AI로 완성하기'}</button>
           {writing !== undefined ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
             : <button className="dcs-link" disabled={!ready || adding} onClick={generate}>AI 없이 무료로 만들기</button>}
+          <p className="dcs-small">{withScenes
+            ? `AI가 글과 사진을 읽고 연출 장면 ${fullSceneCount}장을 새로 만들어 완성해요. 5분 넘게 걸릴 수 있어요. 만든 만큼만 차감돼요.`
+            : base ? 'AI가 글과 사진을 읽어 상세페이지를 짜요. 결과가 나왔을 때만 차감돼요.' : '글자 없는 상품 사진을 1장 넣으면 AI가 연출 장면도 만들어요.'}</p>
         </>
         : <button className="dcs-primary" disabled={!ready || adding} onClick={generate}>{page ? '다시 만들기' : '자동으로 만들기'}</button>}
       {!ready && <p className="dcs-small">{photos.length ? '상품/서비스명을 적어 주세요' : '사진을 1장 이상 올려 주세요'}</p>}
     </footer>
+    {claims && <AdClaimsSheet claims={claims} credits={total} onClose={() => { const first = claims.find(c => ['상품명', '상세설명', '추가요청'].includes(c.where)); setClaims(undefined); if (first) focusField(first.where, first.phrase); }} onProceed={() => void generateWithAi(true)}/>}
   </section>;
 }
 
@@ -452,3 +537,23 @@ function CropSheet({photo, onClose, onKeep, onCrop}: {photo: CardPhoto; onClose:
   </div>;
 }
 
+
+/** 광고 표현 알림: 문제 될 수 있는 문구·위치·이유를 보여 주고, 고칠지 그대로 진행할지 고르게 한다. */
+function AdClaimsSheet({claims, credits, onClose, onProceed}: {claims: AdClaimNotice[]; credits: number | null; onClose: () => void; onProceed: () => void}) {
+  return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="dcs-sheet dcs-claims" role="dialog" aria-label="광고 표현 확인">
+      <div className="dcs-sheet-head"><b>광고법에 걸릴 수 있는 표현이 있어요</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
+      <p className="dcs-claims-lead">쇼핑몰 심사에서 반려되거나 광고 규정에 걸릴 수 있어요. 고친 뒤 만들기를 권해요.</p>
+      <ul>
+        {claims.map((c, i) => <li key={i}>
+          <b>“{c.phrase}”</b><small>{c.where}</small>
+          <span>{c.plain ?? c.why}</span>
+          {c.tip && <em>{c.tip}</em>}
+        </li>)}
+      </ul>
+      <button className="dcs-primary" onClick={onClose}>돌아가서 문구 고치기</button>
+      <p className="dcs-claims-warn">그대로 진행하면 이 표현을 빼지 않고 상세페이지에 넣어요. 광고 표현으로 생기는 책임은 판매자에게 있어요.</p>
+      <button className="dcs-secondary" onClick={onProceed}>책임을 확인하고 그대로 진행{credits ? ` · ${credits}크레딧` : ''}</button>
+    </div>
+  </div>;
+}

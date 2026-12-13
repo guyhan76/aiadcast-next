@@ -4,7 +4,7 @@ import test from 'node:test';
 import {validatePage} from '../src/detail-page/rules.ts';
 import {
   DETAIL_PAGE_MODEL, normalizeDetailPageRequest, detailPagePlanPayload,
-  normalizeDetailPagePlan, detailPageRepairPayload, referenceExtractPayload, mergeReference, runDetailPagePlan, REFERENCE_SOURCE,
+  normalizeDetailPagePlan, detailPageRepairPayload, referenceExtractPayload, mergeReference, runDetailPagePlan, REFERENCE_SOURCE, referenceClaims,
 } from '../server/detail-page-planner.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
@@ -277,10 +277,13 @@ test('stats follow the benefit blocks (glance or features), cap at four and requ
 
 test('beauty claims need matching evidence and are not repeated from the product name', () => {
   const input = {
-    requestId: 'beauty_cream', productName: 'V라인 데일리 크림', category: 'beauty',
+    requestId: 'beauty_cream', productName: '데일리 크림', category: 'beauty',
     description: ['데일리 크림', '아침에 바르는 크림'], photos: [{id: 'jar', src: 'jar.jpg'}],
-    facts: [{key: 'seller-note', label: '판매자 메모', value: '주름 개선'}],
+    facts: [],
   };
+  // 판매자 입력의 제한 표현은 빼지 않고 알린다: 동의 없이는 멈춘다.
+  assert.throws(() => normalizeDetailPageRequest({...input, productName: 'V라인 데일리 크림'}), error => error.code === 'AD_CLAIMS_NEED_CONSENT');
+  assert.throws(() => normalizeDetailPageRequest({...input, facts: [{key: 'seller-note', label: '판매자 메모', value: '주름 개선'}]}), error => error.code === 'AD_CLAIMS_NEED_CONSENT');
   const request = normalizeDetailPageRequest(input);
   assert.deepEqual(getBrief(detailPagePlanPayload(request)).forbiddenBeautyClaims, ['실 리프팅', '안면 거상', 'V라인', '주름 개선', '미백']);
   for (const title of [['실 리프팅'], ['안면 거상'], ['[[Ｖ]]-라인'], ['주름', '**개선**'], ['미백']]) {
@@ -296,7 +299,6 @@ test('beauty claims need matching evidence and are not repeated from the product
   for (const override of [
     {facts: [{...proof, source: '판매자 입력'}]},
     {facts: [{...proof, value: '미백'}]},
-    {productName: '주름 개선 데일리 크림', facts: [proof]},
   ]) {
     assertError(normalizeDetailPageRequest({...input, ...override}), model, 'beauty.claim');
   }
@@ -415,4 +417,77 @@ test('the plan run reads reference photos once before planning', async () => {
   assert.deepEqual(bodies.map(body => body.response_format.json_schema.name), ['detail_page_reference', 'detail_page_copy']);
   assert.ok(result.page.product.facts.some(fact => fact.label === '밝기' && fact.source === REFERENCE_SOURCE));
   assert.ok(!result.page.images.some(im => im.id === 'cap1'));
+});
+
+const claimInput = () => ({
+  ...monitorInput(), productName: '아시아 No.1 49인치 모니터',
+  description: ['커브드 화면', '업계 최고의 화질', '높이 조절'],
+  facts: [{key: 'size', label: '화면 크기', value: '49인치'}, {key: 'award', label: '수상', value: '판매 1위'}],
+  offer: {price: 620000, delivery: '무료배송', badge: '100% 만족', policies: [{label: '교환', value: '7일 이내'}]},
+  event: '최초 공개',
+});
+
+test('seller ad claims are never dropped: without consent the request stops with the list, with consent everything is kept', () => {
+  assert.throws(() => normalizeDetailPageRequest(claimInput()), error => {
+    assert.equal(error.code, 'AD_CLAIMS_NEED_CONSENT');
+    assert.deepEqual(error.claims.map(c => [c.where, c.phrase]), [['상품명', 'No.1'], ['상세설명', '최고의'], ['상품 정보', '1위'], ['구매 안내', '100%'], ['추가요청', '최초']]);
+    return true;
+  });
+  const request = normalizeDetailPageRequest({...claimInput(), adConsent: true});
+  assert.equal(request.productName, '아시아 No.1 49인치 모니터');
+  assert.deepEqual(request.description, ['커브드 화면', '업계 최고의 화질', '높이 조절']);
+  assert.deepEqual(request.facts.map(fact => fact.key), ['size', 'award']);
+  assert.equal(request.offer.badge, '100% 만족');
+  assert.equal(request.event, '최초 공개');
+  // 동의하면 판매자 표현을 살리라는 규칙을 보내고, 검수도 그 표현을 막지 않는다.
+  const payload = detailPagePlanPayload(request);
+  assert.match(payload.messages[0].content, /sellerAcceptedClaims/);
+  assert.equal(getBrief(payload).sellerAcceptedClaims, true);
+  const copy = baseCopy(request);
+  copy.blocks.hero.title = ['업계 최고의 화질'];
+  const result = normalizeDetailPagePlan(request, JSON.stringify(copy));
+  assert.ok(result.page, JSON.stringify(result.issues));
+  assert.ok(!result.issues.some(issue => issue.code === 'banned'));
+  // 동의 없는 요청은 여전히 막는다.
+  assert.equal(normalizeDetailPagePlan(normalizeDetailPageRequest(monitorInput()), JSON.stringify(copy)).page, null);
+});
+
+test('check-only reads reference photos, reports claims without charging, and the plan reuses what it read', async () => {
+  const input = {...claimInput(), photos: [...monitorInput().photos, {id: 'cap1', src: PNG, text: true}]};
+  const read = {points: ['업계 1위 판매량'], facts: [{label: '밝기', value: '400nit', photoId: 'cap1'}, {label: '방수', value: '완전 방수', photoId: 'cap1'}]};
+  const reply = content => ({ok: true, json: async () => ({usage: {prompt_tokens: 1000, completion_tokens: 100}, choices: [{message: {content: JSON.stringify(content)}}]})});
+  const names = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    names.push(body.response_format.json_schema.name);
+    return reply(read);
+  };
+  const check = normalizeDetailPageRequest({...input, checkOnly: true});
+  await assert.rejects(runDetailPagePlan(check, {apiKey: 'test', fetchImpl}), error => {
+    assert.equal(error.code, 'AD_CHECK_DONE');
+    assert.ok(error.costMicros > 0);
+    const where = Object.fromEntries(error.check.claims.map(c => [c.phrase, c.where]));
+    assert.equal(where['No.1'], '상품명');
+    assert.equal(where['완전 방수'], `참고 이미지 (사진 ${input.photos.length})`);
+    assert.deepEqual(error.check.reference, read);
+    return true;
+  });
+  assert.deepEqual(names, ['detail_page_reference']);
+  assert.deepEqual(referenceClaims(check, read).map(c => c.phrase), ['1위', '완전 방수']);
+  // 주름 기능성 심사가 없는 화장품은 사진 속 주름 수치도 알린다.
+  const beauty = normalizeDetailPageRequest({requestId: 'beauty_ref_01', productName: '세럼', category: 'beauty', photos: [{id: 'b1', src: PNG}, {id: 'cap1', src: PNG, text: true}]});
+  assert.deepEqual(referenceClaims(beauty, {points: [], facts: [{label: '주름', value: '-16%', photoId: 'cap1'}]}).map(c => [c.where, c.phrase]), [['참고 이미지 (사진 2)', '주름 -16%']]);
+  // 동의하고 읽은 내용을 넘기면 다시 읽지 않고, 표현을 빼지 않고 합친다.
+  const planned = normalizeDetailPageRequest({...input, adConsent: true, reference: read});
+  const merged = mergeReference(planned, read);
+  assert.ok(merged.description.includes('업계 1위 판매량'));
+  assert.ok(merged.facts.some(f => f.value === '완전 방수'));
+  names.length = 0;
+  const copyFetch = async (_url, init) => { names.push(JSON.parse(init.body).response_format.json_schema.name); return reply(minimalCopy(detailPagePlanPayload(merged))); };
+  const result = await runDetailPagePlan(planned, {apiKey: 'test', fetchImpl: copyFetch});
+  assert.deepEqual(names, ['detail_page_copy']);
+  assert.ok(result.page.product.facts.some(f => f.value === '완전 방수'));
+  // 동의 없이 참고 이미지에 광고 표현이 있으면 기획 전에 멈춘다.
+  const noConsent = normalizeDetailPageRequest({...monitorInput(), photos: input.photos, reference: read});
+  await assert.rejects(runDetailPagePlan(noConsent, {apiKey: 'test', fetchImpl: copyFetch}), error => error.code === 'AD_CLAIMS_NEED_CONSENT' && error.check.claims.length === 2);
 });

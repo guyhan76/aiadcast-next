@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {expect, test, type Page} from '@playwright/test';
 import sharp from 'sharp';
@@ -138,7 +139,7 @@ test('AI로 만들기: 서버가 검수한 상세페이지가 원래 사진으�
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
   await studio.getByLabel('상세설명').fill('아침에 담은 커피가 오후까지 따뜻해요.\n구성: 텀블러, 세척솔\n가격은 29,800원이에요.');
-  await studio.getByRole('button', {name: '만들기 · 5크레딧'}).click();
+  await studio.getByRole('button', {name: 'AI로 완성하기 · 5크레딧'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   await expect(sectionOf(preview, 'hero')).toContainText('출근길 커피,');
   await expect(sectionOf(preview, 'feature-1')).toContainText('한 손으로 딸깍');
@@ -153,6 +154,89 @@ test('AI로 만들기: 서버가 검수한 상세페이지가 원래 사진으�
   expect(sent.request.offer.price).toBe(29800);
   expect(sent.request.photos).toHaveLength(2);
   expect(sent.request.photos[0].src).toMatch(/^data:image\/jpeg;base64,/);
+});
+
+test('AI로 완성하기: 연출 장면 4장을 하나씩 만든 뒤 장면으로 기획을 요청하고 25크레딧을 안내한다', async ({page}) => {
+  const small = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
+  const raw = Buffer.from(small.split(',')[1], 'base64');
+  const sha256 = createHash('sha256').update(raw).digest('hex');
+  const scenes: {requestId: string; brief: string}[] = [], plans: unknown[] = [];
+  let failOnce = true;
+  await page.route('**/api/status', route => route.fulfill({json: {generation: {enabled: true, creditQuote: {unit: 'credit-v2', amount: 5, policy: 'delivered-2026-10-18'}}, wallet: {available: 40, reserved: 0, credits: {available: 40, reserved: 0}}, budget: {limitMicros: 0}, detailPagePlan: {available: true, credits: 5}}}));
+  await page.route('**/api/generations**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/accept')) return route.fulfill({json: {ok: true}});
+    const body = route.request().postDataJSON() as {requestId: string; request: {brief: string}};
+    // 두 번째 장면은 한 번 실패한다: 차감 없이 건너뛰고 나머지를 만든다.
+    if (scenes.length === 1 && failOnce) { failOnce = false; scenes.push({requestId: body.requestId, brief: ''}); return route.fulfill({status: 502, json: {error: {code: 'PROVIDER_FAILED', message: 'x'}}}); }
+    scenes.push({requestId: body.requestId, brief: body.request.brief});
+    await route.fulfill({status: 202, json: {job: {id: 'job' + scenes.length, projectId: 'p', state: 'ready', mode: 'creative', sourceHash: null, createdAt: '', model: '', errorCode: null, artifactId: sha256, artifact: {id: sha256, sha256, dataUrl: small, width: 1, height: 1, role: 'creative'}}}});
+  });
+  await page.route('**/api/detail-pages/plans**', async route => {
+    const sent = route.request().postDataJSON() as {request: {photos: {id: string; role: string}[]}};
+    plans.push(sent);
+    const scene = sent.request.photos.filter(p => p.role === 'scene').map(p => p.id);
+    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+      version: 1, projectId: 'dp-ai', theme: 'paper-mint',
+      images: sent.request.photos.map(p => ({id: p.id, src: small, role: p.role, alt: '사진'})),
+      blocks: [
+        {id: 'hero', type: 'hero', variant: 'scene', image: scene[0], title: ['출근길 커피,', '[[오후까지 따뜻하게]]'], lead: ['아침에 담은 온도를 지켜요']},
+        {id: 'buy', type: 'buy', title: ['매일 쓰는 컵이니까']},
+      ],
+      product: {id: 'dp-ai', name: '보온 텀블러 500ml', category: 'living', facts: [], reviews: [], offer: {price: null, delivery: null, badge: null, url: null, policies: []}},
+    }}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
+  await studio.getByLabel('상세설명').fill('아침에 담은 커피가 오후까지 따뜻해요.');
+  await studio.getByLabel(/추가요청/).fill('30대 직장인 모델로 고급스럽게');
+  await studio.getByRole('button', {name: 'AI로 완성하기 · 25크레딧'}).click();
+  await expect(studio.locator('.dcs-notice')).toContainText('장면 이미지 3장');
+  await expect(studio.locator('.dcs-notice')).toContainText('20크레딧 사용');
+  await expect(studio.locator('.dcs-notice')).toContainText('1장은 만들지 못해 차감하지 않았어요');
+  expect(scenes).toHaveLength(4);
+  expect(new Set(scenes.map(s => s.requestId)).size).toBe(4);
+  expect(scenes.filter(s => s.brief).every(s => s.brief.includes('30대 직장인 모델로 고급스럽게'))).toBe(true);
+  const sent = plans[0] as {request: {photos: {role: string}[]}};
+  expect(sent.request.photos.map(p => p.role)).toEqual(['original', 'scene', 'scene', 'scene']);
+});
+
+test('광고 표현 알림: 빼지 않고 미리 알리고, 그대로 진행을 고르면 동의 표시와 함께 원문 그대로 보낸다', async ({page}) => {
+  const small = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
+  const plans: {request: {description: string[]; adConsent?: boolean; checkOnly?: boolean}}[] = [];
+  await page.route('**/api/status', route => route.fulfill({json: {generation: {enabled: true}, wallet: {available: 20, reserved: 0, credits: {available: 20, reserved: 0}}, budget: {limitMicros: 0}, detailPagePlan: {available: true, credits: 5}}}));
+  await page.route('**/api/detail-pages/plans**', async route => {
+    const sent = route.request().postDataJSON() as typeof plans[number] & {request: {photos: {id: string; role: string}[]}};
+    plans.push(sent);
+    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+      version: 1, projectId: 'dp-ai', theme: 'paper-mint',
+      images: sent.request.photos.map(p => ({id: p.id, src: small, role: p.role, alt: '사진'})),
+      blocks: [{id: 'hero', type: 'hero', variant: 'studio', image: 'p1', title: ['업계 최고의', '[[보온 텀블러]]'], lead: ['아침에 담은 온도를 지켜요']}, {id: 'buy', type: 'buy', title: ['매일 쓰는 컵이니까']}],
+      product: {id: 'dp-ai', name: '보온 텀블러', category: 'living', facts: [], reviews: [], offer: {price: null, delivery: null, badge: null, url: null, policies: []}},
+    }}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByLabel('상품/서비스명').fill('보온 텀블러');
+  await studio.getByLabel('상세설명').fill('업계 최고의 보온력\n아침에 담은 커피가 오후까지 따뜻해요.');
+  await studio.getByRole('button', {name: /AI로 완성하기/}).click();
+  const sheet = page.getByRole('dialog', {name: '광고 표현 확인'});
+  await expect(sheet).toContainText('“최고의”');
+  await expect(sheet).toContainText('증명 자료');
+  await expect(sheet).toContainText('상세설명');
+  expect(plans).toHaveLength(0);
+  await sheet.getByRole('button', {name: '돌아가서 문구 고치기'}).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(studio.getByLabel('상세설명')).toBeFocused();
+  await studio.getByRole('button', {name: /AI로 완성하기/}).click();
+  await page.getByRole('dialog', {name: '광고 표현 확인'}).getByRole('button', {name: /책임을 확인하고 그대로 진행/}).click();
+  await expect(studio.locator('.dcs-notice')).toContainText('5크레딧 사용');
+  expect(plans).toHaveLength(1);
+  expect(plans[0].request.adConsent).toBe(true);
+  expect(plans[0].request.description).toContain('업계 최고의 보온력');
 });
 
 /** 글자가 빽빽한 완성 상세페이지 캡처를 흉내 낸 그림(저작권 있는 실제 캡처 대신). */
