@@ -10,8 +10,15 @@ export type PlanInput = {
   photos: {src: string; role: ImageRole; alt?: string; text?: boolean}[];
   facts: {label: string; value: string | null}[];
   price: number | null; delivery: string | null; badge: string | null;
+  /** 판매자가 광고 표현 알림을 보고 그대로 진행을 골랐다. */
+  adConsent?: boolean;
+  /** 점검 단계에서 서버가 미리 읽은 참고 이미지 내용(다시 읽지 않는다). */
+  reference?: unknown;
+  checkOnly?: boolean;
 };
-type PlanStatus = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: DetailPage; error?: string; credits: number; charged: boolean; wallet?: {credits?: {available: number; reserved: number}}};
+export type AdClaimNotice = {where: string; phrase: string; why: string; plain?: string; tip?: string};
+export type AdCheck = {claims: AdClaimNotice[]; reference: unknown};
+type PlanStatus = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: DetailPage; error?: string; check?: AdCheck; credits: number; charged: boolean; wallet?: {credits?: {available: number; reserved: number}}};
 
 export async function planAvailability(): Promise<PlanAvailability> {
   try {
@@ -48,6 +55,9 @@ export async function buildPlanRequest(requestId: string, input: PlanInput) {
     facts: input.facts.filter(f => f.label.trim()).slice(0, 40).map((f, i) => ({key: `f${i + 1}`, label: clip(f.label, 80), value: f.value?.trim() ? clip(f.value, 240) : null})),
     offer: {price: input.price, delivery: input.delivery ? clip(input.delivery, 180) : null, badge: input.badge ? clip(input.badge, 80) : null},
     ...(input.event?.trim() ? {event: clip(input.event, 60)} : {}),
+    ...(input.adConsent ? {adConsent: true} : {}),
+    ...(input.checkOnly ? {checkOnly: true} : {}),
+    ...(input.reference ? {reference: input.reference} : {}),
   };
 }
 
@@ -59,13 +69,13 @@ export const planErrorText = (code: string) => ({
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
   DETAIL_PAGE_REVIEW_FAILED: '기획 결과가 품질 점검을 통과하지 못했습니다. 크레딧은 차감되지 않았습니다.',
+  AD_CLAIMS_NEED_CONSENT: '광고법에 걸릴 수 있는 표현이 있습니다. 확인한 뒤 다시 눌러 주세요. 크레딧은 차감되지 않았습니다.',
   PLAN_TIMEOUT: '기획이 오래 걸리고 있습니다. 잠시 뒤 다시 누르면 같은 요청의 결과를 이어서 확인합니다.',
 } as Record<string, string>)[code] ?? '기획을 완료하지 못했습니다. 크레딧은 차감되지 않았습니다.';
 
 export class PlanFailure extends Error {}
 
-/** 기획 요청 후 결과가 나올 때까지 확인한다. 같은 requestId 는 여러 번 보내도 한 번만 차감된다. */
-export async function runPlan(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<{page: DetailPage; charged: boolean}> {
+async function poll(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<PlanStatus> {
   try {
     let s = await apiRequest<PlanStatus>('/api/detail-pages/plans', {request: body, expectedCredits: credits});
     const start = Date.now();
@@ -76,12 +86,25 @@ export async function runPlan(body: Awaited<ReturnType<typeof buildPlanRequest>>
       onTick?.(Math.round((Date.now() - start) / 1000));
       s = await apiRequest<PlanStatus>(`/api/detail-pages/plans/${body.requestId}`);
     }
-    if (s.state !== 'completed' || !s.page) throw new PlanFailure(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
-    return {page: s.page, charged: s.charged};
+    return s;
   } catch (e) {
     if (e instanceof ApiRequestFailure) throw new PlanFailure(e.code);
     throw e;
   }
+}
+
+/** 기획 요청 후 결과가 나올 때까지 확인한다. 같은 requestId 는 여러 번 보내도 한 번만 차감된다. */
+export async function runPlan(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<{page: DetailPage; charged: boolean}> {
+  const s = await poll(body, credits, signal, onTick);
+  if (s.state !== 'completed' || !s.page) throw new PlanFailure(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
+  return {page: s.page, charged: s.charged};
+}
+
+/** 광고 표현 점검(차감 없음): 참고 이미지 속 글자까지 읽어 광고법에 걸릴 수 있는 표현과 읽은 내용을 돌려준다. */
+export async function runCheck(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<AdCheck> {
+  const s = await poll(body, credits, signal, onTick);
+  if (s.error !== 'AD_CHECK_DONE' || !s.check) throw new PlanFailure(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
+  return s.check;
 }
 
 /** 서버 결과의 축소 사진을 원래 사진으로 바꾸고, 구매 링크처럼 서버로 보내지 않은 값을 채운다. */

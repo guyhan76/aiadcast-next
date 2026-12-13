@@ -9,20 +9,32 @@ import {drawsLayer, effectInfo, isActionEffect, isHeroEffect} from './effects.ts
 export type Issue = {level: 'error' | 'warn'; block: string; code: string; message: string};
 
 /** 의약품 오인, 근거 없는 최상급, 과장 표현 */
-export const bannedPatterns: {re: RegExp; why: string}[] = [
-  {re: /치료|완치|특효|예방(?:효과|합니다|해)/, why: '의약품 오인 표현'},
-  {re: /최고의?|최상의?|1위|넘버\s?원|No\.?\s?1/i, why: '근거 없는 최상급'},
-  {re: /100\s?%|완벽(?:한|하게)?|완전\s?방수|유일(?:한)?|최초/, why: '근거 없는 단정 표현'},
-  {re: /부작용\s?없|누구나\s?효과/, why: '효과 보장 표현'},
+export const bannedPatterns: {re: RegExp; why: string; plain: string; tip: string}[] = [
+  {re: /치료|완치|특효|예방(?:효과|합니다|해)/, why: '의약품 오인 표현', plain: '약처럼 병을 고친다는 뜻이라 일반 상품에는 쓸 수 없어요.', tip: '‘편안하게’, ‘산뜻하게’처럼 사용감으로 바꿔 보세요.'},
+  {re: /최고의?|최상의?|1위|넘버\s?원|No\.?\s?1/i, why: '근거 없는 최상급', plain: '수상·조사 결과 같은 증명 자료가 없으면 쓸 수 없어요.', tip: '‘자신 있게 권하는’, ‘꼼꼼하게 만든’처럼 바꿔 보세요.'},
+  {re: /100\s?%|완벽(?:한|하게)?|완전\s?방수|유일(?:한)?|최초/, why: '근거 없는 단정 표현', plain: '100%·완벽·유일처럼 딱 잘라 말하면 증명하기 어려워요.', tip: '‘생활 방수’, ‘꼼꼼하게’처럼 실제 범위로 바꿔 보세요.'},
+  {re: /부작용\s?없|누구나\s?효과/, why: '효과 보장 표현', plain: '누구에게나 효과가 있다고 약속하는 말은 쓸 수 없어요.', tip: '‘이런 분께 추천해요’처럼 바꿔 보세요.'},
 ];
 
 /** 화장품: 기능성 심사 사실이 없으면 의료 시술·기능성 오인 표현 금지 (화장품 표시·광고 관리 지침) */
-export const beautyFunctionalPatterns: {re: RegExp; why: string}[] = [
-  {re: /실\s?리프팅|안면\s?거상|V\s?라인|윤곽\s?개선/, why: '의료 시술 연상 표현'},
-  {re: /주름\s?개선|미백|자외선\s?차단/, why: '기능성 화장품 효능 표현 (심사 사실 필요)'},
+export const beautyFunctionalPatterns: {re: RegExp; why: string; plain: string; tip: string}[] = [
+  {re: /실\s?리프팅|안면\s?거상|V\s?라인|윤곽\s?개선/, why: '의료 시술 연상 표현', plain: '시술처럼 보이는 말은 화장품 광고에 쓸 수 없어요.', tip: '‘탄력 있어 보이게’처럼 바꿔 보세요.'},
+  {re: /주름\s?개선|미백|자외선\s?차단/, why: '기능성 화장품 효능 표현 (심사 사실 필요)', plain: '식약처 기능성 심사를 받은 제품만 쓸 수 있어요.', tip: '기능성 심사를 받은 제품이면 그대로 진행해 주세요.'},
 ];
 
 const plain = (t: RichText) => t.replace(/\[\[|\]\]|\*\*/g, '');
+
+export type AdClaim = {phrase: string; why: string; plain: string; tip: string};
+/** 광고법에 걸릴 수 있는 표현을 찾는다. 만들기 전에 판매자에게 알리고 진행 여부를 묻는 데 쓴다(대표 지시 2026-12-13: 빼지 말고 알린다). */
+export function findAdClaims(text: string, category?: string): AdClaim[] {
+  const t = plain(text);
+  const out: AdClaim[] = [];
+  for (const {re, why, plain: easy, tip} of [...bannedPatterns, ...(category === 'beauty' ? beautyFunctionalPatterns : [])]) {
+    const m = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    for (const hit of t.matchAll(m)) if (!out.some(o => o.phrase === hit[0])) out.push({phrase: hit[0], why, plain: easy, tip});
+  }
+  return out;
+}
 
 /** 화면 폭 기준 글자 폭. 한글 1, 숫자·대문자 0.62, 소문자 0.55, 공백 0.3 */
 export function textUnits(t: RichText): number {

@@ -854,7 +854,7 @@ export class GenerationService {
     const planner=this.detailPagePlanner;
     if(!planner?.configured||!this.enabled)fail('DETAIL_PAGE_UNAVAILABLE',503);
     let request;
-    try{request=planner.normalize(body?.request);}catch{fail('INVALID_DETAIL_PAGE_REQUEST');}
+    try{request=planner.normalize(body?.request);}catch(error){fail(error?.code==='AD_CLAIMS_NEED_CONSENT'?'AD_CLAIMS_NEED_CONSENT':'INVALID_DETAIL_PAGE_REQUEST');}
     if(body?.expectedCredits!==planner.credits)fail('DETAIL_PAGE_PRICE_CHANGED',409);
     const id='dpp-'+request.requestId,fingerprint=hashBytes(JSON.stringify(request)),attemptId=id+'-a';
     const prior=this.db.prepare('SELECT * FROM detail_page_plans WHERE request_id=?').get(request.requestId);
@@ -876,7 +876,8 @@ export class GenerationService {
         try{
           if(error?.uncertain)this.ledger.markAttemptUncertain(attemptId);else this.ledger.settleAttempt(attemptId,Math.max(0,Math.round(error?.costMicros??0)),'failed');
           this.ledger.release(id,LOCAL_USER,'system_error');
-          this.db.prepare("UPDATE detail_page_plans SET state='failed',error_code=? WHERE id=?").run(typeof error?.code==='string'?error.code.slice(0,60):'DETAIL_PAGE_PLAN_FAILED',id);
+          // 광고 표현 점검 결과는 실패 상태(차감 없음)에 함께 남긴다.
+          this.db.prepare("UPDATE detail_page_plans SET state='failed',error_code=?,result_json=? WHERE id=?").run(typeof error?.code==='string'?error.code.slice(0,60):'DETAIL_PAGE_PLAN_FAILED',error?.check?JSON.stringify({check:error.check}):null,id);
         }catch{/* 만료 정리가 예약을 돌려준다 */}
         return;
       }
@@ -897,7 +898,7 @@ export class GenerationService {
     if(!row)fail('NOT_FOUND',404);
     const job=this.ledger.job(row.id);
     const state=row.state==='completed'&&job.captured?'completed':row.state==='running'&&!['reserved','running','uncertain'].includes(job.status)?'failed':row.state==='completed'?'running':row.state;
-    return {requestId,state,...(state==='completed'?JSON.parse(row.result_json):{}),...(state==='failed'?{error:row.error_code??'DETAIL_PAGE_PLAN_FAILED'}:{}),credits:job.credits,charged:state==='completed'&&!job.creditExempt,wallet:this.wallet()};
+    return {requestId,state,...(state==='completed'?JSON.parse(row.result_json):{}),...(state==='failed'?{error:row.error_code??'DETAIL_PAGE_PLAN_FAILED',...(row.state==='failed'&&row.result_json?JSON.parse(row.result_json):{})}:{}),credits:job.credits,charged:state==='completed'&&!job.creditExempt,wallet:this.wallet()};
   }
   async assist(body) {
     let request;

@@ -53,6 +53,15 @@ for (const engine of ['sqlite', 'pg']) test('detail page plan charges 5 credits 
   assert.equal(failed.state, 'failed'); assert.equal(failed.error, 'DETAIL_PAGE_REVIEW_FAILED'); assert.equal(failed.charged, false);
   assert.deepEqual(await credits(), {available: 7, reserved: 0});
 
+  // 광고 표현: 동의 없이 금지 표현이 있으면 요청을 받지 않고, 점검만은 차감 없이 결과를 돌려준다.
+  await assert.rejects(async () => s.planDetailPage({request: {...request('dp-claims-001'), productName: '최고의 머그컵'}, expectedCredits: 5}), /AD_CLAIMS_NEED_CONSENT/);
+  s.detailPagePlanner = planner(() => { throw new DetailPagePlanFailure('AD_CHECK_DONE', {costMicros: 30_000, check: {claims: [{where: '상품명', phrase: '최고의', why: '근거 없는 최상급'}], reference: null}}); });
+  await s.planDetailPage({request: {...request('dp-check-0001'), productName: '최고의 머그컵', checkOnly: true}, expectedCredits: 5});
+  await settle(s);
+  const checked = await s.detailPagePlanStatus('dp-check-0001');
+  assert.equal(checked.error, 'AD_CHECK_DONE'); assert.equal(checked.charged, false); assert.equal(checked.check.claims[0].phrase, '최고의');
+  assert.deepEqual(await credits(), {available: 7, reserved: 0});
+
   s.detailPagePlanner = planner(() => { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {uncertain: true}); });
   await s.planDetailPage({request: request('dp-uncertain1'), expectedCredits: 5});
   await settle(s);
