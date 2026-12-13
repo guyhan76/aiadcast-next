@@ -139,3 +139,8 @@
 .consumer-create .creation-section:has(>.campaign-field-hint)>.input-example-guide{order:7}
 .studio-shell .consumer-create .campaign-field-hint{margin:5px 0 0;font-size:.875rem;font-weight:400;color:var(--brand-muted);line-height:1.45}
 .studio-shell .consumer-create .campaign-length-error{color:#a51d21;font-size:.875rem;line-height:1.4}
+.studio-shell .consumer-create .carousel-action-picker{display:grid;gap:10px}
+.studio-shell .consumer-create .carousel-action-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.studio-shell .consumer-create .carousel-action-chips button{min-height:48px;padding:8px 4px;border:1px solid var(--brand-line);border-radius:12px;background:var(--brand-white);color:var(--brand-black);font-size:15px;font-weight:500;word-break:keep-all}
+.studio-shell .consumer-create .carousel-action-chips button[aria-pressed=true]{background:var(--brand-black);border-color:var(--brand-black);color:var(--brand-white);font-weight:700}
+.studio-shell .consumer-create .carousel-action-write{justify-self:start;min-height:32px;padding:0;border:0;background:none;color:var(--brand-muted);font-size:13.5px;font-weight:400;text-decoration:underline;cursor:pointer}
