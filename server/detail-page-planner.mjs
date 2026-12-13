@@ -118,7 +118,7 @@ export function normalizeDetailPageRequest(body) {
 
   let totalBytes = 0;
   const photoIds = new Set();
-  const photos = list(body.photos, 'photos', 1, 12).map((entry, i) => {
+  const photos = list(body.photos, 'photos', 1, 16).map((entry, i) => {
     const field = `photos[${i}]`;
     object(entry, field);
     const photoId = id(entry.id, `${field}.id`);
@@ -258,12 +258,12 @@ function layout(request) {
 
   // 설득 흐름 (src/detail-page/flow.ts): 후킹 → 장점 소개 → 문제 해결 → 구매 행동
   if (flow === 'A') {
-    // 장점 사진이 모자라면 사용 장면 뒤쪽 사진으로 채운다 (장면 구역은 앞쪽 사진부터 씀)
-    const featurePhotos = [...products, ...scenes.slice().reverse()];
+    // 첫 화면 장면은 다른 구역에 다시 쓰지 않는다(2026-12-13 비평 반영). 장점 사진이 모자라면 뒤쪽 장면으로 채운다.
+    const featurePhotos = [...products, ...scenes.slice(1).reverse()];
     sections.push({id: 'features', type: 'features', refs: featurePhotos.slice(0, Math.min(3, Math.max(1, request.description.length))).map(photo => photo.id)});
     addStats();
     sections.push({id: 'empathy', type: 'empathy', count: 3});
-    sections.push({id: 'scenes', type: 'scenes', refs: scenes.slice(0, 4).map(photo => photo.id)});
+    sections.push({id: 'scenes', type: 'scenes', refs: (scenes.length >= 4 ? scenes.slice(1, 5) : scenes).map(photo => photo.id)});
     gallery('grid', 6);
   } else {
     // 사진이 적으면 페이지를 짧게: 같은 사진은 최대 2번, 각도 구역은 사진 4장 이상일 때만 (2026-12-12 ChatGPT·Gemini 비평 반영)

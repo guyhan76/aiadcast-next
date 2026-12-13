@@ -37,7 +37,7 @@ async function planPhoto(src: string, max = 768): Promise<string> {
 const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('');
 
 export async function buildPlanRequest(requestId: string, input: PlanInput) {
-  const photos = input.photos.slice(0, 12);
+  const photos = input.photos.slice(0, 16);
   const small: string[] = [];
   for (const p of photos) small.push(await planPhoto(p.src, p.text ? 1280 : 768));
   const points = input.points.map(x => clip(x, 180)).filter(Boolean).slice(0, 6);
@@ -55,7 +55,7 @@ export const planErrorText = (code: string) => ({
   NO_TEST_CREDITS: '크레딧이 부족합니다. 크레딧을 충전한 뒤 다시 시도해 주세요.',
   DETAIL_PAGE_UNAVAILABLE: '지금은 AI 기획을 쓸 수 없습니다. 무료 초안으로 시작해 주세요.',
   DETAIL_PAGE_PRICE_CHANGED: 'AI 기획 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
-  INVALID_DETAIL_PAGE_REQUEST: '입력 내용을 확인해 주세요. 상품명과 사진 1~12장이 필요합니다.',
+  INVALID_DETAIL_PAGE_REQUEST: '입력 내용을 확인해 주세요. 상품명과 사진이 필요합니다.',
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
   DETAIL_PAGE_REVIEW_FAILED: '기획 결과가 품질 점검을 통과하지 못했습니다. 크레딧은 차감되지 않았습니다.',
