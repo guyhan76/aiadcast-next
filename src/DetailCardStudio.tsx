@@ -1,3 +1,4 @@
+import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
@@ -50,7 +51,9 @@ async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8))
   try {
     const img = new Image();
     await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
-    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const capture = looksLikeCapture(img, img.naturalWidth, img.naturalHeight);
+    const limit = capture && img.naturalHeight > 3 * img.naturalWidth ? 4096 : 1600;
+    const scale = Math.min(1, limit / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const g = c.getContext('2d')!;
@@ -67,8 +70,7 @@ async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8))
     const spread = Math.max(...[0, 1, 2].map(ch => Math.sqrt(edge.reduce((n, p) => n + (p[ch] - mean[ch]) ** 2, 0) / edge.length)));
     const bg = '#' + mean.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
     const plain = spread < 6;
-    const capture = looksLikeCapture(img, img.naturalWidth, img.naturalHeight);
-    return {id, src: plain ? trimBackground(c, mean, file.type) ?? src : src, bg, plain, ...(capture ? {capture} : {})};
+    return {id, src: plain && !capture ? trimBackground(c, mean, file.type) ?? src : src, bg, plain, ...(capture ? {capture} : {})};
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -195,7 +197,7 @@ export function DetailCardStudio() {
       const imageId = 'p' + (i + 1);
       return next.images.some(im => im.id === imageId && im.src === src && im.role !== 'scene') ? {...meta, imageId} : {...meta, src};
     });
-    persist(withDemonstration({...next, sourceDescription: next.sourceDescription ?? description,
+    persist(withDemonstration({...composeBeauty(next,request), sourceDescription: next.sourceDescription ?? description,
       theme: themeFromRequest(request) ?? next.theme, input: {description, request, category, photos: index}}), receipt.requestId);
     setMotion(false);
     setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
@@ -337,7 +339,7 @@ export function DetailCardStudio() {
       } else if (local) {
         reopen(local);
       } else {
-        persist(result); reopen(result);
+        const recovered = composeBeauty(result); persist(recovered); reopen(recovered);
         setNotice('추가 차감 없이 복구했어요. 사진은 서버에 보관한 축소본입니다.');
       }
       if (id === linkId) {
@@ -436,6 +438,15 @@ export function DetailCardStudio() {
         <button aria-pressed={!motion} onClick={() => setMotion(false)}>정지 이미지</button>
         <button aria-pressed={motion} onClick={() => setMotion(true)}>모션 보기</button>
       </div>}
+      {page.beautyStyle && <div className="dcs-palette">
+        <label htmlFor="dcs-palette">배경과 글자색</label>
+        <select id="dcs-palette" value={page.beautyStyle} disabled={!!busy} onChange={event=>{
+          const style=event.target.value as BeautyStyle;
+          change(p=>({...p,beautyStyle:style}));
+        }}>{Object.entries(directions).map(([id,d])=><option key={id} value={id}>{d.name}</option>)}</select>
+        {page.blocks.some(b=>b.id==='beauty-results') &&
+          <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
+      </div>}
       <p className="dcs-tip">{motion ? '움직이는 구역을 누르면 영상으로 저장할 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       <PagePreview page={page} fonts={fonts} selected={editing} motion={motion} onPick={id => !busy && setEditing(id)}/>
@@ -502,6 +513,9 @@ export function DetailCardStudio() {
         {Array.from({length:fullSceneCount}, (_,i) => <option key={i} disabled={!scene.available} value={i+1}>{i+1}장</option>)}
       </select></label>}
     </div>}
+    {name.trim() && parsed.category==='beauty' && <p className="dcs-direction">
+      {directions[beautyStyle(name,request,description)].name} · {withScenes?design().map(s=>s.label).join(' / '):'제품 사진과 핵심 정보'}
+    </p>}
     <DetailInputGuide/>
     {cropping && <CropSheet photo={cropping} onClose={() => setCropping(undefined)}
       onKeep={() => setCropping(undefined)}
@@ -668,6 +682,11 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         const evidence = (fs: typeof values) => fs.filter(f => f.value).map(f => f.label + ': ' + f.value).join('\n');
         const removed = supportsSplitScreen(evidence(next.product.facts)) && !supportsSplitScreen(evidence(values));
         const denied = /\bPBP\b/i.test(evidence(values)) && !supportsSplitScreen(evidence(values));
+        if(block.type==='spec' && block.keys){
+          const added=values.filter(f=>!p.product.facts.some(v=>v.key===f.key));
+          next={...next,blocks:next.blocks.map(b=>b.type==='spec' && b.id===block.id?
+            {...b,keys:[...(b.keys??[]).filter(k=>values.some(f=>f.key===k)),...added.map(f=>f.key)]}:b)};
+        }
         next = {...next, product: {...next.product, facts: values}, blocks: removed || denied
           ? next.blocks.filter(b => b.type !== 'demo' || b.illustration !== 'pbp') : next.blocks};
       }
@@ -675,7 +694,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
     });
   }
   return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="dcs-sheet" role="dialog" aria-label={`${blockLabel(block)} 고치기`}>
+    <div className="dcs-sheet" role="dialog" aria-label={`${block.id==='beauty-results'?'수치':blockLabel(block)} 고치기`}>
       <div className="dcs-sheet-head"><b>{blockLabel(block)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
       {onVideo && (videoMime()
         ? <button className="dcs-motion-save" onClick={onVideo}>저장된 시안의 이 구역 영상 받기</button>
@@ -699,12 +718,12 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         <label className="dcs-field">배송·혜택 <em>선택 · 실제 혜택만</em><input value={delivery} maxLength={40} onChange={e => setDelivery(e.target.value)} placeholder="예: 무료배송"/></label>
       </>}
       {isSpec && <div className="dcs-field">상품 정보 <em>확인된 사실만</em>
-        {facts.map((f, i) => <div className="dcs-item" key={f.key}>
+        {facts.map((f, i) => block.type==='spec' && block.keys && !block.keys.includes(f.key) && page.product.facts.some(v=>v.key===f.key) ? null : <div className="dcs-item" key={f.key}>
           <input value={f.label} maxLength={20} aria-label={`정보 ${i + 1} 이름`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, label: e.target.value} : x)))}/>
-          <input value={f.value ?? ''} maxLength={120} aria-label={`정보 ${i + 1} 내용`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, value: e.target.value} : x)))}/>
+          <input value={f.value ?? ''} maxLength={page.beautyStyle ? 1500 : 120} aria-label={`정보 ${i + 1} 내용`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, value: e.target.value} : x)))}/>
           <button aria-label={`정보 ${i + 1} 빼기`} onClick={() => setFacts(fs => fs.filter((_, j) => j !== i))}><X size={14}/></button>
         </div>)}
-        {facts.length < 12 && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
+        {facts.length < (page.beautyStyle ? 40 : 12) && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
       </div>}
       <button className="dcs-primary" onClick={done}>완료</button>
       {removable(block) && <button className="dcs-link danger" onClick={() => onDone(p => removeBlock(p, block.id))}>이 구역 빼기</button>}

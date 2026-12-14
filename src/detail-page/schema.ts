@@ -176,7 +176,13 @@ export type StatsBlock = BlockBase & {
   stats: {value: string; label: string}[];
 };
 
-export type SpecBlock = BlockBase & {type: 'spec'};
+export type SpecBlock = BlockBase & {
+  type: 'spec';
+  /** Reference product.facts by key so corrections cannot leave a stale chart. */
+  presentation?: 'measures' | 'formula' | 'details' | 'notes';
+  keys?: string[];
+  image?: string;
+};
 export type ReviewsBlock = BlockBase & {type: 'reviews'};
 /** 구매 유도 구역의 시즌·행사 효과 (src/detail-page/effects.ts). 글자 아래 층에 깔린다. */
 export type BuyBlock = BlockBase & {type: 'buy'; fx?: ActionFx | 'none'; lead?: RichText[]; /** 확인된 규격·사양을 구매 안내 안에 함께 보여 준다 */ facts?: boolean};
@@ -192,6 +198,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
+  beautyStyle?: import('./beauty-direction.ts').BeautyStyle;
   product: Product;
   images: PageImage[];
   blocks: Block[];

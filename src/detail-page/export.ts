@@ -113,13 +113,16 @@ function findSection(doc: Document, blockId: string): HTMLElement {
   return section;
 }
 
-async function rasterSection(doc: Document, section: HTMLElement, signal: AbortSignal) {
+async function rasterSection(doc: Document, section: HTMLElement, signal: AbortSignal, width = WIDTH) {
   signal.throwIfAborted();
   const h = sectionHeight(section);
   const {head, tail} = sectionSvgParts(doc, section, WIDTH, h);
-  const img = await svgImage(head + tail);
+  const outH = Math.ceil(h * width / WIDTH);
+  const scaled = width === WIDTH ? head : head.replace('width="'+WIDTH+'" height="'+h+'"',
+    'width="'+width+'" height="'+outH+'" viewBox="0 0 '+WIDTH+' '+h+'" preserveAspectRatio="none"');
+  const img = await svgImage(scaled + tail);
   signal.throwIfAborted();
-  const {c, g} = canvas(WIDTH, h);
+  const {c, g} = canvas(width, outH);
   paint(g, img);
   return c;
 }
@@ -137,12 +140,17 @@ export async function exportImages(
   try {
     const {doc} = m;
     const root = doc.getElementById('page')!;
-    const sections = sectionsIn(doc);
-    const height = root.offsetHeight;
-    const long = height > 0 && height <= LONG_MAX_HEIGHT ? canvas(WIDTH, height) : null;
+    const sections = sectionsIn(doc).filter(section=>section.offsetHeight>0);
+    const width = page.beautyStyle ? 1080 : WIDTH;
+    const height = Math.ceil(root.offsetHeight * width / WIDTH);
+    const limit = page.beautyStyle ? 16384 : LONG_MAX_HEIGHT;
+    // Keep long exports within the device pixel budget. Section files always stay full size.
+    const longWidth = height*width>16_000_000 && page.beautyStyle ? WIDTH : width;
+    const longHeight = Math.ceil(root.offsetHeight * longWidth / WIDTH);
+    const long = longHeight > 0 && longHeight <= limit ? canvas(longWidth, longHeight) : null;
     if (long) {
       long.g.fillStyle = '#fff';
-      long.g.fillRect(0, 0, WIDTH, height);
+      long.g.fillRect(0, 0, longWidth, longHeight);
     }
 
     for (const image of Array.from(doc.images)) {
@@ -151,16 +159,21 @@ export async function exportImages(
     const files: File[] = [];
     const type = imageMime(format);
     for (const [i, section] of sections.entries()) {
-      const c = await rasterSection(doc, section, signal);
+      const c = await rasterSection(doc, section, signal, width);
       const order = String(i + 1).padStart(2, '0');
       const name = exportFileName(`${order}-${sectionId(section) ?? 'section'}`, format, date);
       files.push(new File([await encode(c, format)], name, {type}));
-      long?.g.drawImage(c, 0, section.offsetTop - root.offsetTop);
+      if(long){
+        const top=Math.round((section.offsetTop-root.offsetTop)*longWidth/WIDTH);
+        const bottom=sections[i+1]?Math.round((sections[i+1].offsetTop-root.offsetTop)*longWidth/WIDTH):longHeight;
+        long.g.drawImage(c,0,top,longWidth,bottom-top);
+      }
+      c.width=1;
       onProgress?.(i + 1, sections.length);
     }
     signal.throwIfAborted();
     if (long) {
-      files.unshift(new File([await encode(long.c, format, 0.88)], exportFileName('00-full', format, date), {type}));
+      files.unshift(new File([await encode(long.c, format, page.beautyStyle ? 0.94 : 0.88)], exportFileName('00-full', format, date), {type}));
     }
     signal.throwIfAborted();
     return files;

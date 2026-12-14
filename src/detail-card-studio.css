@@ -154,3 +154,8 @@
 .dcs-recover button{color:#164c86;font-size:15px;font-weight:650;min-height:46px;border:none;background:none;padding:10px}
 .dcs-recover button:first-child{flex:1}
 .dcs-recover button[aria-label]{min-width:44px}
+
+.dcs-direction{color:#3e4959;font-size:14px;line-height:1.55;word-break:keep-all;margin:10px 0 2px}
+.dcs-palette{margin:6px auto;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;font-size:14px}
+.dcs-palette button{min-height:42px;border-radius:8px;padding:8px 12px;background:#eef2f7;border:0;color:#162338;font:inherit;font-weight:700;cursor:pointer}
+.dcs-palette select{background:#fff;color:#20232a;border:1px solid #d8dce0;padding:8px 12px;min-height:42px;font-size:15px;border-radius:8px}

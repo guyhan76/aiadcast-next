@@ -29,10 +29,11 @@ export async function planAvailability(): Promise<PlanAvailability> {
   } catch { return {available: false, credits: null, balance: null}; }
 }
 
-/** 서버로 보내는 사진은 768px JPEG 로 줄인다(글자 있는 사진은 글자를 읽을 수 있게 1280px). 완성된 페이지에는 원래 사진을 다시 넣는다. */
+/** 서버로 보내는 사진은 768px JPEG 로 줄인다(글자 있는 사진은 일반 1280px, 세로로 긴 자료는 3072px). 완성된 페이지에는 원래 사진을 다시 넣는다. */
 async function planPhoto(src: string, max = 768): Promise<string> {
   const img = new Image();
   await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = src; });
+  if (max===1280 && img.naturalHeight > img.naturalWidth*3) max=3072;
   const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));

@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {draftCards, formatPrice, renderCards, isCardPage, moodIds, isDefaultText, videoSeconds} from '../src/detail-page/cards.ts';
@@ -79,7 +80,7 @@ test('캡처 판별: 실제 사진(자갈길 포함)은 통과, 글자 광고 �
   const {captureScore, grayThumb} = await import('../src/detail-page/capture-check.ts');
   const {default: sharp} = await import('sharp');
   const judge = async file => {
-    const {data, info} = await sharp(new URL(file, import.meta.url).pathname).ensureAlpha().raw().toBuffer({resolveWithObject: true});
+    const {data, info} = await sharp(fileURLToPath(new URL(file, import.meta.url))).ensureAlpha().raw().toBuffer({resolveWithObject: true});
     const t = grayThumb(data, info.width, info.height);
     return captureScore(t.gray, t.w, t.h).capture;
   };

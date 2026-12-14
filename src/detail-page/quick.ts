@@ -1,5 +1,6 @@
 import type {Category, DetailPage} from './schema.ts';
 import {draftFromInput, newPageId} from './draft.ts';
+import {beautyLines} from './beauty-direction.ts';
 import type {PlanInput} from './ai-plan.ts';
 
 // 간단 입력(사진·상품명·상세설명·추가요청)을 상세페이지 엔진 입력으로 바꾼다.
@@ -17,7 +18,7 @@ const nouns: [Category, RegExp][] = [
   ['tech', /모니터|이어폰|헤드폰|노트북|키보드|마우스|스마트폰|스피커|태블릿|충전기|보조배터리|냉장고|청소기|커피머신|텔레비전|\b(tv|monitor|headphones?)\b/i],
   ['fashion', /신발|시계|셔츠|바지|재킷|자켓|코트|원피스|니트|가방|모자|양말|스커트|패딩|목걸이|반지/],
   ['food', /아이스\s*크림|생크림|크림빵|크림치즈|크림소스|과자|케이크|요거트|원두|김치|한우|음료|간식|도시락|국수|파스타|ice cream/i],
-  ['beauty', /세럼|앰플|토너|로션|에센스|화장품|립스틱|립밤|파운데이션|클렌징|샴푸|트리트먼트|향수|마스크팩|선크림|크림|스킨케어|제니피끄|serum/i],
+  ['beauty', /세럼|앰플|토너|로션|에센스|화장품|립스틱|립밤|파운데이션|클렌징|샴푸|트리트먼트|향수|마스크팩|선크림|크림|스킨케어|제니피끄|컨실러|아이섀도|립틴트|파운데이숀|쿠션팩트|압솔뤼|클라리피끄|serum|essence|foundation|toner|lotion|cream|lipstick/i],
   ['food', /커피|빵|쌀|고기|과일|사과|딸기|견과|꿀|소스|떡|피자/],
 ];
 const hints: [Category, RegExp][] = [
@@ -53,6 +54,12 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
     if (label && !/https?$/i.test(label[1])) { facts.push({label: label[1].trim(), value: label[2].trim()}); continue; }
     points.push(line);
   }
+  const category = input.category ?? guessCategory(input.name + '\n' + input.description);
+  if (category === 'beauty') {
+    for (const pair of beautyLines(input.description)) {
+      if (!facts.some(f => f.label === pair.label && f.value === pair.value)) facts.push(pair);
+    }
+  }
   const all = `${input.description}\n${input.request}`;
   const shipping = all.split(/[\n.!]/).filter(s => deliveryWords.test(s) || /제주|도서\s*산간|배송비/.test(s));
   // A condition must stay attached to the offer. Never turn "무료배송 제외" into a promise.
@@ -61,7 +68,7 @@ export function parseQuickInput(input: QuickInput): Omit<PlanInput, 'photos'> & 
   const event = /(크리스마스|연말|설날|추석|블랙\s*프라이데이|발렌타인|화이트데이|어버이날|오픈\s*기념|신년)/.exec(input.request)?.[1] ?? null;
   return {
     name: input.name.trim(),
-    category: input.category ?? guessCategory(`${input.name}\n${input.description}`),
+    category,
     points: points.slice(0, 6),
     sourceDescription: input.description.trim(),
     sellerRequest: input.request.trim(),

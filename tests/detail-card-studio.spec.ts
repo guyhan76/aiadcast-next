@@ -446,3 +446,28 @@ test('admin zero legacy ticket enables a model scene; a regular legacy ticket ne
   await expect(s.locator('.dcs-notice')).toContainText('1장');
   expect(sent).toBe(1);
 });
+
+test('뷰티 화보의 수치를 개별 편집하고 배색을 바꿔도 나머지 수치와 조건이 유지된다', async ({page}) => {
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await expect(studio.locator('.dcs-thumb')).toHaveCount(1);
+  await studio.getByLabel('상품/서비스명').fill('수분 세럼');
+  await studio.getByLabel('상세설명').fill('수분을 채워주는 데일리 세럼\n탄력: +12%\n피부결: +1.3%\n윤기: +8%\n보습: +9%\n만족도: 98%\n시험 기간: 8주');
+  await expect(studio.locator('.dcs-direction')).toContainText('미드나이트 블루');
+  await studio.getByRole('button', {name:'AI로 완성하기 · 5크레딧'}).click();
+  const frame = page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  const results = sectionOf(frame,'beauty-results');
+  await expect(results.locator('.b-result')).toHaveCount(5);
+  await studio.getByRole('button',{name:'수치 고치기'}).click();
+  const edit = page.getByRole('dialog',{name:'수치 고치기'});
+  await edit.locator('input[aria-label$="내용"]').first().fill('+17%');
+  await edit.getByRole('button',{name:'완료'}).click();
+  await expect(results).toContainText('+17%');
+  await studio.getByLabel('배경과 글자색').selectOption('iris');
+  await expect(results).toHaveClass(/iris/);
+  await expect(results).toContainText('+1.3%');
+  await expect(results).not.toContainText('+12%');
+  await expect(sectionOf(frame,'beauty-notes')).toContainText('8주');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
