@@ -53,6 +53,7 @@ export function beautyLines(description:string) {
   return pairs;
 }
 
+export const formulaLabel = '성분 화보';
 export const packLabel = '제품과 핵심 수치';
 export function beautyFacts(page:DetailPage, block:SpecBlock) {
   return page.product.facts.filter(f=>f.showInSpec!==false && f.value &&
@@ -86,12 +87,16 @@ export function composeBeauty(page:DetailPage, request=''):DetailPage {
   const original=page.images.find(p=>!p.text && p.role!=='scene');
 
   // Keep the existing spec ID for restore, editing and original-only projects.
-  const split=measures.length>0 || formula.length>1;
-  const visibleDetails=split && formula.length===1?[...formula,...details]:details;
+  const still=page.beautyCampaign ? page.images.find(p=>!p.text && p.role==='scene' && p.alt===formulaLabel && p.id!==hero?.image) : undefined;
+  const displayFormula=formula.length>1 || (!!page.beautyCampaign && formula.length===1);
+  const split=measures.length>0 || displayFormula;
+  const visibleDetails=split && !displayFormula && formula.length===1?[...formula,...details]:details;
   for(const b of page.blocks){
     if(split && b.type==='spec')continue;
     if(measures.length && b.type==='stats')continue;
-    blocks.push(b);
+    if (b.type==='buy' && page.beautyCampaign && !/(?:CTA|구매\s*유도|구매\s*버튼).{0,8}(?:없이|제외|금지|빼)/i.test(request)) {
+      blocks.push({...b,actionText:page.product.offer.price!=null?'지금 구매하기':'제품 선택하기'});
+    } else blocks.push(b);
   }
   const insertBeforeBuy=(b:Block)=>{
     const at=blocks.findIndex(v=>v.type==='buy'||v.type==='outro');
@@ -104,9 +109,9 @@ export function composeBeauty(page:DetailPage, request=''):DetailPage {
     const placed=chapter('measures',measures,title,'beauty-results',pack?.id??original?.id);
     blocks.splice(slot<1?1:slot,0,placed);
   }
-  if(formula.length>1){
+  if(displayFormula){
     const at=blocks.findIndex(b=>b.type==='scenes'||b.type==='gallery'||b.type==='buy');
-    blocks.splice(at<0?blocks.length:at,0,chapter('formula',formula,'주요 성분과 역할',visibleDetails.length?'beauty-formula':'spec'));
+    blocks.splice(at<0?blocks.length:at,0,chapter('formula',formula,page.beautyCampaign?'핵심 성분':'주요 성분과 역할',visibleDetails.length?'beauty-formula':'spec',still?.id));
   }
   if(split && visibleDetails.length){
     const notes=measures.length?active.filter(f=>visibleDetails.includes(f.key)&&condition.test(f.label)).map(f=>f.key):[];

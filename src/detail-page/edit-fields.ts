@@ -27,6 +27,7 @@ export function textFields(b: Block): TextField[] {
   const out: TextField[] = [];
   if (b.title) out.push({key: 'title', label: '제목', value: lines(b.title)});
   if ('lead' in b && b.lead) out.push({key: 'lead', label: '설명', value: lines(b.lead)});
+  if (b.type === 'buy' && b.actionText !== undefined) out.push({key:'actionText',label:'구매 유도 문구',value:b.actionText});
   if (b.type === 'empathy') out.push({key: 'answer', label: '정리 문장', value: lines(b.answer)});
   const list = listOf(b);
   if (list) {
@@ -45,6 +46,7 @@ export function applyFields(b: Block, values: Record<string, string>): Block {
   for (const [key, value] of Object.entries(values)) {
     const [name, index, col] = key.split('.');
     if (index === undefined) {
+      if (name === 'actionText' && next.type === 'buy') next.actionText = value.trim();
       if (name === 'title' || name === 'lead' || name === 'answer') next[name] = split(value);
       continue;
     }
@@ -72,7 +74,7 @@ export const blockLabel = (b: Block): string => ({
 // Only change the selected image pointer. Text, other sections and the
 // original image assets remain untouched, even on a project restored from v1.
 export function pictureFields(block: Block): {image: string; originalOnly: boolean}[] {
-  if (block.type === 'spec' && block.image) return [{image:block.image, originalOnly:false}];
+  if ((block.type === 'spec' || block.type === 'empathy') && block.image) return [{image:block.image, originalOnly:false}];
   if (block.type === 'hero') return [{image:block.image, originalOnly:false}];
   if (block.type === 'feature') return [{image:block.image, originalOnly:true}];
   const rows = block.type === 'features' ? block.items : block.type === 'scenes' ? block.scenes
@@ -86,6 +88,7 @@ export function replacePictures(block: Block, pics: string[], page: DetailPage):
     const photo = page.images.find(p => p.id === pics[i] && !p.text);
     if (!photo || (field.originalOnly && photo.role === 'scene')) return;
     switch (b.type) {
+      case 'empathy':
       case 'spec': b.image = photo.id; break;
       case 'hero': b.image = photo.id; b.variant = photo.role === 'scene' ? 'scene' : 'studio'; break;
       case 'feature': b.image = photo.id; delete b.callouts; break;

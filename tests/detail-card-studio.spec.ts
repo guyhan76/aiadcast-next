@@ -509,3 +509,46 @@ test('상세페이지는 장당 50MB까지 읽고 긴 참고 사진은 줄여서
   expect(data.length).toBeLessThanOrEqual(3*1024*1024);
   expect(await sharp(data).metadata()).toMatchObject({format:'jpeg',height:3072,width:256});
 });
+
+test('뷰티 원본만 3장 → AI 사전 기획, 여섯 장면, 사진 선택 및 가격이 일치한다',async({page})=>{
+  const creditQuote={unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'};
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,generation:{enabled:true,creditQuote}}}));
+  const small='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
+  const hash=createHash('sha256').update(Buffer.from(small.split(',')[1],'base64')).digest('hex');
+  const calls:string[]=[], sources:string[]=[], prompts:string[]=[];
+  let roles:string[]=[],labels:string[]=[];
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    const {request}=route.request().postDataJSON();
+    calls.push('photo');prompts.push(request.brief);sources.push(request.source.sha256);
+    return route.fulfill({json:{job:{id:'job-'+calls.length,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:small,width:1,height:1,role:'creative'}}}});
+  });
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly){
+      roles=r.roles;
+      calls.push('plan');
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],
+        reference:{points:[],facts:[],art:[{photoId:'p2',primary:'high-key-portrait',accent:'studio-key-fill'}]}}}});
+    }
+    calls.push('copy');
+    labels=r.photos.filter((ph:{role:string})=>ph.role==='scene').map((ph:{alt:string})=>ph.alt);
+    return route.fulfill({json:confirmed(r)});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs');
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png'),png('tumbler-front.png')]);
+  await expect(s.locator('.dcs-thumb')).toHaveCount(3);
+  await s.getByLabel('상품/서비스명').fill('수분 세럼');
+  await s.getByLabel('상세설명').fill('건조한 피부를 촉촉하게\n히알루론산: 수분 보습\n피부결: +1.3%\n가격 29,000원');
+  await s.getByLabel(/추가요청/).fill('한국인 모델로 연출');
+  await expect(s.getByLabel('AI 연출').locator('option:checked')).toContainText('추천 · 6장');
+  await s.getByRole('button',{name:'AI로 완성하기 · 35크레딧'}).click();
+  await expect(s.locator('.dcs-notice')).toContainText('장면 이미지 6장');
+  expect(calls).toEqual(['plan',...Array(6).fill('photo'),'copy']);
+  expect(roles).toEqual(['모델과 상품','제품과 핵심 수치','제형과 질감','사용 장면','성분 화보','고민과 해결']);
+  expect(labels).toEqual(roles);
+  expect(prompts[0]).toContain('Bright high-key portrait');
+  expect(sources[0]).not.toBe(sources[1]);
+});

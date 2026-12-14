@@ -574,3 +574,69 @@ test('concrete product noun wins; exclusions and supported functions guide the s
     assert.equal(blockOf(withDemonstration({...page,sourceDescription:deny}),'demo'),undefined);
   }
 });
+
+test('beauty campaign plans on product photos alone and applies compatible catalog directions without accepting generated claims', async()=>{
+  const {beautyCount,skillMenu}=await import('../src/detail-page/beauty-campaign.ts');
+  const {storyboard}=await import('../src/detail-page/storyboard.ts');
+  const sourceDescription='건조한 피부를 위한 세럼\n히알루론산: 수분 보습\n피부결: +1.3%';
+  const input={requestId:'campaign_preflight',category:'detail2/beauty',productName:'수분 세럼',sourceDescription,beautyCampaign:true,
+    photos:['set','single','detail'].map(id=>({id,src:PNG,role:'original'})),sellerRequest:'30대 초반 한국인 여성 모델'};
+  const plan={category:'beauty',name:input.productName,request:input.sellerRequest,evidence:sourceDescription};
+  assert.equal(beautyCount(sourceDescription,false),6);
+  const roles=storyboard(plan,6).map(s=>s.label);
+  assert.equal(new Set(roles).size,6);
+  assert.ok(roles.every(r=>skillMenu(r).primary.length>0));
+  const req=normalizeDetailPageRequest({...input,roles,checkOnly:true});
+  const payload=referenceExtractPayload(req);
+  assertStrict(payload.response_format.json_schema.schema);
+  assert.equal(payload.messages[1].content.filter(x=>x.type==='image_url').length,3);
+  let calls=0,reference;
+  const mock={points:['가짜 효능'],facts:[{photoId:'single',label:'만족도',value:'99%'}],
+    art:{cut0:{photoId:'single',primary:'high-key-portrait',accent:'studio-key-fill'},cut1:{photoId:'fake',primary:'billboard-3d',accent:'wrong'}}};
+  await assert.rejects(runDetailPagePlan(req,{apiKey:'mock',fetchImpl:async()=>{
+    calls++;
+    return {ok:true,json:async()=>({usage:{prompt_tokens:200,completion_tokens:100},choices:[{message:{content:JSON.stringify(mock)}}]})};
+  }}),e=>{
+    reference=e.check?.reference;
+    return e.code==='AD_CHECK_DONE' && e.costMicros===4000;
+  });
+  assert.equal(calls,1);
+  assert.deepEqual(reference.facts,[]);
+  assert.deepEqual(reference.points,[]);
+  assert.equal(reference.art[0].photoId,'single');
+  assert.equal(reference.art[1].photoId,'set');
+  const result=storyboard({...plan,art:reference.art},6);
+  assert.match(result[0].brief,/Bright high-key portrait/);
+  assert.match(result[0].brief,/Studio three-point lighting/);
+  assert.ok(result.every(s=>s.brief.length<=540 && !s.brief.includes('billboard')));
+  assert.ok(storyboard({...plan,request:'모델 없이 제품만'},6).every(s=>s.brief.includes('사람·손·얼굴 금지')));
+  assert.throws(()=>normalizeDetailPageRequest({...input,roles:['unknown'],checkOnly:true}));
+  assert.throws(()=>normalizeDetailPageRequest({...input,roles:[...roles,roles[0]],checkOnly:true}));
+});
+
+test('beauty page from originals, with no competitor layout: proof, formula, benefits, use and editable JPG action survive', async()=>{
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const {pictureFields,applyFields}=await import('../src/detail-page/edit-fields.ts');
+  const {storyboard}=await import('../src/detail-page/storyboard.ts');
+  const sourceDescription='건조한 피부를 위한 세럼\n히알루론산: 수분 보습\n피부결: +1.3%';
+  const input={requestId:'campaign_details',category:'detail2/beauty',beautyCampaign:true,productName:'수분 세럼',
+    sourceDescription, offer:{price:29000},facts:[{key:'acid',label:'히알루론산',value:'수분 보습'},{key:'skin',label:'피부결',value:'+1.3%'}]};
+  const shots=storyboard({name:input.productName,request:'한국인 모델',category:'beauty',evidence:sourceDescription},6);
+  for(const n of [1,3,5,10]){
+    const photos=[...Array.from({length:n},(_,i)=>({id:'p'+i,role:'original',src:PNG})),
+      ...shots.map((s,i)=>({id:'s'+i,role:'scene',src:PNG,alt:s.label}))];
+    const req=normalizeDetailPageRequest({...input,photos});
+    const payload=detailPagePlanPayload(req);
+    const schema=payload.response_format.json_schema.schema.properties.blocks.properties;
+    assert.equal(schema.hero.properties.title.maxItems,2);
+    const page=assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
+    assert.equal(blockOf(page,'hero').image,'s0');
+    assert.equal(blockOf(page,'empathy').image,'s5');
+    assert.equal(page.blocks.find(b=>b.presentation==='formula').image,'s4');
+    const ids=page.blocks.flatMap(b=>pictureFields(b).map(f=>f.image)).filter(id=>id.startsWith('s'));
+    assert.deepEqual(ids.sort(),['s0','s1','s2','s3','s4','s5']);
+    const html=renderDetailPage(page,{mode:'static'});
+    for(const snippet of ['지금 구매하기','29,000','+1.3%','히알루론산','b-actives','b-response'])assert.ok(html.includes(snippet),snippet);
+    assert.equal(applyFields(blockOf(page,'buy'),{actionText:'구성 선택하기'}).actionText,'구성 선택하기');
+  }
+});

@@ -18,13 +18,13 @@ const nouns: [Category, RegExp][] = [
   ['tech', /모니터|이어폰|헤드폰|노트북|키보드|마우스|스마트폰|스피커|태블릿|충전기|보조배터리|냉장고|청소기|커피머신|텔레비전|\b(tv|monitor|headphones?)\b/i],
   ['fashion', /신발|시계|셔츠|바지|재킷|자켓|코트|원피스|니트|가방|모자|양말|스커트|패딩|목걸이|반지/],
   ['food', /아이스\s*크림|생크림|크림빵|크림치즈|크림소스|과자|케이크|요거트|원두|김치|한우|음료|간식|도시락|국수|파스타|ice cream/i],
-  ['beauty', /세럼|앰플|토너|로션|에센스|화장품|립스틱|립밤|파운데이션|클렌징|샴푸|트리트먼트|향수|마스크팩|선크림|크림|스킨케어|제니피끄|컨실러|아이섀도|립틴트|파운데이숀|쿠션팩트|압솔뤼|클라리피끄|serum|essence|foundation|toner|lotion|cream|lipstick/i],
+  ['beauty', /세럼|앰플|토너|뷰티|메이크업|선스크린|선케어|립글로스|마스카라|아이크림|블러셔|헤어케어|비비크림|화장수|자외선차단|파우더팩트|cosmetics?|skincare|beauty|cleanser|sunscreen|로션|에센스|화장품|립스틱|립밤|파운데이션|클렌징|샴푸|트리트먼트|향수|마스크팩|선크림|크림|스킨케어|제니피끄|컨실러|아이섀도|립틴트|파운데이숀|쿠션팩트|압솔뤼|클라리피끄|serum|essence|foundation|toner|lotion|cream|lipstick/i],
   ['food', /커피|빵|쌀|고기|과일|사과|딸기|견과|꿀|소스|떡|피자/],
 ];
 const hints: [Category, RegExp][] = [
   ['sports', /러닝|운동|헬스|골프|요가|캠핑|등산|축구|테니스|수영|필라테스/],
   ['tech', /블루투스|USB|HDMI|DQHD|충전|배터리/i],
-  ['beauty', /보습|미백|주름|메이크업|피부|쿠션 팩트/],
+  ['beauty', /보습|미백|주름|메이크업|피부|쿠션 팩트|히알루론산|스킨 케어|제형/],
 ];
 export function guessCategory(text: string): Category {
   const [name, ...description] = text.split('\n');
