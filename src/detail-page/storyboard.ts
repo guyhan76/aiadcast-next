@@ -1,5 +1,6 @@
 import type {Category, DetailPage} from './schema.ts';
 import {beautyStyle, directions, packLabel} from './beauty-direction.ts';
+import {applyDirection, hintFor, benefitLabel, benefitMotif, formulaLabel, hasActives, hasMeasures, type Direction} from './beauty-campaign.ts';
 import {sceneBriefs} from './full-make.ts';
 
 // Local shot planning. No additional provider request and no invented specification.
@@ -17,7 +18,7 @@ export function supportsSplitScreen(evidence: string) {
   return !!lines.length && !lines.some(s => /미지원|비지원|지원\s*안|미제공|불가|안\s*됨|없|제외|지원하지|미확인|확인\s*필요|아님|불명|불확실|미정|[:：]\s*(?:X|N|false)\b|[?？]|\b(?:no|not|unsupported|unknown|false|without|optional)\b/i.test(s));
 }
 
-type Plan = {name: string; category: Category; request: string; evidence: string};
+type Plan = {art?:Direction[]; name: string; category: Category; request: string; evidence: string};
 type Cut = [string, string];
 
 function picks(p: Plan): Cut[] {
@@ -55,28 +56,35 @@ function beautyShots(p:Plan,count:number):Shot[] {
   const noHands=excludesPeople(p.request)||/손.{0,9}(?:없이|빼|제외|금지|말아)/.test(p.request);
   const facts=p.evidence.split('\n').filter(t=>t && !/가격|판매가|배송|원$/.test(t));
   const detail=facts.find(t=>/텍스처|제형|고밀도|수분|입자|캡슐|펄|보습|발림|광채|커버|마무리|발색/.test(t));
-  const proof=facts.find(t=>/[0-9]\s*(%|배|시간|주|일|위)/.test(t));
-  const active=facts.find(t=>/성분|글루칸|히알루론|추출물|펩타이드|콜라겐|세라마이드/.test(t));
+  const proof=hasMeasures(p.evidence);
+  const active=facts.filter(hasActives).join(' · ');
   const modelLine=p.request.split(/[\n;。]|(?<=[.!?])\s+/).find(wantsModel)?.slice(0,150);
   const casting=[modelLine, /(?:\d+\s*(?:대|세|살)|중년|청년|시니어)/.test(modelLine??'')?'':'30대 초반', /한국|동양|서양|미국|유럽|외국|일본|아시아|국적|인종|흑인|백인|동남아/.test(p.request)?'':'한국인'].filter(Boolean).join(' ');
+  const concern:Cut=[benefitLabel,benefitMotif(p.name+' '+p.evidence)+'. 광고용 비유를 화면 전체에 연출. 임상 사진·피부 단면·도식·전후 비교 금지.'];
+  const texture:Cut=['제형과 질감',d.texture+'. '+(detail?'제공된 제형 단서에 맞는 매크로. 내용물의 물성과 빛이 주인공.':'내용물 추정 없이 용기의 표면과 반사만 확대.')];
+  const formula:Cut=[formulaLabel,'제공 성분의 특징을 서로 다른 질감과 빛으로 구성한 한 장의 성분 정물. 실험 결과나 분자 구조를 그리지 않는다.'];
   const shot:Cut[]=[
-    model?['모델과 상품',casting+' 요청한 성인 모델 한 명. 판매자가 지정한 나이와 외모를 우선한다. 부드러운 미소, 얼굴 윤곽과 피부결이 자연스러운 맑은 윤광, 눈가와 입가에 거친 음영 없이 확산광. 얼굴은 오른쪽, 왼쪽 아래에 정면 라벨이 선명한 본품.']:
-      ['대표 제품 화보','원본 제품 한 개가 주인공. 용기 전체를 보이고 아래쪽 반사면과 뒤쪽 후광으로 실루엣을 강조.'],
-    proof?[packLabel,'수치를 놓을 정면 제품 정물. 제품 전체 높이는 화면의 76%, 폭은 중앙 34% 이내. 좌우 각각 31%는 균일하고 단순한 여백으로 비운다. 문구와 숫자는 그리지 않는다.']:
-      ['패키지와 마감','원본의 이음새, 재료와 라벨을 읽을 수 있도록 사선 측광으로 정밀한 클로즈업.'],
-    ['제형과 질감',d.texture+'. '+(detail?'제공된 제형 정보에 맞춰 질감을 확대.':'내용물을 짐작하지 말고 패키지 표면의 질감과 반사만 확대.')+' 본품은 화면 가장자리에 대각선으로, 재질이 주인공인 매크로.'],
-    noHands||!model?[active?'핵심 성분 연출':'빛과 소재',d.close+'. '+(active?'제공된 성분을 연상시키는 빛과 소재의 상징적 연출.':'배경과 제품이 하나의 장면으로 연결되는 시점.')]:
-      ['사용 장면',d.close+'. 얼굴 전체를 반복하지 말고 볼과 손끝만 가까이. '+(detail?'입력한 사용감에 맞춰 바르는 순간.':'정면 제품을 볼 옆에 든 장면.')],
+    model?['모델과 상품',casting+' 성인 한 명. 부드러운 미소와 맑은 윤광, 눈가와 입가에 거친 음영 없이 확산광. 얼굴은 오른쪽, 왼쪽 아래에 정면 라벨이 선명한 본품.']:
+      ['대표 제품 화보','본품 하나가 중심. 용기 전체와 반사면, 뒤쪽 후광으로 실루엣 강조.'],
+    proof?[packLabel,'수치용 정면 정물. 본품 높이 76%, 중앙 폭 34% 이내. 좌우 각각 31%는 단순한 여백. 숫자 금지.']:concern,
+    texture,
+    noHands||/제품만|상품만|제품\s*단독/.test(p.request)?['빛과 소재',d.close+'. 낮은 시점으로 용기의 옆선과 배경이 이어지는 장면.']:
+      ['사용 장면',d.close+(model?'. 첫 모델과 일관된 피부 톤. ':'. 얼굴을 보이지 않고 손과 제품만. ')+(detail?'제품 사용 부위와 손끝을 가까이, 입력한 사용감에 맞는 한 순간.':'손끝으로 본품을 들어 보이는 클로즈업.')],
   ];
+  if(active) shot.push(formula);
+  if(proof) shot.push(concern);
+  if(shot.length<6) shot.push(['마무리 화보','본품이 실루엣을 드러내는 대각선 구도, 얕은 반사면 위에 용기 전체와 로고를 선명하게.']);
+  if(shot.length<6) shot.push(['패키지와 마감','원본의 라벨과 모서리 마감을 극적으로 보여주는 사선 측광.']);
   return shot.slice(0,count).map(([label,brief],i)=>{
-    const info=i===2?detail:i===3?active??detail:undefined;
-    const human=i===0&&model||i===3&&model&&!noHands;
-    const wishes=p.request.split(/[\n;。]|(?<=[.!?])\s+/).filter(t=>human||!wantsModel(t)).join(' ');
-    const text=[d.light+'. 동일한 색온도와 조명의 고급 뷰티 화보.',brief,
-      human?'제품 사용 전후 비교 장면 금지.':'사람·손·얼굴 금지.',
-      '실물 라벨과 색 보존. 설명문·도표·가짜 시험 사진 금지. 원본에 없는 부속품 금지.',
-      info?'제품 정보 '+info.slice(0,77):'',wishes?'판매자 요청 '+wishes:''].filter(Boolean).join(' ');
-    return {label,brief:text.slice(0,540),format:i===0||i===3?'4:5':'1:1'};
+    const human=i===0&&model||label==='사용 장면';
+    const info=label===formulaLabel?active:label===benefitLabel?facts[0]:i===2||i===3?detail:'';
+    const wishes=p.request.split(/[\n;。]|(?<=[.!?])\s+/).filter(t=>human ? (i!==0 || !model || t!==modelLine) : !wantsModel(t)).join(' ');
+    const hint=hintFor(p.art,label,i);
+    const text=[d.light+'.',human?'제품 사용 전후 비교 금지.':'사람·손·얼굴 금지.',
+      '라벨·형태 보존. 새 글자·부속품 금지.',applyDirection(label,hint,style),brief,
+      hint?.visual?'구도와 반사광 묘사 '+hint.visual:'',
+      info?'상품 단서 '+info.slice(0,85):'',wishes?'판매자 요청 '+wishes:''].filter(Boolean).join(' ');
+    return {label,brief:text.slice(0,540),format:human||i===0?'4:5':'1:1'};
   });
 }
 

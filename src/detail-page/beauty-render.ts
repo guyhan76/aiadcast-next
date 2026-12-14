@@ -17,10 +17,16 @@ export function beautySection(page:DetailPage,b:Block,tools:Tools):string|undefi
   const point=(a:Fact,i:number)=>'<div class="b-result rise mot" style="animation-delay:'+Math.min(i*.1,1)+'s"><strong'+
     ((a.value?.length??0)>6?' class="b-long"':'')+'>'+e(a.value??'')+'</strong><span>'+e(a.label)+'</span></div>';
   const fullName=e(page.product.name);
+  const campaign=page.beautyCampaign;
+  const plate=(id:string)=>'<div class="b-plate">'+photo(id)+'</div>';
   switch(b.type){
     case 'hero': {
       const brand=page.product.facts.find(f=>/^(브랜드|brand)$/i.test(f.label.trim()))?.value??page.product.brandLine;
       const named=[...b.title??[],...b.lead??[]].join('').replace(/[\s*\[\]]/g,'').includes(page.product.name.replace(/\s/g,''));
+      if(campaign) return '<div class="b-opening">'+(brand?label(brand):'')+
+        '<h1>'+lines(b.title)+'</h1></div><div class="b-cover">'+photo(b.image,b.motion!=='none'?'b-move':'')+effect+'</div>'+
+        (!named?'<div class="b-name">'+fullName+'</div>':'')+body(b.lead)+
+        (b.badges?.length?'<div class="b-badges">'+b.badges.map(v=>'<span>'+e(v)+'</span>').join('')+'</div>':'');
       return (brand?'<div class="b-logo">'+e(brand)+'</div>':label(b.eyebrow))+
         '<h1>'+lines(b.title)+'</h1>'+(!named?'<div class="b-name">'+fullName+'</div>':'')+
         '<div class="b-cover">'+photo(b.image,b.motion!=='none'?'b-move':'')+effect+'</div>'+
@@ -42,17 +48,25 @@ export function beautySection(page:DetailPage,b:Block,tools:Tools):string|undefi
         return heading('RESULTS')+grid+metrics;
       }
       if(b.presentation==='notes')return '<div class="b-foot">'+title(b.title)+rows.map(f=>'<p><b>'+e(f.label)+'</b> '+e(f.value!)+'</p>').join('')+'</div>';
+      if(b.presentation==='formula' && campaign) return heading('THE FORMULA')+
+        (b.image?plate(b.image):'')+'<div class="b-actives">'+rows.map(f=>'<div><h3>'+e(f.label)+'</h3><p>'+e(f.value!)+'</p></div>').join('')+'</div>';
       if(b.presentation==='formula')return heading('THE FORMULA')+
         '<div class="b-components">'+rows.map((f,i)=>'<div><i>'+String(i+1).padStart(2,'0')+'</i><h3>'+e(f.label)+'</h3><p>'+e(f.value!)+'</p></div>').join('')+'</div>';
       const shade=(f:Fact)=>/^#[a-f\d]{6}$/i.test(f.value??'')?'<i class="b-swatch" style="background:'+f.value+'"></i>':'';
       return heading('PRODUCT DETAILS')+'<dl>'+rows.map(f=>'<div><dt>'+e(f.label)+'</dt><dd>'+shade(f)+e(f.value!)+'</dd></div>').join('')+'</dl>';
     }
-    case 'features':return heading()+b.items.map((it,i)=>'<article class="'+(i%2?'b-reverse':'')+'">'+photo(it.image)+
+    case 'features':
+      if(campaign && b.items.every(it=>page.images.find(p=>p.id===it.image)?.role!=='scene')) return heading()+
+        '<div class="b-looks">'+b.items.map(it=>'<div>'+photo(it.image)+label(it.chip)+'<h3>'+r(it.title)+'</h3>'+body(it.body)+'</div>').join('')+'</div>';
+      return heading()+b.items.map((it,i)=>'<article class="'+(i%2?'b-reverse':'')+'">'+photo(it.image)+
       '<div>'+label(it.chip)+'<h3>'+r(it.title)+'</h3>'+body(it.body)+'</div></article>').join('')+
       (b.icons?.length?'<div class="b-badges">'+b.icons.map(i=>'<span>'+lines(i.label)+'</span>').join('')+'</div>':'');
     case 'scenes':return heading()+b.scenes.map(it=>'<article class="b-scene"><div>'+label(it.tag)+'<h3>'+r(it.title)+'</h3>'+body([it.body])+'</div>'+
       photo(it.image,'b-move')+'</article>').join('');
-    case 'empathy':return heading()+'<div class="b-pairs">'+b.pains.map(p=>'<div><h3>'+e(p.title)+'</h3>'+body([p.sub])+'</div>').join('')+'</div>'+body(b.answer);
+    case 'empathy':
+      if(campaign && b.image) return heading()+b.pains.map(p=>'<p>'+e(p.title)+'<br>'+e(p.sub)+'</p>').join('')+
+        plate(b.image)+'<div class="b-response">'+lines(b.answer)+'</div>';
+      return heading()+'<div class="b-pairs">'+b.pains.map(p=>'<div><h3>'+e(p.title)+'</h3>'+body([p.sub])+'</div>').join('')+'</div>'+body(b.answer);
     case 'glance':return heading()+'<div class="b-pairs">'+b.points.map(p=>'<div><h3>'+e(p.title)+'</h3>'+body(p.sub)+'</div>').join('')+'</div>';
     case 'gallery':return heading()+'<div class="b-collection">'+b.tiles.map(t=>'<div>'+photo(t.image)+'<h3>'+e(t.title)+'</h3>'+body(t.sub?[t.sub]:[])+'</div>').join('')+'</div>';
     case 'buy': {
@@ -61,7 +75,8 @@ export function beautySection(page:DetailPage,b:Block,tools:Tools):string|undefi
       const policies=[...new Set([o.badge,o.delivery,...o.policies.map(p=>p.value?p.label+' '+p.value:null)].filter(Boolean))];
       return effect+heading('THE PRODUCT')+'<article>'+(original?photo(original.id):'')+'<div><h3>'+fullName+'</h3>'+body(b.lead)+
         (o.price!=null?'<div class="b-price">'+o.price.toLocaleString('ko-KR')+'<small>원</small></div>':'')+
-        policies.map(v=>'<p>'+e(v!)+'</p>').join('')+'</div></article>';
+        policies.map(v=>'<p>'+e(v!)+'</p>').join('')+'</div></article>'+
+        (b.actionText?'<div class="b-action">'+e(b.actionText)+'</div>':'');
     }
     case 'outro':return effect+title(b.title);
     default:return undefined;
@@ -134,4 +149,18 @@ body .bty.b-details,body .bty.b-buy{--surface:#fff;--copy:#151922;--hint:var(--a
 .bty dt{color:var(--hint)}.bty dd{color:var(--copy)}.bty .b-swatch{display:inline-block;width:1.1em;height:1.1em;border-radius:50%;vertical-align:middle;border:1px solid #aaa7;margin-right:18px}
 .bty .b-price{font:400 67px/1.28 "Times New Roman",serif;margin-top:32px}.bty .b-price small{font-size:35px;margin-left:6px}
 .bty.b-outro{padding-block:98px}
+.bty .b-opening .b-kicker{font:400 42px/1.18 "Times New Roman",serif;letter-spacing:.07em;color:var(--copy);margin-bottom:36px}
+.bty .b-opening+.b-cover{margin-top:18px}
+.bty .b-plate{margin:36px -50px 28px}
+.bty .b-plate .b-photo{mask-image:linear-gradient(transparent,#000 9%,#000 91%,transparent)}
+.bty .b-response{font:500 42px/1.46 "Noto Serif KR",serif;color:var(--copy);text-wrap:balance;letter-spacing:-.04em}
+.bty .b-actives,.bty .b-looks{display:grid;gap:40px 24px;margin-top:44px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.bty .b-actives>div{padding:24px 6px 0;border-top:1px solid color-mix(in srgb,currentColor 26%,transparent)}
+.bty :is(.b-looks,.b-actives)>div:last-child:nth-child(odd){grid-column:1/-1}
+.bty :is(.b-looks,.b-actives) h3{font-size:35px;text-wrap:balance}
+.bty :is(.b-looks,.b-actives) p{font-size:29px;line-height:1.45;margin:14px auto 0}
+.bty .b-looks .b-image{margin-bottom:26px}
+.bty .b-looks .b-original{aspect-ratio:1;align-items:stretch}
+.bty .b-looks .b-original img{height:100%;width:100%;min-height:0}
+.bty .b-action{border-block:1px solid var(--accent);color:var(--accent);padding:26px 8px;margin-top:52px;font-size:38px;font-weight:600;letter-spacing:-.04em}
 `;
