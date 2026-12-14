@@ -1,3 +1,4 @@
+import {beautyGroup, beautyStyle, composeBeauty, directions, packLabel} from '../src/detail-page/beauty-direction.ts';
 import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, hasErrors, validatePage} from '../src/detail-page/rules.ts';
 import {photoMismatch} from '../src/detail-page/storyboard.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
@@ -194,7 +195,7 @@ export function normalizeDetailPageRequest(body) {
   let reference = null;
   if (body.reference != null) {
     object(body.reference, 'reference');
-    reference = {points: list(body.reference.points ?? [], 'reference.points', 0, 6), facts: list(body.reference.facts ?? [], 'reference.facts', 0, 16)};
+    reference = {points: list(body.reference.points ?? [], 'reference.points', 0, 6), facts: list(body.reference.facts ?? [], 'reference.facts', 0, storyboard && category === 'beauty' ? 36 : 16)};
     if (JSON.stringify(reference).length > 20_000) invalid('reference', '참고 자료가 너무 깁니다.');
   }
   if (claims.length && !adConsent && !checkOnly) throw new AdClaimsNeedConsent(claims);
@@ -254,19 +255,25 @@ function evidenceLayout(request, products, scenes) {
   const hero = scenes[0] ?? products[0];
   const variant = scenes.length ? 'scene' : 'studio';
   const sections = [{id: 'hero', type: 'hero', variant, image: hero?.id ?? '', motion: hero ? heroMotionFor(request, variant) : 'none'}];
-  const originals = products.filter(p => p !== hero);
-  const secondary = scenes.slice(1);
+  // Reserve the clean packshot for the offer, and the centered still for live data.
+  const beauty = request.category === 'beauty';
+  const originals = products.filter(p => p !== hero && !(beauty && scenes.length && p === products[0]));
+  const pack = beauty && request.facts.some(f => beautyGroup(f) === 'measures')
+    ? scenes.slice(1).find(p => p.alt === packLabel) : undefined;
+  const secondary = scenes.slice(1).filter(p => p !== pack);
   const featureScenes = secondary.length === 1 || secondary.length === 3 ? secondary.splice(0, 1) : [];
   let count = Math.min(originals.length, 3 - featureScenes.length);
   if (originals.length - count === 1 && count > 1) count--;
   const features = [...originals.slice(0, count), ...featureScenes];
   const indexes = photos => ({refs: photos.map(p => p.id), pick: true});
-  const statsFacts = statFacts(request).filter(f => lineWidth(f.label) <= 8);
+  // Beauty measures are bound directly to all seller rows after copy validation.
+  const statsFacts = request.category === 'beauty' ? [] : statFacts(request).filter(f => lineWidth(f.label) <= 8);
   const supported = request.facts.filter(f => f.value).length + request.description.length;
+  if (beauty && supported >= 3 && (features.length || secondary.length)) sections.push({id: 'empathy', type: 'empathy', count: 2});
   if (features.length) sections.push({id: 'features', type: 'features', ...indexes(features)});
   else if (supported >= 3) sections.push({id: 'glance', type: 'glance', count: 3});
   if (statsFacts.length >= 2) sections.push({id: 'stats', type: 'stats', statsFacts, bindLabel: true});
-  if (supported >= 3 && (features.length || secondary.length)) sections.push({id: 'empathy', type: 'empathy', count: 2});
+  if (!beauty && supported >= 3 && (features.length || secondary.length)) sections.push({id: 'empathy', type: 'empathy', count: 2});
   if (secondary.length >= 2) sections.push({id: 'scenes', type: 'scenes', ...indexes(secondary)});
   const remaining = originals.slice(count);
   for (let g = 0; remaining.length >= 2; g++) {
@@ -430,11 +437,17 @@ ${JSON.stringify(TONE_EXAMPLES)}\n`;
 // 판매자가 광고 표현 알림을 보고도 그대로 진행을 골랐을 때(책임은 판매자). 판매자 표현은 살리고, 새로 만들지는 않는다.
 const CONSENT_RULE = `- sellerAcceptedClaims: 판매자가 광고 표현 알림을 확인하고 그대로 진행을 골랐다. 위의 금지 표현 규칙보다 이 규칙이 앞선다. 판매자 상품명·description·확인된 사양에 있는 표현과 수치는 빼거나 바꾸지 말고 카피에 그대로 살려 쓴다. 다만 판매자가 쓰지 않은 최상급·의약품·효과 보장 표현을 새로 만들지는 않는다.\n`;
 
+const BEAUTY_BRIEF = `
+- 뷰티 화보에서는 artDirection의 색과 소재를 장면 전체에 연결한다. 첫 제목은 가장 분명한 효용 한 가지, 근거가 있으면 수치와 기간도 붙인다. 두 줄 안에서 완결하고 상품명, lead와 배지의 문구를 반복하지 않는다.
+- 제형·성분·사용 순서·마무리를 각각 알맞은 사진과 연결한다. 제품과 핵심 수치 장면은 시스템이 원문 수치와 별도 합성한다. 주요 수치와 성분 쌍은 자동 조판되므로 섹션마다 같은 수치를 나열하지 않는다. 확인된 조건과 비교 대상은 유지한다.
+- 크림은 질감과 밀착, 세럼은 성분과 피부 고민, 에센스는 제형과 사용 순서, 메이크업은 발색과 마무리 등 상품에 해당하는 근거만 활용한다. 참고 화면의 다른 상품, 인물의 신원, 가격과 증정 조건은 옮기지 않는다. 판매자 자료에 없는 임상 결과나 색상은 만들지 않는다.
+`;
 function makePayload(request, repairData) {
   const {flow, theme, sections} = layout(request);
   const schema = objSchema({blocks: objSchema(Object.fromEntries(sections.map(section => [section.id, sectionSchema(section)])))});
   const brief = {
     flow, theme,
+    ...(request.storyboard && request.category === 'beauty' ? {artDirection: directions[beautyStyle(request.productName, request.sellerRequest, request.sourceDescription)].name} : {}),
     slots: sections.map(section => ({...section, itemCount: itemCount(section), bodyLimit: bodyLimit(section)})),
     productName: request.productName,
     category: request.category,
@@ -457,7 +470,7 @@ function makePayload(request, repairData) {
     model: DETAIL_PAGE_MODEL,
     max_completion_tokens: 6000,
     messages: [
-      {role: 'developer', content: DEVELOPER + (request.adConsent ? CONSENT_RULE : '') + (repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
+      {role: 'developer', content: DEVELOPER + (brief.artDirection ? BEAUTY_BRIEF : '') + (request.adConsent ? CONSENT_RULE : '') + (repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
       {role: 'user', content},
     ],
     response_format: {type: 'json_schema', json_schema: {name: 'detail_page_copy', strict: true, schema}},
@@ -647,7 +660,8 @@ export function normalizeDetailPagePlan(request, modelJson) {
   };
   // 판매자가 그대로 진행을 고른 광고 표현은 검수에서 막지 않는다(알림은 만들기 전에 이미 했다).
   issues.push(...validatePage(page).filter(issue => !(request.adConsent && ['banned', 'banned.beauty'].includes(issue.code))));
-  return {page: hasErrors(issues) ? null : page, issues};
+  if (hasErrors(issues)) return {page: null, issues};
+  return {page: request.storyboard ? composeBeauty(page, request.sellerRequest) : page, issues};
 }
 
 // ───────────── 서버 실행: 기획 호출 + 검수·자동 수정(1회) ─────────────
@@ -711,11 +725,11 @@ export function referenceExtractPayload(request) {
   }
   const schema = objSchema({
     points: arraySchema(STRING, 0, 6),
-    facts: arraySchema(objSchema({label: STRING, value: STRING, photoId: STRING}), 0, 16),
+    facts: arraySchema(objSchema({label: STRING, value: STRING, photoId: STRING}), 0, request.storyboard && request.category === 'beauty' ? 36 : 16),
   });
   return {
     model: DETAIL_PAGE_MODEL,
-    messages: [{role: 'developer', content: REFERENCE_DEVELOPER}, {role: 'user', content}],
+    messages: [{role: 'developer', content: request.storyboard && request.category === 'beauty' ? REFERENCE_DEVELOPER.replace('0~16개','0~36개') + '\n- 서로 다른 제품의 홍보 배너와 관련 상품은 제외한다. 같은 단위라도 효능별로 분리한다. 시험 조건과 비교 대상은 별도 행에, 원료 이름과 기능은 한 쌍으로 보존한다.' : REFERENCE_DEVELOPER}, {role: 'user', content}],
     response_format: {type: 'json_schema', json_schema: {name: 'detail_page_reference', strict: true, schema}},
   };
 }

@@ -1,3 +1,4 @@
+import {beautyCss, beautySection} from './beauty-render.ts';
 import type {
   AnglesBlock, Block, BuyBlock, DemoBlock, DetailPage, EmpathyBlock, FeatureBlock, FeaturesBlock, GalleryBlock, GlanceBlock,
   HeroBlock, OutroBlock, PageImage, ReviewsBlock, RichText, ScenesBlock, SpecBlock, StatsBlock, SwatchesBlock, Tone,
@@ -513,9 +514,16 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
     const tone = toneOf(b, i);
     const base = sectionClass[b.type] ?? 'pad';
     const mo = motionBlocks.has(b.type) ? motionOf(b) : null;
-    const cls = [base, tone, b.type === 'empathy' ? 'empathy' : '', mo ? 'mo' : '', (b.type === 'buy' || b.type === 'outro') && drawsLayer(b.fx) ? 'has-fx' : ''].filter(Boolean).join(' ');
-    const padTop = ['spec', 'reviews'].includes(b.type) && i > 0 && toneOf(page.blocks[i - 1], i - 1) === tone ? ' style="padding-top:24px"' : '';
-    const inner = (renderers[b.type] as (c: Ctx, b: Block) => string)(ctx, b);
+    const styled = page.beautyStyle ? beautySection(page,b,{
+      escape:esc, rich, image:id=>imgTag(ctx,id),
+      effect:b.type==='hero'?effectLayer(b.motion??'zoom'):b.type==='outro'||b.type==='buy'?effectLayer(b.fx,13):'',
+    }) : undefined;
+    if(styled==='' && !opt.review)return '';
+    const part=b.type==='spec'?b.presentation??'details':b.type;
+    const cls = styled!==undefined ? ['bty',esc(page.beautyStyle!), 'b-'+esc(part), mo?'mo':'',
+      part==='formula'||part==='empathy'?'b-'+esc(page.beautyStyle!)+'-contrast':''].join(' ') : [base, tone, b.type === 'empathy' ? 'empathy' : '', mo ? 'mo' : '', (b.type === 'buy' || b.type === 'outro') && drawsLayer(b.fx) ? 'has-fx' : ''].filter(Boolean).join(' ');
+    const padTop = styled===undefined && ['spec', 'reviews'].includes(b.type) && i > 0 && toneOf(page.blocks[i - 1], i - 1) === tone ? ' style="padding-top:24px"' : '';
+    const inner = styled ?? (renderers[b.type] as (c: Ctx, b: Block) => string)(ctx, b);
     return `<section${b.type === 'buy' ? ' id="buy"' : ''} class="${cls}" data-section="${String(i + 1).padStart(2, '0')}-${esc(b.id)}" data-stage="${stageOf[b.type]}"${mo ? ` data-motion="${mo.kind}" data-seconds="${mo.seconds}"` : ''}${padTop}>\n${inner}\n${notesFor(ctx, b)}</section>`;
   }).join('\n');
   const o = page.product.offer;
@@ -526,7 +534,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
-<style>${css(page, opt)}${editorialCss}</style></head>
+<style>${css(page, opt)}${editorialCss}${page.beautyStyle?beautyCss:''}</style></head>
 <body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + esc(page.theme) : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>

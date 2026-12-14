@@ -72,6 +72,7 @@ export const blockLabel = (b: Block): string => ({
 // Only change the selected image pointer. Text, other sections and the
 // original image assets remain untouched, even on a project restored from v1.
 export function pictureFields(block: Block): {image: string; originalOnly: boolean}[] {
+  if (block.type === 'spec' && block.image) return [{image:block.image, originalOnly:false}];
   if (block.type === 'hero') return [{image:block.image, originalOnly:false}];
   if (block.type === 'feature') return [{image:block.image, originalOnly:true}];
   const rows = block.type === 'features' ? block.items : block.type === 'scenes' ? block.scenes
@@ -85,6 +86,7 @@ export function replacePictures(block: Block, pics: string[], page: DetailPage):
     const photo = page.images.find(p => p.id === pics[i] && !p.text);
     if (!photo || (field.originalOnly && photo.role === 'scene')) return;
     switch (b.type) {
+      case 'spec': b.image = photo.id; break;
       case 'hero': b.image = photo.id; b.variant = photo.role === 'scene' ? 'scene' : 'studio'; break;
       case 'feature': b.image = photo.id; delete b.callouts; break;
       case 'features': b.items[i].image = photo.id; break;
