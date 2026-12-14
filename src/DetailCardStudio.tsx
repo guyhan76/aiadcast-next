@@ -438,12 +438,15 @@ export function DetailCardStudio() {
         <button aria-pressed={!motion} onClick={() => setMotion(false)}>정지 이미지</button>
         <button aria-pressed={motion} onClick={() => setMotion(true)}>모션 보기</button>
       </div>}
-      {page.beautyStyle && <label className="dcs-palette">배경과 글자색
-        <select aria-label="배경과 글자색" value={page.beautyStyle} disabled={!!busy} onChange={event=>{
+      {page.beautyStyle && <div className="dcs-palette">
+        <label htmlFor="dcs-palette">배경과 글자색</label>
+        <select id="dcs-palette" value={page.beautyStyle} disabled={!!busy} onChange={event=>{
           const style=event.target.value as BeautyStyle;
           change(p=>({...p,beautyStyle:style}));
         }}>{Object.entries(directions).map(([id,d])=><option key={id} value={id}>{d.name}</option>)}</select>
-      </label>}
+        {page.blocks.some(b=>b.id==='beauty-results') &&
+          <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
+      </div>}
       <p className="dcs-tip">{motion ? '움직이는 구역을 누르면 영상으로 저장할 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       <PagePreview page={page} fonts={fonts} selected={editing} motion={motion} onPick={id => !busy && setEditing(id)}/>
@@ -691,7 +694,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
     });
   }
   return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="dcs-sheet" role="dialog" aria-label={`${blockLabel(block)} 고치기`}>
+    <div className="dcs-sheet" role="dialog" aria-label={`${block.id==='beauty-results'?'수치':blockLabel(block)} 고치기`}>
       <div className="dcs-sheet-head"><b>{blockLabel(block)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
       {onVideo && (videoMime()
         ? <button className="dcs-motion-save" onClick={onVideo}>저장된 시안의 이 구역 영상 받기</button>

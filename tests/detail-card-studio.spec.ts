@@ -459,8 +459,8 @@ test('뷰티 화보의 수치를 개별 편집하고 배색을 바꿔도 나머�
   const frame = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   const results = sectionOf(frame,'beauty-results');
   await expect(results.locator('.b-result')).toHaveCount(5);
-  await results.locator('.b-result').first().click();
-  const edit = page.getByRole('dialog');
+  await studio.getByRole('button',{name:'수치 고치기'}).click();
+  const edit = page.getByRole('dialog',{name:'수치 고치기'});
   await edit.locator('input[aria-label$="내용"]').first().fill('+17%');
   await edit.getByRole('button',{name:'완료'}).click();
   await expect(results).toContainText('+17%');
