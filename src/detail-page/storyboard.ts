@@ -3,8 +3,12 @@ import {sceneBriefs} from './full-make.ts';
 
 // Local shot planning. No additional provider request and no invented specification.
 export type Shot = {label: string; brief: string; format: '4:5' | '1:1'};
-export function recommendedShots(originals: number) {
-  return originals < 1 ? 0 : Math.max(0, 5 - originals);
+const excludesPeople = (s: string) =>
+  /(?:사람|인물|모델|얼굴|인체|남성|여성)[^,.!?\n]{0,9}(?:없|제외|금지|빼|지\s*마|않|말아|불필요|필요\s*없)|(?:no|without)\s+(people|models?|faces?)\b/i.test(s);
+export const wantsModel = (s: string) => !excludesPeople(s) &&
+  /인물|모델(?!명|번호|링)|(?:여성|남성|여자|남자).{0,15}(?:적용|등장|사진|보여|연출)|\b(?:female|male)\s+model\b/i.test(s);
+export function recommendedShots(originals: number, request = '') {
+  return originals < 1 ? 0 : Math.max(wantsModel(request) ? 1 : 0, 5 - originals);
 }
 
 export function supportsSplitScreen(evidence: string) {
@@ -53,11 +57,21 @@ function picks(p: Plan): Cut[] {
 export function storyboard(p: Plan, count: number): Shot[] {
   const clauses = p.request.split(/[\n;。]|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const exclude = /금지|제외|말아|지\s*마|없이|빼|보이지|않|노출\s*금|절대|no\s/i;
-  const noPeople = clauses.some(s => exclude.test(s) && /사람|인물|모델|얼굴|손|인체/.test(s));
+  const model = wantsModel(p.request);
+  const noPeople = !model && (excludesPeople(p.request) ||
+    clauses.some(s => exclude.test(s) && /사람|인물|모델|얼굴|손|인체/.test(s)));
   const wishes = [...clauses.filter(s => exclude.test(s)), ...clauses.filter(s => !exclude.test(s))].join(' ');
   const product = p.evidence.split('\n').filter(s => s.trim() && !/배송|가격|판매가|[\d,]+\s*원/.test(s));
   const used = new Set<string>();
   return picks(p).slice(0, count).map(([label, direction], i) => {
+    if (model && i === 0) {
+      const casting = clauses.find(s => wantsModel(s))?.slice(0,150) ?? '';
+      label = '모델과 상품';
+      direction = '첫 장면. ' + casting + ' 요청한 성인 모델 한 명과 원본 상품을 한 프레임에 선명하게 담는다. ' +
+        (p.category === 'beauty'
+          ? '실제 나이와 자연스러운 피부결을 유지한다. 부드러운 측광의 뷰티 화보. 본품을 전경에 두고 라벨은 가리지 않는다. 효능·전후 비교·과장된 피부 보정 금지.'
+          : '사용 장면을 자연스럽게 연출하고 로고와 형태를 보존한다.');
+    }
     if (noPeople && /모델|가족|한국인|사람|손에|손끝|착화|착용|사용하는|즐기는/.test(direction)) {
       label = i < 2 ? '제품 정물' : '사용 공간';
       direction = i < 2 ? '원본 각도의 제품 전체 정물' : '실제 사용 장소에 제품만 놓은 장면';
@@ -65,7 +79,7 @@ export function storyboard(p: Plan, count: number): Shot[] {
     const keywords = label.toLowerCase().split(/\s+/);
     const fact = product.find(t => keywords.some(k => k.length > 1 && t.toLowerCase().includes(k))) ?? product.find(t => !used.has(t)) ?? '';
     used.add(fact);
-    const prefix = [direction, noPeople ? '사람·손·얼굴 금지.' : '', '자료에 없는 성능·단면·부속품 금지.', fact && '상품 맥락: ' + fact.slice(0,90)].filter(Boolean).join(' ');
+    const prefix = [direction, model && i !== 0 ? '모델 출연은 첫 컷에만 적용. 이 컷은 제품 중심으로 구성한다.' : '', noPeople ? '사람·손·얼굴 금지.' : '', '자료에 없는 성능·단면·부속품 금지.', fact && '상품 맥락: ' + fact.slice(0,90)].filter(Boolean).join(' ');
     return {label, brief: (prefix + (wishes ? ' 판매자 요청: ' + wishes : '')).slice(0,540),
       format: i === 0 && p.category !== 'tech' ? '4:5' : '1:1'};
   });

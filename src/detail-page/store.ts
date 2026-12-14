@@ -1,3 +1,5 @@
+import type {PlanInput} from './ai-plan.ts';
+import type {CardPhoto} from './cards.ts';
 import type {DetailPage} from './schema.ts';
 
 // 상세페이지 저장(이 기기, IndexedDB). 저장할 때마다 버전을 남기고 최근 20개까지 되돌릴 수 있다.
@@ -36,7 +38,7 @@ export function withVersion(record: DetailRecord | undefined, scope: string, pag
 const summaryOf = (r: DetailRecord): DetailSummary => ({id: r.id, scope: r.scope, name: r.name, updatedAt: r.updatedAt, versions: r.versions.length});
 
 /** 읽기·버전 추가·쓰기를 한 트랜잭션에서 처리해, 동시에 저장해도 버전 이력이 덮이지 않는다. */
-export async function savePage(scope: string, page: DetailPage, note = '저장'): Promise<DetailRecord> {
+export async function savePage(scope: string, page: DetailPage, note = '저장', received?: string): Promise<DetailRecord> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const t = db.transaction([PAGES, SUMMARIES], 'readwrite');
@@ -46,6 +48,7 @@ export async function savePage(scope: string, page: DetailPage, note = '저장')
       record = withVersion(read.result as DetailRecord | undefined, scope, page, note);
       t.objectStore(PAGES).put(record);
       t.objectStore(SUMMARIES).put(summaryOf(record));
+      if (received) t.objectStore(PAGES).delete([scope, '~' + received]);
     };
     t.oncomplete = () => resolve(record);
     t.onerror = t.onabort = () => reject(t.error);
@@ -81,3 +84,34 @@ export async function removePage(scope: string, id: string) {
     t.onerror = t.onabort = () => reject(t.error);
   });
 }
+
+// Request receipts are private to this device and sign-in scope. Keep the
+// originals until the preview has committed in the same IDB transaction.
+export type Receipt = {requestId: string; input: PlanInput; photos: CardPhoto[]; projectId?: string};
+
+export async function writeReceipt(scope: string, value: Receipt) {
+  const db = await database();
+  await new Promise<void>((done, fail) => {
+    const t = db.transaction(PAGES, 'readwrite');
+    t.objectStore(PAGES).put({id: '~' + value.requestId, scope, receipt: value});
+    t.oncomplete = () => done();
+    t.onabort = t.onerror = () => fail(t.error);
+  });
+}
+export async function readReceipt(scope: string, requestId: string): Promise<Receipt | undefined> {
+  const db = await database();
+  return new Promise((done, fail) => {
+    const r = db.transaction(PAGES).objectStore(PAGES).get([scope, '~' + requestId]);
+    r.onsuccess = () => done(r.result?.receipt);
+    r.onerror = () => fail(r.error);
+  });
+}
+export async function receiptIds(scope: string): Promise<string[]> {
+  const db = await database();
+  return new Promise((done, fail) => {
+    const r = db.transaction(PAGES).objectStore(PAGES).getAllKeys(IDBKeyRange.bound([scope,'~dp'],[scope,'~dq'],false,true));
+    r.onsuccess = () => done(r.result.map(k => String((k as string[])[1]).slice(1)));
+    r.onerror = () => fail(r.error);
+  });
+}
+export const discardReceipt = (scope: string, id: string) => removePage(scope, '~' + id);

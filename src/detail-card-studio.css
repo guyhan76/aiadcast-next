@@ -149,3 +149,8 @@
 .dcs-piclist button{border:2px solid #d9dfe7;color:#283342;background:white;border-radius:12px;padding:4px;flex:0 0 80px}
 .dcs-piclist img{width:68px;height:66px;object-fit:contain;display:block}
 .dcs-piclist button[aria-pressed=true]{border-color:#265bb7;background:#edf4ff}
+
+.dcs-recover{display:flex;border:1px solid #bbd1ee;border-radius:14px;background:#f1f7ff}
+.dcs-recover button{color:#164c86;font-size:15px;font-weight:650;min-height:46px;border:none;background:none;padding:10px}
+.dcs-recover button:first-child{flex:1}
+.dcs-recover button[aria-label]{min-width:44px}

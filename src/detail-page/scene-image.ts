@@ -28,8 +28,15 @@ export async function sceneAvailability(): Promise<SceneQuote> {
   try {
     const s = await apiRequest<ApiStatus>('/api/status');
     lastQuote = s.generation.creditQuote;
-    const credits = s.wallet.unlimited ? 0 : lastQuote?.unit === 'credit-v2' ? lastQuote.amount : null;
-    return {available: s.generation.enabled && lastQuote?.unit === 'credit-v2', credits, balance: s.wallet.unlimited ? null : s.wallet.credits?.available ?? null, reason: s.generation.reason ?? undefined};
+    const admin = s.wallet.unlimited === true;
+    // Production uses a zero-priced legacy ticket for admin tests. Never
+    // treat a paying member's one-ticket quote as free or as a credit price.
+    const exempt = admin && lastQuote?.unit === 'legacy-ticket' &&
+      lastQuote.amount === 0 && lastQuote.policy === 'legacy-accept-v1';
+    const credits = exempt ? 0 : lastQuote?.unit === 'credit-v2' ? lastQuote.amount : null;
+    return {available: s.generation.enabled && credits !== null, credits,
+      balance: admin ? null : s.wallet.credits?.available ?? null,
+      reason: s.generation.reason ?? (credits === null && lastQuote ? 'LEGACY_TICKET' : undefined)};
   } catch { return {available: false, credits: null, balance: null}; }
 }
 
@@ -62,6 +69,9 @@ export const sceneErrorText = (code: string) => ({
   INSUFFICIENT_CREDITS: '크레딧이 부족합니다. 충전한 뒤 다시 시도해 주세요.',
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   CREDIT_QUOTE_CHANGED: '이미지 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
+  BUDGET_NOT_AVAILABLE: '이미지 생성 한도가 부족합니다. 관리자에게 문의해 주세요.',
+  MODEL_SCENE_FAILED: '요청한 모델 장면이 나오지 않아 기획을 멈췄어요. 다시 시도해 주세요.',
+  LEGACY_TICKET: '기존 장수 이용권은 이 화면에서 연출에 쓰지 않아요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
   SCENE_TIMEOUT: '이미지가 오래 걸리고 있습니다. 잠시 뒤 다시 누르면 같은 요청의 결과를 이어서 확인합니다.',
 } as Record<string, string>)[code] ?? '장면 결과를 확인하지 못했습니다. 같은 화면에서 다시 눌러 주세요.';
