@@ -554,8 +554,16 @@ test('concrete product noun wins; exclusions and supported functions guide the s
   const readPrice = description => parseQuickInput({name:'텀블러',description,request:'',photos:[]}).price;
   assert.equal(readPrice('배송비: 3,000원\n판매가는 29,800원입니다.'), 29800);
   assert.equal(readPrice('할인 금액: 1,500원'), null);
-  assert.deepEqual([0,1,2,3,4,5,10].map(recommendedShots),[0,4,3,2,1,0,0]);
+  assert.deepEqual([0,1,2,3,4,5,10].map(n=>recommendedShots(n)),[0,4,3,2,1,0,0]);
   const plan = {name:'모니터', evidence:'PBP 지원', request:'분위기. '.repeat(83)+'얼굴 금지', category:'tech'};
+  const cast = '30대후반 피부가 밝고 광채가 나는 호감형 한국 여성 모델을 적용시키고 30대~40대 타겟으로 화장품 기능을 부각시켜줘.';
+  const [hero] = storyboard({name:'세럼',category:'beauty',request:cast,evidence:''},2);
+  assert.equal(hero.label,'모델과 상품');
+  assert.match(hero.brief,/30대후반.*한국 여성 모델/);
+  assert.doesNotMatch(hero.brief,/단독 정물/);
+  assert.equal(recommendedShots(8,cast),1);
+  assert.equal(recommendedShots(8,'모델 없이 제작'),0);
+  assert.equal(recommendedShots(6,'30대~40대 타깃'),0);
   const shots = storyboard(plan,4);
   assert.match(shots[1].label,/분할/);
   assert.equal(shots.every(s=>s.brief.includes('얼굴 금지')),true);

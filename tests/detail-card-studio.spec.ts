@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {expect, test, type Page} from '@playwright/test';
 import sharp from 'sharp';
+import {draftFromInput} from '../src/detail-page/draft';
 import {mockSession, protectedScreen} from './helpers/authenticated-session';
 
 // 상세페이지: 사진·이름·설명 → 상세페이지 엔진 미리보기(누르면 글자 고치기·구역 빼기) → 저장 하나.
@@ -21,6 +22,14 @@ function readStoreZip(zip: Buffer) {
   return entries;
 }
 
+// Deterministic response for editor/export tests. Production never falls back
+// to this fixture and must request the authenticated AI service.
+const fixtureStatus = {generation:{enabled:true}, wallet:{available:0,reserved:0,credits:{available:100,reserved:0}},budget:{limitMicros:0},detailPagePlan:{available:true,credits:5}};
+function confirmed(r: {requestId:string; productName:string; category:string; photos:Parameters<typeof draftFromInput>[0]['photos']; description?:string[]; facts:{label:string;value:string}[]; offer:{price:number|null;delivery:string|null;badge:string|null}}) {
+  const draft = draftFromInput({name:r.productName,category:r.category.split('/').at(-1) as Parameters<typeof draftFromInput>[0]['category'],
+    photos:r.photos,points:r.description??[],facts:r.facts,...r.offer},r.requestId);
+  return {requestId:r.requestId,state:'completed',charged:true,credits:5,page:draft};
+}
 // Android 앱 저장 규칙(ExportPolicy.batchMime)과 같은 이름이어야 한다.
 const nativeName = /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/;
 
@@ -30,7 +39,7 @@ async function start(page: Page) {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await expect(studio.getByRole('heading', {name: '상세페이지 만들기'})).toBeVisible();
-  await expect(studio.getByRole('button', {name: '자동으로 만들기'})).toBeDisabled();
+  await expect(studio.getByRole('button', {name: 'AI로 완성하기 · 5크레딧'})).toBeDisabled();
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
   await studio.getByLabel('상품/서비스명').fill('보온 텀블러 500ml');
@@ -39,7 +48,7 @@ async function start(page: Page) {
   // 가이드는 접혀 있고 펼치면 예시가 보인다.
   await studio.getByText('더 좋은 결과를 위한 예시 가이드').click();
   await expect(studio.locator('.input-example-guide')).toContainText('텀블러 예시 · 가상 상품');
-  await studio.getByRole('button', {name: '자동으로 만들기'}).click();
+  await studio.getByRole('button', {name: 'AI로 완성하기 · 5크레딧'}).click();
   return {studio, paid};
 }
 
@@ -48,9 +57,16 @@ const sectionOf = (preview: ReturnType<Page['frameLocator']>, id: string) => pre
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
   await protectedScreen(page, mockSession('detail-card-studio'));
+  await page.route('**/api/status',route=>route.fulfill({json:fixtureStatus}));
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r = route.request().postDataJSON().request;
+    return route.fulfill({json:r.checkOnly
+      ? {requestId:r.requestId,state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:null}}
+      : confirmed(r)});
+  });
 });
 
-test('무료 초안: 상세페이지 엔진으로 만들고, 눌러서 글자를 고치고, 구역을 뺀다', async ({page}) => {
+test('AI 기획 결과를 상세페이지 엔진으로 만들고, 눌러서 글자를 고치고, 구역을 뺀다', async ({page}) => {
   const {studio, paid} = await start(page);
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   // 사진 2장: 첫 화면 → 선택 이유(남은 사진) → 상품 정보 → 구매 → 마무리. 후기 빈 칸은 없다.
@@ -90,7 +106,7 @@ test('무료 초안: 상세페이지 엔진으로 만들고, 눌러서 글자를
   await expect(studio.getByLabel('상세설명')).toHaveValue(/오후까지 따뜻하게/);
   // 360px 화면에서 가로로 넘치지 않는다.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  expect(paid).toEqual([]);
+  expect(paid.map(url=>new URL(url).pathname)).toEqual(['/api/detail-pages/plans']);
 });
 
 test('저장 하나로 쇼핑몰용 긴 이미지와 구역별 이미지를 앱 저장 규칙 이름으로 받는다', async ({page}, info) => {
@@ -110,7 +126,7 @@ test('저장 하나로 쇼핑몰용 긴 이미지와 구역별 이미지를 앱 
   // 첫 장은 구역을 이어 붙인 긴 이미지다.
   expect(Math.abs((metas[0].height ?? 0) - metas.slice(1).reduce((n, m) => n + (m.height ?? 0), 0))).toBeLessThanOrEqual(names.length);
   await expect(page.locator('.dcs-notice')).toContainText('압축 파일');
-  expect(paid).toEqual([]);
+  expect(paid.map(url=>new URL(url).pathname)).toEqual(['/api/detail-pages/plans']);
 });
 
 test('AI로 만들기: 서버가 검수한 상세페이지가 원래 사진으로 보이고, 크레딧 안내가 나온다', async ({page}) => {
@@ -121,7 +137,7 @@ test('AI로 만들기: 서버가 검수한 상세페이지가 원래 사진으�
   const small = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
   await page.route('**/api/detail-pages/plans**', async route => {
     if (route.request().method() === 'POST') requests.push(route.request().postDataJSON());
-    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+    await route.fulfill({json: {requestId: route.request().postDataJSON().request.requestId, state: 'completed', charged: true, credits: 5, page: {
       version: 1, projectId: 'dp-ai', theme: 'paper-mint',
       images: [{id: 'p1', src: small, role: 'original', alt: '텀블러'}, {id: 'p2', src: small, role: 'original', alt: '뚜껑'}],
       blocks: [
@@ -181,7 +197,7 @@ test('AI로 완성하기: 연출 장면 4장을 하나씩 만든 뒤 장면으�
     }
     plans.push(sent);
     const scene = sent.request.photos.filter(p => p.role === 'scene').map(p => p.id);
-    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+    await route.fulfill({json: {requestId: route.request().postDataJSON().request.requestId, state: 'completed', charged: true, credits: 5, page: {
       version: 1, projectId: 'dp-ai', theme: 'paper-mint',
       images: sent.request.photos.map(p => ({id: p.id, src: small, role: p.role, alt: '사진'})),
       blocks: [
@@ -215,7 +231,7 @@ test('광고 표현 알림: 빼지 않고 미리 알리고, 그대로 진행을 
   await page.route('**/api/detail-pages/plans**', async route => {
     const sent = route.request().postDataJSON() as typeof plans[number] & {request: {photos: {id: string; role: string}[]}};
     plans.push(sent);
-    await route.fulfill({json: {requestId: 'x', state: 'completed', charged: true, credits: 5, page: {
+    await route.fulfill({json: {requestId: route.request().postDataJSON().request.requestId, state: 'completed', charged: true, credits: 5, page: {
       version: 1, projectId: 'dp-ai', theme: 'paper-mint',
       images: sent.request.photos.map(p => ({id: p.id, src: small, role: p.role, alt: '사진'})),
       blocks: [{id: 'hero', type: 'hero', variant: 'studio', image: 'p1', title: ['업계 최고의', '[[보온 텀블러]]'], lead: ['아침에 담은 온도를 지켜요']}, {id: 'buy', type: 'buy', title: ['매일 쓰는 컵이니까']}],
@@ -251,16 +267,16 @@ async function textCapture() {
   return {name: 'capture.png', mimeType: 'image/png', buffer: await sharp(Buffer.from(svg)).png().toBuffer()};
 }
 
-test('글자 있는 사진은 참고 자료로 안내하고, 무료 초안 결과물에는 넣지 않는다', async ({page}) => {
+test('글자 있는 사진은 참고 자료로 안내하고, AI 결과물에는 넣지 않는다', async ({page}) => {
   await page.goto('/#detail-page');
   const studio = page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png'), await textCapture()]);
   await expect(studio.locator('.dcs-capture')).toContainText('글자 있는 사진 1장은 참고 자료로 써요');
-  await expect(studio.locator('.dcs-capture')).toContainText('무료 만들기는 사진 속 글자를 읽지 못해서');
+  await expect(studio.locator('.dcs-capture')).toContainText('AI가 사진 속 글자를 읽어');
   await expect(studio.locator('.dcs-thumb-warn')).toHaveText('참고용');
   await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
   await studio.getByLabel('상세설명').fill('고밀도 세럼이 빠르게 흡수돼요\n민감성 피부도 사용할 수 있어요');
-  await studio.getByRole('button', {name: '자동으로 만들기'}).click();
+  await studio.getByRole('button', {name: 'AI로 완성하기 · 5크레딧'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   await expect(sectionOf(preview, 'hero')).toBeVisible();
   // 미리보기에 쓰인 사진은 글자 없는 상품 사진 2장뿐이다.
@@ -284,7 +300,7 @@ test('글자 있는 사진은 잘라도 다시 판별하고(글자가 남으면 
 
   await studio.getByLabel('상품/서비스명').fill('제니피끄 세럼 50ml');
   await studio.getByLabel('상세설명').fill('고밀도 세럼이 빠르게 흡수돼요\n민감성 피부도 사용할 수 있어요\n주요 성분: 베타글루칸, 히알루론산, 감초 뿌리');
-  await studio.getByRole('button', {name: '자동으로 만들기'}).click();
+  await studio.getByRole('button', {name: 'AI로 완성하기 · 5크레딧'}).click();
   const preview = page.frameLocator('iframe[title="상세페이지 미리보기"]');
   await expect(sectionOf(preview, 'spec')).toContainText('감초 뿌리');
   await expect(sectionOf(preview, 'features')).toContainText('민감성 피부도');
@@ -315,7 +331,7 @@ test('mobile spec type, section photo replacement and PBP motion keep the same f
   await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
   await s.getByLabel('상품/서비스명').fill('49인치 모니터');
   await s.getByLabel('상세설명').fill('기능: PBP 화면 분할\n주사율: 165Hz');
-  await s.getByRole('button',{name:'자동으로 만들기'}).click();
+  await s.getByRole('button',{name:'AI로 완성하기 · 5크레딧'}).click();
   const p=page.frameLocator('iframe[title="상세페이지 미리보기"]');
   const spec=sectionOf(p,'spec');
   await expect(spec).toContainText('165Hz');
@@ -334,4 +350,99 @@ test('mobile spec type, section photo replacement and PBP motion keep the same f
   await s.getByRole('button',{name:'정지 이미지'}).click();
   await expect(p.locator('body')).toHaveClass(/static/);
   await expect(sectionOf(p,'pbp')).toContainText('입력 B');
+});
+
+test('disconnect after submit, 503 during poll and delivery race recover the same request', async ({page})=>{
+  let saved: ReturnType<typeof confirmed>|undefined, reads=0, posts=0;
+  await page.route('**/api/detail-pages/plans**',route=>{
+    if (route.request().method()==='POST') {
+      saved=confirmed(route.request().postDataJSON().request); posts++;
+      return route.abort('failed');
+    }
+    expect(route.request().url()).toContain(saved!.requestId);
+    if (++reads===1) return route.fulfill({status:503,json:{error:{code:'API_UNAVAILABLE'}}});
+    if (reads===2) return route.fulfill({json:{requestId:saved!.requestId,state:'failed',error:'DETAIL_PAGE_PLAN_FAILED'}});
+    return route.fulfill({json:saved});
+  });
+  const {studio}=await start(page);
+  await expect(studio.getByText('미리보기',{exact:true})).toBeVisible({timeout:14000});
+  expect([posts,reads]).toEqual([1,3]);
+});
+
+test('reload while running restores the original photo through GET and retires the receipt',async ({page})=>{
+  let result:ReturnType<typeof confirmed>|undefined, posts=0, done=false;
+  await page.route('**/api/detail-pages/plans**',route=>{
+    if(route.request().method()==='POST'){posts++;result=confirmed(route.request().postDataJSON().request);}
+    return route.fulfill({json:done?result:{state:'running',requestId:result!.requestId}});
+  });
+  await start(page); await expect.poll(()=>posts).toBe(1);
+  await page.reload(); done=true;
+  const s=page.locator('.dcs');
+  await s.getByRole('button',{name:/제작 결과 다시 열기/}).click();
+  await expect(s.locator('.dcs-notice')).toContainText('추가 차감');
+  const hero=sectionOf(page.frameLocator('iframe[title="상세페이지 미리보기"]'),'hero');
+  await expect(hero).toContainText('보온 텀블러');
+  expect(await hero.locator('img').first().getAttribute('src')).not.toBe(result!.page.images[0].src);
+  await s.getByRole('button',{name:'입력으로 돌아가기'}).click();
+  await expect(s.getByLabel('상세설명')).toHaveValue(/원터치/);
+  await expect(s.getByRole('button',{name:/제작 결과 다시 열기/})).toHaveCount(0);
+  expect(posts).toBe(1);
+});
+
+test('signed-in restore link uses GET without a new plan even when AI is unavailable', async ({page})=>{
+  const id='dp'+'8'.repeat(32);
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:false}}}));
+  let reads=0;
+  await page.route('**/api/detail-pages/plans**',route=>{
+    expect(route.request().method()).toBe('GET');reads++;
+    return route.fulfill({json:confirmed({requestId:id,productName:'세럼',category:'beauty',
+      photos:[{src:'data:image/png;base64,'+png('tumbler-front.png').buffer.toString('base64'),role:'original'}],
+      facts:[],offer:{price:null,delivery:null,badge:null}})});
+  });
+  await page.goto('/#detail-page?restore='+id);
+  const s=page.locator('.dcs');
+  await expect(s.getByRole('button',{name:'AI 다시 연결'})).toBeVisible();
+  await expect(s.getByText(/AI 없이 무료|자동으로 만들기/)).toHaveCount(0);
+  await s.getByRole('button',{name:/제작 결과 다시 열기/}).click();
+  await expect(s.locator('.dcs-notice')).toContainText('축소본');
+  expect(reads).toBe(1);
+});
+
+test('admin zero legacy ticket enables a model scene; a regular legacy ticket never gets free scenes',async ({page})=>{
+  let admin=false, sent=0;
+  const creditQuote={unit:'legacy-ticket',amount:0,policy:'legacy-accept-v1'};
+  await page.route('**/api/status', route=>route.fulfill({json:{
+    ...fixtureStatus,generation:{enabled:true,creditQuote:{...creditQuote,amount:admin?0:1}},
+    wallet:{...fixtureStatus.wallet,available:admin?0:10,unlimited:admin},
+  }}));
+  const small='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD2sAAAAASUVORK5CYII=';
+  const hash=createHash('sha256').update(Buffer.from(small.split(',')[1],'base64')).digest('hex');
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    sent++;const body=route.request().postDataJSON();
+    expect(body.creditQuote).toEqual(creditQuote);
+    expect(body.request.brief).toContain('30대후반 한국 여성 모델');
+    expect(body.request.brief).not.toContain('단독 정물');
+    return route.fulfill({json:{job:{id:'job-1',projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:small,width:1,height:1,role:'creative'}}}});
+  });
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly) return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[]}}});
+    expect(r.photos.at(-1)).toMatchObject({role:'scene',alt:'모델과 상품'});
+    return route.fulfill({json:{...confirmed(r),charged:false}});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs');
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await s.getByLabel('상품/서비스명').fill('수분 세럼');
+  await s.getByLabel(/추가요청/).fill('30대후반 한국 여성 모델로 30대~40대 타깃');
+  await expect(s.getByRole('button',{name:/AI로 완성하기/})).toBeDisabled();
+  admin=true;
+  await s.getByRole('button',{name:'연출 다시 연결'}).click();
+  await expect(s.locator('.dcs-safe')).toContainText('모델과 상품');
+  await s.getByLabel('AI 연출').selectOption('1');
+  await s.getByRole('button',{name:'AI로 완성하기 · 0크레딧'}).click();
+  await expect(s.locator('.dcs-notice')).toContainText('1장');
+  expect(sent).toBe(1);
 });

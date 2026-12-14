@@ -69,49 +69,109 @@ export async function buildPlanRequest(requestId: string, input: PlanInput) {
 export const planErrorText = (code: string) => ({
   REFERENCE_UNREADABLE: '참고 사진을 읽지 못했어요. 더 선명한 사진으로 바꿔 주세요.',
   NO_TEST_CREDITS: '크레딧이 부족합니다. 크레딧을 충전한 뒤 다시 시도해 주세요.',
-  DETAIL_PAGE_UNAVAILABLE: '지금은 AI 기획을 쓸 수 없습니다. 무료 초안으로 시작해 주세요.',
+  DETAIL_PAGE_UNAVAILABLE: 'AI 기획에 연결할 수 없어요. 잠시 후 다시 연결해 주세요.',
   DETAIL_PAGE_PRICE_CHANGED: 'AI 기획 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
   INVALID_DETAIL_PAGE_REQUEST: '서버 버전 또는 입력이 맞지 않아 중단했어요. 앱과 웹을 업데이트하고 입력을 확인해 주세요.',
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
   DETAIL_PAGE_REVIEW_FAILED: '기획 결과가 품질 점검을 통과하지 못했습니다. 크레딧은 차감되지 않았습니다.',
   AD_CLAIMS_NEED_CONSENT: '광고법에 걸릴 수 있는 표현이 있습니다. 확인한 뒤 다시 눌러 주세요. 크레딧은 차감되지 않았습니다.',
+  AUTH_REQUIRED: '같은 계정으로 다시 로그인해 제작 결과를 열어 주세요.',
+  SESSION_CHANGED: '계정이 바뀌었어요. 제작할 때 사용한 계정으로 다시 열어 주세요.',
+  NOT_FOUND: '이 계정에서 요청을 찾지 못했어요. 제작한 계정인지 확인해 주세요.',
+  DETAIL_PAGE_PLAN_FAILED: 'AI 기획을 완료하지 못했어요. 기획 크레딧은 차감되지 않았습니다.',
+  CREDIT_RESERVATION_FAILED: '기획 접수가 안 됐어요. 이용권과 진행 중인 작업을 확인해 주세요.',
+  LOCAL_SAVE_FAILED: '복구 정보를 이 기기에 저장할 수 없어 접수하지 않았어요. 저장 공간을 확인해 주세요.',
   PLAN_TIMEOUT: '기획이 오래 걸리고 있습니다. 잠시 뒤 다시 누르면 같은 요청의 결과를 이어서 확인합니다.',
-} as Record<string, string>)[code] ?? '결과를 확인하지 못했어요. 같은 화면에서 다시 눌러 주세요.';
+} as Record<string, string>)[code] ?? '연결을 확인한 뒤 제작 결과를 다시 확인해 주세요.' + (/^[A-Z_]{3,42}$/.test(code) ? ' (' + code + ')' : '');
 
 export class PlanFailure extends Error {}
 export class PlanRejected extends PlanFailure {}
 
-async function poll(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<PlanStatus> {
-  try {
-    signal.throwIfAborted();
-    let s = await apiRequest<PlanStatus>('/api/detail-pages/plans', {request: body, expectedCredits: credits});
-    const start = Date.now();
-    while (s.state === 'running') {
-      if (Date.now() - start > 5 * 60_000) throw new PlanFailure('PLAN_TIMEOUT');
-      await new Promise(r => setTimeout(r, 2500));
-      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      onTick?.(Math.round((Date.now() - start) / 1000));
-      s = await apiRequest<PlanStatus>(`/api/detail-pages/plans/${body.requestId}`);
-    }
-    signal.throwIfAborted();
-    return s;
-  } catch (e) {
-    if (e instanceof ApiRequestFailure) throw new PlanFailure(e.code);
-    throw e;
-  }
+type PlanRequest = Awaited<ReturnType<typeof buildPlanRequest>>;
+const endpoint = '/api/detail-pages/plans';
+
+function wait(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((done, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); done(); }, ms);
+    signal.addEventListener('abort', abort, {once:true});
+  });
 }
 
-/** 기획 요청 후 결과가 나올 때까지 확인한다. 같은 requestId 는 여러 번 보내도 한 번만 차감된다. */
-export async function runPlan(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<{page: DetailPage; charged: boolean}> {
-  const s = await poll(body, credits, signal, onTick);
+async function poll(id: string, signal: AbortSignal, onTick?: (s: number) => void,
+  initial?: {request: PlanRequest; expectedCredits: number}): Promise<PlanStatus> {
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(id)) throw new PlanFailure('NOT_FOUND');
+  const start = Date.now();
+  let first = true, misses = 0, repeatFailed = false;
+  // POST once. A dropped POST response, 503, or temporary read error must not
+  // buy another plan. Use the authenticated GET until a terminal response.
+  for (;;) {
+    signal.throwIfAborted();
+    if (Date.now() - start > 7 * 60_000) throw new PlanFailure('PLAN_TIMEOUT');
+    onTick?.(Math.round((Date.now() - start) / 1000));
+    const submit = first ? initial : undefined;
+    first = false;
+    const ctl = new AbortController();
+    const abort = () => ctl.abort();
+    signal.addEventListener('abort', abort, {once:true});
+    const timer = setTimeout(abort, submit ? 90_000 : 28_000);
+    let s: PlanStatus | undefined;
+    try {
+      s = await apiRequest<PlanStatus>(submit ? endpoint : endpoint + '/' + id, submit, ctl.signal);
+    } catch (e) {
+      signal.throwIfAborted();
+      const code = e instanceof Error ? e.message : '';
+      if (['AUTH_REQUIRED','SESSION_CHANGED'].includes(code)) throw new PlanFailure(code);
+      if (e instanceof ApiRequestFailure && e.status < 500 && ![404,408,425,429].includes(e.status)) {
+        if (submit && ['INVALID_DETAIL_PAGE_REQUEST','AD_CLAIMS_NEED_CONSENT','DETAIL_PAGE_PRICE_CHANGED',
+                       'NO_TEST_CREDITS','CREDIT_RESERVATION_FAILED'].includes(code)) throw new PlanRejected(code);
+        throw new PlanFailure(code);
+      }
+      if (submit && code === 'DETAIL_PAGE_UNAVAILABLE') throw new PlanRejected(code);
+      if (!submit && e instanceof ApiRequestFailure && e.status === 404 && misses >= 2)
+        throw new PlanFailure('NOT_FOUND');
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+    signal.throwIfAborted();
+    if (s?.requestId && s.requestId !== id) throw new PlanFailure('RESULT_ID_MISMATCH');
+    if (s?.state === 'completed' && s.requestId === id && s.page?.product?.offer &&
+        Array.isArray(s.page.images) && Array.isArray(s.page.blocks) && s.page.blocks.length) return s;
+    if (s?.state === 'failed') {
+      // Two reads in the status endpoint can straddle the delivery transaction.
+      if (!repeatFailed && s.error === 'DETAIL_PAGE_PLAN_FAILED') {
+        repeatFailed = true;
+        await wait(950, signal);
+        continue;
+      }
+      return s;
+    }
+    if (s?.state === 'running') {
+      misses = 0;
+      await wait(2750, signal);
+    } else {
+      if (++misses > 6) throw new PlanFailure('PLAN_CONNECTION_LOST');
+      await wait(Math.min(900 * 2 ** (misses-1), 10000), signal);
+    }
+  }
+}
+function result(s: PlanStatus) {
   if (s.state !== 'completed' || !s.page) throw new PlanRejected(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
   return {page: s.page, charged: s.charged};
+}
+export async function runPlan(body: PlanRequest, credits: number, signal: AbortSignal, onTick?: (s: number) => void) {
+  return result(await poll(body.requestId, signal, onTick, {request:body,expectedCredits:credits}));
+}
+export async function resumePlan(id: string, signal: AbortSignal, onTick?: (s: number) => void) {
+  return result(await poll(id, signal, onTick));
 }
 
 /** 광고 표현 점검(차감 없음): 참고 이미지 속 글자까지 읽어 광고법에 걸릴 수 있는 표현과 읽은 내용을 돌려준다. */
 export async function runCheck(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<AdCheck> {
-  const s = await poll(body, credits, signal, onTick);
+  const s = await poll(body.requestId, signal, onTick, {request:body, expectedCredits:credits});
   if (s.error !== 'AD_CHECK_DONE' || !s.check) throw new PlanFailure(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
   if (s.charged !== false) throw new PlanFailure('CHECK_NOT_CONFIRMED');
   return s.check;
