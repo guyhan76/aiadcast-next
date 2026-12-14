@@ -54,9 +54,16 @@ export const stageGuide: Record<Stage, StageGuide> = {
 };
 
 /** 단계 순서 확인: 후킹으로 시작, 네 단계가 모두 있고, 뒤 단계가 앞 단계보다 먼저 나오지 않는지 */
-export function flowIssues(blocks: Block[]): {level: 'error' | 'warn'; code: string; message: string}[] {
+export function flowIssues(blocks: Block[], beautyCampaign = false): {level: 'error' | 'warn'; code: string; message: string}[] {
   const out: {level: 'error' | 'warn'; code: string; message: string}[] = [];
-  const stages = blocks.map(b => stageOf[b.type]);
+  // 뷰티 화보는 첫 고민과 제품의 이익을 한 장면에서 보여 주고, 그 뒤에 근거와 사용법을 배치한다.
+  const opensWithBenefit = beautyCampaign && blocks.some(b => b.type === 'empathy');
+  const stages: Stage[] = blocks.map(b => {
+    if (beautyCampaign && (b.type === 'empathy' ||
+      (b.type === 'spec' && (b.presentation === 'measures' || b.presentation === 'notes')))) return 'benefit';
+    if (opensWithBenefit && b.type === 'features') return 'solve';
+    return stageOf[b.type];
+  });
   for (const s of stageOrder) if (!stages.includes(s)) out.push({level: s === 'hook' || s === 'action' ? 'error' : 'warn', code: 'flow.missing', message: `${stageGuide[s].label} 단계 구역이 없습니다.`});
   let max = 0;
   stages.forEach((s, i) => {

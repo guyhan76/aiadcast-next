@@ -1,6 +1,6 @@
 import type {Category, DetailPage} from './schema.ts';
 import {beautyStyle, directions, packLabel} from './beauty-direction.ts';
-import {applyDirection, benefitLabel, benefitMotif, formulaLabel, hasActives, hasMeasures, type Direction} from './beauty-campaign.ts';
+import {applyDirection, hintFor, benefitLabel, benefitMotif, formulaLabel, hasActives, hasMeasures, type Direction} from './beauty-campaign.ts';
 import {sceneBriefs} from './full-make.ts';
 
 // Local shot planning. No additional provider request and no invented specification.
@@ -78,9 +78,11 @@ function beautyShots(p:Plan,count:number):Shot[] {
   return shot.slice(0,count).map(([label,brief],i)=>{
     const human=i===0&&model||label==='사용 장면';
     const info=label===formulaLabel?active:label===benefitLabel?facts[0]:i===2||i===3?detail:'';
-    const wishes=p.request.split(/[\n;。]|(?<=[.!?])\s+/).filter(t=>human||!wantsModel(t)).join(' ');
+    const wishes=p.request.split(/[\n;。]|(?<=[.!?])\s+/).filter(t=>human ? (i!==0 || !model || t!==modelLine) : !wantsModel(t)).join(' ');
+    const hint=hintFor(p.art,label,i);
     const text=[d.light+'.',human?'제품 사용 전후 비교 금지.':'사람·손·얼굴 금지.',
-      '라벨·형태 보존. 새 글자·부속품 금지.',applyDirection(label,p.art?.[i],style),brief,
+      '라벨·형태 보존. 새 글자·부속품 금지.',applyDirection(label,hint,style),brief,
+      hint?.visual?'구도와 반사광 묘사 '+hint.visual:'',
       info?'상품 단서 '+info.slice(0,85):'',wishes?'판매자 요청 '+wishes:''].filter(Boolean).join(' ');
     return {label,brief:text.slice(0,540),format:human||i===0?'4:5':'1:1'};
   });

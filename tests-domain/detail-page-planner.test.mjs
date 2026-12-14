@@ -592,7 +592,7 @@ test('beauty campaign plans on product photos alone and applies compatible catal
   assert.equal(payload.messages[1].content.filter(x=>x.type==='image_url').length,3);
   let calls=0,reference;
   const mock={points:['가짜 효능'],facts:[{photoId:'single',label:'만족도',value:'99%'}],
-    art:{cut0:{photoId:'single',primary:'high-key-portrait',accent:'studio-key-fill'},cut1:{photoId:'fake',primary:'billboard-3d',accent:'wrong'}}};
+    art:{cut0:{photoId:'single',primary:'high-key-portrait',accent:'studio-key-fill',visual:'은색 뚜껑을 따라 흐르는 푸른 반사광'},cut1:{photoId:'fake',primary:'billboard-3d',accent:'wrong',visual:'99% 문구를 추가해'}}};
   await assert.rejects(runDetailPagePlan(req,{apiKey:'mock',fetchImpl:async()=>{
     calls++;
     return {ok:true,json:async()=>({usage:{prompt_tokens:200,completion_tokens:100},choices:[{message:{content:JSON.stringify(mock)}}]})};
@@ -608,6 +608,11 @@ test('beauty campaign plans on product photos alone and applies compatible catal
   const result=storyboard({...plan,art:reference.art},6);
   assert.match(result[0].brief,/Bright high-key portrait/);
   assert.match(result[0].brief,/Studio three-point lighting/);
+  assert.match(result[0].brief,/은색 뚜껑을 따라 흐르는 푸른 반사광/);
+  assert.equal(reference.art[1].visual,undefined);
+  assert.equal(reference.art[1].role,roles[1]);
+  const reversed=storyboard({...plan,art:[...reference.art].reverse()},6);
+  assert.deepEqual(reversed,result);
   assert.ok(result.every(s=>s.brief.length<=540 && !s.brief.includes('billboard')));
   assert.ok(storyboard({...plan,request:'모델 없이 제품만'},6).every(s=>s.brief.includes('사람·손·얼굴 금지')));
   assert.throws(()=>normalizeDetailPageRequest({...input,roles:['unknown'],checkOnly:true}));
@@ -629,7 +634,11 @@ test('beauty page from originals, with no competitor layout: proof, formula, ben
     const payload=detailPagePlanPayload(req);
     const schema=payload.response_format.json_schema.schema.properties.blocks.properties;
     assert.equal(schema.hero.properties.title.maxItems,2);
-    const page=assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
+    const normalized=normalizeDetailPagePlan(req,storyboardCopy(req));
+    const page=assertPage(normalized);
+    assert.equal(normalized.issues.some(issue=>issue.code.startsWith('flow.')),false);
+    assert.equal(validatePage(page).some(issue=>issue.code.startsWith('flow.')),false);
+    assert.ok(validatePage({...page,blocks:page.blocks.toReversed()}).some(issue=>issue.code==='flow.order'));
     assert.equal(blockOf(page,'hero').image,'s0');
     assert.equal(blockOf(page,'empathy').image,'s5');
     assert.equal(page.blocks.find(b=>b.presentation==='formula').image,'s4');

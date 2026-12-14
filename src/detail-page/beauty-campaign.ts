@@ -1,10 +1,10 @@
 import {imageRecipes} from '../image-skills.ts';
-import {packLabel, formulaLabel} from './beauty-direction.ts';
+import {packLabel, formulaLabel, ingredient} from './beauty-direction.ts';
 
 export const benefitLabel = '고민과 해결';
 export {formulaLabel} from './beauty-direction.ts';
 export const maxBeautyShots = 6;
-export const hasActives = (text:string) => /성분|글루칸|히알루론|추출물|펩타이드|콜라겐|세라마이드|나이아신|비타민|레티놀|바이오틱|판테놀|스쿠알란|병풀|감초|발효물|아데노신|카페인|살리실산/.test(text);
+export const hasActives = (text:string) => ingredient.test(text);
 export const hasMeasures = (text:string) => text.split('\n').some(line =>
   !/가격|배송|할인|쿠폰|판매가/.test(line) && /\d\s*(%|배|시간|주|일|위)/.test(line));
 
@@ -34,7 +34,11 @@ export function skillMenu(role:string) {
   const main=Object.hasOwn(primary,role) ? primary[role] : [];
   return {primary:main.filter(k=>catalog.has(k)),accent:accents.filter(k=>catalog.has(k))};
 }
-export type Direction = {photoId?:string; primary?:string; accent?:string};
+export type Direction = {role?:string; photoId?:string; primary?:string; accent?:string; visual?:string};
+// Capture analysis can reveal additional ingredients or metrics and reorder the roles.
+export function hintFor(art:Direction[]|undefined, role:string, index:number) {
+  return art?.find(a=>a.role===role) ?? (art?.[index]?.role ? undefined : art?.[index]);
+}
 export function applyDirection(label:string, hint:Direction|undefined, style:string) {
   const menu=skillMenu(label);
   const fallback=label===packLabel?'studio-key-fill':style==='amber'?'golden-hour':

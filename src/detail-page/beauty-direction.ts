@@ -28,7 +28,7 @@ export function beautyStyle(name:string, request='', evidence=''):BeautyStyle {
 }
 
 const measure = /^[+−-]?\d{1,4}(?:[.,]\d+)?\s*(?:%|배|시간|주|일|분|초|년|위|[x×])$/i;
-const ingredient = /글루칸|펩타이드|히알루론|세라마이드|나이아신|비타민|레티놀|콜라겐|바이오틱|성분|추출물|스쿠알란|판테놀|발효물|병풀|살리실산|아데노신|마데카소사이드|히알루론산|감초|글리세린|아미노산|베타인|카페인|마이크로바이옴/i;
+export const ingredient = /글루칸|펩타이드|히알루론|세라마이드|나이아신|비타민|레티놀|콜라겐|바이오틱|성분|추출물|스쿠알란|판테놀|발효물|병풀|살리실산|아데노신|마데카소사이드|히알루론산|감초|글리세린|아미노산|베타인|카페인|마이크로바이옴/i;
 export const condition = /평가|비교|대상|표본|기관|시험\s*(방법|기간|일자)|기간|조건|출처|측정일|기준일|각주|기기|비교\s*대상/;
 export function beautyGroup(f:Fact) {
   if (f.value && measure.test(f.value.trim()) && !condition.test(f.label) && f.label.length<=22) return 'measures';

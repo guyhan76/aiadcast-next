@@ -1,5 +1,5 @@
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
-import {beautyCount, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
+import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
@@ -273,7 +273,7 @@ export function DetailCardStudio() {
           if (slot.src) { attach(slot.src); continue; }
           setPhase(`장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
           try {
-            const hint = (reference as {art?:Direction[]}|undefined)?.art?.[i];
+            const hint = hintFor((reference as {art?:Direction[]}|undefined)?.art, shot.label, i);
             const selected = beauty && hint?.photoId ? photos.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
             slot.body ??= await sceneRequest({name, category: input.category, photo: (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
             slot.src = (await runScene(slot.body, ctl.signal, s => setWriting(s))).data;
@@ -515,7 +515,7 @@ export function DetailCardStudio() {
         placeholder={beauty ? '예: 맑은 윤광의 한국인 모델과 세럼의 질감을 강조해 주세요.' : '예: 고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.'}/>
     </label>
     {name.trim() && <div className="dcs-options">
-      <label>분야<select value={category ?? ''} onChange={e => {setCategory(e.target.value as Category || undefined); setShotCount(undefined);}}>
+      <label>분야<select value={category ?? ''} onChange={e => setCategory(e.target.value as Category || undefined)}>
         <option value="">자동 · {categoryNames[parseQuickInput({...quick(), category: undefined}).category]}</option>
         {Object.entries(categoryNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
