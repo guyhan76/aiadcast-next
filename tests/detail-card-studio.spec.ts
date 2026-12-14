@@ -471,3 +471,41 @@ test('뷰티 화보의 수치를 개별 편집하고 배색을 바꿔도 나머�
   await expect(sectionOf(frame,'beauty-notes')).toContainText('8주');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('상세페이지는 장당 50MB까지 읽고 긴 참고 사진은 줄여서 분석한다', async ({page}) => {
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dcs');
+  const picker = studio.locator('input[type=file]');
+  await expect(studio.locator('.dcs-drop-hint')).toContainText('한 장당 50MB 이하');
+  await picker.setInputFiles(png('tumbler-front.png'));
+  await expect(studio.locator('.dcs-thumb')).toHaveCount(1);
+  // Build the boundary files in the browser. Do not send a 50MB fixture over the test transport.
+  await picker.evaluate(async (input: HTMLInputElement) => {
+    const limit = 50 * 1024 * 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 7680;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = '32px sans-serif';
+    for (let y=60; y<canvas.height; y+=90) ctx.fillText('Serum 100 ml', 32, y);
+    const png = await new Promise<Blob>(ok => canvas.toBlob(blob => ok(blob!)));
+    const reference = new File([png, new Uint8Array(limit - png.size)], 'reference.png', {type:'image/png'});
+    const files = new DataTransfer();
+    files.items.add(new File([reference,'x'], 'oversize.png', {type:'image/png'}));
+    files.items.add(reference);
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  });
+  await expect(studio.locator('.dcs-error')).toContainText('50MB 이하');
+  await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
+  await expect(studio.locator('.dcs-thumb-warn')).toHaveText('참고용');
+  await expect(studio.locator('.dcs-thumb img').last()).toHaveJSProperty('naturalHeight',4096);
+  await studio.getByLabel('상품/서비스명').fill('뷰티 세럼');
+  const check = page.waitForRequest(r=>r.url().endsWith('/api/detail-pages/plans') && r.postDataJSON().request.checkOnly);
+  await studio.getByRole('button',{name:'AI로 완성하기 · 5크레딧'}).click();
+  const photos=(await check).postDataJSON().request.photos;
+  expect(photos).toHaveLength(2);
+  expect(photos[1].text).toBe(true);
+  const data = Buffer.from(photos[1].src.split(',')[1],'base64');
+  expect(data.length).toBeLessThanOrEqual(3*1024*1024);
+  expect(await sharp(data).metadata()).toMatchObject({format:'jpeg',height:3072,width:256});
+});

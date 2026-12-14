@@ -55,8 +55,10 @@ function soften(g: Float32Array, w: number, h: number): Float32Array {
 }
 
 export function looksLikeCapture(img: CanvasImageSource, width: number, height: number): boolean {
-  // 계산량을 줄이려고 먼저 폭 960 이하로 그린 뒤 면적 평균으로 줄인다.
-  const k = Math.min(1, 960 / Math.max(1, width));
+  // A page-length screenshot can be tens of thousands of pixels tall. Bound the
+  // analysis canvas and the aspect ratio of the grayscale sampling buffer.
+  if (height >= 1536 && height >= 6 * width) return true;
+  const k = Math.min(1, 960 / Math.max(1, width), 4096 / Math.max(1, height));
   const W = Math.max(1, Math.round(width * k)), H = Math.max(1, Math.round(height * k));
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d', {willReadFrequently: true});
