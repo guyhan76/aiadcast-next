@@ -1,3 +1,4 @@
+import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowDown, ArrowLeft, ArrowUp, Download, FileImage, FilePlus2, Film, History, ImagePlus, Pencil, Save, Sparkles, Trash2} from 'lucide-react';
 import {exportBatch} from './batch-export';
@@ -43,20 +44,16 @@ const tidyLines = (v: string[]) => { const t = v.map(x => x.trim()); while (t.le
 
 // 첫 시제품은 생성 AI로 상품을 다시 그리지 않는다(대표 요청서 2026-12-11). 코드는 보관하고 화면에서만 숨긴다.
 const sceneImagesEnabled = false;
-const maxPhotoBytes = 20 * 1024 * 1024, maxPhotos = 16;
+const maxPhotos = 16;
 async function photoData(file: File): Promise<string> {
-  if (file.size > maxPhotoBytes) throw Error('PHOTO_TOO_LARGE');
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+  return withDetailPhoto(file, img => {
     const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
-    c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
     // 투명 배경이 있을 수 있는 PNG·WEBP 는 PNG 로, 사진은 JPEG 로 줄인다
     return /png|webp/.test(file.type) ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.88);
-  } finally { URL.revokeObjectURL(url); }
+  });
 }
 
 /** 휴대폰 메모리를 아끼려고 한 장씩 차례로 줄인다 */
@@ -202,9 +199,9 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
   async function add(files: FileList | null) {
     if (!files) return; setBusy(true); setErr('');
     try {
-      const srcs = await photosData(Array.from(files).slice(0, maxPhotos));
+      const srcs = await photosData(Array.from(files).slice(0, maxPhotos - f.photos.length));
       setF(o => ({...o, photos: [...o.photos, ...srcs.map((src, i) => ({src, role: (o.photos.length + i === 0 ? 'scene' : 'original') as ImageRole, alt: ''}))].slice(0, maxPhotos)}));
-    } catch (e) { setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했습니다. JPG·PNG·WEBP 파일을 올려 주세요.'); } finally { setBusy(false); }
+    } catch (e) { setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? detailPhotoSizeError : '사진을 읽지 못했습니다. JPG·PNG·WEBP 파일을 올려 주세요.'); } finally { setBusy(false); }
   }
   const price = f.price.replace(/[^\d]/g, '');
   const check = () => { if (!f.name.trim()) { setErr('상품명을 입력해 주세요.'); return false; } if (!f.photos.length) { setErr('사진을 한 장 이상 올려 주세요.'); return false; } return true; };
@@ -258,7 +255,7 @@ function NewPage({onCreate, onCancel}: {onCreate: (p: DetailPage, note?: string)
       {f.photos.map((p, i) => <div key={i} className="dps-photo"><img src={p.src} alt=""/>
         <select value={p.role} onChange={e => set('photos', f.photos.map((x, j) => j === i ? {...x, role: e.target.value as ImageRole} : x))}>{roleLabels.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <button aria-label="사진 빼기" onClick={() => set('photos', f.photos.filter((_, j) => j !== i))}><Trash2 size={14}/></button></div>)}
-      <button className="dps-add" disabled={busy || f.photos.length >= maxPhotos} onClick={() => file.current?.click()}><ImagePlus size={20}/>{busy ? '사진 줄이는 중' : '사진 추가'}</button>
+      <button className="dps-add" disabled={busy || f.photos.length >= maxPhotos} onClick={() => file.current?.click()}><ImagePlus size={20}/>{busy ? '사진 줄이는 중' : '사진 추가'}<span aria-hidden="true"> · 장당 {detailPhotoMB}MB</span></button>
       <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { void add(e.target.files); e.target.value = ''; }}/>
     </div>
     <p className="dps-hint dps-strong">사진마다 종류를 골라 주세요. 첫 사진은 '연출 장면'으로 두면 분위기 효과가 들어간 첫 화면이 됩니다. 상품 원본 사진은 다시 그리지 않고 그대로 씁니다.</p>
@@ -344,13 +341,13 @@ export function DetailPageStudio() {
     const room = maxPhotos - page.images.length;
     if (room <= 0) return setErr(`사진은 ${maxPhotos}장까지 넣을 수 있습니다.`);
     const s = session.current, id = page.projectId;
-    setAdding(true);
+    setErr(''); setAdding(true);
     try {
       const list = Array.from(files).slice(0, room), srcs = await photosData(list);
       if (s !== session.current) return;
       const add = srcs.map((src, i) => ({id: `p${Date.now().toString(36)}${i}`, src, role: 'original' as ImageRole, alt: list[i].name.replace(/\.[^.]+$/, '')}));
       change(p => (p.projectId === id ? {...p, images: [...p.images, ...add]} : p));
-    } catch (e) { if (s === session.current) setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했습니다.'); }
+    } catch (e) { if (s === session.current) setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? detailPhotoSizeError : '사진을 읽지 못했습니다.'); }
     finally { setAdding(false); }
   }
   async function exportFiles(kind: 'jpg' | 'png' | 'video') {
@@ -461,7 +458,7 @@ export function DetailPageStudio() {
             <div><input aria-label="사진 설명" value={im.alt} onChange={e => change(p => ({...p, images: p.images.map(x => x.id === im.id ? {...x, alt: e.target.value} : x)}))}/>
               <select aria-label="사진 종류" value={im.role} onChange={e => change(p => ({...p, images: p.images.map(x => x.id === im.id ? {...x, role: e.target.value as ImageRole} : x)}))}>{roleLabels.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
             <button aria-label="사진 지우기" disabled={used(im.id)} title={used(im.id) ? '구역에서 쓰는 사진입니다' : ''} onClick={() => change(p => ({...p, images: p.images.filter(x => x.id !== im.id)}))}><Trash2 size={15}/></button></div>)}
-          <button className="dps-secondary" disabled={adding} onClick={() => addPhoto.current?.click()}><ImagePlus size={16}/>{adding ? '사진 줄이는 중' : '사진 추가'}</button>
+          <button className="dps-secondary" disabled={adding} onClick={() => addPhoto.current?.click()}><ImagePlus size={16}/>{adding ? '사진 줄이는 중' : '사진 추가'}<span aria-hidden="true"> · 장당 {detailPhotoMB}MB</span></button>
           <input ref={addPhoto} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { void addImages(e.target.files); e.target.value = ''; }}/>
           {sceneImagesEnabled && <ScenePanel key={page.projectId} page={page} onAdd={(src, alt) => {
             const id = `s${Date.now().toString(36)}`;

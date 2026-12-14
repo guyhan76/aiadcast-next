@@ -1,3 +1,4 @@
+import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
@@ -32,7 +33,6 @@ function themeFromRequest(text: string): DetailPage['theme'] | undefined {
   return undefined;
 }
 
-const maxPhotoBytes = 20 * 1024 * 1024;
 /** 알림을 닫으면 문제 문구가 있는 칸으로 옮겨 그 문구를 선택해 둔다. */
 function focusField(where: string, phrase: string) {
   const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field="${where}"]`);
@@ -44,13 +44,9 @@ function focusField(where: string, phrase: string) {
 }
 const newId = () => 'dps' + crypto.randomUUID().replace(/-/g, '');
 
-/** 사진을 1600px 안으로 줄이고, 테두리가 고른 단색 배경인지(카드 배경을 이어 붙이기 위해), 글자가 많은 캡처인지 본다. */
+/** 일반 사진은 1600px, 긴 참고 자료는 4096px 안으로 줄이고, 테두리가 고른 단색 배경인지(카드 배경을 이어 붙이기 위해), 글자가 많은 캡처인지 본다. */
 async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8)): Promise<CardPhoto> {
-  if (file.size > maxPhotoBytes) throw Error('PHOTO_TOO_LARGE');
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+  return withDetailPhoto(file, img => {
     const capture = looksLikeCapture(img, img.naturalWidth, img.naturalHeight);
     const limit = capture && img.naturalHeight > 3 * img.naturalWidth ? 4096 : 1600;
     const scale = Math.min(1, limit / Math.max(img.naturalWidth, img.naturalHeight));
@@ -71,7 +67,7 @@ async function readPhoto(file: Blob, id = 'p' + crypto.randomUUID().slice(0, 8))
     const bg = '#' + mean.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
     const plain = spread < 6;
     return {id, src: plain && !capture ? trimBackground(c, mean, file.type) ?? src : src, bg, plain, ...(capture ? {capture} : {})};
-  } finally { URL.revokeObjectURL(url); }
+  });
 }
 
 /**
@@ -171,13 +167,22 @@ export function DetailCardStudio() {
     if (!files?.length) return;
     const room = maxPhotos - photos.length;
     if (room <= 0) return setErr(`사진은 ${maxPhotos}장까지 올릴 수 있어요.`);
+    // Snapshot the picker before awaiting. Only one full-resolution image is decoded at a time.
+    const selected = Array.from(files);
+    const read: CardPhoto[] = [];
+    const warnings = new Set<string>();
     setErr(''); setAdding(true);
     try {
-      const read = await Promise.all(Array.from(files).slice(0, room).map(f => readPhoto(f)));
-      setPhotos(p => [...p, ...read].slice(0, maxPhotos));
-      if (files.length > room) setErr(`사진은 ${maxPhotos}장까지만 넣었어요.`);
-    } catch (e) {
-      setErr(e instanceof Error && e.message === 'PHOTO_TOO_LARGE' ? '사진 한 장은 20MB 이하로 올려 주세요.' : '사진을 읽지 못했어요. 다른 사진으로 해 주세요.');
+      for (const file of selected) {
+        if (read.length >= room) { warnings.add(`사진은 ${maxPhotos}장까지만 넣었어요.`); break; }
+        try { read.push(await readPhoto(file)); }
+        catch (e) {
+          warnings.add(e instanceof Error && e.message === 'PHOTO_TOO_LARGE'
+            ? detailPhotoSizeError : '읽지 못한 사진은 제외했어요.');
+        }
+      }
+      if (read.length) setPhotos(p => [...p, ...read].slice(0, maxPhotos));
+      if (warnings.size) setErr([...warnings].join(' '));
     } finally { setAdding(false); if (fileInput.current) fileInput.current.value = ''; }
   }
 
@@ -474,8 +479,8 @@ export function DetailCardStudio() {
     <div className={'dcs-drop' + (photos.length ? ' has' : '')}>
       {photos.length > 0 && <div className="dcs-photos">
         {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
-          <img src={p.src} alt={i === 0 ? '대표 사진' : `사진 ${i + 1}`}/>
-          {i === 0 && <span>대표</span>}
+          <img src={p.src} alt={p === base ? '대표 사진' : `사진 ${i + 1}`}/>
+          {p === base && <span>대표</span>}
           {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} 참고용 · 사진 자르기`} onClick={() => setCropping(p)}>참고용</button>}
           <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
         </div>)}
@@ -488,7 +493,7 @@ export function DetailCardStudio() {
       {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
         <ImagePlus size={20}/>{adding ? '사진 읽는 중' : photos.length ? '사진 더 첨부하기' : '사진 첨부하기'}
       </button>}
-      <p className="dcs-drop-hint">{photos.length ? `${photos.length}/${maxPhotos}장 · 첫 사진이 대표 사진이에요` : `상품 사진을 올려 주세요 · 최대 ${maxPhotos}장`}</p>
+      <p className="dcs-drop-hint">{photos.length ? `${photos.length}/${maxPhotos}장` : `최대 ${maxPhotos}장`} · 한 장당 {detailPhotoMB}MB 이하</p>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
     </div>
     <label className="dcs-field">상품/서비스명
