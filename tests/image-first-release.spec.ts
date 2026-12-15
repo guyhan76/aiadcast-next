@@ -50,31 +50,51 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  expect(writes).toEqual([]);
 });
 
-test('Korean image cards show two title lines and a full single-line description', async ({page}) => {
+test('Korean home cards keep wide photos and complete captions at mobile and desktop widths', async ({page}) => {
  test.skip(!imageFirst);
  await protectedScreen(page,mockSession('image-home-copy'));
  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language','ko'));
  await page.goto('/#home');
+ const choices = page.locator('.creation-choices');
+ await expect(choices.locator('img')).toHaveCount(3);
+ await choices.evaluate(nav => Promise.all(Array.from(nav.querySelectorAll('img'), image => image.decode())));
  await page.evaluate(() => document.fonts.ready);
- for (const width of [320, 390, 1280]) {
+ for (const width of [320, 360, 390, 412, 430, 1280]) {
   await page.setViewportSize({width, height: 800});
-  for (const [kind, detail] of [
-   ['원페이지', '사진과 정보로 만드는 1장 이미지'],
-   ['캐러셀', '사진과 정보로 만드는 다중 이미지'],
+  const photoWidths: number[] = [];
+  for (const [title, detail] of [
+   ['원페이지\n광고 이미지 만들기', '사진과 정보로 만드는 1장 이미지'],
+   ['캐러셀\n광고 이미지 만들기', '사진과 정보로 만드는 다중 이미지'],
+   ['상세페이지\n만들기', '사진과 정보로 만드는 상세페이지'],
   ]) {
-   const card = page.locator('.creation-choices').getByRole('link', {name: kind + ' 광고 이미지 만들기', exact: true});
+   const card = choices.getByRole('link', {name: title.replace('\n',' '), exact: true});
    await expect(card).toHaveAccessibleDescription(detail);
-   await expect(card.locator('strong')).toHaveJSProperty('innerText', kind + '\n광고 이미지 만들기');
-   const fits = await card.evaluate(link => {
-    const caption = link.querySelector('span')!;
-    const range = document.createRange();
-    range.selectNodeContents(caption);
-    const lines = range.getClientRects();
-    const cover = link.querySelector('img')!.getBoundingClientRect();
-    return lines.length === 1 && lines[0].left >= link.getBoundingClientRect().left && lines[0].right <= cover.left && cover.width > 0;
+   await expect(card.locator('strong')).toHaveJSProperty('innerText', title);
+   const layout = await card.evaluate(link => {
+    const bounds = link.getBoundingClientRect();
+    const photo = link.querySelector('img')!.getBoundingClientRect();
+    const lines = (selector: string) => {
+     const range = document.createRange();
+     range.selectNodeContents(link.querySelector(selector)!);
+     return Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+    };
+    const heading = lines('strong'), caption = lines('span');
+    return {
+     width: photo.width, share: photo.width / bounds.width, aspect: photo.width / photo.height,
+     titleLines: heading.length, captionLines: caption.length,
+     fits: [...heading, ...caption].every(line => line.left >= bounds.left && line.right <= photo.left
+      && line.top >= bounds.top && line.bottom <= bounds.bottom) && bounds.left >= 0 && bounds.right <= innerWidth,
+    };
    });
-   expect(fits).toBe(true);
+   expect(layout.share).toBeGreaterThanOrEqual(.42);
+   expect(layout.aspect).toBeCloseTo(1, 1);
+   expect(layout.titleLines).toBe(2);
+   expect(layout.captionLines).toBeGreaterThan(0);
+   expect(layout.captionLines).toBeLessThanOrEqual(2);
+   expect(layout.fits).toBe(true);
+   photoWidths.push(layout.width);
   }
+  expect(new Set(photoWidths).size).toBe(1);
  }
 });
 
