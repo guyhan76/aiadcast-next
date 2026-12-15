@@ -749,31 +749,29 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {Object.entries(categoryNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
     </div>
-    {base && ai.available && (v3 || scene.available || model || newOnly) && <div className="dcs-photo-mode">
-      <details>
-        <summary>
-          <strong>{draft || (saved && saved===chosenCount) ? (retained.length || saved ? `만든 사진 ${retained.length || saved}장 재사용` : '올린 사진만 사용')
-            : directed || newOnly || (v3 && chosenCount>0) ? `참고 사진으로 새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '올린 사진만 사용'}</strong>
-          <span>변경</span>
-        </summary>
-        <label>AI가 새로 만들 사진{v3 ? ` · 최대 ${limit}장` : ''}
-          <select value={chosenCount} onChange={e=>setShotCount(Number(e.target.value))}>
-            {!newOnly && <option value="0">{model ? '올린 사진만 · 모델 제외' : '올린 사진만 · 빠르게'}</option>}
-            {Array.from({length:limit},(_,i)=><option key={i} disabled={!scene.available} value={i+1}>{v3 || referenceOnly ? `새 화보 ${i+1}장` : `사진 ${i+1}장 추가`}</option>)}
-          </select>
-        </label>
-        {shotCount!==undefined && <button type="button" className="dcs-link" onClick={()=>setShotCount(undefined)}>자동 선택으로 되돌리기</button>}
-      </details>
+    {base && ai.available && (v3 || scene.available || model || newOnly) && <div className="dcs-photo-mode dcs-shot-picker">
+      <div className="dcs-shot-heading">
+        <strong aria-live="polite">{draft || (saved && saved===chosenCount) ? (retained.length || saved ? `만든 사진 ${retained.length || saved}장 재사용` : '올린 사진만 사용')
+          : newOnly || (v3 && chosenCount>0) ? `새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '새 화보 장수'}</strong>
+        {shotCount===undefined ? <span>자동 추천</span>
+          : <button type="button" onClick={()=>setShotCount(undefined)}>자동으로 복귀</button>}
+      </div>
+      <div role="group" aria-label="AI가 새로 만들 사진" className="dcs-shot-grid" data-limit={limit}>
+        {Array.from({length:limit},(_,i)=>
+          <button key={i} type="button" disabled={!scene.available} aria-pressed={chosenCount===i+1}
+            onClick={()=>setShotCount(i+1)}>{i+1}장</button>)}
+        {!newOnly && <button type="button" className="dcs-originals" aria-pressed={chosenCount===0}
+          onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ''}</button>}
+      </div>
       <p className="dcs-safe">{v3 && missingModel
-        ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '새 화보를 만들 수 없어요. 변경을 눌러 올린 사진만 사용할 수 있어요.')
+        ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
         ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'
         : missingModel ? '모델 사진을 만들려면 사진 생성 연결이 필요해요.'
-        : model ? '모델 없이 올린 사진으로 문구와 배치를 만들어요.' : 'AI가 문구를 쓰고 사진을 배치해요. 가장 빠른 방식이에요.'}</p>
-      {!newOnly && (withScenes || (v3 && missingModel)) && !saved && !draft && <button type="button" className="dcs-fast" onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ' · 빠르게'}</button>}
+        : model ? '모델 없이 올린 사진으로 문구와 배치를 만들어요.' : 'AI가 문구와 배치만 완성해요.'}</p>
     </div>}
     {!directed && !referenceOnly && shoe && withScenes && <p className="dcs-direction">
       {design().map(s=>s.label).join(' · ')}

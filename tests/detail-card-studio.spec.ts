@@ -441,8 +441,7 @@ test('admin zero legacy ticket enables a model scene; a regular legacy ticket ne
   admin=true;
   await s.getByRole('button',{name:'사진 생성 다시 연결'}).click();
   await expect(s.locator('.dcs-safe')).toContainText('모델과 상품');
-  await s.locator('.dcs-photo-mode summary').click();
-  await s.getByLabel('AI가 새로 만들 사진').selectOption('1');
+  await s.getByRole('button',{name:'1장',exact:true}).click();
   await s.getByRole('button',{name:'AI로 완성하기 · 0크레딧'}).click();
   await expect(s.locator('.dcs-notice')).toContainText('1장');
   expect(sent).toBe(1);
@@ -544,7 +543,7 @@ test('뷰티 원본만 3장 → AI 사전 기획, 여섯 장면, 사진 선택 �
   await s.getByLabel('상품/서비스명').fill('수분 세럼');
   await s.getByLabel('상세설명').fill('건조한 피부를 촉촉하게\n히알루론산: 수분 보습\n피부결: +1.3%\n가격 29,000원');
   await s.getByLabel(/추가요청/).fill('한국인 모델로 연출');
-  await expect(s.locator('.dcs-photo-mode summary')).toContainText('AI 사진 6장 추가');
+  await expect(s.locator('.dcs-shot-heading')).toContainText('AI 사진 6장 추가');
   await s.getByRole('button',{name:'AI로 완성하기 · 35크레딧'}).click();
   await expect(s.locator('.dcs-notice')).toContainText('장면 이미지 6장');
   expect(calls).toEqual(['plan',...Array(6).fill('photo'),'copy']);
@@ -643,15 +642,14 @@ test('사진 10장 기본값은 새 사진 없이 기획, 4장 선택 후 검수
   await s.getByLabel('상세설명').fill('블랙 짜임과 짧은 손잡이');
   await s.getByLabel('분야').selectOption('fashion');
   await s.getByLabel(/추가요청/).fill('AI추천');
-  await expect(s.locator('.dcs-photo-mode summary')).toContainText('올린 사진만 사용');
+  await expect(s.getByRole('button',{name:'올린 사진만 사용하기',pressed:true})).toBeVisible();
   await expect(s.getByRole('button',{name:'AI로 완성하기 · 5크레딧'})).toBeEnabled();
-  await s.locator('.dcs-photo-mode summary').click();
-  const options=s.getByLabel('AI가 새로 만들 사진');
-  await expect(options.locator('option')).toHaveCount(5);
-  await options.selectOption('4');
-  await s.getByRole('button',{name:'올린 사진만 사용하기 · 빠르게'}).click();
-  await expect(options).toHaveValue('0');
-  await options.selectOption('4');
+  const options=s.getByRole('group',{name:'AI가 새로 만들 사진'});
+  await expect(options.getByRole('button')).toHaveCount(5);
+  await options.getByRole('button',{name:'4장'}).click();
+  await options.getByRole('button',{name:'올린 사진만 사용하기'}).click();
+  await expect(options.getByRole('button',{pressed:true})).toHaveText('올린 사진만 사용하기');
+  await options.getByRole('button',{name:'4장'}).click();
   await s.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
   await expect(s.locator('.dcs-draft-photos img')).toHaveCount(4);
   expect([shots,checks,plans]).toEqual([4,1,1]);
@@ -707,8 +705,8 @@ for (const failed of [false,true]) test('가상 상품명과 참고용 사진 9�
   await expect(s.locator('.dcs-thumb')).toHaveCount(9);
   await s.getByLabel('상품/서비스명').fill(name);
   await s.getByLabel('상세설명').fill(description);
-  await expect(s.locator('.dcs-photo-mode summary')).toContainText('새 화보 2장');
-  await expect(s.locator('.dcs-photo-mode option[value="0"]')).toHaveCount(0);
+  await expect(s.locator('.dcs-shot-heading')).toContainText('새 화보 2장');
+  await expect(s.getByRole('button',{name:/올린 사진만 사용하기/})).toHaveCount(0);
   await s.getByRole('button',{name:'AI로 완성하기 · 15크레딧'}).click();
   if(failed){
     await expect(s).toContainText('새 화보를 만들지 못해');
@@ -807,9 +805,8 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   await studio.locator('input[type=file]').setInputFiles(inputs);
   await studio.getByRole('button',{name:'브랜드와 상품명도 AI로 짓기'}).click();
   await studio.locator('[data-field="추가요청"]').fill('인물 없이 아침 분위기로 만들어 주세요.');
-  await studio.locator('.dcs-photo-mode summary').click();
-  await expect(studio.locator('.dcs-photo-mode option[value="0"]')).toHaveCount(0);
-  await studio.locator('.dcs-photo-mode select').selectOption('2');
+  await expect(studio.getByRole('button',{name:/올린 사진만 사용하기/})).toHaveCount(0);
+  await studio.getByRole('button',{name:'2장',exact:true}).click();
   await studio.getByRole('button',{name:'AI로 완성하기 · 15크레딧'}).click();
   await expect(studio).toContainText('상품 형태나 구도가 맞지 않아');
   expect([checks,orders.length,plans]).toEqual([1,2,0]);
@@ -952,6 +949,42 @@ test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시�
   expect([checks,plans]).toEqual([1,1]);
 });
 
+test('좁은 화면과 펼친 화면에서 원본만 사용하다가 9장과 10장을 바로 선택한다',async({page},info)=>{
+  test.skip(info.project.name!=='mobile','터치 화면 전용');
+  const calls:string[]=[];
+  page.on('request',r=>{if(r.method()==='POST' && /\/api\/(generations|detail-pages)/.test(r.url())) calls.push(r.url());});
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  await studio.getByLabel('상품/서비스명').fill('가죽 토트백');
+  await studio.getByLabel('분야').selectOption('fashion');
+  const group=studio.getByRole('group',{name:'AI가 새로 만들 사진'});
+  const numbers=group.getByRole('button',{name:/^\d+장$/});
+  await expect(numbers).toHaveCount(10);
+  for(const viewport of [{width:320,height:568},{width:692,height:720}]){
+    await page.setViewportSize(viewport);
+    await group.getByRole('button',{name:'올린 사진만 사용하기'}).tap();
+    await group.evaluate(el=>el.scrollIntoView({block:'center'}));
+    // Check all ten targets together. A locator tap alone could auto-scroll past a clipped row.
+    const targets=await numbers.evaluateAll(buttons=>buttons.map(button=>{
+      const {left,top,width,height}=button.getBoundingClientRect();
+      const x=left+width/2,y=top+height/2;
+      return {x,y,top,visible:width>=44 && height>=44 && document.elementFromPoint(x,y)===button};
+    }));
+    expect(new Set(targets.map(t=>t.top)).size).toBe(2);
+    expect(targets.every(t=>t.visible)).toBe(true);
+    for(const n of [9,10]){
+      const {x,y}=targets[n-1];
+      await page.touchscreen.tap(x,y);
+      await expect(group.getByRole('button',{pressed:true})).toHaveText(n+'장');
+      await expect(studio.getByRole('button',{name:'AI로 완성하기 · '+(n*5+5)+'크레딧'})).toBeEnabled();
+    }
+  }
+  expect(calls).toHaveLength(0);
+});
+
 test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장한다',async({page},info)=>{
   test.setTimeout(120_000);
   const {buildCampaignPage}=await import('../server/detail-campaign.mjs');
@@ -1000,14 +1033,25 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
   await studio.getByLabel('상품/서비스명').fill(title);
   await studio.getByLabel('상품의 장점').fill('은색 뚜껑');
-  await studio.locator('.dcs-photo-mode summary').click();
-  const count=studio.getByLabel('AI가 새로 만들 사진');
-  await expect(count).toHaveValue('4');
-  await expect(count.locator('option[value="11"]')).toHaveCount(0);
-  for(const n of [6,7,8,9,10]){
-    await count.selectOption(String(n));
+  const count=studio.getByRole('group',{name:'AI가 새로 만들 사진'});
+  await expect(count.getByRole('button',{pressed:true})).toHaveText('4장');
+  await expect(count.getByRole('button',{name:/^\d+장$/})).toHaveCount(10);
+  const choose=async (name:string)=>{
+    const button=count.getByRole('button',{name,exact:true});
+    if(native) await button.tap();
+    else await button.click();
+    await expect(count.getByRole('button',{pressed:true})).toHaveText(name);
+  };
+  await choose('올린 사진만 사용하기');
+  await expect(studio.getByRole('button',{name:'AI로 완성하기 · 5크레딧'})).toBeEnabled();
+  for(let n=1;n<=10;n++){
+    await choose(n+'장');
     await expect(studio.getByRole('button',{name:'AI로 완성하기 · '+(n*5+5)+'크레딧'})).toBeEnabled();
   }
+  await studio.getByRole('button',{name:'자동으로 복귀'}).click();
+  await expect(count.getByRole('button',{pressed:true})).toHaveText('4장');
+  await choose('10장');
+  expect([checks,orders,plans]).toEqual([0,0,0]);
   await studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'}).click();
   await expect(studio.locator('.dcs-error')).toContainText('9장은 이 화면에 보관',{timeout:25000});
   expect([checks,orders,plans]).toEqual([1,10,0]);
