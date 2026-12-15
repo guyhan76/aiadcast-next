@@ -773,6 +773,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         : missingModel ? '모델 사진을 만들려면 사진 생성 연결이 필요해요.'
         : model ? '모델 없이 올린 사진으로 문구와 배치를 만들어요.' : 'AI가 문구와 배치만 완성해요.'}</p>
     </div>}
+    {base && (v3 || ready) && ai.available && !scene.available && !checking && !retryPlan && <div className="dcs-small">
+      {scene.reason ? sceneErrorText(scene.reason) : '사진 생성에 연결되지 않았어요.'}
+      <button type="button" className="dcs-link" onClick={() => void refresh()}>사진 생성 다시 연결</button>
+    </div>}
     {!directed && !referenceOnly && shoe && withScenes && <p className="dcs-direction">
       {design().map(s=>s.label).join(' · ')}
     </p>}
@@ -794,10 +798,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
           setCropping(undefined);
         } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }
       }}/>}
-    {ready && ai.available && !scene.available && !checking && !retryPlan && <div className="dcs-small">
-      {scene.reason ? sceneErrorText(scene.reason) : '사진 생성에 연결되지 않았어요.'}
-      <button className="dcs-link" onClick={() => void refresh()}>사진 생성 다시 연결</button>
-    </div>}
     {err && <p className="dcs-error" role="alert">{err}</p>}
     {canFinishSaved && ai.available && planCost!==null && writing===undefined && !checking && <div className="dcs-photo-mode">
       <strong>통과한 사진만으로 완성할 수 있어요</strong>

@@ -949,6 +949,32 @@ test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시�
   expect([checks,plans]).toEqual([1,1]);
 });
 
+test('상품명을 쓰기 전에도 사진 연결을 복구하고 원본 선택을 유지한다',async({page})=>{
+  let enabled=false;
+  const calls:string[]=[];
+  page.on('request',r=>{if(r.method()==='POST' && /\/api\/(generations|detail-pages)/.test(r.url())) calls.push(r.url());});
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  const group=studio.getByRole('group',{name:'AI가 새로 만들 사진'});
+  const ten=group.getByRole('button',{name:'10장'});
+  await expect(ten).toBeDisabled();
+  await group.getByRole('button',{name:'올린 사진만 사용하기'}).click();
+  const reconnect=studio.getByRole('button',{name:'사진 생성 다시 연결'});
+  await expect(reconnect).toBeVisible();
+  enabled=true;
+  await reconnect.click();
+  await expect(ten).toBeEnabled();
+  await expect(group.getByRole('button',{pressed:true})).toHaveText('올린 사진만 사용하기');
+  await ten.click();
+  await expect(studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'})).toBeDisabled();
+  await studio.getByLabel('상품/서비스명').fill('데일리 텀블러');
+  await expect(studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'})).toBeEnabled();
+  expect(calls).toHaveLength(0);
+});
+
 test('좁은 화면과 펼친 화면에서 원본만 사용하다가 9장과 10장을 바로 선택한다',async({page},info)=>{
   test.skip(info.project.name!=='mobile','터치 화면 전용');
   const calls:string[]=[];
