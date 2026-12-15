@@ -16,6 +16,7 @@ export type PlanInput = {
   /** 점검 단계에서 서버가 미리 읽은 참고 이미지 내용(다시 읽지 않는다). */
   reference?: unknown;
   checkOnly?: boolean;
+  productCampaign?: boolean;
   beautyCampaign?: boolean;
   roles?: string[];
 };
@@ -64,6 +65,7 @@ export async function buildPlanRequest(requestId: string, input: PlanInput) {
     offer: {price: input.price, delivery: input.delivery ? clip(input.delivery, 180) : null, badge: input.badge ? clip(input.badge, 80) : null},
     ...(input.event?.trim() ? {event: clip(input.event, 60)} : {}),
     ...(input.adConsent ? {adConsent: true} : {}),
+    ...(input.productCampaign ? {productCampaign:true} : {}),
     ...(input.beautyCampaign ? {beautyCampaign:true} : {}),
     ...(input.checkOnly && input.roles ? {roles:input.roles} : {}),
     ...(input.checkOnly ? {checkOnly: true} : {}),

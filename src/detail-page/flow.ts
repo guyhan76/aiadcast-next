@@ -60,7 +60,7 @@ export function flowIssues(blocks: Block[], beautyCampaign = false): {level: 'er
   const opensWithBenefit = beautyCampaign && blocks.some(b => b.type === 'empathy');
   const stages: Stage[] = blocks.map(b => {
     if (beautyCampaign && (b.type === 'empathy' ||
-      (b.type === 'spec' && (b.presentation === 'measures' || b.presentation === 'notes')))) return 'benefit';
+      (b.type === 'spec' && (b.id==='product-highlights' || b.presentation === 'measures' || b.presentation === 'notes')))) return 'benefit';
     if (opensWithBenefit && b.type === 'features') return 'solve';
     return stageOf[b.type];
   });

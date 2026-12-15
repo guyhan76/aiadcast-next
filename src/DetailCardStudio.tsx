@@ -1,4 +1,5 @@
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
+import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -213,13 +214,14 @@ export function DetailCardStudio() {
   const base = sceneBase(photos);
   const model = wantsModel(request);
   const beauty = parsed.category === 'beauty';
-  const limit = beauty ? maxBeautyShots : fullSceneCount;
+  const shoe = isRunningShoe(parsed.category,name,description);
+  const limit = beauty || shoe ? maxBeautyShots : fullSceneCount;
   const recommended = beauty && base ? beautyCount(description, photos.some(p=>p.capture)) :
-    recommendedShots(photos.filter(p => !p.capture).length, request);
+    Math.max(shoe && base ? 3 : 0, recommendedShots(photos.filter(p => !p.capture).length, request));
   const chosenCount = Math.min(shotCount ?? recommended,limit);
   const withScenes = !!base && scene.available && scene.credits !== null && chosenCount > 0;
   const missingModel = model && shotCount !== 0 && !withScenes;
-  const checkKey = JSON.stringify([photos.map(p => [p.id, !!p.capture]), parsed.category, name, description, request, beauty ? chosenCount : null]);
+  const checkKey = JSON.stringify([photos.map(p => [p.id, !!p.capture]), parsed.category, name, description, request, chosenCount]);
   const key = checkKey + ':' + chosenCount;
   const saved = scenes.current?.key === key ? scenes.current.slots.filter(s => s.src).length : 0;
   const retryPlan = pending.current?.key === key;
@@ -230,7 +232,7 @@ export function DetailCardStudio() {
     const refs = new Set(parsed.photos.flatMap((p, i) => p.text ? ['p' + (i + 1)] : []));
     const facts = (read?.facts ?? []).filter(f => refs.has(f?.photoId ?? '') && !parsed.facts.some(v => v.label === f.label));
     const evidence = [description, ...(read?.points ?? []), ...facts.map(f => f.label + ': ' + f.value)].join('\n');
-    return storyboard({name, request, evidence, category: parsed.category, art:read?.art}, chosenCount);
+    return storyboard({name, request, evidence, category: parsed.category, productCampaign:!beauty, art:read?.art}, chosenCount);
   };
 
   async function generateWithAi(adConsent = false) {
@@ -243,7 +245,7 @@ export function DetailCardStudio() {
     const ctl = new AbortController();
     abort.current = ctl;
     setWriting(0); setErr(''); setNotice(''); setClaims(undefined);
-    const input = {...parsed, storyboard: true, ...(beauty ? {beautyCampaign:true} : {})};
+    const input = {...parsed, storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
     const made: {src: string; alt: string; role: 'scene'}[] = [], failed: string[] = [];
     try {
       // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
@@ -252,10 +254,13 @@ export function DetailCardStudio() {
         for (const c of findAdClaims(value, input.category)) if (!found.some(f => f.phrase === c.phrase)) found.push({where, ...c});
       }
       if ((withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
-        const roles = beauty && withScenes ? design().map(s=>s.label) : undefined;
+        const roles = withScenes ? design().map(s=>s.label) : undefined;
         setPhase(roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
         const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles});
         const check = await runCheck(body, ai.credits, ctl.signal, s => setWriting(s));
+        // Don't send a fifth paid shot to a server that only supports four.
+        if(shoe && chosenCount>fullSceneCount && roles && !Array.isArray((check.reference as {art?:unknown})?.art))
+          throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
         checked.current = {key: checkKey, reference: check.reference, claims: check.claims};
       }
       if (checked.current?.key === checkKey) for (const c of checked.current.claims) if (!found.some(f => f.phrase === c.phrase)) found.push(c);
@@ -274,7 +279,7 @@ export function DetailCardStudio() {
           setPhase(`장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
           try {
             const hint = hintFor((reference as {art?:Direction[]}|undefined)?.art, shot.label, i);
-            const selected = beauty && hint?.photoId ? photos.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
+            const selected = hint?.photoId ? photos.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
             slot.body ??= await sceneRequest({name, category: input.category, photo: (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
             slot.src = (await runScene(slot.body, ctl.signal, s => setWriting(s))).data;
             attach(slot.src);
@@ -476,7 +481,7 @@ export function DetailCardStudio() {
   const waiting = [...new Set([linkId,...receipts].filter(Boolean))];
   return <section className="dcs dcs-input"><div style={{display:'contents'}} inert={writing !== undefined || undefined}>
     <h1>상세페이지 만들기</h1>
-    <p className="dcs-lead">상품 사진과 설명만으로 AI가 상세페이지를 만들어요</p>
+    <p className="dcs-lead">상품 사진과 장점 한 줄로 시작하세요.</p>
     {waiting.map((id,i) => <div className="dcs-recover" key={id}>
       <button disabled={adding} onClick={() => void recover(id)}>제작 결과 다시 열기{waiting.length > 1 ? ' ' + (i+1) : ''} · 추가 차감 없음</button>
       {!linkId && <button aria-label="복구 기록 지우기" onClick={() => {
@@ -506,15 +511,11 @@ export function DetailCardStudio() {
     <label className="dcs-field">상품/서비스명
       <input data-field="상품명" value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
-    <label className="dcs-field">상세설명
-      <textarea data-field="상세설명" value={description} rows={description ? Math.min(10, Math.max(5, description.split('\n').length + 1)) : 7} maxLength={1500} onChange={e => setDescription(e.target.value)}
-        placeholder={beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 이중 진공 구조라 아침에 담은 커피가 오후까지 따뜻해요.\n원터치 뚜껑이라 운전할 때도 한 손으로 열 수 있어요.\n색상은 아이보리·블랙·네이비 3가지예요.\n가격은 29,800원이에요.'}/>
+    <label className="dcs-field">상품의 장점
+      <textarea aria-label="상품의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
+        placeholder={shoe ? '예: 가벼운 탄성 폼, 발을 받쳐 주는 카본 플레이트, 앞뒤 고무 패치' : beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 한 손으로 열리는 뚜껑, 오래가는 보온력'}/>
     </label>
-    <label className="dcs-field">추가요청 <em>선택</em>
-      <textarea data-field="추가요청" value={request} rows={3} maxLength={600} onChange={e => setRequest(e.target.value)}
-        placeholder={beauty ? '예: 맑은 윤광의 한국인 모델과 세럼의 질감을 강조해 주세요.' : '예: 고급스러운 분위기로 만들어 주세요. 무료배송과 당일 출발을 구매 안내에 넣어 주세요.'}/>
-    </label>
-    {name.trim() && <div className="dcs-options">
+    <div className="dcs-options">
       <label>분야<select value={category ?? ''} onChange={e => setCategory(e.target.value as Category || undefined)}>
         <option value="">자동 · {categoryNames[parseQuickInput({...quick(), category: undefined}).category]}</option>
         {Object.entries(categoryNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -524,10 +525,17 @@ export function DetailCardStudio() {
         <option value="0">{model ? "원본만 · 모델 제외" : "원본만 · AI 기획"}</option>
         {Array.from({length:limit}, (_,i) => <option key={i} disabled={!scene.available} value={i+1}>{i+1}장</option>)}
       </select></label>}
-    </div>}
+    </div>
+    {shoe && withScenes && <p className="dcs-direction">
+      {design().map(s=>s.label).join(' · ')}
+    </p>}
     {name.trim() && parsed.category==='beauty' && <p className="dcs-direction">
       {directions[beautyStyle(name,request,description)].name} · {withScenes ? 'AI 연출 '+chosenCount+'장' : '제품 사진과 핵심 정보'}
     </p>}
+    <label className="dcs-field">추가요청 <em>선택</em>
+      <textarea data-field="추가요청" value={request} rows={request ? 3 : 1} maxLength={600} onChange={e => setRequest(e.target.value)}
+        placeholder={shoe ? '예) 인물 없이 제품만' : beauty ? '예) 한국인 모델과 촉촉한 제형' : '예) 자연광으로 밝게'}/>
+    </label>
     <DetailInputGuide/>
     {cropping && <CropSheet photo={cropping} onClose={() => setCropping(undefined)}
       onKeep={() => setCropping(undefined)}
@@ -539,7 +547,7 @@ export function DetailCardStudio() {
           setCropping(undefined);
         } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }
       }}/>}
-    {ready && ai.available && <p className="dcs-safe">{withScenes
+    {ready && ai.available && !(shoe && withScenes && !model) && <p className="dcs-safe">{withScenes
       ? model ? '첫 장면에 요청한 모델과 상품을 함께 연출해요.' : beauty ? '제품 사진에서 장면별 구도와 조명을 골라요.' : 'AI가 상품에 맞는 연출 장면을 함께 만들어요.'
       : missingModel ? '모델 요청을 반영하려면 AI 연출에 연결해야 해요.'
       : model ? '모델 없이 원본 사진으로 AI가 기획해요.' : 'AI가 원본 사진을 배치하고 문구를 만들어요.'}</p>}
@@ -571,7 +579,7 @@ export function DetailCardStudio() {
                   onClick={() => void generateWithAi(false)}>AI로 완성하기 · {total}크레딧</button>
                 {ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
-                  : withScenes && <p className="dcs-small">기획 {planCost} + 장면당 {scene.credits}크레딧. {saved > 0 && `완성한 ${saved}장은 다시 써요. `}전달된 장면은 기획 실패 시에도 차감돼요.</p>}
+                  : withScenes && <p className="dcs-small">기획 {planCost} + 장면당 {scene.credits}크레딧<br/>{saved > 0 && `완성한 ${saved}장은 다시 써요. `}전달된 장면은 기획 실패 시에도 차감돼요.</p>}
               </>}
       {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
     </footer>
@@ -586,7 +594,7 @@ function DetailInputGuide() {
     <div className="input-example-content">
       <p><strong>이렇게 적으면 AI가 더 잘 써요</strong></p>
       <ul className="dcs-guide-list">
-        <li>특징은 <b>한 줄에 하나씩</b> 적어 주세요. 특징 하나가 상세페이지의 한 구역이 돼요.</li>
+        <li>상품의 <b>장점 몇 가지</b>만 적어 주세요. AI가 사진과 어울리는 제목과 설명을 만들어요.</li>
         <li>용량·구성·가격처럼 <b>확인된 사실을 구체적으로</b> 적어 주세요. 적지 않은 숫자나 혜택은 AI가 만들지 않아요.</li>
         <li><b>누가, 언제</b> 쓰면 좋은지 적으면 첫 화면 문구가 살아나요(예: 출근길, 운전할 때).</li>
         <li>지역·금액 조건이 있는 배송 안내는 완성 후 <b>구매 안내</b>에 직접 적어 주세요.</li>

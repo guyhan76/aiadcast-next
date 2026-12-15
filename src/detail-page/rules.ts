@@ -126,7 +126,7 @@ export function validatePage(page: DetailPage): Issue[] {
   if (!types.includes('buy')) add('error', '-', 'order.buy', '구매 안내(buy) 구역이 없습니다.');
   const last = types[types.length - 1];
   if (last !== 'buy' && last !== 'outro') add('error', page.blocks[page.blocks.length - 1]?.id ?? '-', 'order.last', '마지막 구역은 구매 안내나 마무리여야 합니다.');
-  for (const f of flowIssues(page.blocks, page.beautyCampaign)) add(f.level, '-', f.code, f.message);
+  for (const f of flowIssues(page.blocks, page.beautyCampaign || page.productCampaign)) add(f.level, '-', f.code, f.message);
   if (page.product.offer.url != null && !/^https:\/\/[^\s"'<>]+$/.test(page.product.offer.url)) add('error', 'buy', 'offer.url', '구매 링크는 https 주소여야 합니다.');
   // 1-1. 분위기 효과: 알려진 효과만, 한 페이지 최대 2개, 이어진 구역에 겹치지 않게
   const fxUsed: {id: string; fx: string; at: number}[] = [];
@@ -169,7 +169,7 @@ export function validatePage(page: DetailPage): Issue[] {
   for (const b of page.blocks) {
     // 3. 정보 밀도
     const rule = maxItems[b.type];
-    if (rule) {
+    if (rule && !(page.productCampaign && b.type==='empathy' && !b.pains.length && b.title?.length && b.answer.length)) {
       const n = ((b as unknown as Record<string, unknown[]>)[rule[0]] ?? []).length;
       if (n < rule[1] || n > rule[2]) add('error', b.id, 'density', `${rule[0]} 항목은 ${rule[1]}~${rule[2]}개여야 합니다 (현재 ${n}개).`);
     }
@@ -210,6 +210,8 @@ export function validatePage(page: DetailPage): Issue[] {
     if (b.type === 'scenes') b.scenes.forEach(s => refs.push({id: s.image, needOriginal: false}));
     if (b.type === 'angles') b.shots.forEach(s => refs.push({id: s.image, needOriginal: true}));
     if (b.type === 'gallery') b.tiles.forEach(t => refs.push({id: t.image, needOriginal: true}));
+    if (b.type === 'buy' && b.image) refs.push({id: b.image, needOriginal:true});
+    if (b.type === 'empathy' && b.image) refs.push({id: b.image, needOriginal:false});
     if (b.type === 'stats' && b.image) refs.push({id: b.image, needOriginal: false});
     for (const r of refs) {
       if (!ids.has(r.id)) { add('error', b.id, 'image.missing', `이미지 "${r.id}"가 없습니다.`); continue; }

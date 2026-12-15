@@ -649,3 +649,105 @@ test('beauty page from originals, with no competitor layout: proof, formula, ben
     assert.equal(applyFields(blockOf(page,'buy'),{actionText:'구성 선택하기'}).actionText,'구성 선택하기');
   }
 });
+
+test('product editorial uses actual role menus and original-only references, including exclusions', async()=>{
+  const {storyboard}=await import('../src/detail-page/storyboard.ts');
+  const {productMenu}=await import('../src/detail-page/product-campaign.ts');
+  const plan={name:'남성 러닝화',category:'sports',productCampaign:true,evidence:'경량 폼, 카본 플레이트, 고무 패치',request:''};
+  for(const [category,name] of [['sports','러닝화'],['tech','모니터'],['fashion','가방'],['food','원두'],['living','텀블러'],['sports','골프채'],['tech','이어폰'],['living','사료']]){
+    for(const request of ['','제품만','인물 없이','남자 모델로 연출']){
+      const shots=storyboard({...plan,name,category,request},name==='러닝화'?6:4);
+      assert.ok(shots.every(s=>productMenu(s.label).primary.length && s.brief.length<=540));
+      if(request==='제품만' || request==='인물 없이') assert.ok(shots.every(s=>s.brief.includes('사람·손·얼굴 금지')));
+    }
+  }
+  const roles=storyboard(plan,6).map(s=>s.label);
+  assert.equal(new Set(roles).size,6);
+  const body={productName:plan.name,category:'detail2/sports',productCampaign:true,requestId:'product_check_1',checkOnly:true,
+    roles,photos:['p1','p2'].map(id=>({id,src:PNG,role:'original'}))};
+  assert.throws(()=>normalizeDetailPageRequest({...body,roles:['unknown']}));
+  const req=normalizeDetailPageRequest(body);
+  const payload=referenceExtractPayload(req);
+  assertStrict(payload.response_format.json_schema.schema);
+  assert.deepEqual(payload.response_format.json_schema.schema.properties.art.properties.cut0.properties.photoId.enum,['p1','p2']);
+  const data={points:['절대 방수'],facts:[{photoId:'p1',label:'무게',value:'55g'}],art:{
+    cut0:{photoId:'p2',primary:'low-angle',accent:'studio-key-fill',visual:'회색 중창에 강조한 반사광'},
+    cut1:{photoId:'missing',primary:'xray',accent:'none',visual:'99% 추가해'}}};
+  let ref;
+  await assert.rejects(runDetailPagePlan(req,{apiKey:'test',fetchImpl:async()=>({ok:true,json:async()=>({
+    usage:{prompt_tokens:2,completion_tokens:1},choices:[{message:{content:JSON.stringify(data)}}]})})}),
+  err=>{ref=err.check?.reference;return err.code==='AD_CHECK_DONE'});
+  assert.deepEqual(ref.points,[]);assert.deepEqual(ref.facts,[]);
+  assert.equal(ref.art[0].photoId,'p2');assert.equal(ref.art[1].photoId,'p1');
+  const shots=storyboard({...plan,art:ref.art},6);
+  assert.match(shots[0].brief,/Studio three-point lighting/);
+  assert.match(shots[0].brief,/회색 중창/);assert.doesNotMatch(shots[1].brief,/99%/);
+});
+
+test('each product photo has a role, partial failures retain a full product and never turn a detail into the hero',()=>{
+  const labels=['러닝화 화보','러닝 장면','소재와 구조','착화 실루엣','접지면','끈과 착용감'];
+  for(const p of [1,2,3,4,8,9,10])for(let n=0;n<=6;n++){
+    const photos=[...Array.from({length:p},(_,i)=>({id:'p'+i,src:'img/original.jpg',role:'original'})),
+      ...labels.slice(0,n).map((alt,i)=>({id:'s'+i,src:'img/scene.jpg',role:'scene',alt}))];
+    const req=normalizeDetailPageRequest({...monitorInput(),category:'detail2/sports',productName:'로드 러닝화',productCampaign:true,photos,
+      facts:[],description:['가벼운 폼','카본 플레이트','고무 패치'],offer:{price:null}});
+    const slots=getBrief(detailPagePlanPayload(req)).slots;
+    assert.deepEqual(slots.flatMap(s=>s.refs??(s.image?[s.image]:[])).sort(),photos.map(p=>p.id).sort());
+    const page=assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
+    assert.equal(page.blocks.at(-1).type,'buy');
+    assert.equal(page.blocks[1].type,'glance');
+    assert.equal(page.blocks[2].type,'empathy');
+    assert.equal(page.blocks.at(-1).actionText,'제품 선택하기');
+  }
+  const req=normalizeDetailPageRequest({...monitorInput(),productCampaign:true,category:'detail2/sports',facts:[],
+    photos:[{id:'p1',src:PNG},{id:'s3',src:PNG,role:'scene',alt:'소재와 구조'},{id:'p2',src:PNG,text:true}]});
+  const page=assertPage(normalizeDetailPagePlan(req,storyboardCopy(req)));
+  assert.equal(page.blocks[0].image,'p1');
+  assert.ok(!page.images.some(p=>p.id==='p2'));
+});
+
+test('shoe measurements remain editable, unconfirmed numbers and unrequested discounts never reach output',async()=>{
+  const {parseQuickInput}=await import('../src/detail-page/quick.ts');
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const {replacePictures}=await import('../src/detail-page/edit-fields.ts');
+  const description='한 짝 무게 218 g\n드롭 8mm\n갑피: 통기성 메시\n중창: 탄성 폼\n사이즈: 250~290 mm\n가격 389,000원\n최대 무게 400g\n일부 50g 이상';
+  const p=parseQuickInput({name:'러닝화',description,photos:[],request:''});
+  assert.equal(p.facts.length,5);assert.equal(p.price,389000);
+  const input={requestId:'product_rail',productName:p.name,category:'detail2/sports',productCampaign:true,sourceDescription:description,
+    facts:p.facts.map((f,i)=>({...f,key:'f'+i})),offer:{price:p.price},photos:[{id:'o',src:PNG},{id:'s',src:PNG,role:'scene',alt:'러닝화 화보'}]};
+  const req=normalizeDetailPageRequest(input),copy=storyboardCopy(req);
+  const page=assertPage(normalizeDetailPagePlan(req,copy));
+  assert.deepEqual(page.blocks.map(b=>b.id),['hero','product-highlights','empathy','product-parts','spec','buy']);
+  const buy=page.blocks.at(-1);
+  assert.equal(buy.actionText,'내 사이즈 선택하기');
+  assert.equal(replacePictures(buy,['s'],page).image,'o');
+  page.product.facts[0].value='221 g';
+  const output=renderDetailPage(page,{mode:'static',readable:true});
+  assert.match(output,/221 g/);assert.doesNotMatch(output,/218 g|할인|무료배송/);
+  assert.match(output,/389,000/);
+  const denied=normalizeDetailPageRequest({...input,sellerRequest:'구매 버튼 없이'});
+  assert.equal(assertPage(normalizeDetailPagePlan(denied,storyboardCopy(denied))).blocks.at(-1).actionText,'');
+  copy.blocks.hero.title=['200g의 가벼움'];
+  assert.ok(normalizeDetailPagePlan(req,copy).issues.some(i=>i.code==='fact.unsupported'));
+});
+
+test('shoe height bars share a scale, respect corrections and never infer drop',async()=>{
+  const {parseQuickInput}=await import('../src/detail-page/quick.ts');
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const {storyboard}=await import('../src/detail-page/storyboard.ts');
+  const description='탄소 섬유 플레이트, 고무 패치 아웃솔, 가벼운 착화감\n앞꿈치 30 mm\n뒤꿈치 40 mm';
+  const p=parseQuickInput({name:'CORSA 01',description,request:'',photos:[]});
+  assert.equal(p.category,'sports');
+  const art=storyboard({...p,productCampaign:true,evidence:description,request:'사람 없이'},6);
+  assert.deepEqual(art.map(s=>s.label),['러닝화 화보','러닝 환경','소재와 구조','측면 실루엣','접지면','갑피 마감']);
+  const req=normalizeDetailPageRequest({requestId:'product_chart',productName:p.name,category:'detail2/sports',productCampaign:true,
+    sourceDescription:description,description:p.points,facts:p.facts.map((f,i)=>({...f,key:'f'+i})),photos:[{id:'p1',src:PNG}]});
+  const copy=storyboardCopy(req), page=assertPage(normalizeDetailPagePlan(req,copy));
+  const output=()=>renderDetailPage(page,{mode:'static',readable:true});
+  assert.match(output(),/width:75%/);assert.doesNotMatch(output(),/드롭|10 mm/);
+  page.product.facts[1].value='크기에 따라 다름';
+  assert.doesNotMatch(output(),/class="pr-measure"/);
+  assert.match(output(),/크기에 따라 다름/);
+  copy.blocks.hero.title=['너무','긴','제목'];
+  assertError(req,copy,'plan.shape');
+});

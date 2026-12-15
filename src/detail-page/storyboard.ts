@@ -1,6 +1,7 @@
 import type {Category, DetailPage} from './schema.ts';
 import {beautyStyle, directions, packLabel} from './beauty-direction.ts';
 import {applyDirection, hintFor, benefitLabel, benefitMotif, formulaLabel, hasActives, hasMeasures, type Direction} from './beauty-campaign.ts';
+import {isRunningShoe, shotInstructions} from './product-campaign.ts';
 import {sceneBriefs} from './full-make.ts';
 
 // Local shot planning. No additional provider request and no invented specification.
@@ -18,11 +19,25 @@ export function supportsSplitScreen(evidence: string) {
   return !!lines.length && !lines.some(s => /미지원|비지원|지원\s*안|미제공|불가|안\s*됨|없|제외|지원하지|미확인|확인\s*필요|아님|불명|불확실|미정|[:：]\s*(?:X|N|false)\b|[?？]|\b(?:no|not|unsupported|unknown|false|without|optional)\b/i.test(s));
 }
 
-type Plan = {art?:Direction[]; name: string; category: Category; request: string; evidence: string};
+type Plan = {productCampaign?:boolean; art?:Direction[]; name: string; category: Category; request: string; evidence: string};
 type Cut = [string, string];
 
 function picks(p: Plan): Cut[] {
   const e = p.evidence;
+  if (p.productCampaign && isRunningShoe(p.category,p.name,e)) {
+    const only=excludesPeople(p.request)||/제품\s*만|상품\s*만|제품\s*단독|손.{0,6}(?:없이|제외|금지)/.test(p.request);
+    return [
+      ['러닝화 화보','신발 전체를 화면 너비의 약 85%로, 아스팔트 위 대각선 구도. 원본 강조색의 빛 궤적과 짙은 배경. 발끝과 뒤축을 자르지 않는다. 사람·손 금지.'],
+      only ? ['러닝 환경','새벽 트랙의 곡선과 긴 그림자. 출발선 위에 제품만 놓는다.'] :
+        ['러닝 장면','도심의 아침빛에 같은 신발을 착용한 성인 러너의 전신을 측면에서 포착. 자연스러운 양발과 관절, 배경만 흐르게.'],
+      ['소재와 구조','확인된 소재와 중창의 경계에 사선광을 비춘 매크로. 사진에 보이는 외부만 묘사한다. 내부·분해 구조를 만들지 않는다. 사람·손 금지.'],
+      only ? ['측면 실루엣','중립 배경에서 신발 전체의 곡선과 접지선을 강조한 낮은 측면 구도.'] :
+        ['착화 실루엣','한 발이 지면을 미는 순간을 발목 아래에서 크게 포착. 해부학과 접지 그림자가 자연스럽게.'],
+      ['접지면','바닥이 보이는 원본이 있으면 그 고무 패턴을 그대로 확대. 없으면 측면에서 지면에 닿는 가장자리만. 사람·손 금지.'],
+      only ? ['갑피 마감','위에서 내려다본 원본의 갑피와 끈 직조만 보이게.'] :
+        ['끈과 착용감','같은 신발을 착용한 발등 위에서 촬영. 원본에 끈이 보이면 끈을 조이는 손, 아니면 발등 소재에 초점.'],
+    ];
+  }
   if (/모니터|monitor/i.test(p.name)) return [
     ['책상 위 설치 모습', '정면의 작업 책상에 모니터 한 대. 가로 폭과 받침대를 프레임 안에 전부 담아 설치 공간감을 보여준다'],
     supportsSplitScreen(e)
@@ -92,8 +107,9 @@ export function storyboard(p: Plan, count: number): Shot[] {
   if (p.category === 'beauty') return beautyShots(p,count);
   const clauses = p.request.split(/[\n;。]|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const exclude = /금지|제외|말아|지\s*마|없이|빼|보이지|않|노출\s*금|절대|no\s/i;
-  const model = wantsModel(p.request);
-  const noPeople = !model && (excludesPeople(p.request) ||
+  const onlyProduct = /제품\s*만|상품\s*만|제품\s*단독/.test(p.request);
+  const model = wantsModel(p.request) && !onlyProduct;
+  const noPeople = !model && (onlyProduct || excludesPeople(p.request) ||
     clauses.some(s => exclude.test(s) && /사람|인물|모델|얼굴|손|인체/.test(s)));
   const wishes = [...clauses.filter(s => exclude.test(s)), ...clauses.filter(s => !exclude.test(s))].join(' ');
   const product = p.evidence.split('\n').filter(s => s.trim() && !/배송|가격|판매가|[\d,]+\s*원/.test(s));
@@ -105,13 +121,21 @@ export function storyboard(p: Plan, count: number): Shot[] {
       direction = '첫 장면. ' + casting + ' 요청한 성인 모델 한 명과 원본 상품을 한 프레임에 선명하게 담는다. ' +
         '사용 장면을 자연스럽게 연출하고 로고와 형태를 보존한다.';
     }
-    if (noPeople && /모델|가족|한국인|사람|손에|손끝|착화|착용|사용하는|즐기는/.test(direction)) {
+    if (noPeople && /모델|가족|한국인|사람|손에|손끝|착화|착용|사용하는|즐기는/.test(direction.replace('사람·손 금지.', ''))) {
       label = i < 2 ? '제품 정물' : '사용 공간';
       direction = i < 2 ? '원본 각도의 제품 전체 정물' : '실제 사용 장소에 제품만 놓은 장면';
     }
     const keywords = label.toLowerCase().split(/\s+/);
     const fact = product.find(t => keywords.some(k => k.length > 1 && t.toLowerCase().includes(k))) ?? product.find(t => !used.has(t)) ?? '';
     used.add(fact);
+    if(p.productCampaign) {
+      const hint=hintFor(p.art,label,i);
+      const human=noPeople?'사람·손·얼굴 금지.':model&&i>0?'첫 컷 외에는 얼굴을 빼고 상품 중심.':'';
+      const text=[human,'원본과 동일한 색·형태·로고 방향. 좌우 반전, 없는 단면·성능·구성품·문자 금지.',
+        direction,hint?.visual,shotInstructions(label,hint),wishes && '판매자 요청 '+wishes.slice(0,130),
+        fact && '상품 단서 '+fact.slice(0,75)].filter(Boolean).join(' ');
+      return {label,brief:text.slice(0,540),format:i===0&&p.category!=='tech'?'4:5':'1:1'};
+    }
     const prefix = [direction, model && i !== 0 ? '모델 출연은 첫 컷에만 적용. 이 컷은 제품 중심으로 구성한다.' : '', noPeople ? '사람·손·얼굴 금지.' : '', '자료에 없는 성능·단면·부속품 금지.', fact && '상품 맥락: ' + fact.slice(0,90)].filter(Boolean).join(' ');
     return {label, brief: (prefix + (wishes ? ' 판매자 요청: ' + wishes : '')).slice(0,540),
       format: i === 0 && p.category !== 'tech' ? '4:5' : '1:1'};
