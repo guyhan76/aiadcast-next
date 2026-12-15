@@ -106,6 +106,7 @@ export function encode(c: HTMLCanvasElement, format: ImageFormat, quality = 0.9)
 const sectionId = (section: HTMLElement) => section.dataset.section?.replace(/^\d+-/, '');
 const sectionsIn = (doc: Document) => Array.from(doc.querySelectorAll<HTMLElement>('#page > section'));
 const sectionHeight = (section: HTMLElement) => Math.max(1, Math.ceil(section.getBoundingClientRect().height));
+const rasterHeight = (height: number, width: number) => Math.ceil(height * width / WIDTH);
 
 function findSection(doc: Document, blockId: string): HTMLElement {
   const section = sectionsIn(doc).find(el => sectionId(el) === blockId);
@@ -117,7 +118,7 @@ async function rasterSection(doc: Document, section: HTMLElement, signal: AbortS
   signal.throwIfAborted();
   const h = sectionHeight(section);
   const {head, tail} = sectionSvgParts(doc, section, WIDTH, h);
-  const outH = Math.ceil(h * width / WIDTH);
+  const outH = rasterHeight(h, width);
   const scaled = width === WIDTH ? head : head.replace('width="'+WIDTH+'" height="'+h+'"',
     'width="'+width+'" height="'+outH+'" viewBox="0 0 '+WIDTH+' '+h+'" preserveAspectRatio="none"');
   // After rounding CSS pixels to 1080 px, the last scanline can reveal the
@@ -147,15 +148,26 @@ export async function exportImages(
     const sections = sectionsIn(doc).filter(section=>section.offsetHeight>0);
     const hd = page.beautyStyle || page.productCampaign;
     const width = hd ? 1080 : WIDTH;
-    const height = Math.ceil(root.offsetHeight * width / WIDTH);
+    // For extended campaigns, fit the actual exported sections, including each
+    // section's rounding to whole pixels. Use the same edges for both neighbours.
+    const extended = page.campaign && page.images.length > 6;
+    const edges = [0];
+    if (extended) {
+      for (const section of sections) {
+        edges.push(edges[edges.length - 1] + rasterHeight(sectionHeight(section), width));
+      }
+    }
+    const height = extended ? edges[sections.length] : rasterHeight(root.offsetHeight, width);
     const limit = hd ? 16384 : LONG_MAX_HEIGHT;
     // Keep long exports within the device pixel budget. Section files always stay full size.
     const preferredWidth = height*width>16_000_000 && hd ? WIDTH : width;
     // A ten-shot campaign plus specs may exceed the height cap even at 860px.
     // Fit the composite to the same cap, retaining every full-resolution section.
-    const longWidth = page.campaign && page.images.length>6 && root.offsetHeight>0
-      ? Math.min(preferredWidth, Math.floor(limit * WIDTH / root.offsetHeight)) : preferredWidth;
-    const longHeight = Math.ceil(root.offsetHeight * longWidth / WIDTH);
+    const longWidth = extended && height > 0
+      ? Math.min(preferredWidth, Math.floor(limit * width / height)) : preferredWidth;
+    const longHeight = extended ? Math.round(height * longWidth / width) : rasterHeight(root.offsetHeight, longWidth);
+    const tops = extended ? edges.map(y => Math.round(y * longWidth / width))
+      : [...sections.map(s => Math.round((s.offsetTop - root.offsetTop) * longWidth / WIDTH)), longHeight];
     const long = longHeight > 0 && longHeight <= limit ? canvas(longWidth, longHeight) : null;
     if (long) {
       long.g.fillStyle = '#fff';
@@ -173,9 +185,7 @@ export async function exportImages(
       const name = exportFileName(`${order}-${sectionId(section) ?? 'section'}`, format, date);
       files.push(new File([await encode(c, format)], name, {type}));
       if(long){
-        const top=Math.round((section.offsetTop-root.offsetTop)*longWidth/WIDTH);
-        const bottom=sections[i+1]?Math.round((sections[i+1].offsetTop-root.offsetTop)*longWidth/WIDTH):longHeight;
-        long.g.drawImage(c,0,top,longWidth,bottom-top);
+        long.g.drawImage(c, 0, tops[i], longWidth, tops[i + 1] - tops[i]);
       }
       c.width=1;
       onProgress?.(i + 1, sections.length);

@@ -1049,7 +1049,7 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
     expect(full.height).toBeLessThanOrEqual(16384);
     expect(full.width).toBeLessThan(860);
     expect(parts.every(m=>m.width===1080)).toBe(true);
-    expect(Math.abs(full.height! - parts.reduce((sum,m)=>sum+m.height!,0)*full.width!/1080)).toBeLessThan(entries.length);
+    expect(full.height).toBe(Math.round(parts.reduce((sum,m)=>sum+m.height!,0)*full.width!/1080));
   }
   expect([checks,orders,plans]).toEqual([1,11,1]);
 });
