@@ -10,6 +10,7 @@ export function retryAfterSeconds(value, now = Date.now()) {
 }
 export function providerRateCode(error) {
  const values=[error?.code,error?.type];
+ if(values.includes('credit_balance_exhausted'))return 'PROVIDER_BALANCE_EXHAUSTED';
  return values.some(v=>quota.has(v))?'PROVIDER_QUOTA_EXHAUSTED':values.some(v=>rate.has(v))?'PROVIDER_TEMPORARY_RATE_LIMIT':'PROVIDER_429_UNCLASSIFIED';
 }
 export async function providerHttpError(response, {timeoutMs=500} = {}) {

@@ -38,6 +38,15 @@ export class Membership {
   if(method==='GET' && path==='/api/membership/detail-pages')return this.detailPages(user.id);
   const detail=/^\/api\/membership\/detail-pages\/(d[dp][0-9a-f]{32})$/.exec(path);
   if(method==='GET' && detail)return this.detailPages(user.id,detail[1]);
+  const source=/^\/api\/membership\/detail-pages\/(dd[0-9a-f]{32})\/source\/([0-9])$/.exec(path);
+  if(method==='GET' && source){
+   // The path contains a slot, never an arbitrary user ID or storage hash.
+   const {draft}=await this.detailPages(user.id,source[1]);
+   const hash=draft.sources[Number(source[2])];
+   if(!hash)fail('NOT_FOUND',404);
+   const s=await serviceFor(user);
+   return {artifact:await s.asset(hash)};
+  }
   const file=/^\/api\/membership\/downloads\/([A-Za-z0-9_-]{8,100})\/(preview|original)$/.exec(path);
   if(file&&method==='GET')return this.downloadFile(user.id,file[1],file[2]);
   if(path==='/api/membership/remove-downloads'&&method==='POST'){

@@ -157,6 +157,7 @@ async function runPhoto(verdicts,logs,identical=false){
     }
     logs.push({pixels:JSON.parse(body).messages[1].content.filter(v=>v.image_url).length});
     const verdict=verdicts.shift();
+    if(verdict==='balance')return Response.json({error:{code:'credit_balance_exhausted',type:'insufficient_quota'}},{status:429});
     if(verdict==='offline')throw Error();
     const report=typeof verdict==='object'?verdict:{attachments:'matched',usage:'matched',verdict};
     return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify(report)}}]});
@@ -187,6 +188,7 @@ test('a pass cannot override the wrong strap path or carrying pose, a missing as
 });
 test('repeated mismatch or repeated original never delivers a photo, unknown usage never retries',async()=>{
   for(const [reviews,identical,code,cost,n] of [[['parts','parts'],false,'DETAIL_SHOT_REJECTED',2320,4],[[],true,'DETAIL_SHOT_REJECTED',1620,2],
+    [['balance'],false,'PROVIDER_BALANCE_EXHAUSTED',810,2],
     [['unexpected'],false,'DETAIL_REVIEW_FAILED',1160,2],[['offline'],false,'PROVIDER_UNCERTAIN',undefined,2]]){
     const logs=[];
     await assert.rejects(runPhoto(reviews,logs,identical),e=>{

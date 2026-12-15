@@ -255,7 +255,7 @@ test('광고 표현 알림: 빼지 않고 미리 알리고, 그대로 진행을 
   await expect(sheet).toHaveCount(0);
   await expect(studio.getByLabel('상세설명')).toBeFocused();
   await studio.getByRole('button', {name: /AI로 완성하기/}).click();
-  await page.getByRole('dialog', {name: '광고 표현 확인'}).getByRole('button', {name: /책임을 확인하고 그대로 진행/}).click();
+  await page.getByRole('dialog', {name: '광고 표현 확인'}).getByRole('button', {name: '무시하고 진행하기',exact:true}).click();
   await expect(studio.locator('.dcs-notice')).toContainText('5크레딧 사용');
   expect(plans).toHaveLength(1);
   expect(plans[0].request.adConsent).toBe(true);
@@ -856,7 +856,7 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
   await studio.getByLabel('상품/서비스명').fill('아침 텀블러');
   await studio.getByLabel('상세설명').fill('업계 최고의 보온력');
-  const confirm=page.getByRole('dialog',{name:'광고 표현 확인'}).getByRole('button',{name:/책임을 확인하고 그대로 진행/});
+  const confirm=page.getByRole('dialog',{name:'광고 표현 확인'}).getByRole('button',{name:'무시하고 진행하기',exact:true});
   await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
   await confirm.click();
   await expect(studio.locator('.dcs-error')).toContainText('3장은 이 화면에 보관');
@@ -1319,7 +1319,7 @@ for (const admin of [false,true]) test('화보 공급 한도 · 3장 보존 및 
   await page.route('**/api/generations',async route=>{
     if(route.request().method()==='GET')return route.fulfill({json:{jobs:[]}});
     ids.push(route.request().postDataJSON().requestId);
-    if(ids.length===4)return route.fulfill({json:{job:{state:'failed',errorCode:'PROVIDER_QUOTA_EXHAUSTED'}}});
+    if(ids.length===4)return route.fulfill({json:{job:{state:'failed',errorCode:admin?'PROVIDER_BALANCE_EXHAUSTED':'PROVIDER_QUOTA_EXHAUSTED'}}});
     const data=await sharp({create:{width:512,height:512,channels:3,background:{r:ids.length*35,g:80,b:100}}}).png().toBuffer();
     const hash=createHash('sha256').update(data).digest('hex');
     await route.fulfill({json:{job:{id:'job'+ids.length,state:'accepted',artifactId:hash,
@@ -1330,7 +1330,7 @@ for (const admin of [false,true]) test('화보 공급 한도 · 3장 보존 및 
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
   await studio.getByLabel('상품/서비스명').fill('아침 텀블러');
   await studio.getByRole('button',{name:'AI로 완성하기 · '+(admin?0:25)+'크레딧'}).click();
-  await expect(studio.locator('.dcs-error')).toContainText(admin?'OpenAI API':'앱 크레딧을 충전할 필요는 없어요');
+  await expect(studio.locator('.dcs-error')).toContainText(admin?'공급사 잔액 소진으로 진행할 수 없습니다.':'앱 크레딧을 충전할 필요는 없어요');
   await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
   await expect(studio.getByRole('button',{name:/이 3장으로 초안 열기/})).toBeVisible();
   await expect(studio).not.toContainText('다시 눌러');

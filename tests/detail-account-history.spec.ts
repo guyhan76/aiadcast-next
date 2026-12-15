@@ -126,9 +126,10 @@ test('이전 버전에서 중단된 화보를 프로젝트에서 원본 3장으�
   await protectedScreen(page,session);
   await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
   const summary={...entry(2,'투톤 손목시계'),id:'dd'+'a'.repeat(32),count:3,requested:4};
-  const direction={category:'fashion',item:summary.name,look:'atelier',brand:'',palette:'gold',story:'craft',
-    concept:{headline:'손목 위 금빛 포인트'},shots:['cover','detail','use'].map((role,i)=>({
-      role,label:['첫인상','크라운의 조각감','손목 연출'][i],art:{purpose:['opening','material','experience'][i],tone:'paper',edge:'none'},
+  test.setTimeout(60000);
+  const direction={category:'fashion',subject:'투톤 시계',identity:'투톤',lighting:'자연광',item:summary.name,look:'atelier',brand:'',palette:'gold',story:'craft',
+    concept:{ideas:['금빛','손목','조각'],pick:0,motif:'금빛',headline:'손목 위 금빛 포인트'},shots:['cover','detail','use'].map((role,i)=>({
+      role,views:['p1'],scene:'장면 '+i,benefit:'특징 '+i,label:['첫인상','크라운의 조각감','손목 연출'][i],art:{purpose:['opening','material','experience'][i],tone:'paper',edge:'none',skills:['premium-product']},
     }))};
   const jobs=await Promise.all(direction.shots.map(async(_,i)=>{
     const data=await sharp({create:{width:512,height:640,channels:3,background:{r:40+i*60,g:93,b:45}}}).png().toBuffer();
@@ -137,13 +138,19 @@ test('이전 버전에서 중단된 화보를 프로젝트에서 원본 3장으�
       width:512,height:640,dataUrl:'data:image/png;base64,'+data.toString('base64')}};
   }));
   const images=jobs.map(job=>({id:job.id,hash:job.artifactId}));
+  const sourceHash=createHash('sha256').update(Buffer.from(image.split(',')[1],'base64')).digest('hex');
+  await page.route('**/api/status',r=>r.fulfill({json:{
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}},
+    wallet:{available:0,reserved:0,credits:{available:20,reserved:0}},budget:{limitMicros:0},
+    detailPagePlan:{available:true,credits:5,campaignVersion:3}}}));
   const writes:string[]=[];
   let reads=0,expired=false;
   page.on('request',r=>{if(r.method()!=='GET')writes.push(r.method());});
   await page.route('**'+root+'**',r=>{
     expect(r.request().headers().authorization).toBe('Bearer '+session.token);
     if(r.request().url().endsWith(root))return r.fulfill({json:{pages:[],drafts:expired?[]:[summary]}});
-    return r.fulfill({json:{draft:{summary,direction,images}}});
+    if(r.request().url().endsWith('/source/0'))return r.fulfill({json:{artifact:{dataUrl:image,id:sourceHash,sha256:sourceHash,width:1000,height:1000}}});
+    return r.fulfill({json:{draft:{summary,direction,images,sources:[sourceHash]}}});
   });
   await page.route('**/api/generations/old-shot-*',r=>{
     const job=jobs.find(j=>r.request().url().endsWith(j.id));
@@ -168,4 +175,38 @@ test('이전 버전에서 중단된 화보를 프로젝트에서 원본 3장으�
   await expect(preview.locator('img')).toHaveCount(3);
   expect(reads).toBe(delivered);
   expect(writes).toEqual([]);
+
+  expired=false;
+  let checks=0,orders=0,plans=0;
+  await page.route('**/api/detail-pages/plans',r=>{
+    const body=r.request().postDataJSON().request;
+    expect(body.campaign.count).toBe(6);
+    if(body.checkOnly){
+      checks++;
+      expect(body.sellerRequest).toContain('앞 3장');
+      const shots=[...direction.shots,...['alternate','context','finish'].map((role,i)=>({
+        role,views:['p1'],scene:'새 장면 '+i,label:'새 각도 '+i,benefit:'새 특징 '+i,
+        art:{purpose:'context',tone:'paper',edge:'none',skills:['premium-product']}}))];
+      return r.fulfill({json:{requestId:body.requestId,state:'failed',error:'AD_CHECK_DONE',charged:false,
+        check:{claims:[],reference:{direction:{...direction,shots}}}}});
+    }
+    plans++;
+    expect(body.photos).toHaveLength(6);
+    const result=draftFromInput({name:summary.name,category:'fashion',photos:body.photos,points:[]},body.requestId);
+    return r.fulfill({json:{requestId:body.requestId,state:'completed',charged:true,credits:5,page:result}});
+  });
+  await page.route('**/api/generations',async r=>{
+    if(r.request().method()!=='POST')return r.fulfill({json:{jobs:[]}});
+    orders++;
+    const data=await sharp({create:{width:512,height:512,channels:3,background:{r:orders*20,g:60,b:45}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    return r.fulfill({json:{job:{id:'more-photo-'+orders,state:'accepted',artifactId:hash,artifact:{
+      id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
+  });
+  await page.getByRole('button',{name:'기존 3장으로 6장 제작 준비'}).click();
+  await expect(page.locator('.dcs-shot-grid button[aria-pressed=true]')).toHaveText('6장');
+  expect(writes).toEqual([]);
+  await page.getByRole('button',{name:'총 6장으로 완성하기 · 20크레딧'}).click();
+  await expect(page.locator('.dcs-notice')).toContainText('기존 장면 3장 재사용',{timeout:20000});
+  expect([checks,orders,plans]).toEqual([1,3,1]);
 });

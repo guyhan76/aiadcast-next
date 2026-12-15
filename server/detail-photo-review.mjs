@@ -1,3 +1,4 @@
+import {providerHttpError} from './provider-http-error.mjs';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
 import {productionBrief} from '../src/detail-page/shoot.ts';
@@ -98,7 +99,8 @@ ${repair}`;
         });
         if(response.ok) body=await response.json();
       } catch {throw new Failure('PROVIDER_UNCERTAIN');}
-      if([400,401,403,404,413,422,429].includes(response.status))throw failed('DETAIL_REVIEW_FAILED');
+      if(response.status===429)throw failed((await providerHttpError(response)).code);
+      if([400,401,403,404,413,422].includes(response.status))throw failed('DETAIL_REVIEW_FAILED');
       if(!response.ok || ![body?.usage?.prompt_tokens,body?.usage?.completion_tokens].every(n=>Number.isSafeInteger(n)&&n>0&&n<1e6))
         throw new Failure('PROVIDER_USAGE_UNCERTAIN');
       const micros=detailPageUsageMicros(body.usage);
