@@ -150,7 +150,11 @@ export async function exportImages(
     const height = Math.ceil(root.offsetHeight * width / WIDTH);
     const limit = hd ? 16384 : LONG_MAX_HEIGHT;
     // Keep long exports within the device pixel budget. Section files always stay full size.
-    const longWidth = height*width>16_000_000 && hd ? WIDTH : width;
+    const preferredWidth = height*width>16_000_000 && hd ? WIDTH : width;
+    // A ten-shot campaign plus specs may exceed the height cap even at 860px.
+    // Fit the composite to the same cap, retaining every full-resolution section.
+    const longWidth = page.campaign && page.images.length>6 && root.offsetHeight>0
+      ? Math.min(preferredWidth, Math.floor(limit * WIDTH / root.offsetHeight)) : preferredWidth;
     const longHeight = Math.ceil(root.offsetHeight * longWidth / WIDTH);
     const long = longHeight > 0 && longHeight <= limit ? canvas(longWidth, longHeight) : null;
     if (long) {

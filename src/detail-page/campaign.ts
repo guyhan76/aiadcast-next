@@ -1,6 +1,8 @@
 import {imageRecipes} from '../image-skills.ts';
 import type {Category} from './schema.ts';
 
+// v3 can revisit a role with different evidence. It is not a shot-count limit.
+export const maxCampaignShots = 10;
 export const shotRoles = ['cover','detail','use','alternate','context','finish'] as const;
 export const looks = ['atelier','performance','ritual','daylight'] as const;
 export const palettes = ['natural','wine','gold','ice','lilac','midnight','peach','graphite'] as const;

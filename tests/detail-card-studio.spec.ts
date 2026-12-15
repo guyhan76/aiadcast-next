@@ -951,3 +951,105 @@ test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시�
   }
   expect([checks,plans]).toEqual([1,1]);
 });
+
+test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장한다',async({page},info)=>{
+  test.setTimeout(120_000);
+  const {buildCampaignPage}=await import('../server/detail-campaign.mjs');
+  const {normalizeDetailPageRequest}=await import('../server/detail-page-planner.mjs');
+  const native=info.project.name==='mobile';
+  const title='데일리 텀블러';
+  const labels=['전면','뚜껑','한 모금','바닥','책상','손잡이','출근길','입구','옆면','마무리'];
+  const roles=['cover','detail','use','alternate','context','detail','use','detail','alternate','finish'];
+  const direction={category:'living',subject:'텀블러',item:title,brand:'',makeName:false,referenceOnly:false,look:'daylight',
+    identity:'은색 뚜껑',lighting:'아침 햇살',
+    shots:roles.map((role,i)=>({role,label:labels[i],scene:labels[i]+' 구도',benefit:labels[i]+' 특징',views:['p1']}))};
+  const images:string[]=[];
+  let checks=0,orders=0,plans=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    expect(r.campaign.count).toBe(10);
+    if(r.checkOnly){
+      checks++;
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(r.photos.map((p:{id:string})=>p.id)).toEqual(labels.map((_,i)=>'p'+(i+1)));
+    const captions=labels.slice(1).map((title,i)=>({photoId:'p'+(i+2),title,line:title+'의 모습을 확인해요.'}));
+    const result=buildCampaignPage(normalizeDetailPageRequest(r),
+      {hook:'아침 한 모금',close:'매일 함께',action:'텀블러 선택하기',captions});
+    return route.fulfill({json:{requestId:r.requestId,state:'completed',charged:true,credits:5,page:result}});
+  });
+  await page.route('**/api/generations**',async route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    orders++;
+    expect(route.request().postDataJSON().request.brief).toContain(labels[images.length]);
+    if(orders===10)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED'}}});
+    // Stress the single-image height limit on desktop. Keep 4:5 on mobile.
+    const height=native?640:960;
+    const data=await sharp({create:{width:512,height,channels:3,background:{r:orders*20,g:70,b:45}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    const dataUrl='data:image/png;base64,'+data.toString('base64');
+    images.push(dataUrl);
+    await route.fulfill({json:{job:{id:'job'+orders,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl,width:512,height,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  await studio.getByLabel('상품/서비스명').fill(title);
+  await studio.getByLabel('상품의 장점').fill('은색 뚜껑');
+  await studio.locator('.dcs-photo-mode summary').click();
+  const count=studio.getByLabel('AI가 새로 만들 사진');
+  await expect(count).toHaveValue('4');
+  await expect(count.locator('option[value="11"]')).toHaveCount(0);
+  for(const n of [6,7,8,9,10]){
+    await count.selectOption(String(n));
+    await expect(studio.getByRole('button',{name:'AI로 완성하기 · '+(n*5+5)+'크레딧'})).toBeEnabled();
+  }
+  await studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'}).click();
+  await expect(studio.locator('.dcs-error')).toContainText('9장은 이 화면에 보관',{timeout:25000});
+  expect([checks,orders,plans]).toEqual([1,10,0]);
+  await studio.getByRole('button',{name:'AI로 완성하기 · 10크레딧'}).click();
+  const frame=studio.frameLocator('iframe');
+  await expect(frame.locator('img')).toHaveCount(10,{timeout:20000});
+  expect(await frame.locator('img').evaluateAll(els=>els.map(e=>e.getAttribute('src')))).toEqual(images);
+  await expect(frame.locator('.folio-coda')).toContainText('마무리');
+  await expect(frame.locator('.folio-end')).toContainText('텀블러 선택하기');
+  await expect(studio.locator('.dcs-notice')).toContainText('10장');
+  await studio.getByRole('button',{name:'입력으로 돌아가기'}).click();
+  await page.reload();
+  if(native)await page.evaluate(()=>{
+    const files:string[]=[],counts:number[]=[];
+    Object.assign(window,{files,counts,AiadcastNative:{postMessage(raw:string){
+      const msg=JSON.parse(raw);
+      if(msg.type!=='batch-export')return;
+      if(msg.op==='begin')counts.push(msg.count);
+      if(msg.op==='file')files.push(msg.name);
+      setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:msg.id,ok:!(msg.count>10)}})),0);
+    }}});
+  });
+  await studio.locator('.dcs-recent-row button:not(.dcs-del)').filter({hasText:title}).click();
+  await expect(frame.locator('img')).toHaveCount(10);
+  const sections=await frame.locator('#page>section').count();
+  expect(sections).toBeGreaterThanOrEqual(11);
+  if(native){
+    await studio.getByRole('button',{name:'사진첩에 저장하기'}).click();
+    await expect(studio.locator('.dcs-notice')).toContainText('사진첩에 저장했어요',{timeout:60000});
+    const {counts,files}=await page.evaluate(()=>({counts:(window as any).counts,files:(window as any).files}));
+    expect(counts).toEqual([10,sections+1-10]);
+    expect(new Set(files).size).toBe(sections+1);
+    for(const f of files)expect(f).toMatch(nativeName);
+  }else{
+    const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),studio.getByRole('button',{name:'이미지로 받기'}).click()]);
+    const entries=readStoreZip(readFileSync((await download.path())!));
+    expect(entries).toHaveLength(sections+1);
+    const [full,...parts]=await Promise.all(entries.map(e=>sharp(e.bytes).metadata()));
+    expect(full.height).toBeLessThanOrEqual(16384);
+    expect(full.width).toBeLessThan(860);
+    expect(parts.every(m=>m.width===1080)).toBe(true);
+    expect(Math.abs(full.height! - parts.reduce((sum,m)=>sum+m.height!,0)*full.width!/1080)).toBeLessThan(entries.length);
+  }
+  expect([checks,orders,plans]).toEqual([1,11,1]);
+});

@@ -80,7 +80,7 @@ test('v3 rejects invisible reference ids before drawing, partial, repeated and m
   bad.shots[1].views=['p2'];
   await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>bad)),e=>e.code==='DETAIL_DIRECTION_FAILED' && e.costMicros===700);
   for(const mutate of [r=>r.photos.pop(),r=>r.photos[0].role='original',r=>r.photos[0].text=true,
-    r=>r.photos[2].src=r.photos[0].src,r=>r.campaign.count=7,r=>r.campaign.direction.item=name,r=>r.campaign.direction.look='invalid']){
+    r=>r.photos[2].src=r.photos[0].src,r=>r.campaign.count=11,r=>r.campaign.direction.item=name,r=>r.campaign.direction.look='invalid']){
     const r=structuredClone(finish());mutate(r);assert.throws(()=>normalize(r));
   }
 });
@@ -208,4 +208,47 @@ test('a real fashion campaign keeps its transcribed size chart, fictional names 
   assert.deepEqual(page.blocks.at(-2).sizeGuide,guide);
   assert.deepEqual(page.images.map(p=>p.src),r.photos.map(p=>p.src));
   for(const mode of ['static','live']) assert.match(renderDetailPage(page,{mode}),/<td>55\/66<\/td>/);
+});
+
+test('v3 preflight and final plan support 7–10 distinct shots, with captions bound to p10 in numeric order',async()=>{
+  for(const count of [0,10.5,11])assert.throws(()=>normalize({...check(),campaign:{count}}),/화보 수/);
+  const labels=['본품','스포이드','사용','제형','유리병','덜어내기','화장대','입구','뚜껑','마무리'];
+  const roles=['cover','detail','use','alternate','context','use','context','detail','alternate','finish'];
+  for(const count of [7,8,9,10]){
+    const req={...check(),productName:'데일리 세럼',category:'detail3/beauty',sourceDescription:'투명한 유리병',campaign:{count}};
+    const d={...direction,category:'beauty',subject:'세럼',look:'ritual',makeName:false,referenceOnly:false,brand:'',item:req.productName,
+      identity:'검은 병과 은색 뚜껑',shots:labels.slice(0,count).map((label,i)=>({
+        label,role:i===count-1?'finish':roles[i],views:[i%2?'p3':'p1'],scene:label+' 구도',benefit:label+' 특징',
+      }))};
+    let checked;
+    await assert.rejects(runDetailPagePlan(normalize(req),mock(body=>{
+      if(body.response_format.json_schema.name==='detail_page_reference')return {documents:[],points:[],facts:[]};
+      const schema=body.response_format.json_schema.schema.properties.shots;
+      assert.deepEqual([schema.minItems,schema.maxItems],[count,count]);
+      assert.match(body.messages[0].content,/7~10컷/);
+      return d;
+    })),e=>{assert.equal(e.code,'AD_CHECK_DONE');checked=e.check.reference.direction;return true;});
+    assert.equal(campaignShots(checked).length,count);
+    const photos=checked.shots.map((_,i)=>source(i+1,'scene'));
+    const final={...req,checkOnly:false,photos,campaign:{count,direction:checked}};
+    const captions=photos.slice(1).map(({id},i)=>({photoId:id,title:labels[i+1],line:labels[i+1]+'의 모양을 살펴보세요.'}));
+    const editorial={hook:'한 방울씩',close:'내일의 세럼',action:'세럼 선택하기',captions};
+    const {page}=await runDetailPagePlan(normalize(final),mock(body=>{
+      const c=body.response_format.json_schema.schema.properties.captions;
+      assert.deepEqual([c.minItems,c.maxItems],[count-1,count-1]);
+      assert.deepEqual(c.items.properties.photoId.enum,photos.slice(1).map(p=>p.id));
+      assert.equal(body.messages[1].content.filter(v=>v.image_url).length,count);
+      return editorial;
+    }));
+    assert.deepEqual(page.images.map(p=>p.id),photos.map(p=>p.id));
+    assert.equal(page.blocks.at(-1).type,'buy');
+    assert.equal(page.blocks.at(-2).image,'p'+count);
+    assert.equal(page.blocks.at(-2).title[0],labels[count-1]);
+    assert.equal((renderDetailPage(page,{mode:'static'}).match(/<img /g)??[]).length,count);
+    if(count===10){
+      assert.throws(()=>normalize({...final,photos:photos.slice(0,9)}));
+      const wrong={...editorial,captions:[captions[0],...captions.slice(0,-1)]};
+      await assert.rejects(runDetailPagePlan(normalize(final),mock(()=>wrong)),{code:'DETAIL_PAGE_REVIEW_FAILED'});
+    }
+  }
 });

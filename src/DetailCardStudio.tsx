@@ -3,7 +3,7 @@ import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
-import {campaignShots,type CampaignDirection} from './detail-page/campaign.ts';
+import {campaignShots,maxCampaignShots,type CampaignDirection} from './detail-page/campaign.ts';
 import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
@@ -240,7 +240,7 @@ export function DetailCardStudio() {
   const shoe = isRunningShoe(parsed.category,name,description);
   const v3 = ai.campaignVersion===3;
   const newOnly = referenceOnly || (v3 && intent.suggestName && !intent.keepOriginals);
-  const limit = v3 || beauty || shoe ? maxBeautyShots : fullSceneCount;
+  const limit = v3 ? maxCampaignShots : beauty || shoe ? maxBeautyShots : fullSceneCount;
   const originals = photos.filter(p=>!p.capture).length;
   const legacyCount = referenceOnly ? 2 : originals >= 5 && !model ? 0 : beauty && base ? beautyCount(description, photos.some(p=>p.capture)) :
     Math.max(shoe && base ? 3 : 0, recommendedShots(originals, request));
@@ -548,17 +548,29 @@ export function DetailCardStudio() {
     abort.current = ctl;
     setErr(''); setNotice(''); setEditing(undefined);
     const batch = newBatchId();
+    let savedFiles = 0;
     try {
       setBusy('이미지 만드는 중');
       const made = await exportJpgs(page, ctl.signal, (d, t) => setBusy(`이미지 만드는 중 ${d}/${t}`), await pageFonts());
       // 앱 저장 규칙(ExportPolicy.batchMime)에 맞춘 이름. 첫 장은 쇼핑몰용 긴 이미지다.
       const files = made.map((f, i) => new File([f], batchName(batch, i, 'jpg'), {type: 'image/jpeg'}));
       setBusy('저장하는 중');
-      await exportBatch(files, 'save', ctl.signal, !native);
+      // Android accepts at most ten files per save. Keep the same file prefix
+      // and continuous ordering across batches, including the full-page image.
+      if (native) {
+        while (savedFiles < files.length) {
+          if (scope !== storageNamespace()) throw Error('SESSION_CHANGED');
+          const next = files.slice(savedFiles, savedFiles + 10);
+          await exportBatch(next, 'save', ctl.signal);
+          savedFiles += next.length;
+        }
+      } else {
+        await exportBatch(files, 'save', ctl.signal, true);
+      }
       const long = made.some(f => f.name.endsWith('-00-full.jpg'));
       setNotice(`${long ? '긴 이미지 1장과 ' : '페이지가 길어 나누었어요. '}구역별 ${files.length - Number(long)}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`);
     } catch {
-      if (!ctl.signal.aborted) setErr('저장하지 못했어요. 다시 눌러 주세요.');
+      if (!ctl.signal.aborted) setErr(savedFiles ? `먼저 ${savedFiles}장을 저장했어요. 나머지 파일은 저장하지 못했어요.` : '저장하지 못했어요. 다시 눌러 주세요.');
     } finally {
       if (abort.current === ctl) abort.current = undefined;
       setBusy('');
@@ -671,7 +683,7 @@ export function DetailCardStudio() {
             : directed || newOnly || (v3 && chosenCount>0) ? `참고 사진으로 새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '올린 사진만 사용'}</strong>
           <span>변경</span>
         </summary>
-        <label>AI가 새로 만들 사진
+        <label>AI가 새로 만들 사진{v3 ? ` · 최대 ${limit}장` : ''}
           <select value={chosenCount} onChange={e=>setShotCount(Number(e.target.value))}>
             {!newOnly && <option value="0">{model ? '올린 사진만 · 모델 제외' : '올린 사진만 · 빠르게'}</option>}
             {Array.from({length:limit},(_,i)=><option key={i} disabled={!scene.available} value={i+1}>{v3 || referenceOnly ? `새 화보 ${i+1}장` : `사진 ${i+1}장 추가`}</option>)}
