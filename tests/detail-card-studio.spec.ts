@@ -725,3 +725,196 @@ for (const failed of [false,true]) test('가상 상품명과 참고용 사진 9�
   }
   expect([checks,shots,plans]).toEqual([1,2,failed?0:1]);
 });
+
+test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실패 뒤 해당 장면부터 이어서 제작',async({page})=>{
+  // Only the client contract is exercised here. Use two distinguishable test assets for each side of the boundary.
+  const inputs=[png('tumbler-front.png'),png('tumbler-lid.png')];
+  const scenes=await Promise.all(inputs.map(v=>sharp(v.buffer).resize(512,512).png().toBuffer()));
+  let checks=0,plans=0;
+  const orders:string[]=[];
+  const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'DEMO',makeName:true,referenceOnly:true,
+    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',shots:[
+      {role:'cover',label:'정면',scene:'주방 창가',views:['p1','p2'],benefit:'아침 식탁에서 돋보이는 색'},
+      {role:'detail',label:'뚜껑',scene:'뚜껑을 가까이',views:['p2','p1'],benefit:'뚜껑의 은색 테두리'},
+    ]};
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    expect(r.category).toMatch(/^detail3\//);
+    expect(r.sellerRequest).toBe('인물 없이 아침 분위기로 만들어 주세요.');
+    if(r.checkOnly) {
+      checks++;
+      expect(r.campaign.count).toBe(2);
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(r.campaign.direction).toEqual(direction);
+    expect(r.photos.map((p:{role:string})=>p.role)).toEqual(['scene','scene']);
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_PAGE_REVIEW_FAILED',charged:false}});
+  });
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    const body=route.request().postDataJSON();
+    expect(body.request.brief).toContain('상세페이지 화보 v3');
+    expect(body.request.brief).toContain('인물·모델 없이 제품만 촬영');
+    expect(body.request.brief).toContain(orders.length?'뚜껑의 은색 테두리':'아침 식탁에서 돋보이는 색');
+    expect(body.request.brief).not.toContain('지어주세요');
+    expect(body.request.productName).toBe('텀블러');
+    const roles=body.request.references.map((v:{purpose:string})=>v.purpose);
+    expect(roles).toEqual(orders.length?['subject','style']:['subject']);
+    orders.push(body.requestId);
+    if(orders.length===2)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED'}}});
+    const data=scenes[orders.length===1?0:1],hash=createHash('sha256').update(data).digest('hex');
+    return route.fulfill({json:{job:{id:'job'+orders.length,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(inputs);
+  await studio.getByRole('button',{name:'브랜드와 상품명도 AI로 짓기'}).click();
+  await studio.locator('[data-field="추가요청"]').fill('인물 없이 아침 분위기로 만들어 주세요.');
+  await studio.locator('.dcs-photo-mode summary').click();
+  await expect(studio.locator('.dcs-photo-mode option[value="0"]')).toHaveCount(0);
+  await studio.locator('.dcs-photo-mode select').selectOption('2');
+  await studio.getByRole('button',{name:'AI로 완성하기 · 15크레딧'}).click();
+  await expect(studio).toContainText('상품 형태나 구도가 맞지 않아');
+  expect([checks,orders.length,plans]).toEqual([1,2,0]);
+  await studio.getByRole('button',{name:'AI로 완성하기 · 10크레딧'}).click();
+  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(2);
+  expect([checks,orders.length,new Set(orders).size,plans]).toEqual([1,3,3,1]);
+  await studio.getByRole('button',{name:/사진으로 초안 편집/}).click();
+  const frame=studio.frameLocator('iframe');
+  await expect(frame.locator('body')).toContainText('아침 텀블러');
+  await expect(frame.locator('body')).not.toContainText('지어주세요');
+});
+
+for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(uncertain?'응답 미확정 시 축소 주문 차단':'탈락 시 통과한 3장만 선택해 문구와 배치 주문'),async({page})=>{
+  const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'',makeName:false,referenceOnly:true,
+    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',
+    shots:['cover','detail','use','finish'].map((role,i)=>({role,views:['p1'],label:'사진 '+i,scene:'촬영 '+i,benefit:'특징 '+i}))};
+  let orders=0,plans=0,checks=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly){
+      checks++;
+      expect(r.campaign.count).toBe(4);
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(r.campaign.count).toBe(3);
+    expect(r.campaign.direction.shots).toEqual(direction.shots.slice(0,3));
+    expect(r.photos.map((p:{role:string})=>p.role)).toEqual(['scene','scene','scene']);
+    expect(r.adConsent).toBe(true);
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_PAGE_REVIEW_FAILED',charged:false}});
+  });
+  await page.route('**/api/generations**',async route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    orders++;
+    if(orders>=4)return route.fulfill({json:{job:{state:'failed',errorCode:uncertain?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
+    const data=await sharp({create:{width:512,height:512,channels:3,background:['red','green','blue'][orders-1]}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    await route.fulfill({json:{job:{id:'job'+orders,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByLabel('상품/서비스명').fill('아침 텀블러');
+  await studio.getByLabel('상세설명').fill('업계 최고의 보온력');
+  const confirm=page.getByRole('dialog',{name:'광고 표현 확인'}).getByRole('button',{name:/책임을 확인하고 그대로 진행/});
+  await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
+  await confirm.click();
+  await expect(studio.locator('.dcs-error')).toContainText('3장은 이 화면에 보관');
+  expect([checks,orders,plans]).toEqual([1,4,0]);
+  const use=studio.getByRole('button',{name:'이 3장으로 완성하기 · 5크레딧'});
+  if(uncertain){await expect(use).toHaveCount(0);return;}
+  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  await use.click();
+  await confirm.click();
+  await expect(studio.getByRole('button',{name:'문구와 배치만 다시 만들기 · 5크레딧'})).toBeVisible();
+  expect([checks,orders,plans]).toEqual([1,4,1]);
+});
+
+test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시는 선택한 미리보기에만 보인다',async({page},info)=>{
+  test.setTimeout(90000);
+  const rows=[['34 IT','33 KR'],['36 IT','44 KR'],['38 IT','55 KR'],['40 IT','55 / 66 KR'],['42 IT','66 KR'],['44 IT','66/77 KR'],['46 IT','77 KR'],['48 IT','77/88 KR'],['50 IT','88 KR'],['52 IT','99 KR']];
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="900"><rect width="800" height="900" fill="white"/>'+
+    rows.map(([a,b],i)=>'<g transform="translate(0 '+(80+i*72)+')"><rect x="180" y="-37" width="440" height="72" fill="'+(i%2?'white':'#eef2f5')+'"/><g font-family="sans-serif" font-size="19" text-anchor="middle"><text x="290">'+a+'</text><text x="510">'+b+'</text></g></g>').join('')+
+    '<circle cx="630" cy="750" r="28" fill="none" stroke="black"/><path d="M100 870H700M560 875H745" stroke="black" stroke-width="3"/></svg>';
+  const chart={name:'information.png',mimeType:'image/png',buffer:await sharp(Buffer.from(svg)).png().toBuffer()};
+  const documents=[{kind:'size',photoId:'p2',guide:{columns:['이탈리아','대한민국'],rows}}];
+  let checks=0,plans=0;
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=route.request().postDataJSON().request;
+    expect(r.photos[1].text).toBe(true);
+    expect(r.photos[0].text).toBeUndefined();
+    if(r.checkOnly){
+      checks++;
+      return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{points:[],facts:[],documents}}}});
+    }
+    plans++;
+    expect(r.reference.documents).toEqual(documents);
+    const out=confirmed(r);
+    out.page.productCampaign=true;
+    return route.fulfill({json:out});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs'), preview=page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),chart]);
+  await expect(s.locator('.dcs-thumb-warn')).toHaveText('참고용');
+  await s.getByLabel('상품/서비스명').fill('테스트 코트');
+  await s.getByLabel('분야').selectOption('fashion');
+  await s.getByRole('button',{name:/AI로 완성하기/}).click();
+  const guide=preview.locator('.size-guide');
+  await expect(guide.locator('tbody tr')).toHaveCount(10);
+  await expect(guide.locator('tbody tr').nth(3)).toContainText('55 / 66 KR');
+  await expect(guide.locator('img')).toHaveCount(0);
+  await expect(preview.locator('img')).toHaveCount(1);
+  expect(await guide.evaluate(g=>g.scrollWidth<=g.clientWidth+1)).toBe(true);
+  const notice=await s.locator('.dcs-notice').boundingBox(), frame=await s.locator('.dcs-page-frame').boundingBox();
+  expect(frame!.y-notice!.y-notice!.height).toBeGreaterThanOrEqual(15);
+  const photo=preview.locator('.prd-hero img');
+  await expect(s.getByRole('button',{name:'정지 이미지'})).toHaveAttribute('aria-pressed','true');
+  await expect(photo).toHaveCSS('animation-name','none');
+  await expect(preview.locator('.preview-motion')).toHaveCount(0);
+  await s.getByRole('button',{name:'모션 보기'}).click();
+  const badge=preview.getByRole('button',{name:/모션 · 확대/});
+  await expect(badge).toBeVisible();
+  await expect(guide.locator('button')).toHaveCount(0);
+  await expect(photo).toHaveCSS('animation-name','prPush');
+  await expect(photo).toHaveCSS('animation-play-state','running');
+  await badge.click();
+  await expect(page.getByRole('dialog')).toContainText(/영상 받기|영상 저장을 지원하지/);
+  await page.getByRole('button',{name:'닫기'}).click();
+  await s.getByRole('button',{name:'정지 이미지'}).click();
+  await expect(photo).toHaveCSS('animation-name','none');
+  await expect(badge).toHaveCount(0);
+  // Keep the row clear of the app's fixed footer and tab bar.
+  const fourth=guide.locator('tbody tr').nth(3);
+  const bounds=await fourth.boundingBox();
+  await page.evaluate(y=>window.scrollBy(0,y-innerHeight/2),bounds!.y);
+  await fourth.click();
+  const sheet=page.getByRole('dialog',{name:'사이즈 가이드 고치기'});
+  await sheet.getByLabel('4행 대한민국',{exact:true}).fill('55/66 KR');
+  await sheet.getByRole('button',{name:'완료',exact:true}).click();
+  await expect(guide.locator('tbody tr').nth(3)).toContainText('55/66 KR');
+  await s.getByRole('button',{name:'입력으로 돌아가기'}).click();
+  await s.getByRole('button',{name:/테스트 코트/}).first().click();
+  await expect(guide.locator('tbody tr').nth(3)).toContainText('55/66 KR');
+  if(info.project.name==='desktop') {
+    const [download]=await Promise.all([page.waitForEvent('download'),s.getByRole('button',{name:'이미지로 받기'}).click()]);
+    const entries=readStoreZip(readFileSync((await download.path())!));
+    expect(entries.length).toBe(await preview.locator('section[data-section]').count()+1);
+    const idx=await guide.evaluate(g=>Number(g.closest('section')?.dataset.section?.split('-')[0]));
+    const meta=await sharp(entries[idx].bytes).metadata();
+    expect(meta.height!).toBeGreaterThan(900);
+    expect(meta.format).toBe('jpeg');
+    const bottom=await sharp(entries[idx].bytes).extract({left:0,top:meta.height!-5,width:meta.width!,height:5}).greyscale().raw().toBuffer();
+    expect(Math.min(...bottom)).toBeGreaterThan(225);
+    if(process.env.DP_SAVE_DIR)await download.saveAs(process.env.DP_SAVE_DIR+'/size-guide.zip');
+  }
+  expect([checks,plans]).toEqual([1,1]);
+});

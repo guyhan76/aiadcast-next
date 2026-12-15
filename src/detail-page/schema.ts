@@ -181,6 +181,7 @@ export type SpecBlock = BlockBase & {
   type: 'spec';
   /** Reference product.facts by key so corrections cannot leave a stale chart. */
   presentation?: 'measures' | 'formula' | 'details' | 'notes';
+  sizeGuide?: import('./size-guide.ts').SizeGuide;
   keys?: string[];
   image?: string;
 };
@@ -199,6 +200,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;

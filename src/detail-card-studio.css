@@ -171,3 +171,12 @@
 .dcs-fast{margin-top:12px;cursor:pointer}
 .dcs-draft-photos{display:flex;gap:6px;overflow-x:auto;margin-top:10px}
 .dcs-draft-photos img{width:68px;height:82px;border-radius:7px;object-fit:contain;background:#fff}
+.dcs-preview .dcs-notice+.dcs-page-frame{margin-top:16px}
+.dcs-guide{margin-top:16px;font-size:14px;line-height:1.5}
+.dcs-guide-scroll{overflow-x:auto;margin-top:12px}
+.dcs-guide table{width:100%;border-collapse:collapse}
+.dcs-guide th,.dcs-guide td{padding:3px}
+.dcs-guide input{width:100%;min-width:106px;height:42px;padding:0 8px;border:1px solid #cdd5df;border-radius:8px;font:inherit;color:#1b2637;background:white}
+.dcs-guide th input{font-weight:700;background:#f2f5f9}
+.dcs-guide td button{border:0;background:#f2f5f9;border-radius:50%;display:grid;place-items:center;width:33px;height:33px}
+.dcs-guide td button:disabled{opacity:.35}

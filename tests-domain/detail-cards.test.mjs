@@ -88,3 +88,23 @@ test('캡처 판별: 실제 사진(자갈길 포함)은 통과, 글자 광고 �
   // 제목 몇 줄만 있는 광고도 글자 있는 사진이다(자르면 글자가 잘린다).
   for (const f of ['../src/assets/home-advert-red-crab.webp', '../src/assets/home-advert-boracay.webp', '../src/assets/home-advert-office-chair.webp', '../src/assets/home-advert-smart-tv.webp']) assert.equal(await judge(f), true, f);
 });
+
+test('이전 갤러리의 표는 구매 화면과 사진 교체 목록에서도 빼고 입력 원본과 저장 버전은 보존',async()=>{
+  const {separateTables}=await import('../src/detail-page/saved-tables.ts');
+  const {hasTableRows}=await import('../src/detail-page/capture-check.ts');
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const w=240,h=300,gray=new Uint8Array(w*h).fill(255);
+  for(let y=10;y<260;y+=24)for(let i=0;i<4;i++)for(const x of [70,140])gray.fill(143,(y+i)*w+x,(y+i)*w+x+12);
+  assert.equal(hasTableRows(gray,w,h),true);
+  const page={theme:'ivory-gold',productCampaign:true,product:{name:'벨트 코트',category:'fashion',facts:[],offer:{policies:[]}},
+    images:['back','collar','screen'].map(id=>({id,alt:id,role:'original',src:id+'.jpg'})),blocks:[
+      {id:'gallery-0',type:'gallery',tiles:['back','collar','screen'].map(image=>({image,title:image}))},
+      {id:'buy',type:'buy',image:'screen',title:['선택하기']}]};
+  const safe=separateTables(page,new Set(['screen']));
+  assert.equal(page.blocks[0].tiles.length,3);
+  assert.equal(safe.blocks[0].tiles.length,2);
+  assert.equal(safe.images.length,2);
+  assert.equal(safe.input.photos[2].capture,true);
+  assert.equal(safe.input.photos[2].src,'screen.jpg');
+  assert.doesNotMatch(renderDetailPage(safe,{mode:'static'}),/screen\.jpg/);
+});

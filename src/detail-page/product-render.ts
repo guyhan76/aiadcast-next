@@ -85,8 +85,9 @@ export const productCss = `
 .prd-hero{padding-top:59px}.pr-display span{color:var(--pr-signal)}.pr-name{font-size:51px}.pr-display{font-size:73px;font-style:italic;letter-spacing:-.04em;line-height:1.08}
 .prd-hero figure{margin:12px -52px 15px}.prd-hero .pr-scene{mask-image:linear-gradient(transparent,#000 6%,#000 91%,transparent)}
 .prd-hero .pr-hook p{font-size:34px;color:#e3e5e7;margin-top:19px}
-.prd .pr-move img{animation:prPush 7s ease-in-out alternate infinite}
-@keyframes prPush{from{transform:scale(1)}to{transform:scale(1.03)}}
+.prd .pr-move img{animation:prPush 6s ease-in-out infinite}
+.prd.mo:not(.run) .pr-move img{animation-play-state:paused}
+@keyframes prPush{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 .prd:has(.pr-rail),.prd-glance{padding-top:0}
 .pr-rail,.prd-glance{border-top:1px solid #ffffff40}.pr-rail h2,.prd-glance h2{font-size:29px;padding:29px 0 0;letter-spacing:-.035em}
 .pr-summary{display:flex;justify-content:space-around;margin:30px -14px 0}

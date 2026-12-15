@@ -11,7 +11,7 @@ export function photoDraft({input, requestId}: Receipt): DetailPage {
   const originals = new Set(input.photos.filter(p=>p.role!=='scene' || p.text).map(p=>p.src));
   const images = input.photos.map((p,i)=>({...p,id:'p'+(i+1),alt:p.alt || '상품 사진'})).filter(p=>!p.text && (!intent.referenceOnly || (p.role==='scene' && !originals.has(p.src))));
   const hero = images.find(p=>p.role==='original') ?? images[0];
-  const name = intent.suggestName ? '상품 소개' : input.name;
+  const name = input.campaign?.direction?.item ?? (intent.suggestName ? '상품 소개' : input.name);
   const blocks: DetailPage['blocks'] = [{id:'hero',type:'hero',variant:hero.role==='scene'?'scene':'studio',image:hero.id,title:['한눈에 보기'],lead:[]}];
   const rest = images.filter(p=>p!==hero);
   while (rest.length) {

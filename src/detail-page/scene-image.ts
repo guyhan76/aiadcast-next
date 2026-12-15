@@ -1,3 +1,4 @@
+import {campaignPrefix} from './campaign.ts';
 import {apiRequest, ApiRequestFailure, verifiedArtifact, type ApiStatus, type GenerationJob} from '../generation-client';
 import {buildNewGenerationRequest} from '../generation';
 import {generationInputs} from '../generation-input';
@@ -46,17 +47,28 @@ async function assetFrom(dataUrl: string): Promise<Asset> {
 }
 
 /** 생성 요청 본문. 광고 문구·규격·연락처는 모두 비워 사진만 나오게 한다. */
-export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string; referenceOnly?:boolean; format?: '4:5' | '1:1'}, requestId: string) {
+export async function sceneRequest(input: {name: string; category: Category; photo: string; views?:string[]; lightingReference?:string; scene: string; referenceOnly?:boolean; format?: '4:5' | '1:1' | '16:9'}, requestId: string) {
   const p = newProject();
   const product = await assetFrom(input.photo);
   p.productName = input.name.trim().slice(0, 80);
   p.productProfile = {category: industry[input.category], specType: 'none', material: ''};
   p.product = product;
+  if(input.views) {
+    const other = await Promise.all(input.views.slice(0,3).map(assetFrom));
+    p.references = other.filter((v,i)=>v.sha256!==product.sha256 && other.findIndex(a=>a.sha256===v.sha256)===i);
+    if(input.lightingReference) {
+      const style=await assetFrom(input.lightingReference);
+      if(![product,...p.references].some(v=>v.sha256===style.sha256)){
+        p.references.push(style);
+        p.referenceRoles={[style.sha256]:'style'};
+      }
+    }
+  }
   p.format = input.format ?? '4:5';
   const direction=input.referenceOnly
     ? '제품 외관과 비율, 색, 특징을 참고해 조명과 배경, 촬영 구도가 다른 새 화보를 촬영한다. 사진 복사, 캡처, 도면, 상표, 로고, 문구, 가격, 워터마크 금지.'
     : '원본 제품 형태·비율·라벨·로고 보존. 새 글자·가격·로고 합성 금지.';
-  p.generation = {mode: 'creative', brief: `상세페이지 사진. ${direction} ${input.scene.trim().slice(0,540)}`.slice(0,600)};
+  p.generation = {mode: 'creative', brief: input.views ? (campaignPrefix+input.scene.trim()).slice(0,600) : `상세페이지 사진. ${direction} ${input.scene.trim().slice(0,540)}`.slice(0,600)};
   p.dimensions = {...p.dimensions, visible: false};
   p.footer = {company: false, contact: false, email: false, website: false};
   p.copy = {...p.copy, ko: {title: '', description: '', company: '', contact: '', website: ''}};
@@ -73,6 +85,8 @@ export const sceneErrorText = (code: string) => ({
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   CREDIT_QUOTE_CHANGED: '이미지 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
   BUDGET_NOT_AVAILABLE: '이미지 생성 한도가 부족합니다. 관리자에게 문의해 주세요.',
+  DETAIL_SHOT_REJECTED: '상품 형태나 구도가 맞지 않아 이 사진은 제외했어요. 다시 누르면 이 장면부터 이어서 만들어요.',
+  DETAIL_REVIEW_FAILED: '사진 검수를 마치지 못했어요. 완성된 사진은 이 화면에 남아 있어요.',
   NEW_PHOTO_REQUIRED: '새 화보를 만들지 못해 기획을 중단했어요. 올린 사진은 결과에 넣지 않았어요.',
   MODEL_SCENE_FAILED: '요청한 모델 장면이 나오지 않아 기획을 멈췄어요. 다시 시도해 주세요.',
   LEGACY_TICKET: '기존 장수 이용권은 이 화면에서 연출에 쓰지 않아요.',
@@ -86,7 +100,7 @@ export async function runScene(body: Awaited<ReturnType<typeof sceneRequest>>, s
     let {job} = await apiRequest<{job: GenerationJob}>('/api/generations', body, signal);
     const start = Date.now();
     while (job.state === 'running') {
-      if (Date.now() - start > 6 * 60_000) throw new SceneFailure('SCENE_TIMEOUT');
+      if (Date.now() - start > (body.request.brief.startsWith(campaignPrefix) ? 9 : 6) * 60_000) throw new SceneFailure('SCENE_TIMEOUT');
       await new Promise(r => setTimeout(r, 3000));
       signal.throwIfAborted();
       onTick?.(Math.round((Date.now() - start) / 1000));

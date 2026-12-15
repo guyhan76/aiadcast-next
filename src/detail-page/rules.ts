@@ -126,7 +126,7 @@ export function validatePage(page: DetailPage): Issue[] {
   if (!types.includes('buy')) add('error', '-', 'order.buy', '구매 안내(buy) 구역이 없습니다.');
   const last = types[types.length - 1];
   if (last !== 'buy' && last !== 'outro') add('error', page.blocks[page.blocks.length - 1]?.id ?? '-', 'order.last', '마지막 구역은 구매 안내나 마무리여야 합니다.');
-  for (const f of flowIssues(page.blocks, page.beautyCampaign || page.productCampaign)) add(f.level, '-', f.code, f.message);
+  for (const f of flowIssues(page.blocks, !page.campaign && (page.beautyCampaign || page.productCampaign))) add(f.level, '-', f.code, f.message);
   if (page.product.offer.url != null && !/^https:\/\/[^\s"'<>]+$/.test(page.product.offer.url)) add('error', 'buy', 'offer.url', '구매 링크는 https 주소여야 합니다.');
   // 1-1. 분위기 효과: 알려진 효과만, 한 페이지 최대 2개, 이어진 구역에 겹치지 않게
   const fxUsed: {id: string; fx: string; at: number}[] = [];

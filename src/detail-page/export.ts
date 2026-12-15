@@ -120,10 +120,14 @@ async function rasterSection(doc: Document, section: HTMLElement, signal: AbortS
   const outH = Math.ceil(h * width / WIDTH);
   const scaled = width === WIDTH ? head : head.replace('width="'+WIDTH+'" height="'+h+'"',
     'width="'+width+'" height="'+outH+'" viewBox="0 0 '+WIDTH+' '+h+'" preserveAspectRatio="none"');
-  const img = await svgImage(scaled + tail);
+  // After rounding CSS pixels to 1080 px, the last scanline can reveal the
+  // dark page behind a pale guide. Extend the section colour to the canvas edge.
+  const guide=section.querySelector('.size-guide');
+  const bg=guide ? doc.defaultView?.getComputedStyle(section).backgroundColor : undefined;
+  const img = await svgImage(scaled + (guide?'<style>#page{background:transparent}</style>':'') + tail);
   signal.throwIfAborted();
   const {c, g} = canvas(width, outH);
-  paint(g, img);
+  paint(g, img, bg);
   return c;
 }
 
@@ -191,9 +195,9 @@ export function motionSections(page: DetailPage): string[] {
   return page.blocks.filter(block => {
     switch (block.type) {
       case 'scenes': case 'demo': return true;
-      case 'hero': return block.variant === 'scene' && block.motion !== 'none';
+      case 'hero': return Boolean(block.image && (block.variant === 'scene' || page.productCampaign || page.campaign) && block.motion !== 'none');
       case 'buy':
-      case 'outro': return Boolean(block.fx);
+      case 'outro': return Boolean(block.fx && block.fx!=='none');
       default: return false;
     }
   }).map(block => block.id);
