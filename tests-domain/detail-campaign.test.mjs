@@ -41,10 +41,44 @@ test('v3 first pass interprets terse seller requests and considers all product a
   assert.match(campaignShots(direction)[2].brief,/위쪽 양 끝/);
   assert.deepEqual(campaignShots(direction)[2].views,['p3','p1']);
 });
+test('a real product with three photos and three screens survives brand spelling changes without extra direction attempts',async()=>{
+  const title='모노테라 베이지 벨트 코트';
+  const request=normalize({...check(),productName:title,sourceDescription:'베이지 색상',sellerRequest:'고급스러운 배경과 여성 모델',
+    category:'detail3/fashion',photos:[1,2,3,4,5,6].map(i=>({...source(i),text:i>3}))});
+  const guide={columns:['IT','KR'],rows:[['40','55/66'],['42','66'],['44','66/77']]};
+  for(const [brand,expected] of [['모노테라','모노테라'],['모노 테라','모노테라'],['Mono Terra',''],['타사',''],['모노',''],['','']]){
+    const replies=[];
+    const plan={...structuredClone(direction),item:'사진에서 추출한 상품명',brand,makeName:false,referenceOnly:false};
+    plan.shots[1].views=['p3','p3'];
+    await assert.rejects(runDetailPagePlan(request,mock(body=>{
+      const {name,schema}=body.response_format.json_schema;
+      const urls=body.messages[1].content.filter(x=>x.image_url).map(x=>x.image_url.url);
+      replies.push(name);
+      if(name==='detail_direction'){
+        const {shots}=schema.properties;
+        assert.deepEqual([shots.minItems,shots.maxItems],[3,3]);
+        assert.deepEqual(shots.items.properties.views.items.enum,['p1','p2','p3']);
+        assert.deepEqual(urls,[1,2,3].map(i=>source(i).src));
+        return plan;
+      }
+      assert.deepEqual(urls,[4,5,6].map(i=>source(i).src));
+      return {points:[],facts:[],documents:[{photoId:'p5',kind:'size',guide}]};
+    })),e=>{
+      assert.equal(e.code,'AD_CHECK_DONE');
+      const {direction:d,documents}=e.check.reference;
+      assert.equal(d.item,title);
+      assert.equal(d.brand,expected);
+      assert.deepEqual(d.shots[1].views,['p3']);
+      assert.deepEqual(documents[0].guide,guide);
+      return true;
+    });
+    assert.deepEqual(replies,['detail_direction','detail_page_reference']);
+  }
+});
 test('v3 rejects invisible reference ids before drawing, partial, repeated and mixed photos before planning',async()=>{
   const bad=structuredClone(direction);
   bad.shots[1].views=['p2'];
-  await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>bad)),e=>e.code==='REFERENCE_UNREADABLE' && e.costMicros===700);
+  await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>bad)),e=>e.code==='DETAIL_DIRECTION_FAILED' && e.costMicros===700);
   for(const mutate of [r=>r.photos.pop(),r=>r.photos[0].role='original',r=>r.photos[0].text=true,
     r=>r.photos[2].src=r.photos[0].src,r=>r.campaign.count=7,r=>r.campaign.direction.item=name,r=>r.campaign.direction.look='invalid']){
     const r=structuredClone(finish());mutate(r);assert.throws(()=>normalize(r));

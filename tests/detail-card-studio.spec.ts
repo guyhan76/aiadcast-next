@@ -726,6 +726,38 @@ for (const failed of [false,true]) test('가상 상품명과 참고용 사진 9�
   expect([checks,shots,plans]).toEqual([1,2,failed?0:1]);
 });
 
+test('화보 기획에 실패해도 사진과 입력을 유지하고 선명도 경고나 촬영 요청을 보내지 않는다',async({page})=>{
+  const creditQuote={unit:'legacy-ticket',amount:0,policy:'legacy-accept-v1'};
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,
+    detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote},wallet:{...fixtureStatus.wallet,unlimited:true}}}));
+  let checks=0,shots=0;
+  await page.route('**/api/detail-pages/plans',route=>{
+    const {request:r}=route.request().postDataJSON();
+    expect(r.checkOnly).toBe(true);
+    expect(r.campaign.count).toBe(4);
+    expect(r.photos).toHaveLength(2);
+    checks++;
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_DIRECTION_FAILED',charged:false}});
+  });
+  await page.route('**/api/generations**',route=>{shots++;return route.abort();});
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
+  await studio.getByLabel('상품/서비스명').fill('뚜껑이 있는 텀블러');
+  await studio.getByLabel('상품의 장점').fill('은색 뚜껑');
+  await studio.locator('[data-field="추가요청"]').fill('아침 햇살');
+  const start=studio.getByRole('button',{name:'AI로 완성하기 · 0크레딧'});
+  await start.click();
+  await expect(studio).toContainText('화보 구성을 완성하지 못했어요. 같은 사진으로 다시 시도해 주세요.');
+  await expect(studio).not.toContainText('더 선명한 사진');
+  await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
+  await expect(studio.getByLabel('상품/서비스명')).toHaveValue('뚜껑이 있는 텀블러');
+  await expect(studio.locator('[data-field="추가요청"]')).toHaveValue('아침 햇살');
+  await expect(start).toBeEnabled();
+  expect([checks,shots]).toEqual([1,0]);
+});
+
 test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실패 뒤 해당 장면부터 이어서 제작',async({page})=>{
   // Only the client contract is exercised here. Use two distinguishable test assets for each side of the boundary.
   const inputs=[png('tumbler-front.png'),png('tumbler-lid.png')];
