@@ -552,3 +552,62 @@ test('뷰티 원본만 3장 → AI 사전 기획, 여섯 장면, 사진 선택 �
   expect(prompts[0]).toContain('Bright high-key portrait');
   expect(sources[0]).not.toBe(sources[1]);
 });
+
+test('러닝화 사진과 장점 한 줄로 장면을 나누고 승인된 사양만 1080px로 저장한다',async({page})=>{
+  test.setTimeout(120_000);
+  // Use the real server layout and validation. Only model decisions and image bytes are fixtures.
+  const {normalizeDetailPagePlan,normalizeDetailPageRequest}=await import('../server/detail-page-planner.mjs');
+  const creditQuote={unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'};
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,generation:{enabled:true,creditQuote}}}));
+  const bytes=await sharp(png('tumbler-front.png').buffer).resize(80,80).png().toBuffer();
+  const hash=createHash('sha256').update(bytes).digest('hex');
+  const dataUrl='data:image/png;base64,'+bytes.toString('base64');
+  const sources:string[]=[];
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    const {request}=route.request().postDataJSON();
+    sources.push(request.source.sha256);
+    return route.fulfill({json:{job:{id:'job-'+sources.length,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl,width:80,height:80,role:'creative'}}}});
+  });
+  const roles=['러닝화 화보','러닝 장면','소재와 구조'];
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=normalizeDetailPageRequest(route.request().postDataJSON().request);
+    expect(r.productCampaign).toBe(true);
+    expect(r.category).toBe('sports');
+    if(r.checkOnly){
+      expect(r.roles).toEqual(roles);
+      const art=roles.map((role,i)=>({role,photoId:i?'p1':'p2',accent:'studio-key-fill'}));
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{points:[],facts:[],art}}}});
+    }
+    expect(r.photos.slice(2).map((p:{alt:string})=>p.alt)).toEqual(roles);
+    const result=normalizeDetailPagePlan(r,{blocks:{
+      hero:{eyebrow:null,title:['가볍게 딛고','내 페이스로'],lead:[],badges:[]},
+      empathy:{eyebrow:null,title:['발이 먼저 무겁다면?'],answer:['가벼운 폼으로 발을 받쳐 줘요']},
+      'detail-p5':{eyebrow:null,title:['한 걸음을 받치는 힘'],items:[{photoId:'p5',title:'탄성 폼',chip:null,body:['가볍게 발을 받쳐 줘요']}],icons:[]},
+      'detail-p2':{eyebrow:null,title:['옆에서 본 실루엣'],items:[{photoId:'p2',title:'측면',chip:null,body:[]}],icons:[]},
+      buy:{eyebrow:null,title:['달릴 준비가 됐다면']},
+    }});
+    expect(result.page,JSON.stringify(result.issues)).toBeTruthy();
+    return route.fulfill({json:{requestId:r.requestId,state:'completed',charged:true,credits:5,page:result.page}});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs');
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
+  await expect(s.locator('.dcs-thumb')).toHaveCount(2);
+  await s.getByLabel('상품/서비스명').fill('로드 러닝화');
+  await s.getByLabel('상품의 장점').fill('발을 받쳐 주는 가벼운 탄성 폼');
+  await expect(s.locator('.dcs-direction')).toContainText(roles.join(' · '));
+  await s.getByRole('button',{name:'AI로 완성하기 · 20크레딧'}).click();
+  const preview=page.frameLocator('iframe[title="상세페이지 미리보기"]');
+  await expect(preview.locator('.pr-action')).toContainText('제품 선택하기');
+  await expect(preview.locator('.pr-name')).toHaveText('로드 러닝화');
+  await expect(preview.locator('.pr-price,.pr-measure,.pr-rail')).toHaveCount(0);
+  await expect(preview.locator('.pr-answer')).toContainText('가벼운 폼');
+  expect(sources).toHaveLength(3);
+  expect(sources[0]).not.toBe(sources[1]);
+  const [file]=await Promise.all([page.waitForEvent('download'),s.getByRole('button',{name:'이미지로 받기'}).click()]);
+  const jpgs=readStoreZip(readFileSync((await file.path())!));
+  expect(jpgs).toHaveLength(6);
+  for(const jpg of jpgs) expect(await sharp(jpg.bytes).metadata()).toMatchObject({format:'jpeg',width:1080});
+});

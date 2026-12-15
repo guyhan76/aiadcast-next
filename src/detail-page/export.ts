@@ -141,11 +141,12 @@ export async function exportImages(
     const {doc} = m;
     const root = doc.getElementById('page')!;
     const sections = sectionsIn(doc).filter(section=>section.offsetHeight>0);
-    const width = page.beautyStyle ? 1080 : WIDTH;
+    const hd = page.beautyStyle || page.productCampaign;
+    const width = hd ? 1080 : WIDTH;
     const height = Math.ceil(root.offsetHeight * width / WIDTH);
-    const limit = page.beautyStyle ? 16384 : LONG_MAX_HEIGHT;
+    const limit = hd ? 16384 : LONG_MAX_HEIGHT;
     // Keep long exports within the device pixel budget. Section files always stay full size.
-    const longWidth = height*width>16_000_000 && page.beautyStyle ? WIDTH : width;
+    const longWidth = height*width>16_000_000 && hd ? WIDTH : width;
     const longHeight = Math.ceil(root.offsetHeight * longWidth / WIDTH);
     const long = longHeight > 0 && longHeight <= limit ? canvas(longWidth, longHeight) : null;
     if (long) {
@@ -173,7 +174,7 @@ export async function exportImages(
     }
     signal.throwIfAborted();
     if (long) {
-      files.unshift(new File([await encode(long.c, format, page.beautyStyle ? 0.94 : 0.88)], exportFileName('00-full', format, date), {type}));
+      files.unshift(new File([await encode(long.c, format, hd ? 0.94 : 0.88)], exportFileName('00-full', format, date), {type}));
     }
     signal.throwIfAborted();
     return files;

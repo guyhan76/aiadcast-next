@@ -186,7 +186,7 @@ export type SpecBlock = BlockBase & {
 };
 export type ReviewsBlock = BlockBase & {type: 'reviews'};
 /** 구매 유도 구역의 시즌·행사 효과 (src/detail-page/effects.ts). 글자 아래 층에 깔린다. */
-export type BuyBlock = BlockBase & {type: 'buy'; actionText?: string; fx?: ActionFx | 'none'; lead?: RichText[]; /** 확인된 규격·사양을 구매 안내 안에 함께 보여 준다 */ facts?: boolean};
+export type BuyBlock = BlockBase & {type: 'buy'; image?: string; actionText?: string; fx?: ActionFx | 'none'; lead?: RichText[]; /** 확인된 규격·사양을 구매 안내 안에 함께 보여 준다 */ facts?: boolean};
 export type OutroBlock = BlockBase & {type: 'outro'; fx?: ActionFx | 'none'};
 
 export type Block =
@@ -199,6 +199,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
+  productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;
   product: Product;
