@@ -1155,3 +1155,65 @@ test('내 프로젝트에서 기존 상세페이지 검색, 최신본 편집, �
   expect(id).toMatch(/^dp/);
   expect(paid).toHaveLength(requests);
 });
+
+test('새 화보 전체 지면을 검토하고 가려진 여백을 풀어 원본과 구분해 저장한다',async({page})=>{
+  test.setTimeout(90_000);
+  const {normalizeDetailPageRequest,runDetailPagePlan}=await import('../server/detail-page-planner.mjs');
+  const labels=['밤의 시작','물방울의 결','볼을 따라','한 병의 구성'];
+  const direction={category:'beauty',subject:'나이트 세럼',item:'나이트 세럼',brand:'',makeName:false,referenceOnly:false,
+    identity:'남색 스포이트 병',lighting:'남색에서 여명으로',palette:'midnight',look:'ritual',story:'routine',
+    concept:{ideas:['밤의 빛','물의 표면','하루의 리듬'],pick:0,motif:'달빛에서 아침으로',headline:'밤을 여는 한 방울'},
+    shots:['cover','detail','use','finish'].map((role,i)=>({role,label:labels[i],views:['p1'],scene:labels[i]+' 장면',benefit:labels[i]+' 설명',
+      art:{purpose:['opening','material','application','finish'][i],tone:i>1?'paper':'ink',edge:'top',skills:['backlighting-glow','glass']}}))};
+  let shots=0,checks=0,plans=0,proofs=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans**',async route=>{
+    const r=route.request().postDataJSON().request;
+    const input=normalizeDetailPageRequest(r);
+    if(r.checkOnly){
+      checks++;
+      expect(input.campaign.studio).toBe(true);
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    const result=await runDetailPagePlan(input,{apiKey:'offline',fetchImpl:async(_:string,init:RequestInit)=>{
+      const content=JSON.parse(String(init.body)).messages[1].content;
+      expect(content.filter((v:{image_url?:unknown})=>v.image_url)).toHaveLength(5);
+      const proof=content.at(-1).image_url.url;
+      const meta=await sharp(Buffer.from(proof.split(',')[1],'base64')).metadata();
+      expect(meta.height).toBeGreaterThan(300);proofs++;
+      const data={hook:'밤을 여는 한 방울',lead:'투명한 젤을 가볍게 펴 바르세요',close:'오늘 밤의 루틴',action:'나이트 세럼 담기',
+        captions:labels.slice(1).map((title,i)=>({title,line:title+'을 담아요',photoId:'p'+(i+2)})),safeEdges:['none','top','none','none']};
+      return Response.json({usage:{prompt_tokens:100,completion_tokens:100},choices:[{message:{content:JSON.stringify(data)}}]});
+    }});
+    expect(result.page.campaign.frames[0].edge).toBe('none');
+    expect(JSON.stringify(result.page)).not.toContain(input.campaign.proof);
+    return route.fulfill({json:{requestId:r.requestId,state:'completed',charged:true,credits:5,page:result.page}});
+  });
+  await page.route('**/api/generations**',async route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    expect(route.request().postDataJSON().request.brief).toContain('backlighting-glow,glass');
+    ++shots;
+    const data=await sharp({create:{width:512,height:640,channels:3,background:{r:shots*40,g:60,b:66}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    const dataUrl='data:image/png;base64,'+data.toString('base64');
+    await route.fulfill({json:{job:{id:'job'+shots,projectId:'p',state:'ready',artifactId:hash,artifact:{id:hash,sha256:hash,dataUrl,width:512,height:640,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  await studio.getByLabel('상품/서비스명').fill('나이트 세럼');
+  await studio.getByLabel('상품의 장점').fill('투명한 젤\n용량: 30 mL');
+  await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
+  const frame=studio.frameLocator('iframe');
+  await expect(frame.locator('.s-hero.s-none')).toContainText('밤을 여는 한 방울',{timeout:25000});
+  await expect(frame.locator('.s-close')).toContainText('나이트 세럼 담기');
+  await expect(frame.locator('img')).toHaveCount(4);
+  expect([shots,checks,plans,proofs]).toEqual([4,1,1,1]);
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:50000}),studio.getByRole('button',{name:'이미지로 받기'}).click()]);
+  const jpgs=readStoreZip(readFileSync((await download.path())!));
+  expect(jpgs.length).toBe(7);
+  expect((await sharp(jpgs[0].bytes).metadata()).width).toBe(1080);
+  expect([shots,checks,plans,proofs]).toEqual([4,1,1,1]);
+});

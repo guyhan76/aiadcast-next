@@ -1,4 +1,5 @@
 import type {Block,DetailPage} from './schema.ts';
+import {seriesSection,seriesCss} from './series-render.ts';
 import {looks,palettes} from './campaign.ts';
 import {editionCss,editionSection,type CampaignTools} from './edition-render.ts';
 export function campaignClass(page:DetailPage) {
@@ -8,6 +9,10 @@ export function campaignClass(page:DetailPage) {
     (tone && palettes.includes(tone) ? ' tone-'+tone : '');
 }
 export function campaignSection(page:DetailPage,b:Block,tools:CampaignTools) {
+  if(page.campaign?.frames) {
+    const series=seriesSection(page,b,tools);
+    if(series!==undefined)return series;
+  }
   if(page.campaign?.edition) {
     const view=editionSection(page,b,tools);
     if(view!==undefined) return view;
@@ -127,4 +132,4 @@ body:not(.static) .folio.mo:not(.run) .folio-head+figure img{animation-play-stat
 .tone-graphite{--dark:#101112;--foil:#d5d6d6;--paper:#fafafa}
 .folio-ritual:is(.tone-ice,.tone-lilac,.tone-peach) :is(.folio-head,.folio-full,.folio-inset,.folio-macro,.folio-context){background:var(--paper);color:var(--dark)}
 .folio-ritual:is(.tone-ice,.tone-lilac,.tone-peach) :is(.folio-head .folio-name,.folio-macro h2,.folio-full h2,.folio-inset h2,.folio-context h2){color:var(--dark)}
-` + editionCss;
+` + editionCss + seriesCss;
