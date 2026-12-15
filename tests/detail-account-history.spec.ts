@@ -68,3 +68,53 @@ test('같은 계정 완성본을 열어 저장하고 최신 편집본을 우선�
   await expect(studio.locator('iframe')).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test('상품별 구성은 저장된 화보의 사진과 편집본을 덮어쓰거나 재생성하지 않는다',async({page})=>{
+  await protectedScreen(page,mockSession('saved-campaign-layout'));
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  const rows=[entry(4,'울 벨트 코트'),entry(5,'라운드 선글라스')];
+  const writes:string[]=[];
+  let loads=0;
+  page.on('request',request=>{if(request.method()!=='GET') writes.push(request.url())});
+  await page.route('**'+root+'**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path===root)return route.fulfill({json:{pages:rows}});
+    const row=rows.find(item=>path===root+'/'+item.id)!;
+    const roles=['cover','detail','use','alternate','context','finish'];
+    const blocks=[
+      {type:'hero',id:'hero',title:['첫인상'],variant:'scene',motion:'zoom',image:'p1'},
+      {type:'features',id:'detail',items:[{image:'p2',title:'마감',body:['가까이에서 본 모습']}]},
+      ...roles.slice(2).map((role,i)=>({type:'empathy',id:role,title:[role],answer:['사진 설명'],pains:[],image:'p'+(i+3)})),
+      {type:'spec',id:'spec',title:['상품 정보']},
+      {type:'buy',id:'buy',title:['마음에 드는 모습'],actionText:'선택하기'},
+    ];
+    loads++;
+    return route.fulfill({json:{updatedAt:row.updatedAt,page:{version:1,projectId:row.id,theme:'ivory-gold',productCampaign:true,
+      campaign:{look:'atelier',palette:'natural',roles},blocks,
+      product:{id:row.id,name:row.name,category:'fashion',facts:[{key:'fabric',label:'겉감',value:'울'}],reviews:[],offer:{policies:[],price:null,delivery:null}},
+      images:roles.map((alt,i)=>({role:'scene',id:'p'+(i+1),alt,src:image}))}}});
+  });
+  for(const [i,row] of rows.entries()){
+    const url='/#projects?media=detail&open='+row.id;
+    await page.goto(url+'&layout=product');
+    const studio=page.locator('.dcs');
+    const frame=studio.frameLocator('iframe');
+    const alternates=studio.getByRole('button',{name:'상품별 구성'});
+    await expect(alternates).toHaveAttribute('aria-pressed','true');
+    await expect(frame.locator(i?'.ed-portrait .ed-cover':'.ed-silhouette .ed-cover')).toContainText(row.name);
+    const alt=()=>frame.locator('section img').evaluateAll(imgs=>imgs.map(im=>im.getAttribute('alt')));
+    await expect.poll(alt).toEqual(i?['cover','detail','use','alternate','context','finish']:['cover','use','alternate','detail','context','finish']);
+    await studio.getByRole('button',{name:'모션 보기'}).click();
+    await expect(frame.locator('.ed-cover figure .preview-motion')).toHaveCount(1);
+    await studio.getByRole('button',{name:'기존 구성'}).click();
+    await expect(frame.locator('.folio-head')).toContainText(row.name);
+    await alternates.click();
+    await expect(frame.locator('.ed-cover')).toBeVisible();
+    await page.goto(url);
+    await page.reload();
+    await expect(frame.locator('.folio-head')).toContainText(row.name);
+    await expect.poll(alt).toEqual(['cover','detail','use','alternate','context','finish']);
+  }
+  expect(loads).toBe(2);
+  expect(writes).toEqual([]);
+});
