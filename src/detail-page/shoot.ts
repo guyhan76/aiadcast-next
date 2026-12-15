@@ -1,0 +1,64 @@
+import {imageRecipes} from '../image-skills.ts';
+import type {CampaignDirection} from './campaign.ts';
+
+// The browser sends IDs, never free-form provider instructions. The server
+// resolves them against its own copy of the production catalogue.
+export const purposes=['opening','experience','material','ingredients','evidence','application','finish','context'] as const;
+export const edges=['none','top','bottom'] as const;
+export const tones=['ink','paper'] as const;
+export type Edge=typeof edges[number];
+export type Frame={purpose:typeof purposes[number];tone:typeof tones[number];edge:Edge};
+export type Art=Frame & {skills:string[]};
+export type Concept={ideas:string[];pick:number;motif:string;headline:string};
+const book=new Map(imageRecipes.map(r=>[r.id,r.instruction]));
+export const menu=[...book.keys()];
+const people=/portrait|headshot|on-hand|pov|action-pose|outfit-change|character-turnaround/;
+const incompatible=/billboard|^adcreative$|^metaad$|magazine-cover|packaging|label-design|poster|^diagram$|cutaway|^layers$|anatomy|thermograph|xray|microscope|blueprint|exploded|technical-sketch|brochure|contact-sheet|^catalog$|^lineup$|^product-family$|infographic|storyboard|moodboard|multiview|split-screen|editorial-spread|product-explosion/;
+const close=/^(macro|closeup)$/;
+const far=/전신|원경|원거리|머리부터|발끝까지|full[- ]?(length|body)|wide shot/i;
+const near=/접사|클로즈업|매크로|close[- ]?up|macro/i;
+const panoramic=/^(panoramic|landscape|drone)$/;
+
+export function resolveSkills(art:Art,scene:string,productOnly:boolean) {
+  const chosen=[...new Set(art.skills)].filter(id=>book.has(id) && !incompatible.test(id) &&
+    !(productOnly && people.test(id)) && !(far.test(scene) && close.test(id)) &&
+    !(near.test(scene) && panoramic.test(id)) && !(close.test(id) && art.purpose==='opening' && !near.test(scene))).slice(0,3);
+  // A contradictory technique is disposable. Never replace the authored scene.
+  return chosen.length ? chosen : ['studio-key-fill'];
+}
+
+export function shootBrief(shot:CampaignDirection['shots'][number],identity:string[],light:string,motif:string,productOnly:boolean,budget:number) {
+  const art=shot.art!;
+  const ids=resolveSkills(art,shot.scene,productOnly);
+  const tag='@art['+[art.purpose,art.tone,art.edge,ids.join(',')].join(':')+'] ';
+  const required=[...identity,shot.role+' · '+shot.label,shot.scene,light].filter(Boolean).join(' / ');
+  const extra=[motif,shot.benefit].filter(Boolean).join(' / ');
+  return (tag+required+' / '+extra).slice(0,budget);
+}
+
+export function productionBrief(raw:string) {
+  const match=/^@art\[([a-z]+):([a-z]+):([a-z]+):([a-zA-Z0-9,-]+)\] /.exec(raw);
+  if(!match)return raw;
+  const [,purpose,tone,edge,ids]=match;
+  const scene=raw.slice(match[0].length);
+  if(!purposes.some(v=>v===purpose)||!tones.some(v=>v===tone)||!edges.some(v=>v===edge))return scene;
+  const techniques=resolveSkills({purpose,tone,edge,skills:ids.split(',')} as Art,scene,scene.includes('인물·모델 없이'));
+  const grade=tone==='ink'?'low-key, deep shadows':'high-key, luminous highlights';
+  return [
+    scene,
+    purpose==='evidence'?'Keep the complete, legible product near center against a quiet continuous backdrop. Give the silhouette room on both sides. Show real scale, never illustrate a statistic.':'',
+    'Editorial aim: '+purpose+'. Grade the backdrop '+grade+' within the shared color family. Vary scale, gesture and viewpoint, preserving the same item.',
+    edge==='none'?'Keep the subject naturally framed.':('Leave the '+edge+' 22% visually quiet in the background tone. No face, printed label, attachment or essential feature in that area. Typography is added later.'),
+    'Photographic techniques, subordinate to real product identity, framing and subject restrictions:',
+    ...techniques.map(t=>book.get(t)),
+    'No added typography, panels, fictitious effects, diagrams, test results or changes to the product. Optical effects belong to the background only.',
+  ].join('\n');
+}
+
+export function seriesFrames(d:CampaignDirection,review?:Edge[]):Frame[]|undefined {
+  if(!d.concept || !d.shots.every(s=>s.art))return;
+  return d.shots.map(({art},i)=>{
+    const {purpose,tone,edge}=art!;
+    return {purpose,tone,edge:review && review[i]!==edge?'none':edge};
+  });
+}

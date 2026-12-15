@@ -1,5 +1,8 @@
 import {renderDetailPage, type RenderOptions} from './render.ts';
-import type {DetailPage} from './schema.ts';
+import {seriesFrames} from './shoot.ts';
+import {planEdition,storyFor} from './campaign-layout.ts';
+import type {buildPlanRequest} from './ai-plan.ts';
+import type {Block,DetailPage} from './schema.ts';
 
 const WIDTH = 860;
 const LONG_MAX_HEIGHT = 15000;
@@ -150,7 +153,7 @@ export async function exportImages(
     const width = hd ? 1080 : WIDTH;
     // For extended campaigns, fit the actual exported sections, including each
     // section's rounding to whole pixels. Use the same edges for both neighbours.
-    const extended = page.campaign && page.images.length > 6;
+    const extended = page.campaign && (page.images.length > 6 || !!page.campaign.frames);
     const edges = [0];
     if (extended) {
       for (const section of sections) {
@@ -462,4 +465,53 @@ export async function record(
     stream.getTracks().forEach(track => track.stop());
     for (const i of ahead.keys()) release(i);
   }
+}
+
+// One small proof, made with the same section renderer and generated photos
+// as download. This travels in the existing editorial call, never to storage.
+// WebViews without SVG foreignObject support can still use the reviewed photos.
+export async function layoutProof(input:Awaited<ReturnType<typeof buildPlanRequest>>,signal:AbortSignal,fonts:RenderOptions['fonts']) {
+  const d=input.campaign?.direction;
+  if(!d?.concept || input.photos.length!==d.shots.length || input.photos.some(p=>p.role!=='scene' || p.text))return;
+  const frames=seriesFrames(d);
+  if(!frames)return;
+  const story=storyFor(d.category,d.makeName?d.subject:d.item,d.story);
+  const blocks:Block[]=[{id:'hero',type:'hero',variant:'scene',image:input.photos[0].id,title:[d.concept.headline]}];
+  for(const [i,shot] of d.shots.entries())if(i>0){
+    blocks.push({type:'empathy',id:'frame-'+i,image:input.photos[i].id,title:[shot.label],answer:shot.benefit?[shot.benefit]:[],pains:[]});
+  }
+  if(input.facts.length)blocks.push({type:'spec',id:'spec',title:['상품 정보']});
+  blocks.push({type:'buy',id:'buy',title:[d.item]});
+  const page:DetailPage={projectId:input.requestId,version:1,productCampaign:true,theme:'ivory-gold',
+    product:{id:input.requestId,name:d.item,category:d.category,brandLine:d.brand,facts:input.facts,offer:{...input.offer,policies:[]},reviews:[]},
+    campaign:{look:d.look,palette:d.palette,roles:d.shots.map(s=>s.role),frames,edition:planEdition(story,d.shots)},
+    images:input.photos.map(p=>({...p,alt:p.alt??''})),blocks};
+  let mounted:Mounted|undefined;
+  try{
+    mounted=await mount(renderDetailPage(page,{mode:'static',fonts,hideEmpty:true,readable:true}),signal);
+    const doc=mounted.doc;
+    const sections=sectionsIn(doc);
+    const width=220;
+    const total=sections.reduce((n,s)=>n+rasterHeight(sectionHeight(s),width),0);
+    const columns=Math.max(1,Math.ceil(total/1840));
+    if(columns>4)return;
+    const {c,g}=canvas(columns*width,Math.ceil(total/columns));
+    g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    let cursor=0;
+    for(const s of sections){
+      const part=await rasterSection(doc,s,signal,width);
+      // Slice a single continuous page top to bottom, then left to right.
+      for(let offset=0;offset<part.height;){
+        const y=cursor%c.height, h=Math.min(part.height-offset,c.height-y);
+        g.drawImage(part,0,offset,width,h,Math.floor(cursor/c.height)*width,y,width,h);
+        cursor+=h;offset+=h;
+      }
+      part.width=part.height=1;
+    }
+    const data=c.toDataURL('image/jpeg',.78);
+    return data.startsWith('data:image/jpeg;base64,') && data.length<=480000 ? data : undefined;
+  }catch{
+    signal.throwIfAborted();
+    return;
+  }finally{mounted?.dispose();}
 }

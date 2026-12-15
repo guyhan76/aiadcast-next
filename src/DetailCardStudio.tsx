@@ -18,7 +18,7 @@ import {detailHistoryEnabled, detailHistoryHash} from './release-channel';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
-import {exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
+import {layoutProof, exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
 import {PlanFailure, PlanRejected, resumePlan, planPhoto, buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
 import {findAdClaims} from './detail-page/rules.ts';
 import {runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
@@ -332,7 +332,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       if (!draft && (withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
         const roles = withScenes && !directed ? design().map(s=>s.label) : undefined;
         setPhase(directed ? '사진 비교와 상품명·화보 기획 중' : roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
-        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category}} : {})},prepared);
+        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category,studio:true}} : {})},prepared);
         const check = await runCheck(body, ai.credits, ctl.signal);
         // Don't send a fifth paid shot to a server that only supports four.
         if(shoe && chosenCount>fullSceneCount && roles && !Array.isArray((check.reference as {art?:unknown})?.art))
@@ -438,6 +438,13 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       ctl.signal.throwIfAborted();
       const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), planInput,prepared);
       ctl.signal.throwIfAborted();
+      if(body.campaign?.direction?.concept) {
+        setPhase('화보 전체 배치와 문구 검토 중');
+        const proof=await layoutProof(body,ctl.signal,await pageFonts());
+        ctl.signal.throwIfAborted();
+        // Keep the proof out of persistent receipts and downloads.
+        if(proof)body.campaign={...body.campaign,proof};
+      }
       const receipt: Receipt = {requestId:body.requestId, input:planInput, photos:draft?.photos ?? sources, projectId:page?.projectId};
       try { await writeReceipt(scope, receipt); } catch { throw new PlanFailure('LOCAL_SAVE_FAILED'); }
       if (ctl.signal.aborted) { await discardReceipt(scope, body.requestId); ctl.signal.throwIfAborted(); }
