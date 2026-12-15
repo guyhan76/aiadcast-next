@@ -1,14 +1,18 @@
 import type {Block,DetailPage} from './schema.ts';
 import {looks,palettes} from './campaign.ts';
-
-type Tools={escape:(s:string)=>string;rich:(s:string)=>string;image:(id:string)=>string;effect:string};
+import {editionCss,editionSection,type CampaignTools} from './edition-render.ts';
 export function campaignClass(page:DetailPage) {
   const look=page.campaign?.look;
   const tone=page.campaign?.palette;
   return 'folio '+(look && looks.includes(look) ? 'folio-'+look : 'folio-daylight')+
     (tone && palettes.includes(tone) ? ' tone-'+tone : '');
 }
-export function campaignSection(page:DetailPage,b:Block,{escape:e,rich:r,image,effect}:Tools) {
+export function campaignSection(page:DetailPage,b:Block,tools:CampaignTools) {
+  if(page.campaign?.edition) {
+    const view=editionSection(page,b,tools);
+    if(view!==undefined) return view;
+  }
+  const {escape:e,rich:r,image,effect}=tools;
   const {product:p}=page;
   const brand=p.brandLine?'<div class="folio-mark">'+e(p.brandLine)+'</div>':'';
   const lines=(s?:string[])=>s?.map(r).join('<br>')??'';
@@ -123,4 +127,4 @@ body:not(.static) .folio.mo:not(.run) .folio-head+figure img{animation-play-stat
 .tone-graphite{--dark:#101112;--foil:#d5d6d6;--paper:#fafafa}
 .folio-ritual:is(.tone-ice,.tone-lilac,.tone-peach) :is(.folio-head,.folio-full,.folio-inset,.folio-macro,.folio-context){background:var(--paper);color:var(--dark)}
 .folio-ritual:is(.tone-ice,.tone-lilac,.tone-peach) :is(.folio-head .folio-name,.folio-macro h2,.folio-full h2,.folio-inset h2,.folio-context h2){color:var(--dark)}
-`;
+` + editionCss;

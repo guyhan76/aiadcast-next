@@ -1,4 +1,5 @@
 import {imageRecipes} from '../image-skills.ts';
+import type {Story, treatments} from './campaign-layout.ts';
 import type {Category} from './schema.ts';
 
 // v3 can revisit a role with different evidence. It is not a shot-count limit.
@@ -8,12 +9,24 @@ export const looks = ['atelier','performance','ritual','daylight'] as const;
 export const palettes = ['natural','wine','gold','ice','lilac','midnight','peach','graphite'] as const;
 export const campaignPrefix = '상세페이지 화보 v3 · ';
 export type CampaignDirection = {
+  story?:Story;
   palette?:typeof palettes[number];
   category:Category; subject:string; makeName:boolean; referenceOnly:boolean; brand:string; item:string;
   identity:string; lighting:string; look:typeof looks[number];
-  shots:{role:typeof shotRoles[number]; label:string; scene:string; views:string[]; benefit?:string}[];
+  shots:{treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string; views:string[]; benefit?:string}[];
 };
 export type CampaignRequest = {count:number; auto?:boolean; direction?:CampaignDirection};
+
+function shotFormat(story:Story|undefined,role:typeof shotRoles[number]):'1:1'|'4:5'|'16:9' {
+  if(role==='cover') {
+    if(story==='portrait' || story==='method') return '1:1';
+    if(story==='setting') return '16:9';
+  }
+  if(role==='use' && story==='movement') return '16:9';
+  if(role==='finish' && (story==='silhouette'||story==='routine')) return '4:5';
+  if(role==='detail') return '1:1';
+  return role==='finish' || role==='context'?'16:9':'4:5';
+}
 
 const recipes = new Map(imageRecipes.map(r=>[r.id,r.instruction]));
 export function campaignShots(d:CampaignDirection,request='') {
@@ -32,6 +45,6 @@ export function campaignShots(d:CampaignDirection,request='') {
     // Spend the brief budget on geometry and the scene before the style hint.
     const brief=[essentials,benefit,recipes.get(productOnly && role==='use'?'lifestyle-product':recipe[role])]
       .filter(Boolean).join(' / ').slice(0,600-campaignPrefix.length);
-    return {label,views:evidence,format:role==='detail'?'1:1' as const:role==='finish' || role==='context'?'16:9' as const:'4:5' as const,brief};
+    return {label,views:evidence,format:shotFormat(d.story,role),brief};
   });
 }

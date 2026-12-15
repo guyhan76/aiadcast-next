@@ -4,6 +4,7 @@ import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
+import {previewEdition} from './detail-page/campaign-layout.ts';
 import {campaignShots,maxCampaignShots,type CampaignDirection} from './detail-page/campaign.ts';
 import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
@@ -142,7 +143,11 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     return id && /^dp[0-9a-f]{32}$/.test(id) ? id : '';
   });
   const [checking, setChecking] = useState(true);
-  const [page, setPage] = useState<DetailPage>();
+  const [storedPage, setPage] = useState<DetailPage>();
+  const [productView, setProductView] = useState(false);
+  const canCompare = !!storedPage?.campaign && !storedPage.campaign.edition;
+  const page = useMemo(() => productView && canCompare && storedPage ? previewEdition(storedPage) : storedPage,
+    [productView, canCompare, storedPage]);
   const [recent, setRecent] = useState<DetailSummary[]>([]);
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
@@ -214,7 +219,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       if (received) setReceipts(ids => ids.filter(id => id !== received));
     }).catch(() => setErr('이 기기에 보관하지 못했어요. 저장 공간을 확인해 주세요.'));
   }
-  const change = (fn: (p: DetailPage) => DetailPage) => page && persist(fn(page));
+  const change = (fn: (p: DetailPage) => DetailPage) => storedPage && persist(fn(storedPage));
   const quick = () => ({name, description, request, photos, category});
   const intent = detailIntent(name,description,request);
   const {referenceOnly} = intent;
@@ -245,6 +250,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const show = (next: DetailPage, notice: string, receipt: Receipt) => {
     const {prepared, message, photos, nameRequest, description, request, category} = prepareResult(next, notice, receipt);
     setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
+    setProductView(false);
     persist(prepared, receipt.requestId);
     setMotion(false);
     setReview(undefined); setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
@@ -570,6 +576,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
     setPhotos(restored ?? p.images.filter(im => im.role !== 'scene').map(im => ({id: newId(), src: im.src, capture: im.text})));
+    const params=new URLSearchParams(location.hash.split('?')[1]);
+    setProductView(!!savedId && params.get('open')===savedId && params.get('layout')==='product');
     setPage(p); setName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
     setDescription(p.input?.description ?? p.sourceDescription ?? ''); setRequest(p.input?.request ?? '');
     const invalidTitle=isDetailCommand(p.product.name);
@@ -661,6 +669,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       {animated.length > 0 && <div className="dcs-switch" role="group" aria-label="미리보기 방식">
         <button aria-pressed={!motion} onClick={() => setMotion(false)}>정지 이미지</button>
         <button aria-pressed={motion} onClick={() => setMotion(true)}>모션 보기</button>
+      </div>}
+      {canCompare && <div className="dcs-switch" role="group" aria-label="상세페이지 구성">
+        <button type="button" disabled={!!busy} aria-pressed={!productView} onClick={()=>{ setEditing(undefined); setProductView(false); }}>기존 구성</button>
+        <button type="button" disabled={!!busy} aria-pressed={productView} onClick={()=>{ setEditing(undefined); setProductView(true); }}>상품별 구성</button>
       </div>}
       {page.beautyStyle && <div className="dcs-palette">
         <label htmlFor="dcs-palette">배경과 글자색</label>
@@ -897,7 +909,7 @@ function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage;
         button.className='preview-motion';
         const label=el.dataset.motion==='zoom'?' · 확대':el.dataset.motion==='demo'?' · 시연':'';
         button.textContent='모션'+label;
-        const target=el.querySelector<HTMLElement>('.pr-move,.folio-head+figure,.b-cover,.hero-shot,.stage,.demo') ?? el;
+        const target=el.querySelector<HTMLElement>('.pr-move,.ed-cover figure,.folio-head+figure,.b-cover,.hero-shot,.stage,.demo') ?? el;
         // Attach only to the preview document. Exports always render from page data.
         if(target.matches('.pr-scene')) button.style.top='8%';
         target.appendChild(button);

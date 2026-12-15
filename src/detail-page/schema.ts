@@ -201,7 +201,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
-  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;
