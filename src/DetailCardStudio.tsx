@@ -1,3 +1,5 @@
+import {checkStoredTables} from './detail-page/saved-tables.ts';
+import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
@@ -208,6 +210,12 @@ export function DetailCardStudio() {
   const show = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
     const job=detailIntent(receipt.input.name,description,request);
+    const docs=job.referenceOnly ? [] : photoDocuments((receipt.input.reference as {documents?:unknown})?.documents,
+      new Set(photos.map((_,i)=>'p'+(i+1))));
+    // The photo-only recovery draft must use the same table as the paid plan.
+    next=withSizeGuides(next,docs);
+    if (docs.some(d=>d.kind==='unreadable')) message+=' · 정확히 읽지 못한 사이즈표는 제외했어요.';
+    if (next.blocks.some(b=>b.type==='spec' && b.sizeGuide)) message+=' · 사이즈표를 눌러 값을 확인해 주세요.';
     if ((receipt.input.campaign || job.referenceOnly) && (!next.images.length || next.images.some(im=>im.role!=='scene' || photos.some(p=>p.src===im.src))))
       throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     if (next.campaign && (!receipt.input.campaign || next.images.length!==receipt.input.campaign.count ||
@@ -322,11 +330,19 @@ export function DetailCardStudio() {
       if (checked.current?.key === checkKey) for (const c of checked.current.claims) if (!found.some(f => f.phrase === c.phrase)) found.push(c);
       if (found.length && !adConsent) { setAcceptedConsentKey(onlyAccepted ? key : undefined); setClaims(found); return; }
       const reference = checked.current?.key === checkKey ? checked.current.reference : undefined;
-      const approved=reference as {direction?:CampaignDirection;points?:string[];facts?:{label:string;value:string}[]}|undefined;
+      const approved=reference as {documents?:PhotoDocument[];direction?:CampaignDirection;points?:string[];facts?:{label:string;value:string}[]}|undefined;
       const direction=onlyAccepted && cachedDirection
         ? {...cachedDirection,shots:cachedDirection.shots.slice(0,saved)}
         : directed ? approved?.direction : undefined;
       if(directed && !draft && !direction) throw new PlanFailure('REFERENCE_UNREADABLE');
+      // A second check in the existing vision pass can catch screen captures
+      // that looked like product photos on the phone. Keep original IDs stable.
+      const documents=referenceOnly ? [] : photoDocuments(approved?.documents,new Set(photos.map((_,i)=>'p'+(i+1))));
+      const hidden=new Set(documents.map(d=>d.photoId));
+      const sources=photos.map((p,i)=>hidden.has('p'+(i+1))?{...p,capture:true}:p);
+      const cleanBase=sceneBase(sources);
+      if(!draft && !cleanBase) throw new PlanFailure('REFERENCE_UNREADABLE');
+      if(!draft && direction?.shots.some(s=>s.views.some(id=>hidden.has(id)))) throw new PlanFailure('REFERENCE_UNREADABLE');
       const guide=referenceOnly && !directed ? reference as ReferenceAnalysis|undefined : undefined;
       const target=direction?.category ?? category ?? guide?.category ?? input.category;
       if (draft) {
@@ -355,12 +371,12 @@ export function DetailCardStudio() {
           setPhase(planned ? `${i+1}/${slots.length} · ${shot.label} 촬영과 검수 중` : `장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
           try {
             const hint = hintFor((reference as {art?:Direction[]}|undefined)?.art, shot.label, i);
-            const selected = hint?.photoId ? photos.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
+            const selected = hint?.photoId ? sources.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
             const views=planned?.[i].views.map(id=>photos[Number(id.slice(1))-1].src);
             if(!views && referenceOnly && !selected) throw new PlanFailure('REFERENCE_UNREADABLE');
             if(direction && i>0 && slots[0].src) lightingReference ??= await planPhoto(slots[0].src,640);
             slot.body ??= await sceneRequest({name:direction?.subject ?? guide?.subject ?? (intent.suggestName ? categoryNames[target] : name),
-              category:target,referenceOnly:direction?.referenceOnly ?? referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
+              category:target,referenceOnly:direction?.referenceOnly ?? referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? cleanBase!).src, scene: shot.brief, format: shot.format}, slot.id);
             const generated=(await runScene(slot.body, ctl.signal)).data;
             if((direction || referenceOnly) && (photos.some(p=>p.src===generated) || (direction && made.some(p=>p.src===generated)))) throw new SceneFailure('NEW_PHOTO_REQUIRED');
             slot.src = generated;
@@ -391,14 +407,15 @@ export function DetailCardStudio() {
       setPhase('문구 작성과 사진 배치 중');
       const planInput = draft?.input ?? {...input, ...(adConsent ? {adConsent: true} : {}),
         ...(direction ? {category:target,campaign:{count:direction.shots.length,direction},photos:made,
+          ...(documents.length && !direction.referenceOnly ? {reference:{documents}} : {}),
           points:[...input.points,...(approved?.points ?? [])].slice(0,6),
           facts:[...input.facts,...(approved?.facts ?? [])]} :
           referenceOnly ? {category:target,beautyCampaign:target==='beauty',productCampaign:target!=='beauty',photos:made} :
-          {...(reference ? {reference} : {}), photos:[...input.photos.slice(0,16-made.length),...made]})};
+          {...(reference ? {reference} : {}), photos:[...input.photos.slice(0,16-made.length).map((p,i)=>hidden.has('p'+(i+1))?{...p,text:true}:p),...made]})};
       ctl.signal.throwIfAborted();
       const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), planInput,prepared);
       ctl.signal.throwIfAborted();
-      const receipt: Receipt = {requestId:body.requestId, input:planInput, photos, projectId:page?.projectId};
+      const receipt: Receipt = {requestId:body.requestId, input:planInput, photos:draft?.photos ?? sources, projectId:page?.projectId};
       try { await writeReceipt(scope, receipt); } catch { throw new PlanFailure('LOCAL_SAVE_FAILED'); }
       if (ctl.signal.aborted) { await discardReceipt(scope, body.requestId); ctl.signal.throwIfAborted(); }
       submitted = receipt;
@@ -408,7 +425,7 @@ export function DetailCardStudio() {
       if (draft) await forget(draft.requestId);
       const restored = restorePage(planned, planInput.photos, null);
       const used = (charged ? ai.credits : 0) + (draft ? 0 : (made.length - saved) * (scene.credits ?? 0));
-      const parts = [made.length ? `AI가 장면 이미지 ${made.length}장까지 넣어 완성했어요` : 'AI가 만들었어요'];
+      const parts = [made.length ? `AI 장면 이미지 ${made.length}장을 넣어 완성했어요` : 'AI가 만들었어요'];
       if (saved) parts.push(`기존 장면 ${saved}장 재사용`);
       if (used) parts.push(`${used}크레딧 사용`);
       if (failed.length) parts.push(`장면 ${failed.length}장은 만들지 못해 차감하지 않았어요`);
@@ -468,10 +485,10 @@ export function DetailCardStudio() {
         const restored = restorePage(result,receipt.input.photos,null);
         show({...restored,projectId:receipt.projectId ?? restored.projectId}, '완성한 상세페이지를 다시 열었어요. 추가 차감은 없어요.',receipt);
       } else if (local) {
-        reopen(local);
+        await reopen(local);
       } else {
-        const recovered = composeBeauty(result); persist(recovered); reopen(recovered);
-        setNotice('추가 차감 없이 복구했어요. 사진은 서버에 보관한 축소본입니다.');
+        const recovered = composeBeauty(result); persist(recovered);
+        await reopen(recovered,'추가 차감 없이 복구했어요. 사진은 서버에 보관한 축소본입니다.');
       }
       if (id === linkId) {
         setLinkId('');
@@ -497,9 +514,11 @@ export function DetailCardStudio() {
     const r = await loadRecord(scope, id).catch(() => undefined);
     const p = r?.versions[0]?.page;
     if (!p) return setErr('저장한 상세페이지를 열지 못했어요.');
-    reopen(p);
+    await reopen(p);
   }
-  function reopen(p: DetailPage) {
+  async function reopen(saved: DetailPage, message='') {
+    const p=await checkStoredTables(saved);
+    if(p!==saved) message='이전 시안의 표 이미지를 숨겼어요. 원본은 참고 자료로 남겨 두었어요. 새 표는 다시 만들 때 반영돼요.';
     const restored = p.input?.photos?.map(({src, imageId, ...meta}) => ({
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
@@ -509,7 +528,7 @@ export function DetailCardStudio() {
     const invalidTitle=isDetailCommand(p.product.name);
     setStep(invalidTitle?'input':'preview');
     setErr(invalidTitle?'이전 결과의 제목에 요청 문장이 있어요. 입력과 사진을 불러왔으니 다시 만들 수 있어요.':'');
-    setNotice(''); setEditing(undefined);
+    setNotice(message); setEditing(undefined);
     window.scrollTo(0, 0);
   }
   async function remove(id: string) {
@@ -566,13 +585,15 @@ export function DetailCardStudio() {
   }
   if (step === 'preview' && page) {
     const block = page.blocks.find(b => b.id === editing);
+    const animated=motionSections(page);
+    const playing=motion && animated.length>0;
     return <section className="dcs dcs-preview">
       <header className="dcs-bar">
         <button disabled={!!busy} className="dcs-back" onClick={() => { setStep('input'); setEditing(undefined); }} aria-label="입력으로 돌아가기"><ArrowLeft size={20}/></button>
         <h1>미리보기</h1>
         <span/>
       </header>
-      {motionSections(page).length > 0 && <div className="dcs-switch">
+      {animated.length > 0 && <div className="dcs-switch" role="group" aria-label="미리보기 방식">
         <button aria-pressed={!motion} onClick={() => setMotion(false)}>정지 이미지</button>
         <button aria-pressed={motion} onClick={() => setMotion(true)}>모션 보기</button>
       </div>}
@@ -585,16 +606,16 @@ export function DetailCardStudio() {
         {page.blocks.some(b=>b.id==='beauty-results') &&
           <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
       </div>}
-      <p className="dcs-tip">{motion ? '움직이는 구역을 누르면 영상으로 저장할 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
+      <p className="dcs-tip">{playing ? '▶ 모션 표시를 누르면 해당 구역을 영상으로 받을 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
-      <PagePreview page={page} fonts={fonts} selected={editing} motion={motion} onPick={id => !busy && setEditing(id)}/>
+      <PagePreview page={page} fonts={fonts} selected={editing} motion={playing} onPick={id => !busy && setEditing(id)}/>
       {err && <p className="dcs-error" role="alert">{err}</p>}
       <footer className="dcs-foot">
         <button className="dcs-primary" disabled={!!busy} onClick={() => void saveFiles()}>{busy || (native ? '사진첩에 저장하기' : '이미지로 받기')}</button>
         {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
           : <button className="dcs-link" onClick={() => { setStep('input'); setEditing(undefined); }}>입력 고치고 다시 만들기</button>}
       </footer>
-      {block && <SectionSheet onVideo={motionSections(page).includes(block.id) ? () => {setEditing(undefined); void saveMotion(block.id);} : undefined} key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
+      {block && <SectionSheet onVideo={playing && animated.includes(block.id) ? () => {setEditing(undefined); void saveMotion(block.id);} : undefined} key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
         onDone={next => { change(next); setEditing(undefined); }}/>}
     </section>;
   }
@@ -620,7 +641,7 @@ export function DetailCardStudio() {
       </div>}
       {!referenceOnly && textPhotos(photos).length > 0 && <div className="dcs-capture info" role="note">
         <b>글자 있는 사진 {textPhotos(photos).length}장은 참고 자료로 써요</b>
-        <p>AI가 사진 속 글자를 읽어 기능·성분을 반영해요. 상품 부분만 자르면 결과물에 사진도 넣을 수 있어요.</p>
+        <p>AI가 사진 속 글자를 읽어 상품 정보를 정리해요. 사이즈표는 새 표로 만들어요.</p>
         <button className="ghost" onClick={() => setCropping(textPhotos(photos)[0])}><Crop size={15}/> 사진 자르기</button>
       </div>}
       {photos.length < maxPhotos && <button className="dcs-attach" disabled={adding} onClick={() => fileInput.current?.click()}>
@@ -797,7 +818,23 @@ function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage;
     const hint = doc.createElement('style');
     hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
     hint.textContent += '.cta-bar{display:none!important}section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
-    if (motion) hint.textContent += 'section[data-section]::after{display:none}';
+    if (motion) {
+      hint.textContent += 'section[data-section]::after{display:none}.preview-motion{position:absolute;z-index:65;left:28px;top:28px;padding:13px 23px;background:#111827eb;color:white;border-radius:50px;border:2px solid #ffffffaa;font:750 32px/1.22 P,sans-serif;cursor:pointer}.preview-motion:before{content:"▶";color:#ff995a;margin-right:12px}';
+      const ids=motionSections(page);
+      for(const el of doc.querySelectorAll<HTMLElement>('section[data-section]')) {
+        const id=el.dataset.section?.replace(/^\d+-/,'');
+        if(!id || !ids.includes(id)) continue;
+        const button=doc.createElement('button');
+        button.type='button';
+        button.className='preview-motion';
+        const label=el.dataset.motion==='zoom'?' · 확대':el.dataset.motion==='demo'?' · 시연':'';
+        button.textContent='모션'+label;
+        const target=el.querySelector<HTMLElement>('.pr-move,.folio-head+figure,.b-cover,.hero-shot,.stage,.demo') ?? el;
+        // Attach only to the preview document. Exports always render from page data.
+        if(target.matches('.pr-scene')) button.style.top='8%';
+        target.appendChild(button);
+      }
+    }
     doc.head.appendChild(hint);
     // Keep the iframe script-free. The parent pauses offscreen sections.
     observer.current?.disconnect();
@@ -835,12 +872,14 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
   const [price, setPrice] = useState(offer.price != null ? offer.price.toLocaleString('ko-KR') : '');
   const [delivery, setDelivery] = useState(offer.delivery ?? '');
   const [facts, setFacts] = useState(() => page.product.facts.map(f => ({...f})));
-  const isBuy = block.type === 'buy', isSpec = block.type === 'spec' || (isBuy && (block as {facts?: boolean}).facts);
+  const [guide,setGuide]=useState(block.type==='spec' ? block.sizeGuide : undefined);
+  const isBuy = block.type === 'buy', isSpec = (block.type === 'spec' && !guide) || (isBuy && (block as {facts?: boolean}).facts);
   function done() {
     onDone(p => {
       // 고치지 않은 칸은 강조 표시([[ ]], ** **)를 그대로 둔다.
       const changed = Object.fromEntries(fields.filter(f => values[f.key] !== f.shown).map(f => [f.key, values[f.key]]));
       let next: DetailPage = {...p, blocks: p.blocks.map(b => (b.id === block.id ? replacePictures(applyFields(b, changed), images, p) : b))};
+      if (guide) next={...next,blocks:next.blocks.map(b=>b.id===block.id && b.type==='spec'?{...b,sizeGuide:validGuide(guide)}:b)};
       if (isBuy) {
         // 숫자가 없는 가격(예: '문의')은 0원으로 바꾸지 않고 이전 값을 둔다. 배지는 배송·혜택을 고쳤을 때만 바꾼다.
         const digits = price.replace(/[^0-9]/g, '');
@@ -888,6 +927,19 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         <label className="dcs-field">가격 <em>선택</em><input value={price} inputMode="numeric" maxLength={14} onChange={e => setPrice(e.target.value)} placeholder="예: 29,800"/></label>
         <label className="dcs-field">배송·혜택 <em>선택 · 실제 혜택만</em><input value={delivery} maxLength={40} onChange={e => setDelivery(e.target.value)} placeholder="예: 무료배송"/></label>
       </>}
+      {guide && <div className="dcs-guide">
+        <p>원본과 대조해 열 이름과 각 칸의 값을 확인해 주세요.</p>
+        <div className="dcs-guide-scroll"><table>
+          <thead><tr>{guide.columns.map((col,i)=><th key={i}>
+            <input aria-label={`열 이름 ${i+1}`} value={col} maxLength={26} onChange={e=>setGuide({...guide,columns:guide.columns.map((v,j)=>i===j?e.target.value:v)})}/>
+          </th>)}<th/></tr></thead>
+          <tbody>{guide.rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>
+            <input aria-label={`${i+1}행 ${guide.columns[j]}`} maxLength={18} value={cell} onChange={e=>setGuide({...guide,rows:guide.rows.map((r,k)=>k===i?r.map((v,l)=>l===j?e.target.value:v):r)})}/>
+          </td>)}<td><button disabled={guide.rows.length<=1} aria-label={`${i+1}행 삭제`} onClick={()=>setGuide({...guide,rows:guide.rows.filter((_,k)=>k!==i)})}><X size={16}/></button></td></tr>)}</tbody>
+        </table></div>
+        {guide.rows.length<32 && <button className="dcs-link" onClick={()=>setGuide({...guide,rows:[...guide.rows,guide.columns.map(()=>'')]})}>+ 사이즈 추가</button>}
+        {!validGuide(guide) && <p className="dcs-error" role="alert">빈칸이나 중복된 열 이름, 잘못된 사이즈 값을 확인해 주세요.</p>}
+      </div>}
       {isSpec && <div className="dcs-field">상품 정보 <em>확인된 사실만</em>
         {facts.map((f, i) => block.type==='spec' && block.keys && !block.keys.includes(f.key) && page.product.facts.some(v=>v.key===f.key) ? null : <div className="dcs-item" key={f.key}>
           <input value={f.label} maxLength={20} aria-label={`정보 ${i + 1} 이름`} onChange={e => setFacts(fs => fs.map((x, j) => (j === i ? {...x, label: e.target.value} : x)))}/>
@@ -896,7 +948,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         </div>)}
         {facts.length < (page.beautyStyle ? 40 : 12) && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
       </div>}
-      <button className="dcs-primary" onClick={done}>완료</button>
+      <button className="dcs-primary" disabled={!!guide && !validGuide(guide)} onClick={done}>완료</button>
       {removable(block) && <button className="dcs-link danger" onClick={() => onDone(p => removeBlock(p, block.id))}>이 구역 빼기</button>}
     </div>
   </div>;

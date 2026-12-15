@@ -48,7 +48,9 @@ export const campaignCss=`
 .folio-performance{--paper:#f4f5f7;--dark:#101114;--foil:#ff7037;--display:"Arial Black",Arial,sans-serif}
 .folio-ritual{--paper:#eff4ff;--dark:#081935;--foil:#c2dcff;--display:Georgia,"Times New Roman",serif}
 .folio figure{position:relative;overflow:hidden;margin:0}
-body:not(.static) .folio-head+figure img{animation:kb 9s ease-in-out infinite alternate}
+body:not(.static) .folio[data-motion] .folio-head+figure img{animation:folioPush 6s ease-in-out infinite}
+body:not(.static) .folio.mo:not(.run) .folio-head+figure img{animation-play-state:paused}
+@keyframes folioPush{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 .folio figure img{width:100%;height:auto;display:block}
 .folio .folio-head,.folio .folio-end,.folio .folio-macro{background:var(--dark);color:var(--paper)}
 .folio .folio-head{padding:48px 50px 45px}

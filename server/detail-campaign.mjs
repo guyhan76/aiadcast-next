@@ -1,5 +1,6 @@
 // Direction is private production data. Only validated display copy, public product
 // fields and the selected look cross the boundary into an exported page.
+import {photoDocuments} from '../src/detail-page/size-guide.ts';
 import {looks, palettes, shotRoles} from '../src/detail-page/campaign.ts';
 import {descriptionInstructions,isDetailCommand} from '../src/detail-page/intent.ts';
 import {validatePage, findAdClaims, textUnits} from '../src/detail-page/rules.ts';
@@ -107,6 +108,12 @@ export function normalizeCampaign(body,normalize) {
     && new Set(r.photos.map(p=>p.src)).size===c.count,'검수한 새 화보를 장면별로 보내주세요');
   const d=directionFor(c.direction,r);
   requireValue(c.direction.category===category,'분야 불일치');
+  // By this stage the uploaded originals have been replaced by new scenes.
+  // Only the validated transcription survives. It never drives image or copy generation.
+  if(!d.referenceOnly && !r.referenceOnly && category!=='beauty') {
+    const docs=photoDocuments(body.reference?.documents,new Set(Array.from({length:10},(_,i)=>'p'+(i+1))));
+    if(docs.length) r.documents=docs;
+  }
   r.campaign.direction=d;
   r.photos=r.photos.map((p,i)=>({...p,alt:d.shots[i].label}));
   return r;

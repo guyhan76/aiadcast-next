@@ -181,6 +181,7 @@ export type SpecBlock = BlockBase & {
   type: 'spec';
   /** Reference product.facts by key so corrections cannot leave a stale chart. */
   presentation?: 'measures' | 'formula' | 'details' | 'notes';
+  sizeGuide?: import('./size-guide.ts').SizeGuide;
   keys?: string[];
   image?: string;
 };

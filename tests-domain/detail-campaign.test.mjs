@@ -160,3 +160,17 @@ test('repeated mismatch or repeated original never delivers a photo, unknown usa
     assert.equal(logs.length,n);
   }
 });
+
+test('a real fashion campaign keeps its transcribed size chart, fictional names cannot inherit it',async()=>{
+  const guide={columns:['IT','KR'],rows:[['36','44'],['38','55'],['40','55/66']]};
+  const reference={documents:[{photoId:'p2',kind:'size',guide}]};
+  const r=structuredClone(finish());
+  r.reference=reference;
+  assert.equal(normalize(r).documents,undefined);
+  Object.assign(r,{productName:'리본 토트백',sourceDescription:'검은색'});
+  Object.assign(r.campaign.direction,{makeName:false,brand:'',referenceOnly:false});
+  const {page}=await runDetailPagePlan(normalize(r),mock(()=>copy));
+  assert.deepEqual(page.blocks.at(-2).sizeGuide,guide);
+  assert.deepEqual(page.images.map(p=>p.src),r.photos.map(p=>p.src));
+  for(const mode of ['static','live']) assert.match(renderDetailPage(page,{mode}),/<td>55\/66<\/td>/);
+});

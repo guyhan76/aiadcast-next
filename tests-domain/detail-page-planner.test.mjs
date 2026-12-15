@@ -882,3 +882,51 @@ test('fictional brand and item replace both instructions and no uploaded photo e
   assert.deepEqual(draft.images.map(p=>p.src),made.map(p=>p.src));
   assert.equal(draft.blocks[0].image,draft.images[0].id);
 });
+
+test('size guide preflight quarantines even missed screens, keeps clean art and exact country pairs', async()=>{
+  const input={requestId:'coat_source_check',category:'detail2/fashion',productCampaign:true,productName:'벨트 코트',
+    photos:['p1','p2','p3'].map(id=>({id,role:'original',src:PNG,text:id==='p3'}))};
+  const check=normalizeDetailPageRequest({...input,checkOnly:true,roles:['대표 장면']});
+  const payload=referenceExtractPayload(check);
+  assertStrict(payload.response_format.json_schema.schema);
+  assert.match(payload.messages[0].content,/사이즈표/);
+  const guide={columns:['이탈리아','대한민국'],rows:[['38 IT','55 KR'],['40 IT','55/66 KR']]};
+  const documents=[{photoId:'p2',kind:'size',guide},{photoId:'p3',kind:'screen',guide:{columns:[],rows:[]}}];
+  let reference;
+  await assert.rejects(runDetailPagePlan(check,reviewProvider(()=>({points:[],facts:[],art:{cut0:{photoId:'p2'}},
+    documents:[...documents,{photoId:'p100',kind:'size',guide}]}))),e=>{
+    assert.equal(e.code,'AD_CHECK_DONE');
+    reference=e.check.reference;
+    assert.equal(reference.art[0].photoId,'p1');
+    assert.deepEqual(reference.documents,[documents[0],{photoId:'p3',kind:'screen'}]);
+    return true;
+  });
+  const parsed=normalizeDetailPageRequest({...input,reference});
+  assert.deepEqual(parsed.photos.filter(p=>!p.text).map(p=>p.id),['p1']);
+  assert.deepEqual(parsed.reference.documents[0].guide,guide);
+  const copy=detailPagePlanPayload(parsed);
+  assert.equal(copy.messages[1].content.filter(p=>p.type==='image_url').length,1);
+  assert.doesNotMatch(JSON.stringify(copy.messages),/55\/66 KR/);
+});
+
+test('size guides preserve complete rows only, reject UI, repeat first column on wide tables and never render the source image',async()=>{
+  const {photoDocuments,withSizeGuides,validGuide}=await import('../src/detail-page/size-guide.ts');
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const {draftFromInput}=await import('../src/detail-page/draft.ts');
+  const guide={columns:['사이즈','어깨 (cm)','가슴 (cm)','소매 (cm)','총장 (cm)'],rows:[['S','37','46','54','107.5'],['M','38','48','56','108.5']]};
+  for(const rows of [[['M','38']], [['M','38','?','56','108']], [['S','34','<img>','54','107']], [['M','38','돋보기','56','108']], [['M','38','↑','56','108']]])
+    assert.equal(validGuide({...guide,rows}),undefined);
+  const docs=photoDocuments([{photoId:'p2',kind:'size',guide},{photoId:'p3',kind:'size',guide:{...guide,rows:[['XL']]} }],new Set(['p2','p3']));
+  assert.equal(docs[1].kind,'unreadable');
+  const p=draftFromInput({name:'코트',category:'fashion',points:['허리 벨트'],photos:[{role:'original',src:PNG},{role:'original',text:true,src:'do-not-display.png'}]},'sample1234');
+  p.productCampaign=true;
+  const page=withSizeGuides(p,docs);
+  assert.equal(withSizeGuides(page,docs),page);
+  assert.equal(page.blocks[page.blocks.findIndex(b=>b.type==='buy')-1].sizeGuide.rows[1][4],'108.5');
+  for(const mode of ['live','static']){
+    const html=renderDetailPage(page,{mode});
+    assert.equal(html.match(/scope="row">M</g)?.length,2);
+    assert.equal(html.match(/>108.5</g)?.length,1);
+    assert.doesNotMatch(html,/do-not-display|preview-motion/);
+  }
+});
