@@ -481,7 +481,7 @@ export function DetailCardStudio() {
   const waiting = [...new Set([linkId,...receipts].filter(Boolean))];
   return <section className="dcs dcs-input"><div style={{display:'contents'}} inert={writing !== undefined || undefined}>
     <h1>상세페이지 만들기</h1>
-    <p className="dcs-lead">상품 사진과 설명만으로 AI가 상세페이지를 만들어요</p>
+    <p className="dcs-lead">상품 사진과 장점 한 줄로 시작하세요.</p>
     {waiting.map((id,i) => <div className="dcs-recover" key={id}>
       <button disabled={adding} onClick={() => void recover(id)}>제작 결과 다시 열기{waiting.length > 1 ? ' ' + (i+1) : ''} · 추가 차감 없음</button>
       {!linkId && <button aria-label="복구 기록 지우기" onClick={() => {
@@ -511,13 +511,9 @@ export function DetailCardStudio() {
     <label className="dcs-field">상품/서비스명
       <input data-field="상품명" value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
-    <label className="dcs-field">상품의 장점 <em>상세설명 · 짧게 적어도 돼요</em>
-      <textarea data-field="상세설명" value={description} rows={Math.min(10,Math.max(3,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
+    <label className="dcs-field">상품의 장점
+      <textarea aria-label="상품의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
         placeholder={shoe ? '예: 가벼운 탄성 폼, 발을 받쳐 주는 카본 플레이트, 앞뒤 고무 패치' : beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 한 손으로 열리는 뚜껑, 오래가는 보온력'}/>
-    </label>
-    <label className="dcs-field">추가요청 <em>선택</em>
-      <textarea data-field="추가요청" value={request} rows={request ? 3 : 2} maxLength={600} onChange={e => setRequest(e.target.value)}
-        placeholder={shoe ? '원하는 분위기나 꼭 보여 줄 부분이 있으면 적어 주세요.' : beauty ? '예: 맑은 윤광의 한국인 모델과 세럼의 질감을 강조해 주세요.' : '원하는 분위기나 강조할 부분이 있으면 적어 주세요.'}/>
     </label>
     <div className="dcs-options">
       <label>분야<select value={category ?? ''} onChange={e => setCategory(e.target.value as Category || undefined)}>
@@ -536,6 +532,10 @@ export function DetailCardStudio() {
     {name.trim() && parsed.category==='beauty' && <p className="dcs-direction">
       {directions[beautyStyle(name,request,description)].name} · {withScenes ? 'AI 연출 '+chosenCount+'장' : '제품 사진과 핵심 정보'}
     </p>}
+    <label className="dcs-field">추가요청 <em>선택</em>
+      <textarea data-field="추가요청" value={request} rows={request ? 3 : 1} maxLength={600} onChange={e => setRequest(e.target.value)}
+        placeholder={shoe ? '예) 인물 없이 제품만' : beauty ? '예) 한국인 모델과 촉촉한 제형' : '예) 자연광으로 밝게'}/>
+    </label>
     <DetailInputGuide/>
     {cropping && <CropSheet photo={cropping} onClose={() => setCropping(undefined)}
       onKeep={() => setCropping(undefined)}
@@ -547,7 +547,7 @@ export function DetailCardStudio() {
           setCropping(undefined);
         } catch { setErr('사진을 자르지 못했어요. 다른 사진으로 해 주세요.'); setCropping(undefined); }
       }}/>}
-    {ready && ai.available && <p className="dcs-safe">{withScenes
+    {ready && ai.available && !(shoe && withScenes && !model) && <p className="dcs-safe">{withScenes
       ? model ? '첫 장면에 요청한 모델과 상품을 함께 연출해요.' : beauty ? '제품 사진에서 장면별 구도와 조명을 골라요.' : 'AI가 상품에 맞는 연출 장면을 함께 만들어요.'
       : missingModel ? '모델 요청을 반영하려면 AI 연출에 연결해야 해요.'
       : model ? '모델 없이 원본 사진으로 AI가 기획해요.' : 'AI가 원본 사진을 배치하고 문구를 만들어요.'}</p>}
@@ -579,7 +579,7 @@ export function DetailCardStudio() {
                   onClick={() => void generateWithAi(false)}>AI로 완성하기 · {total}크레딧</button>
                 {ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
-                  : withScenes && <p className="dcs-small">기획 {planCost} + 장면당 {scene.credits}크레딧. {saved > 0 && `완성한 ${saved}장은 다시 써요. `}전달된 장면은 기획 실패 시에도 차감돼요.</p>}
+                  : withScenes && <p className="dcs-small">기획 {planCost} + 장면당 {scene.credits}크레딧<br/>{saved > 0 && `완성한 ${saved}장은 다시 써요. `}전달된 장면은 기획 실패 시에도 차감돼요.</p>}
               </>}
       {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
     </footer>

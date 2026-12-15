@@ -136,7 +136,7 @@
 .dcs-claims-warn{margin:14px 0 6px;font-size:14px;line-height:1.5;color:#9a2a12;font-weight:700;text-align:center}
 .dcs-claims .dcs-secondary{display:block;width:100%;min-height:50px;border-radius:14px;border:1px solid #c9ced6;background:#fff;color:#1a1f2b;font-size:16px;font-weight:600}
 
-.dcs-options{display:flex;gap:10px;flex-wrap:wrap}
+.dcs-options{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .dcs-options label{display:grid;gap:6px;flex:1 1 128px;font-weight:650;font-size:14px}
 .dcs-options select{border:1px solid #d6dbe2;color:#1e2a38;background:#fff;border-radius:10px;width:100%;min-height:44px;padding:0 10px;font-size:15px}
 .dcs-switch{display:flex;background:#edf1f5;padding:4px;border-radius:13px}
