@@ -1053,3 +1053,105 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   }
   expect([checks,orders,plans]).toEqual([1,11,1]);
 });
+
+test('내 프로젝트에서 기존 상세페이지 검색, 최신본 편집, 뒤로 가기와 계정 분리', async ({page}) => {
+  const {studio, paid} = await start(page);
+  const preview = studio.frameLocator('iframe');
+  await expect(sectionOf(preview, 'hero')).toContainText('보온 텀블러');
+  await studio.getByRole('button', {name:'입력으로 돌아가기'}).click();
+  const recent = studio.locator('.dcs-recent');
+  await expect(recent.getByRole('link', {name:'전체 보기'})).toBeVisible();
+
+  // Previous builds save just the title, timestamps and revision count in summaries.
+  // Add older entries, a deleted page, and one owned by a different account.
+  const id = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve,reject) => {
+      const req = indexedDB.open('aiadcast-detail-pages');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const tx = db.transaction(['summaries','pages'],'readwrite');
+    const summaries = tx.objectStore('summaries');
+    const list = summaries.getAll();
+    let first = '';
+    list.onsuccess = () => {
+      const original = list.result[0];
+      first = original.id;
+      const source = tx.objectStore('pages').get([original.scope,first]);
+      source.onsuccess = () => {
+        for (let i=1; i<=12; i++) {
+          const name = i===1 ? original.name : i===12 ? '다른 계정 상품' : '이전 코트 '+i;
+          const id = 'dp-history-'+i;
+          const scope = i===12 ? 'other' : original.scope;
+          const updatedAt = new Date(Date.parse(original.updatedAt)-i*60000).toISOString();
+          summaries.put({name,id,scope,updatedAt,versions:1});
+          if (i===1 || i===12) {
+            const version = structuredClone(source.result.versions[0]);
+            version.page.projectId = id;
+            version.page.product.name = name;
+            version.page.blocks[0].title = [i===1 ? '이전 상품 문구' : '다른 계정 상품'];
+            tx.objectStore('pages').put({name,id,scope,updatedAt,versions:[version]});
+          }
+        }
+      };
+    };
+    await new Promise<void>((resolve,reject) => {tx.oncomplete=()=>resolve(); tx.onabort=()=>reject(tx.error);});
+    db.close();
+    return first;
+  });
+  const requests = paid.length;
+  await recent.getByRole('link', {name:'전체 보기'}).click();
+  const list = page.locator('.detail-history');
+  const rows = list.locator('li button');
+  const tab = page.getByRole('button',{name:'상세페이지',exact:true});
+  await expect(tab).toHaveAttribute('aria-pressed','true');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first()).toContainText('보온 텀블러');
+  await expect(rows.nth(1)).toContainText('보온 텀블러');
+  expect(await rows.nth(1).locator('time').textContent()).not.toEqual(await rows.first().locator('time').textContent());
+  await list.getByRole('button',{name:'상세페이지 더 보기'}).click();
+  await expect(rows).toHaveCount(12);
+  await expect(list).not.toContainText('다른 계정 상품');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  const search = list.getByLabel('상세페이지 검색');
+  await search.fill('이전 코트 11');
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await expect(studio.getByRole('alert')).toContainText('열지 못했어요');
+  const back = studio.getByRole('button',{name:'내 프로젝트로 돌아가기'});
+  await back.click();
+  await expect(search).toHaveValue('이전 코트 11');
+  await search.fill('텀블러');
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).click();
+  await expect(sectionOf(preview,'hero')).toContainText('이전 상품 문구');
+  await page.goBack();
+  await expect(rows).toHaveCount(2);
+  await rows.first().click();
+  await expect(sectionOf(preview,'hero')).toContainText('보온 텀블러');
+  await sectionOf(preview,'features').click();
+  const dialog = page.getByRole('dialog',{name:'선택 이유 고치기'});
+  await dialog.getByLabel('이유 1').fill('편리한 원터치 뚜껑');
+  await dialog.getByRole('button',{name:'완료'}).click();
+  await back.click();
+  await expect(rows).toHaveCount(2);
+  await page.reload();
+  await expect(tab).toHaveAttribute('aria-pressed','true');
+  await rows.first().click();
+  await expect(sectionOf(preview,'features')).toContainText('편리한 원터치 뚜껑');
+  await studio.getByRole('button',{name:'입력 고치고 다시 만들기'}).click();
+  await expect(studio.getByLabel('상세설명')).toHaveValue(/오후까지 따뜻하게/);
+  await back.click();
+  await page.getByRole('button',{name:'이미지',exact:true}).click();
+  await expect(page.locator('.project-import')).toBeVisible();
+  await tab.click();
+  await expect(rows.first()).toContainText('보온 텀블러');
+  // A direct link, even with someone else's scope appended, must never cross accounts.
+  await page.goto('/#projects?media=detail&open=dp-history-12&scope=other');
+  await expect(studio.getByRole('alert')).toContainText('열지 못했어요');
+  await expect(studio.locator('iframe')).toHaveCount(0);
+  await back.click();
+  await expect(rows.first()).toBeVisible();
+  expect(id).toMatch(/^dp/);
+  expect(paid).toHaveLength(requests);
+});

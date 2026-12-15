@@ -1,4 +1,5 @@
-import {imageFirstRelease} from './release-channel';
+import {detailHistoryEnabled,detailHistoryHash,imageFirstRelease} from './release-channel';
+import {DetailProjectHistory} from './DetailProjectHistory';
 import {VideoProjectHistory} from './VideoProjectHistory';
 import {projectVideoBrief} from './video-brief';
 import {VideoDraftAction} from './VideoDraftAction';
@@ -11,7 +12,7 @@ import {readCloudProject,useCloudAds} from './Membership';
 import {AcceptedAdEdit} from './AcceptedAdEdit';
 import {isEditableReferencedProduct} from './selective-source';
 import {PrecisionEditAction} from './PrecisionEditAction';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {ArrowUpRight,FolderOpen,Plus,Search} from 'lucide-react';
 import type {Project} from './model';
 import {render} from './render';
@@ -42,12 +43,21 @@ function ProjectTile({project,editing,selected,busy,onClick,connected}:{project:
 }
 type LibraryProps={onRemove:(ids:string[])=>Promise<void>;items:Project[];error:string;onNew:()=>void;onOpen:(p:Project)=>void;
  onOpenServer:(p:Project)=>Promise<boolean>;showDownloads:boolean};
+function watchProjectRoute(update:()=>void){
+ window.addEventListener('hashchange',update);
+ return ()=>window.removeEventListener('hashchange',update);
+}
 export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,showDownloads}:LibraryProps){
  const {language,t}=useUiLanguage(),cloud=useCloudAds(showDownloads);
  const [filter,setFilter]=useState(''),[limit,setLimit]=useState(5),[openError,setOpenError]=useState('');
  const controller=useRef(new AbortController());
  useEffect(()=>{const lifetime=new AbortController();controller.current=lifetime;return ()=>lifetime.abort();},[]);
- const [media,setMedia]=useState<'image'|'video'>('image');
+ const hash=useSyncExternalStore(watchProjectRoute,()=>location.hash);
+ const params=new URLSearchParams(hash.split('?')[1]);
+ const video=showDownloads&&!imageFirstRelease;
+ const tab=params.get('media');
+ const media=detailHistoryEnabled&&tab==='detail'?'detail':video&&tab==='video'?'video':'image';
+ const savedId=media==='detail'?params.get('open'):null;
  const cards=libraryCards(items,cloud.downloads,cloud.backups);
  const query=filter.trim().toLocaleLowerCase();
  const filtered=cards.filter(c=>(c.name+' '+(c.project?.productName??'')).toLocaleLowerCase().includes(query));
@@ -69,12 +79,13 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
   catch{if(!signal.aborted)setOpenError(t('보관본을 열지 못했습니다. 다시 시도해주세요.','Could not open this saved project. Please retry.'));}
  }
  return <>
-  <div className="projects-heading"><h1>{t('내 프로젝트','My projects')}</h1><button className="primary-action" onClick={onNew}><Plus size={18}/>{t('새 광고','New ad')}</button></div>
-  {showDownloads&&!imageFirstRelease&&<div className="project-media-switch" role="group" aria-label={t('광고 종류','Ad type')}>
-   <button type="button" aria-pressed={media==='image'} onClick={()=>setMedia('image')}>{t('이미지','Images')}</button>
-   <button type="button" aria-pressed={media==='video'} onClick={()=>setMedia('video')}>{t('영상','Videos')}</button>
+  {!savedId&&<div className="projects-heading"><h1>{t('내 프로젝트','My projects')}</h1><button className="primary-action" onClick={onNew}><Plus size={18}/>{t('새 광고','New ad')}</button></div>}
+  {!savedId&&(video||detailHistoryEnabled)&&<div className="project-media-switch" role="group" aria-label={t('광고 종류','Ad type')}>
+   <button type="button" aria-pressed={media==='image'} onClick={()=>{location.hash='projects';}}>{t('이미지','Images')}</button>
+   {detailHistoryEnabled&&<button type="button" aria-pressed={media==='detail'} onClick={()=>{location.hash=detailHistoryHash;}}>{t('상세페이지','Detail pages')}</button>}
+   {video&&<button type="button" aria-pressed={media==='video'} onClick={()=>{location.hash='projects?media=video';}}>{t('영상','Videos')}</button>}
   </div>}
-  {showDownloads&&!imageFirstRelease&&media==='video'?<VideoProjectHistory/>:<>
+  {media==='detail'?<DetailProjectHistory savedId={savedId}/>:media==='video'?<VideoProjectHistory/>:<>
   <div className="project-import"><PrecisionEditAction label={t('사진·백업 불러와 정밀 편집','Open a photo or backup to edit')}/></div>
   <section className="download-library" aria-label={t('광고 목록','Ads')}>
    {cards.length>0&&<label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>}

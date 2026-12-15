@@ -12,6 +12,7 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Crop, ImagePlus, Trash2, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
+import {detailHistoryEnabled, detailHistoryHash} from './release-channel';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
@@ -123,8 +124,9 @@ async function cropPhoto(photo: CardPhoto, box: {top: number; bottom: number; le
   return await new Promise<Blob>((ok, fail) => c.toBlob(b => (b ? ok(b) : fail(Error('CROP'))), png ? 'image/png' : 'image/jpeg', 0.92));
 }
 
-export function DetailCardStudio() {
+export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string; onBackToProjects?: () => void} = {}) {
   const [scope] = useState(storageNamespace);
+  const [opening, setOpening] = useState<'loading'|'failed'|'ready'>(savedId ? 'loading' : 'ready');
   const [step, setStep] = useState<'input' | 'preview'>('input');
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
   const [name, setName] = useState(''), [description, setDescription] = useState(''), [request, setRequest] = useState('');
@@ -166,10 +168,18 @@ export function DetailCardStudio() {
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
-    if (step !== 'input') return;
+    if (step !== 'input' || opening !== 'ready') return;
     void listPages(scope).then(setRecent).catch(() => undefined);
     void receiptIds(scope).then(setReceipts).catch(() => undefined);
-  }, [scope, step]);
+  }, [scope, step, opening]);
+  useEffect(() => {
+    if (!savedId) return;
+    const ctl = new AbortController();
+    void open(savedId, ctl.signal).then(ok => {
+      if (!ctl.signal.aborted) setOpening(ok ? 'ready' : 'failed');
+    });
+    return () => ctl.abort();
+  }, [savedId, scope]);
 
   const native = hasNativeExport();
 
@@ -199,6 +209,7 @@ export function DetailCardStudio() {
   function persist(next: DetailPage, received?: string) {
     setPage(next);
     void savePage(scope, next, '저장', received).then(() => {
+      window.dispatchEvent(new Event('aiadcast-detail-saved'));
       if (received) setReceipts(ids => ids.filter(id => id !== received));
     }).catch(() => setErr('이 기기에 보관하지 못했어요. 저장 공간을 확인해 주세요.'));
   }
@@ -510,14 +521,24 @@ export function DetailCardStudio() {
     }
   }
 
-  async function open(id: string) {
-    const r = await loadRecord(scope, id).catch(() => undefined);
-    const p = r?.versions[0]?.page;
-    if (!p) return setErr('저장한 상세페이지를 열지 못했어요.');
-    await reopen(p);
+  async function open(id: string, signal?: AbortSignal) {
+    try {
+      if (scope !== storageNamespace() || id.startsWith('~')) return false;
+      const r = await loadRecord(scope, id);
+      const p = r?.versions?.[0]?.page;
+      if (!p || r?.scope !== scope || p.projectId !== id) throw Error('PAGE_NOT_FOUND');
+      signal?.throwIfAborted();
+      await reopen(p, '', signal);
+      return true;
+    } catch {
+      if (!signal?.aborted) setErr('저장한 상세페이지를 열지 못했어요.');
+      return false;
+    }
   }
-  async function reopen(saved: DetailPage, message='') {
+  async function reopen(saved: DetailPage, message='', signal?: AbortSignal) {
     const p=await checkStoredTables(saved);
+    signal?.throwIfAborted();
+    if (scope !== storageNamespace()) throw Error('SESSION_CHANGED');
     if(p!==saved) message='이전 시안의 표 이미지를 숨겼어요. 원본은 참고 자료로 남겨 두었어요. 새 표는 다시 만들 때 반영돼요.';
     const restored = p.input?.photos?.map(({src, imageId, ...meta}) => ({
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
@@ -595,13 +616,18 @@ export function DetailCardStudio() {
       setBusy('');
     }
   }
+  if (opening !== 'ready') return <section className="dcs">
+    <button type="button" className="dcs-link" onClick={onBackToProjects}>내 프로젝트로 돌아가기</button>
+    {opening === 'loading' ? <p role="status">상세페이지를 여는 중이에요.</p>
+      : <p className="dcs-error" role="alert">이 기기에서 상세페이지를 열지 못했어요. 내 프로젝트에서 목록을 확인해 주세요.</p>}
+  </section>;
   if (step === 'preview' && page) {
     const block = page.blocks.find(b => b.id === editing);
     const animated=motionSections(page);
     const playing=motion && animated.length>0;
     return <section className="dcs dcs-preview">
       <header className="dcs-bar">
-        <button disabled={!!busy} className="dcs-back" onClick={() => { setStep('input'); setEditing(undefined); }} aria-label="입력으로 돌아가기"><ArrowLeft size={20}/></button>
+        <button disabled={!!busy} className="dcs-back" onClick={onBackToProjects ?? (() => { setStep('input'); setEditing(undefined); })} aria-label={onBackToProjects ? '내 프로젝트로 돌아가기' : '입력으로 돌아가기'}><ArrowLeft size={20}/></button>
         <h1>미리보기</h1>
         <span/>
       </header>
@@ -634,6 +660,7 @@ export function DetailCardStudio() {
   const ready = !!base && !!name.trim();
   const waiting = [...new Set([linkId,...receipts].filter(id=>id && id!==draft?.requestId))];
   return <section className="dcs dcs-input"><div style={{display:'contents'}} inert={writing !== undefined || undefined}>
+    {onBackToProjects && <button type="button" className="dcs-link" onClick={onBackToProjects}>내 프로젝트로 돌아가기</button>}
     <h1>상세페이지 만들기</h1>
     <p className="dcs-lead">상품 사진과 장점 한 줄로 시작하세요.</p>
     {waiting.map((id,i) => <div className="dcs-recover" key={id}>
@@ -740,7 +767,9 @@ export function DetailCardStudio() {
       <button className="dcs-fast" onClick={()=>openDraft(draft)}>사진으로 초안 편집 · 추가 차감 없음</button>
     </div>}
     {recent.length > 0 && <div className="dcs-recent">
-      <h2>최근 만든 상세페이지</h2>
+      <div className="dcs-recent-heading"><h2>최근 만든 상세페이지</h2>
+        {detailHistoryEnabled && <a href={detailHistoryHash}>전체 보기</a>}
+      </div>
       {recent.slice(0, 5).map(r => <div className="dcs-recent-row" key={r.id}>
         <button onClick={() => void open(r.id)}><span>{r.name}<small>{new Date(r.updatedAt).toLocaleDateString('ko-KR')}</small></span></button>
         <button className="dcs-del" aria-label={`${r.name} 지우기`} onClick={() => void remove(r.id)}><Trash2 size={16}/></button>
