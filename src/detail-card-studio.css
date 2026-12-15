@@ -159,3 +159,15 @@
 .dcs-palette{margin:6px auto;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;font-size:14px}
 .dcs-palette button{min-height:42px;border-radius:8px;padding:8px 12px;background:#eef2f7;border:0;color:#162338;font:inherit;font-weight:700;cursor:pointer}
 .dcs-palette select{background:#fff;color:#20232a;border:1px solid #d8dce0;padding:8px 12px;min-height:42px;font-size:15px;border-radius:8px}
+.dcs-photo-mode{margin-top:14px;padding:14px 16px;border-radius:14px;background:#f3f6f9;color:#172334;font-size:15px;word-break:keep-all}
+.dcs-photo-mode summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:32px;list-style:none}
+.dcs-photo-mode summary::-webkit-details-marker{display:none}
+.dcs-photo-mode summary span,.dcs-fast{font:inherit;font-weight:650;color:#1455ae}
+.dcs-photo-mode summary span{font-size:14px}
+.dcs-photo-mode label{display:grid;gap:6px;margin:12px 0;font-size:14px}
+.dcs-photo-mode select,.dcs-fast{width:100%;min-height:44px;background:white;border:1px solid #d5dce5;border-radius:10px;padding:6px 10px}
+.dcs-photo-mode select{color:inherit;font-size:16px}
+.dcs-photo-mode .dcs-safe{margin:4px 0 0;color:#465566;padding:0;line-height:1.55;background:none;font-size:14px}
+.dcs-fast{margin-top:12px;cursor:pointer}
+.dcs-draft-photos{display:flex;gap:6px;overflow-x:auto;margin-top:10px}
+.dcs-draft-photos img{width:68px;height:82px;border-radius:7px;object-fit:contain;background:#fff}

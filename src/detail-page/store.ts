@@ -87,7 +87,7 @@ export async function removePage(scope: string, id: string) {
 
 // Request receipts are private to this device and sign-in scope. Keep the
 // originals until the preview has committed in the same IDB transaction.
-export type Receipt = {requestId: string; input: PlanInput; photos: CardPhoto[]; projectId?: string};
+export type Receipt = {reviewFailed?: boolean; requestId: string; input: PlanInput; photos: CardPhoto[]; projectId?: string};
 
 export async function writeReceipt(scope: string, value: Receipt) {
   const db = await database();

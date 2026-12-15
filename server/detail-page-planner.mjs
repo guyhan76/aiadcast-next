@@ -1,7 +1,7 @@
 import {composeProduct, productGroups, productMenu} from '../src/detail-page/product-campaign.ts';
 import {benefitLabel, formulaLabel, maxBeautyShots, skillMenu} from '../src/detail-page/beauty-campaign.ts';
 import {beautyGroup, beautyStyle, composeBeauty, directions, packLabel} from '../src/detail-page/beauty-direction.ts';
-import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, hasErrors, validatePage} from '../src/detail-page/rules.ts';
+import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, hasErrors, lineLimit, textUnits, validatePage} from '../src/detail-page/rules.ts';
 import {photoMismatch} from '../src/detail-page/storyboard.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
 import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
@@ -21,6 +21,7 @@ const MAX_TOTAL_PHOTO_BYTES = 12 * 1024 * 1024;
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,100}$/u;
 const ITEM_ID = /^[A-Za-z0-9_-]{1,80}$/u;
 const HEX = /^#[0-9a-f]{6}$/iu;
+const askForBrand = name => /^가상(?:의)?(?:해외)?(?:명품)?브랜드(?:명|이름)?(?:으로|로|을|를)?(?:만들어|지어|추천해|정해)(?:줘|주세요|주십시오)?[.!?]*$/u.test(name.replace(/\s/g,''));
 const EYEBROW = '^[A-Z]+(?: [A-Z]+)*$';
 const SCENE_TAG = '^[A-Z]+$';
 const own = (obj, key) => Object.hasOwn(obj, key);
@@ -308,7 +309,8 @@ function productLayout(request, products, scenes) {
   const isDetail = /갑피|중창|소재와 구조|접지면|착화|착용감|마감|단자|베젤|제품 표시/;
   const hero = scenes.find(s=>!isDetail.test(s.alt) && !/러닝 장면|러닝 환경|사용 환경/.test(s.alt)) ?? products[0] ?? scenes[0];
   const variant = hero?.role==='scene' ? 'scene' : 'studio';
-  const sections = [{id:'hero',type:'hero',variant,image:hero?.id ?? '',motion:heroMotionFor(request,variant)}];
+  const sections = [{id:'hero',type:'hero',variant,image:hero?.id ?? '',motion:heroMotionFor(request,variant),
+    ...(askForBrand(request.productName) ? {suggestName:true} : {})}];
   const originals=products.filter(p=>p!==hero);
   const pack=originals.shift();
   const remaining=scenes.filter(s=>s!==hero);
@@ -331,7 +333,7 @@ function productLayout(request, products, scenes) {
   if(originals.length===1)feature(originals.shift());
   for(let g=0;originals.length;g++){
     const n=originals.length===7?5:6;
-    sections.push({id:'gallery-'+g,type:'gallery',layout:'duo',refs:originals.splice(0,n).map(p=>p.id),pick:true});
+    sections.push({id:'gallery-'+g,type:'gallery',layout:'duo',refs:originals.splice(0,n).map(p=>p.id)});
   }
   const fx=actionFxFor(request);
   sections.push({id:'buy',type:'buy',...(pack?{image:pack.id}:{}),...(fx && sections.length>1?{fx}:{})});
@@ -429,24 +431,27 @@ const leadAllowed = section => ['hero', 'feature'].includes(section.type);
 const bodyMin = section => ['empathy', 'scenes'].includes(section.type) ? 1 : 0;
 const bodyLimit = section => ({empathy: 1, features: 2, scenes: 1, glance: 2, gallery: 1}[section.type] ?? 0);
 
-function sectionSchema(section, campaign = false) {
+function sectionSchema(section, campaign = false, product = false) {
   const count = itemCount(section);
   const type = section.type;
+  // Bound new Korean copy at generation time. Never truncate seller text or the model response.
+  const short = n => product ? {type:'string', minLength:1, maxLength:n} : STRING;
   return objSchema({
+    ...(section.suggestName ? {brandName:{type:'string', pattern:'^[A-Z]{3,16}$'}} : {}),
     eyebrow: {type: ['string', 'null'], pattern: EYEBROW, maxLength: 32},
-    title: arraySchema(STRING, 1, campaign ? 2 : 3),
-    ...(leadAllowed(section) ? {lead: arraySchema(STRING, 0, campaign ? 1 : 2)} : {}),
-    ...(type === 'hero' ? {badges: arraySchema(STRING, 0, campaign ? 1 : 3)} : {}),
-    ...(type === 'empathy' ? {answer: arraySchema(STRING, 1, campaign ? 1 : 2)} : {}),
+    title: arraySchema(short(type === 'hero' ? 10 : 14), 1, campaign ? 2 : 3),
+    ...(leadAllowed(section) ? {lead: arraySchema(short(30), 0, campaign ? 1 : 2)} : {}),
+    ...(type === 'hero' ? {badges: arraySchema(short(12), 0, campaign ? 1 : 3)} : {}),
+    ...(type === 'empathy' ? {answer: arraySchema(short(20), 1, campaign ? 1 : 2)} : {}),
     ...(count ? {items: arraySchema(objSchema({
-      title: STRING,
+      title: short(({glance:8,features:12,gallery:10})[type] ?? 14),
       ...(section.pick ? {photoId: {type: 'string', enum: section.refs}} : {}),
-      body: arraySchema(STRING, bodyMin(section), campaign ? Math.min(1,bodyLimit(section)) : bodyLimit(section)),
+      body: arraySchema(short(type==='glance'?12:type==='gallery'?15:30), bodyMin(section), campaign ? Math.min(1,bodyLimit(section)) : bodyLimit(section)),
       ...(type === 'empathy' ? {icon: ICON} : {}),
       ...(type === 'features' ? {chip: NULLABLE_STRING} : {}),
       ...(type === 'scenes' ? {tag: {type: 'string', pattern: SCENE_TAG, maxLength: 16}} : {}),
     }), count, count)} : {}),
-    ...(type === 'features' ? {icons: arraySchema(objSchema({icon: ICON, label: arraySchema(STRING, 1, 2)}), 0, campaign ? 1 : 5)} : {}),
+    ...(type === 'features' ? {icons: arraySchema(objSchema({icon: ICON, label: arraySchema(short(6), 1, 2)}), 0, campaign ? 1 : 5)} : {}),
     ...(type === 'stats' ? {stats: arraySchema(objSchema({value: STRING, label: STRING}), section.statsFacts.length, section.statsFacts.length)} : {}),
     ...(section.visionCallouts ? {callouts: arraySchema(CALLOUT, 0, 3)} : {}),
   });
@@ -484,7 +489,8 @@ const DEVELOPER = `당신은 한국어 쇼핑몰 상세페이지 편집자다. �
 - features 항목의 짧은 chip은 없으면 null. icons는 0~5개, 각 icon과 label 1~2줄(줄 폭 6)로 구성한다. scenes 항목 tag는 영문 대문자 한 단어(예: WORK, GAME, SPRING)다.
 - stats는 statsFacts의 순서와 value를 그대로 쓴다(2~4개, value 폭 7). label은 대응하는 사양을 뜻하는 짧은 문구(폭 8)로 쓴다. 단위를 새로 붙이거나 서로 다른 사양의 값과 라벨을 바꾸지 않는다.
 - 사진·순서·테마는 고정이다. 갤러리와 각도는 original/cutout만, 콜아웃은 실제 이미지가 첨부된 original만 쓴다. 좌표는 이미지 왼쪽 위 기준 백분율 0~100이며 x/y는 보이는 지점, lx/ly는 라벨 위치다. 최대 3개, 제목 폭 12, 부제 폭 16. 위치와 입력 근거가 확실하지 않으면 callouts: []로 둔다.
-- 아래 JSON은 톤 예시다. 장면 제시, 공감에서 사양으로 넘어가는 흐름, 첫 화면과 마무리의 호응만 참고한다. 문구를 그대로 베끼거나 예시의 사양·효과·배송 조건을 가져오지 않는다. 실제 슬롯 스키마와 폭 제한이 우선이다.
+`;
+const EXAMPLES = `- 아래 JSON은 톤 예시다. 장면 제시, 공감에서 사양으로 넘어가는 흐름, 첫 화면과 마무리의 호응만 참고한다. 문구를 그대로 베끼거나 예시의 사양·효과·배송 조건을 가져오지 않는다. 실제 슬롯 스키마와 폭 제한이 우선이다.
 ${JSON.stringify(TONE_EXAMPLES)}\n`;
 
 // 판매자가 광고 표현 알림을 보고도 그대로 진행을 골랐을 때(책임은 판매자). 판매자 표현은 살리고, 새로 만들지는 않는다.
@@ -504,15 +510,20 @@ const CAMPAIGN_COPY = `
 `;
 
 const PRODUCT_COPY = `
-- 아래 상품 화보 규칙은 앞의 톤 예시와 일반 규칙보다 우선한다. 예시의 브랜드, 기능, 할인, 인증, 소재는 절대 이식하지 않는다. 모든 제목은 두 줄 이내, 설명은 한 줄 이내. 수치와 조건은 사양에서, 상품명은 첫 화면과 구매 영역에서 앱이 직접 표시하므로 카피에 반복하지 않는다.
+- 아래 상품 화보 규칙은 일반 규칙보다 우선한다. gallery는 refs 순서대로 한 장당 짧은 제목만 쓰고 body는 []로 둔다. 사진에서 보이는 외관을 중심으로 쓴다.
+- hero.suggestName이 있으면 판매자가 가상 브랜드를 요청한 것이다. brandName에 짧은 영문 대문자 조어 하나만 제안한다. 실제 상표, 사진 속 로고, 입력한 요청 문장, 인증이나 효능을 이름에 쓰지 않는다. 가상의 장점을 요청해도 원본에 보이는 디자인과 확인된 사실만 다룬다. 예시의 브랜드, 기능, 할인, 인증, 소재는 절대 이식하지 않는다. 모든 제목은 두 줄 이내, 설명은 한 줄 이내. 수치와 조건은 사양에서, 상품명은 첫 화면과 구매 영역에서 앱이 직접 표시하므로 카피에 반복하지 않는다.
 - 상품을 쓸 사람이 느끼는 구체적인 불편 한 가지를 고른다. hero에는 바로 그 사용 순간과 가장 설득력 있는 이익을 짧고 리듬 있게. lead, badges, icons, chip은 새 정보가 없으면 빈 배열 또는 null. glance에서는 확인된 서로 다른 장점만 짧은 명사구로 보여 준다.
 - empathy.title은 고객이 공감할 한 질문, answer는 실제 장점이 그 고민에 어떻게 도움이 되는지 한 문장으로 답한다. 별도의 불편 목록은 없다.
 - 각 detail은 사진의 해당 부위 하나만 다룬다. 구역 제목은 구매자가 체감하는 이익, 항목명은 사진에 보이는 부분, 설명은 해당 기능의 원리나 선택 기준. 운동화는 착지, 발을 밀어내는 순간, 끈 조절처럼 서로 다른 상황에 연결한다. 보이지 않는 내부, 근거 없는 소재, 접지 성능이나 기록 개선은 추측하지 않는다. 각 scenes에는 서로 다른 활용 상황 또는 착용 확인 사항을 쓴다.
 - buy는 이 제품의 선택을 돕는 한 줄로 끝낸다. 구매 유도 버튼은 앱이 넣는다. CTA, 가격, 혜택을 또 쓰지 않는다.
 `;
-function makePayload(request, repairData) {
-  const {flow, theme, sections} = layout(request);
-  const schema = objSchema({blocks: objSchema(Object.fromEntries(sections.map(section => [section.id, sectionSchema(section,request.beautyCampaign || request.productCampaign)])))});
+function makePayload(request, repairData, subset) {
+  const {flow, theme, sections: all} = layout(request);
+  const sections = subset ? all.filter(s=>subset.has(s.id)) : all;
+  const needed = subset && new Set(sections.flatMap(s=>s.refs ?? (s.image ? [s.image] : [])));
+  // A text-only correction still needs a clean product reference.
+  if (needed && !needed.size) needed.add(request.photos.find(p=>!p.text && p.role==='original')?.id);
+  const schema = objSchema({blocks: objSchema(Object.fromEntries(sections.map(section => [section.id, sectionSchema(section,request.beautyCampaign || request.productCampaign, request.productCampaign)])))});
   const brief = {
     flow, theme,
     ...(request.storyboard && request.category === 'beauty' ? {artDirection: directions[beautyStyle(request.productName, request.sellerRequest, request.sourceDescription)].name} : {}),
@@ -529,7 +540,7 @@ function makePayload(request, repairData) {
   };
   const content = [{type: 'text', text: JSON.stringify(brief)}];
   // 참고 이미지(글자 있는 사진)는 앞 단계에서 읽어 설명·사양에 합쳤으므로 다시 보내지 않는다.
-  for (const photo of request.photos.filter(photo => !photo.text)) {
+  for (const photo of request.photos.filter(photo => !photo.text && (!needed || needed.has(photo.id)))) {
     const attached = photo.src.startsWith('data:image/');
     content.push({type: 'text', text: JSON.stringify({photoId: photo.id, role: photo.role, alt: photo.alt, attached})});
     if (attached) content.push({type: 'image_url', image_url: {url: photo.src, detail: 'low'}});
@@ -539,7 +550,7 @@ function makePayload(request, repairData) {
     model: DETAIL_PAGE_MODEL,
     max_completion_tokens: 6000,
     messages: [
-      {role: 'developer', content: DEVELOPER + (brief.artDirection ? BEAUTY_BRIEF : '') + (request.productCampaign ? PRODUCT_COPY : '') + (request.beautyCampaign ? CAMPAIGN_COPY : '') + (request.adConsent ? CONSENT_RULE : '') + (repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
+      {role: 'developer', content: DEVELOPER + (request.productCampaign ? '' : EXAMPLES) + (brief.artDirection ? BEAUTY_BRIEF : '') + (request.productCampaign ? PRODUCT_COPY : '') + (request.beautyCampaign ? CAMPAIGN_COPY : '') + (request.adConsent ? CONSENT_RULE : '') + (subset ? '오류가 있는 슬롯만 제공했다. 해당 구역만 수정하고 제공된 스키마에 맞춰 반환한다.' : repairData ? '마지막 데이터의 오류를 수정하되 고정 슬롯과 근거 기준을 유지하고 전체 copy JSON을 다시 제출한다.' : '')},
       {role: 'user', content},
     ],
     response_format: {type: 'json_schema', json_schema: {name: 'detail_page_copy', strict: true, schema}},
@@ -550,12 +561,12 @@ export function detailPagePlanPayload(request) {
   return makePayload(request);
 }
 
-export function detailPageRepairPayload(request, previousJson, issues) {
+export function detailPageRepairPayload(request, previousJson, issues, subset) {
   const previous = typeof previousJson === 'string' ? previousJson : JSON.stringify(previousJson) ?? '';
   return makePayload(request, {
     previous: previous.slice(0, 24_000),
     errors: issues.filter(issue => issue.level === 'error').slice(0, 100).map(({block, code, message}) => ({block, code, message: message.slice(0, 400)})),
-  });
+  }, subset);
 }
 
 function checkedCopy(value, field, issues, block, maxWidth) {
@@ -608,6 +619,8 @@ function buildBlock(section, rawCopy, forbiddenBeauty, issues, compact = false) 
     return result;
   };
   const block = {id: field, type: section.type, title: lines(raw.title, 'title', 1, compact ? 2 : 3)};
+  if (section.suggestName && (typeof raw.brandName !== 'string' || !/^[A-Z]{3,16}$/.test(raw.brandName)))
+    invalid(field, '가상 브랜드명은 영문 대문자 3~16자로 제안하세요.');
   if (raw.eyebrow !== null) block.eyebrow = englishLabel(raw.eyebrow, `${field}.eyebrow`, 32, EYEBROW);
   const lead = leadAllowed(section) ? lines(raw.lead, 'lead', 0, compact ? 1 : 2) : [];
   const count = itemCount(section);
@@ -722,7 +735,7 @@ export function normalizeDetailPagePlan(request, modelJson) {
     projectId: request.requestId,
     theme,
     product: {
-      id: request.requestId, name: request.productName, category: request.category,
+      id: request.requestId, name: sections[0]?.suggestName ? rawBlocks.hero.brandName : request.productName, category: request.category,
       facts: request.facts.map(fact => ({...fact})),
       offer: {...request.offer, policies: request.offer.policies.map(policy => ({...policy}))},
       reviews: [],
@@ -897,6 +910,38 @@ export function mergeReference(request, modelJson) {
   };
 }
 
+// A long title can be wrapped without altering a word. Do not split emphasis,
+// measurements or claims across lines. Recheck the full page after every edit.
+function campaignCopy(request, content) {
+  if (!request.productCampaign) return content;
+  let parsed;
+  try { parsed = JSON.parse(content); } catch { return content; }
+  if (!isRecord(parsed?.blocks)) return content;
+  for (const {id, type} of layout(request).sections) {
+    const b = parsed.blocks[id];
+    const title = b?.title;
+    if (!Array.isArray(title) || title.length !== 1 || typeof title[0] !== 'string') continue;
+    const line = title[0], limit = type === 'hero' ? lineLimit.hero : lineLimit.h2;
+    if (line.length > 240 || textUnits(line) <= limit || !/^[가-힣A-Za-z ,.?!]+$/u.test(line)
+        || findAdClaims(line).length) continue;
+    const choices = [...line.matchAll(/ +/g)].map(m=>[line.slice(0,m.index),line.slice(m.index+m[0].length)])
+      .filter(pair=>pair.every(value=>value.trim() && textUnits(value)<=limit));
+    const difference = pair=>Math.abs(textUnits(pair[0])-textUnits(pair[1]));
+    if (choices.length) b.title = choices.sort((a,b)=>difference(a)-difference(b))[0];
+  }
+  return parsed;
+}
+
+function reviewSummary(request, issues, pass) {
+  const errors = issues.filter(i=>i.level==='error');
+  const byId = new Map(layout(request).sections.map(s=>[s.id,s.type]));
+  // IDs may contain seller-supplied identifiers. Log only our own enums.
+  console.warn(JSON.stringify({event:'detail_page_review', pass,
+    codes:[...new Set(errors.map(i=>i.code))], sections:[...new Set(errors.map(i=>byId.get(i.block) ?? 'page'))]}));
+  const ids = new Set(errors.map(i=>i.block));
+  return ids.size && ids.size < byId.size && [...ids].every(id=>byId.has(id)) ? ids : undefined;
+}
+
 /** 정규화된 요청 하나를 기획한다. 검수를 통과한 페이지만 돌려주고, 실패하면 쓴 비용과 함께 던진다. */
 export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
   if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
@@ -939,13 +984,25 @@ export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis
     if (found.length) throw new DetailPagePlanFailure('AD_CLAIMS_NEED_CONSENT', {costMicros: state.costMicros, check: {claims: found, reference: read}});
     request = mergeReference(request, read);
   }
-  let raw = await call(detailPagePlanPayload(request));
+  let raw = campaignCopy(request, await call(detailPagePlanPayload(request)));
   let result = normalizeDetailPagePlan(request, raw);
   for (let attempt = 1; !result.page && attempt < MAX_CALLS; attempt++) {
-    raw = await call(detailPageRepairPayload(request, raw, result.issues));
+    const affected = reviewSummary(request,result.issues,attempt);
+    if (request.productCampaign && affected && isRecord(raw?.blocks)) {
+      const previous = {blocks:Object.fromEntries([...affected].map(id=>[id,raw.blocks[id]]))};
+      const patch = campaignCopy(request, await call(detailPageRepairPayload(request, previous, result.issues, affected)));
+      // Ignore any unsolicited change outside the failed slots. Missing corrections
+      // remain invalid. No unchecked model result is shown or billed.
+      for (const id of affected) raw.blocks[id] = patch?.blocks?.[id];
+    } else {
+      raw = campaignCopy(request, await call(detailPageRepairPayload(request, raw, result.issues)));
+    }
     result = normalizeDetailPagePlan(request, raw);
   }
-  if (!result.page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros: state.costMicros, issues: result.issues});
+  if (!result.page) {
+    reviewSummary(request,result.issues,MAX_CALLS);
+    throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED', {costMicros: state.costMicros, issues: result.issues});
+  }
   return {page: result.page, issues: result.issues, costMicros: state.costMicros, model: DETAIL_PAGE_MODEL};
 }
 
