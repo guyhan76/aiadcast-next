@@ -1,6 +1,7 @@
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
+import {campaignShots,type CampaignDirection} from './detail-page/campaign.ts';
 import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
@@ -13,7 +14,7 @@ import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
 import {exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
-import {PlanFailure, PlanRejected, resumePlan, buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
+import {PlanFailure, PlanRejected, resumePlan, planPhoto, buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
 import {findAdClaims} from './detail-page/rules.ts';
 import {runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
 import {fullCredits, fullSceneCount, sceneBase, stopScenes} from './detail-page/full-make.ts';
@@ -206,17 +207,19 @@ export function DetailCardStudio() {
   const show = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
     const job=detailIntent(receipt.input.name,description,request);
-    if (job.referenceOnly && (!next.images.length || next.images.some(im=>im.role!=='scene' || photos.some(p=>p.src===im.src))))
+    if ((receipt.input.campaign || job.referenceOnly) && (!next.images.length || next.images.some(im=>im.role!=='scene' || photos.some(p=>p.src===im.src))))
       throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
+    if (next.campaign && (!receipt.input.campaign || next.images.length!==receipt.input.campaign.count ||
+      next.images.some((im,i)=>im.src!==receipt.input.photos[i]?.src))) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     if (isDetailCommand(next.product.name)) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
-    const nameRequest=job.suggestName ? receipt.input.name : undefined;
+    const nameRequest=job.suggestName || receipt.input.campaign?.direction?.makeName ? receipt.input.name : undefined;
     setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
     const index = photos.map(({src, ...meta}, i) => {
       const imageId = 'p' + (i + 1);
       return next.images.some(im => im.id === imageId && im.src === src && im.role !== 'scene') ? {...meta, imageId} : {...meta, src};
     });
     persist(withDemonstration({...composeBeauty(next,request), sourceDescription: next.sourceDescription ?? cleanDescription(description),
-      theme: themeFromRequest(request) ?? (job.referenceOnly && job.luxury ? 'ivory-gold' : next.theme), input: {description, request, category, nameRequest, photos: index}}), receipt.requestId);
+      theme: themeFromRequest(request) ?? (!next.campaign && job.referenceOnly && job.luxury ? 'ivory-gold' : next.theme), input: {description, request, category, nameRequest, photos: index}}), receipt.requestId);
     setMotion(false);
     setReview(undefined); setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
     window.scrollTo(0, 0);
@@ -226,18 +229,24 @@ export function DetailCardStudio() {
   const model = wantsModel(request);
   const beauty = parsed.category === 'beauty';
   const shoe = isRunningShoe(parsed.category,name,description);
-  const limit = beauty || shoe ? maxBeautyShots : fullSceneCount;
+  const v3 = ai.campaignVersion===3;
+  const newOnly = referenceOnly || (v3 && intent.suggestName && !intent.keepOriginals);
+  const limit = v3 || beauty || shoe ? maxBeautyShots : fullSceneCount;
   const originals = photos.filter(p=>!p.capture).length;
-  const recommended = referenceOnly ? 2 : originals >= 5 && !model ? 0 : beauty && base ? beautyCount(description, photos.some(p=>p.capture)) :
+  const legacyCount = referenceOnly ? 2 : originals >= 5 && !model ? 0 : beauty && base ? beautyCount(description, photos.some(p=>p.capture)) :
     Math.max(shoe && base ? 3 : 0, recommendedShots(originals, request));
-  const chosenCount = Math.min(referenceOnly && !shotCount ? recommended : shotCount ?? recommended,limit);
+  // Never silently switch a new campaign to originals when the provider goes offline.
+  const autoCount = intent.keepOriginals && !newOnly ? 0 : intent.luxury && newOnly ? 6 : 4;
+  const recommended = v3 ? autoCount : legacyCount;
+  const chosenCount = Math.min(newOnly && !shotCount ? recommended : shotCount ?? recommended,limit);
   const withScenes = !!base && scene.available && scene.credits !== null && chosenCount > 0;
-  const checkKey = JSON.stringify([photos.map(p => [p.id, !!p.capture]), parsed.category, name, description, request, chosenCount]);
+  const directed = v3 && withScenes;
+  const checkKey = JSON.stringify([v3,category,photos.map(p => [p.id, !!p.capture]), parsed.category, name, description, request, chosenCount]);
   const key = checkKey + ':' + chosenCount;
   const saved = scenes.current?.key === key ? scenes.current.slots.filter(s => s.src).length : 0;
   const retryPlan = pending.current?.key === key;
   const draft = review?.key === key ? review.receipt : undefined;
-  const missingModel = (referenceOnly || (model && shotCount !== 0)) && !withScenes && !draft;
+  const missingModel = (newOnly || (v3 && chosenCount>0) || (model && shotCount !== 0)) && !withScenes && !draft;
   const retained = draft?.input.photos.filter(p=>p.role==='scene') ?? [];
   function openDraft(receipt:Receipt) {
     const input=receipt.input;
@@ -281,14 +290,19 @@ export function DetailCardStudio() {
         for (const c of findAdClaims(value, input.category)) if (!found.some(f => f.phrase === c.phrase)) found.push({where, ...c});
       }
       if (!draft && (withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
-        const roles = withScenes ? design().map(s=>s.label) : undefined;
-        setPhase(roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
-        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles},prepared);
+        const roles = withScenes && !directed ? design().map(s=>s.label) : undefined;
+        setPhase(directed ? '사진 비교와 상품명·화보 기획 중' : roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
+        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category}} : {})},prepared);
         const check = await runCheck(body, ai.credits, ctl.signal);
         // Don't send a fifth paid shot to a server that only supports four.
         if(shoe && chosenCount>fullSceneCount && roles && !Array.isArray((check.reference as {art?:unknown})?.art))
           throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
-        if(referenceOnly) {
+        if(directed) {
+          const d=(check.reference as {direction?:CampaignDirection}|undefined)?.direction;
+          if(!d?.item || !d.subject || !Array.isArray(d.shots) || d.shots.length!==chosenCount ||
+             d.shots.some(s=>!s.views?.length || s.views.some(id=>!photos.some((p,i)=>!p.capture && id==='p'+(i+1)))))
+            throw new PlanFailure('REFERENCE_UNREADABLE');
+        } else if(referenceOnly) {
           const guide=check.reference as ReferenceAnalysis|undefined;
           if (!guide?.subject || !Array.isArray(guide.art) || guide.art.length!==chosenCount ||
               guide.art.some(h=>!photos.some((p,j)=>!p.capture && h.photoId==='p'+(j+1))))
@@ -299,34 +313,48 @@ export function DetailCardStudio() {
       if (checked.current?.key === checkKey) for (const c of checked.current.claims) if (!found.some(f => f.phrase === c.phrase)) found.push(c);
       if (found.length && !adConsent) { setClaims(found); return; }
       const reference = checked.current?.key === checkKey ? checked.current.reference : undefined;
-      const guide=referenceOnly ? reference as ReferenceAnalysis|undefined : undefined;
-      const target=category ?? guide?.category ?? input.category;
+      const approved=reference as {direction?:CampaignDirection;points?:string[];facts?:{label:string;value:string}[]}|undefined;
+      const direction=directed ? approved?.direction : undefined;
+      if(directed && !draft && !direction) throw new PlanFailure('REFERENCE_UNREADABLE');
+      const guide=referenceOnly && !directed ? reference as ReferenceAnalysis|undefined : undefined;
+      const target=direction?.category ?? category ?? guide?.category ?? input.category;
       if (draft) {
         for (const p of retained) made.push({src:p.src,alt:p.alt ?? '상품 사진',role:'scene'});
       } else if (withScenes && base) {
         if (scenes.current?.key !== key) scenes.current = {key, slots: Array.from({length: chosenCount}, () => ({id: newId()}))};
-        const shots = design(reference);
+        const planned=direction && campaignShots(direction);
+        const shots = planned ?? design(reference);
         const slots = scenes.current.slots;
+        let lightingReference:string|undefined;
         for (let i = 0; i < slots.length; i++) {
           const slot = slots[i];
           ctl.signal.throwIfAborted();
           const shot = shots[i];
           const attach = (src: string) => made.push({src, alt: shot.label, role: 'scene'});
           if (slot.src) { attach(slot.src); continue; }
-          setPhase(`장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
+          setPhase(planned ? `${i+1}/${slots.length} · ${shot.label} 촬영과 검수 중` : `장면 이미지 ${i + 1}/${slots.length} 만드는 중`);
           try {
             const hint = hintFor((reference as {art?:Direction[]}|undefined)?.art, shot.label, i);
             const selected = hint?.photoId ? photos.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
-            if(referenceOnly && !selected) throw new PlanFailure('REFERENCE_UNREADABLE');
-            slot.body ??= await sceneRequest({name:guide?.subject ?? (intent.suggestName ? categoryNames[target] : name),
-              category:target,referenceOnly, photo: (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
+            const views=planned?.[i].views.map(id=>photos[Number(id.slice(1))-1].src);
+            if(!views && referenceOnly && !selected) throw new PlanFailure('REFERENCE_UNREADABLE');
+            if(direction && i>0 && slots[0].src) lightingReference ??= await planPhoto(slots[0].src,640);
+            slot.body ??= await sceneRequest({name:direction?.subject ?? guide?.subject ?? (intent.suggestName ? categoryNames[target] : name),
+              category:target,referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
             const generated=(await runScene(slot.body, ctl.signal)).data;
-            if(referenceOnly && photos.some(p=>p.src===generated)) throw new SceneFailure('NEW_PHOTO_REQUIRED');
+            if((direction || referenceOnly) && (photos.some(p=>p.src===generated) || (direction && made.some(p=>p.src===generated)))) throw new SceneFailure('NEW_PHOTO_REQUIRED');
             slot.src = generated;
+            slot.body = undefined;
             attach(slot.src);
           } catch (e) {
             if (ctl.signal.aborted) throw e;
             const code = e instanceof SceneFailure ? e.message : '';
+            if(directed) {
+              if(['DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','CONTENT_REJECTED','PROVIDER_FAILED','NEW_PHOTO_REQUIRED'].includes(code)){
+                slot.id=newId();slot.body=undefined;
+              }
+              throw e;
+            }
             failed.push(code);
             // 시간 초과는 같은 요청으로 이어서 확인하고, 그 밖의 실패는 다음에 새 요청으로 만든다.
             // 크레딧·한도·시간 초과면 기획(5크레딧)으로 넘어가지 않고 멈춘다. 만든 장면은 보관한다.
@@ -340,7 +368,10 @@ export function DetailCardStudio() {
       if (referenceOnly && !made.length) throw new SceneFailure('NEW_PHOTO_REQUIRED');
       setPhase('문구 작성과 사진 배치 중');
       const planInput = draft?.input ?? {...input, ...(adConsent ? {adConsent: true} : {}),
-        ...(referenceOnly ? {category:target,beautyCampaign:target==='beauty',productCampaign:target!=='beauty',photos:made} :
+        ...(direction ? {category:target,campaign:{count:chosenCount,direction},photos:made,
+          points:[...input.points,...(approved?.points ?? [])].slice(0,6),
+          facts:[...input.facts,...(approved?.facts ?? [])]} :
+          referenceOnly ? {category:target,beautyCampaign:target==='beauty',productCampaign:target!=='beauty',photos:made} :
           {...(reference ? {reference} : {}), photos:[...input.photos.slice(0,16-made.length),...made]})};
       ctl.signal.throwIfAborted();
       const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), planInput,prepared);
@@ -577,46 +608,49 @@ export function DetailCardStudio() {
       <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
     </div>
     <label className="dcs-field">상품/서비스명
-      <input data-field="상품명" value={name} maxLength={40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
+      <input data-field="상품명" value={name} maxLength={v3 ? 160 : 40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
+    {v3 && !name.trim() && <button type="button" className="dcs-link" onClick={()=>setName('가상의 브랜드와 상품명을 지어주세요')}>브랜드와 상품명도 AI로 짓기</button>}
     <label className="dcs-field">상품의 장점
       <textarea aria-label="상품의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
         placeholder={shoe ? '예: 가벼운 탄성 폼, 발을 받쳐 주는 카본 플레이트, 앞뒤 고무 패치' : beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 한 손으로 열리는 뚜껑, 오래가는 보온력'}/>
     </label>
     <div className="dcs-options">
       <label>분야<select value={category ?? ''} onChange={e => setCategory(e.target.value as Category || undefined)}>
-        <option value="">{referenceOnly ? '사진으로 자동 분류' : '자동 · '+categoryNames[parseQuickInput({...quick(), category: undefined}).category]}</option>
+        <option value="">{v3 || referenceOnly ? '사진으로 자동 분류' : '자동 · '+categoryNames[parseQuickInput({...quick(), category: undefined}).category]}</option>
         {Object.entries(categoryNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
     </div>
-    {base && ai.available && (scene.available || model || referenceOnly) && <div className="dcs-photo-mode">
+    {base && ai.available && (v3 || scene.available || model || newOnly) && <div className="dcs-photo-mode">
       <details>
         <summary>
           <strong>{draft || (saved && saved===chosenCount) ? (retained.length || saved ? `만든 사진 ${retained.length || saved}장 재사용` : '올린 사진만 사용')
-            : referenceOnly ? `참고 사진으로 새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '올린 사진만 사용'}</strong>
+            : directed || newOnly || (v3 && chosenCount>0) ? `참고 사진으로 새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '올린 사진만 사용'}</strong>
           <span>변경</span>
         </summary>
         <label>AI가 새로 만들 사진
           <select value={chosenCount} onChange={e=>setShotCount(Number(e.target.value))}>
-            {!referenceOnly && <option value="0">{model ? '올린 사진만 · 모델 제외' : '올린 사진만 · 빠르게'}</option>}
-            {Array.from({length:limit},(_,i)=><option key={i} disabled={!scene.available} value={i+1}>{referenceOnly ? `새 화보 ${i+1}장` : `사진 ${i+1}장 추가`}</option>)}
+            {!newOnly && <option value="0">{model ? '올린 사진만 · 모델 제외' : '올린 사진만 · 빠르게'}</option>}
+            {Array.from({length:limit},(_,i)=><option key={i} disabled={!scene.available} value={i+1}>{v3 || referenceOnly ? `새 화보 ${i+1}장` : `사진 ${i+1}장 추가`}</option>)}
           </select>
         </label>
         {shotCount!==undefined && <button type="button" className="dcs-link" onClick={()=>setShotCount(undefined)}>자동 선택으로 되돌리기</button>}
       </details>
-      <p className="dcs-safe">{referenceOnly
+      <p className="dcs-safe">{v3 && missingModel
+        ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '새 화보를 만들 수 없어요. 변경을 눌러 올린 사진만 사용할 수 있어요.')
+        : directed || newOnly
         ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'
         : missingModel ? '모델 사진을 만들려면 사진 생성 연결이 필요해요.'
         : model ? '모델 없이 올린 사진으로 문구와 배치를 만들어요.' : 'AI가 문구를 쓰고 사진을 배치해요. 가장 빠른 방식이에요.'}</p>
-      {!referenceOnly && withScenes && !saved && !draft && <button type="button" className="dcs-fast" onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ' · 빠르게'}</button>}
+      {!newOnly && (withScenes || (v3 && missingModel)) && !saved && !draft && <button type="button" className="dcs-fast" onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ' · 빠르게'}</button>}
     </div>}
-    {!referenceOnly && shoe && withScenes && <p className="dcs-direction">
+    {!directed && !referenceOnly && shoe && withScenes && <p className="dcs-direction">
       {design().map(s=>s.label).join(' · ')}
     </p>}
-    {!referenceOnly && name.trim() && parsed.category==='beauty' && <p className="dcs-direction">
+    {!directed && !referenceOnly && name.trim() && parsed.category==='beauty' && <p className="dcs-direction">
       {directions[beautyStyle(name,request,description)].name} · {withScenes ? '새 사진 '+chosenCount+'장' : '제품 사진과 핵심 정보'}
     </p>}
     <label className="dcs-field">추가요청 <em>선택</em>
@@ -664,7 +698,7 @@ export function DetailCardStudio() {
               ? <><p role="status" className="dcs-small">AI 기획에 연결되지 않았어요. 입력은 유지됩니다.</p>
                   <button className="dcs-primary" onClick={() => void refresh()}>AI 다시 연결</button></>
               : <><button className="dcs-primary" disabled={!ready || adding || missingModel}
-                  onClick={() => void generateWithAi(false)}>{missingModel && referenceOnly ? '새 화보 생성 연결 필요' : `${draft?'문구와 배치만 다시 만들기':'AI로 완성하기'} · ${total}크레딧`}</button>
+                  onClick={() => void generateWithAi(false)}>{missingModel && (newOnly || v3) ? '새 화보 생성 연결 필요' : `${draft?'문구와 배치만 다시 만들기':'AI로 완성하기'} · ${total}크레딧`}</button>
                 {ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
                   : draft ? <p className="dcs-small">사진을 다시 만들지 않아요. 기획이 완성되면 {planCost}크레딧이 차감돼요.</p>

@@ -10,12 +10,12 @@ const referOnly = /참[고조](?:용으로|로)?만|(?:원본|첨부)(?:사진|�
 const keep = /(?:원본|원본사진|첨부사진|첨부이미지)(?:을|를|은|는)?그대로(?:사용|써|쓰|넣|유지)|원본만사용|사진추가없이/;
 export function nameInstruction(value:string) {
   const s=pack(value);
-  return (naming.test(s) && (ask.test(s) || (invent.test(s) && /(?:브랜드명|상품명|제품명|이름|네이밍)$/.test(s)))) ||
-    /^(?:ai)?(?:자동|알아서)?(?:추천|작명|지어줘|만들어줘|만들어주세요)$/.test(s);
+  return (naming.test(s) && (ask.test(s) || (invent.test(s) && /(?:브랜드(?:명)?|상품명|제품명|이름|네이밍)(?:으로|로)?$/.test(s)))) ||
+    /^(?:ai)?(?:자동|알아서)?(?:추천|작명|지어줘|만들어줘|만들어주세요|너가정해|네가정해|정해줘|지어주세요|추천해줘)$/.test(s);
 }
 export function photoInstruction(value:string) {
   const s=pack(value);
-  return image.test(s) && (use.test(s) || referOnly.test(s)) && (ask.test(s) || referOnly.test(s) || /참[고조]$/.test(s));
+  return image.test(s) && (use.test(s) || referOnly.test(s)) && (ask.test(s) || referOnly.test(s) || /(?:참[고조]|기반|바탕)(?:해|해서|으로|로)?(?:알아서)?$/.test(s));
 }
 export function isDetailCommand(value:string) {
   const s=pack(value);
@@ -30,7 +30,7 @@ export function detailIntent(name:string, description='', request='') {
   const visual=photoInstruction(description) || photoInstruction(request) || photoInstruction(name);
   const benefitsOnly=/(?:장점|특징|문구|카피|설명)(?:만(?:만들|생성)|(?:만|을|를)?(?:추출|분석|요약|정리|작성|추천|알려))/.test(all);
   const referenceOnly=referOnly.test(all) || (!keep.test(all) && (fictional || (visual && !benefitsOnly)));
-  return {suggestName,referenceOnly,visual,luxury:/명품|하이엔드|럭셔리|고급|프리미엄/.test(all)};
+  return {suggestName,referenceOnly,visual,keepOriginals:keep.test(all),luxury:/명품|하이엔드|럭셔리|고급|프리미엄/.test(all)};
 }
 // Keep factual lines alongside instructions, never turn a request into a claim.
 export function cleanDescription(s:string) {

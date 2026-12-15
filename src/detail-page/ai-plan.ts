@@ -5,7 +5,7 @@ import type {Category, DetailPage, ImageRole} from './schema.ts';
 // AI 기획(5크레딧) 클라이언트: 서버가 크레딧을 예약하고, 검수를 통과한 결과를 전달할 때만 차감을 확정한다.
 // 실패하면 서버가 예약을 돌려준다. 같은 requestId 로 다시 보내면 다시 차감하지 않고 같은 결과를 돌려준다.
 
-export type PlanAvailability = {unlimited?: boolean; available: boolean; credits: number | null; balance: number | null};
+export type PlanAvailability = {campaignVersion?:number; unlimited?: boolean; available: boolean; credits: number | null; balance: number | null};
 export type PlanInput = {
   sourceDescription?: string; sellerRequest?: string; storyboard?: boolean;
   name: string; category: Category; points: string[]; event: string | null;
@@ -20,6 +20,7 @@ export type PlanInput = {
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   roles?: string[];
+  campaign?: import('./campaign.ts').CampaignRequest;
 };
 export type AdClaimNotice = {where: string; phrase: string; why: string; plain?: string; tip?: string};
 export type AdCheck = {claims: AdClaimNotice[]; reference: unknown};
@@ -27,14 +28,14 @@ type PlanStatus = {requestId: string; state: 'running' | 'completed' | 'failed';
 
 export async function planAvailability(): Promise<PlanAvailability> {
   try {
-    const s = await apiRequest<{detailPagePlan?: {available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
+    const s = await apiRequest<{detailPagePlan?: {campaignVersion?:number; available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
     const p = s.detailPagePlan;
-    return {unlimited: Boolean(s.wallet?.unlimited), available: Boolean(p?.available && p.credits), credits: p?.credits ?? null, balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null};
+    return {campaignVersion:p?.campaignVersion, unlimited: Boolean(s.wallet?.unlimited), available: Boolean(p?.available && p.credits), credits: p?.credits ?? null, balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null};
   } catch { return {available: false, credits: null, balance: null}; }
 }
 
 /** 서버로 보내는 사진은 768px JPEG 로 줄인다(글자 있는 사진은 일반 1280px, 세로로 긴 자료는 3072px). 완성된 페이지에는 원래 사진을 다시 넣는다. */
-async function planPhoto(src: string, max = 768): Promise<string> {
+export async function planPhoto(src: string, max = 768): Promise<string> {
   const img = new Image();
   await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = src; });
   if (max===1280 && img.naturalHeight > img.naturalWidth*3) max=3072;
@@ -66,7 +67,8 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
   return {
     requestId, productName: clip(input.name, 160), // Older planners reject unknown categories before reserving credits. In particular
     // they must never interpret a new check-only request as a billable plan.
-    category: input.storyboard ? `detail2/${input.category}` : input.category,
+    ...(input.campaign ? {campaign:input.campaign} : {}),
+    category: input.campaign ? 'detail3/'+input.category : input.storyboard ? `detail2/${input.category}` : input.category,
     ...(input.sourceDescription ? {sourceDescription: input.sourceDescription} : {}),
     ...(input.sellerRequest ? {sellerRequest: input.sellerRequest} : {}),
     ...(points.length ? {description: points} : {}),

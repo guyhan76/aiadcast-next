@@ -63,7 +63,7 @@ export function beautyFacts(page:DetailPage, block:SpecBlock) {
 /** Run once, never re-plan when opening a saved edit. The server and recovering client
  * use the same transformation. No extra generation or fabricated proof graphics. */
 export function composeBeauty(page:DetailPage, request=''):DetailPage {
-  if (page.product.category!=='beauty'||page.beautyStyle) return page;
+  if (page.campaign||page.product.category!=='beauty'||page.beautyStyle) return page;
   const style=beautyStyle(page.product.name,request,page.sourceDescription);
   const facts=[...page.product.facts];
   const labels=new Set(facts.map(f=>f.label.replace(/\s/g,'')));

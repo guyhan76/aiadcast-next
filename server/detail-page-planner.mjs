@@ -1,3 +1,4 @@
+import {normalizeCampaign, planDirection, planCampaignCopy} from './detail-campaign.mjs';
 import {cleanDescription, detailIntent, isDetailCommand} from '../src/detail-page/intent.ts';
 import {composeProduct, productGroups, productMenu} from '../src/detail-page/product-campaign.ts';
 import {benefitLabel, formulaLabel, maxBeautyShots, skillMenu} from '../src/detail-page/beauty-campaign.ts';
@@ -94,6 +95,7 @@ function imageSource(value, field) {
 
 export function normalizeDetailPageRequest(body) {
   object(body, 'body');
+  if (typeof body.category==='string' && body.category.startsWith('detail3/')) return normalizeCampaign(body,normalizeDetailPageRequest);
   const requestId = id(body.requestId, 'requestId', REQUEST_ID);
   // #246 ignores new fields, including checkOnly. Encode the protocol in a
   // mandatory enum so older servers reject the request before touching the ledger.
@@ -997,6 +999,26 @@ function reviewSummary(request, issues, pass) {
 export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis.fetch, timeoutMs = 120_000} = {}) {
   if (!apiKey) throw new DetailPagePlanFailure('PROVIDER_NOT_CONFIGURED');
   const {call, state} = providerCaller(apiKey, fetchImpl, timeoutMs);
+  if (request.campaign) {
+    if (request.checkOnly) {
+      const direction=await planDirection(request,call);
+      if (!direction) throw new DetailPagePlanFailure('REFERENCE_UNREADABLE',{costMicros:state.costMicros});
+      const typed={...request, category:direction.category};
+      const extract=direction.referenceOnly ? null : referenceExtractPayload(typed);
+      let read;
+      if (extract) {
+        try {read=JSON.parse(await call(extract));}
+        catch(error){if (!(error instanceof SyntaxError)) throw error;}
+      }
+      const merged=read ? mergeReference(typed,read) : typed;
+      const reference={direction,points:merged.description.slice(typed.description.length),facts:merged.facts.slice(typed.facts.length)};
+      throw new DetailPagePlanFailure('AD_CHECK_DONE',{costMicros:state.costMicros,
+        check:{claims:[...request.claims,...(read ? referenceClaims(typed,read) : [])],reference}});
+    }
+    const page=await planCampaignCopy(request,call);
+    if (!page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED',{costMicros:state.costMicros});
+    return {page,issues:[],model:DETAIL_PAGE_MODEL,costMicros:state.costMicros};
+  }
   // 점검 단계에서 이미 읽었으면 그 결과를 쓰고, 아니면 여기서 읽는다.
   let read = request.reference ?? null;
   const reference = read ? null : referenceExtractPayload(request);
@@ -1076,7 +1098,7 @@ export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
 export function createDetailPagePlanner(apiKey, options = {}) {
   return {
-    credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
+    campaignVersion: 3, credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
     normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body) : normalizeDetailPageRequest(body)),
     plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options}) : runDetailPagePlan(request, {apiKey, ...options})),
   };
