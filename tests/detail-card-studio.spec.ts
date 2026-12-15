@@ -439,9 +439,10 @@ test('admin zero legacy ticket enables a model scene; a regular legacy ticket ne
   await s.getByLabel(/추가요청/).fill('30대후반 한국 여성 모델로 30대~40대 타깃');
   await expect(s.getByRole('button',{name:/AI로 완성하기/})).toBeDisabled();
   admin=true;
-  await s.getByRole('button',{name:'연출 다시 연결'}).click();
+  await s.getByRole('button',{name:'사진 생성 다시 연결'}).click();
   await expect(s.locator('.dcs-safe')).toContainText('모델과 상품');
-  await s.getByLabel('AI 연출').selectOption('1');
+  await s.locator('.dcs-photo-mode summary').click();
+  await s.getByLabel('AI가 새로 만들 사진').selectOption('1');
   await s.getByRole('button',{name:'AI로 완성하기 · 0크레딧'}).click();
   await expect(s.locator('.dcs-notice')).toContainText('1장');
   expect(sent).toBe(1);
@@ -543,7 +544,7 @@ test('뷰티 원본만 3장 → AI 사전 기획, 여섯 장면, 사진 선택 �
   await s.getByLabel('상품/서비스명').fill('수분 세럼');
   await s.getByLabel('상세설명').fill('건조한 피부를 촉촉하게\n히알루론산: 수분 보습\n피부결: +1.3%\n가격 29,000원');
   await s.getByLabel(/추가요청/).fill('한국인 모델로 연출');
-  await expect(s.getByLabel('AI 연출').locator('option:checked')).toContainText('추천 · 6장');
+  await expect(s.locator('.dcs-photo-mode summary')).toContainText('AI 사진 6장 추가');
   await s.getByRole('button',{name:'AI로 완성하기 · 35크레딧'}).click();
   await expect(s.locator('.dcs-notice')).toContainText('장면 이미지 6장');
   expect(calls).toEqual(['plan',...Array(6).fill('photo'),'copy']);
@@ -610,4 +611,57 @@ test('러닝화 사진과 장점 한 줄로 장면을 나누고 승인된 사양
   const jpgs=readStoreZip(readFileSync((await file.path())!));
   expect(jpgs).toHaveLength(6);
   for(const jpg of jpgs) expect(await sharp(jpg.bytes).metadata()).toMatchObject({format:'jpeg',width:1080});
+});
+
+test('사진 10장 기본값은 새 사진 없이 기획, 4장 선택 후 검수 실패 시 재생성 없이 초안 복구', async ({page})=>{
+  let shots=0, checks=0, plans=0;
+  const photo='data:image/png;base64,'+png('tumbler-front.png').buffer.toString('base64');
+  const hash=createHash('sha256').update(png('tumbler-front.png').buffer).digest('hex');
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    shots++;
+    return route.fulfill({json:{job:{id:'job'+shots,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:photo,width:1000,height:1000,role:'creative'}}}});
+  });
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly) {
+      checks++;
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{points:[],facts:[]}}}});
+    }
+    plans++;
+    expect(r.photos.filter((p:{role:string})=>p.role==='scene')).toHaveLength(4);
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_PAGE_REVIEW_FAILED',charged:false}});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs');
+  await s.locator('input[type=file]').setInputFiles(Array.from({length:10},(_,i)=>({...png('tumbler-front.png'),name:'product'+i+'.png'})));
+  await expect(s.locator('.dcs-thumb')).toHaveCount(10);
+  await s.getByLabel('상품/서비스명').fill('가상의 브랜드명으로 만들어주세요');
+  await s.getByLabel('상세설명').fill('첨부이미지를 참고해서 가상의 장점을 만들어주세요');
+  await s.getByLabel('분야').selectOption('fashion');
+  await s.getByLabel(/추가요청/).fill('AI추천');
+  await expect(s.locator('.dcs-photo-mode summary')).toContainText('올린 사진만 사용');
+  await expect(s.getByRole('button',{name:'AI로 완성하기 · 5크레딧'})).toBeEnabled();
+  await s.locator('.dcs-photo-mode summary').click();
+  const options=s.getByLabel('AI가 새로 만들 사진');
+  await expect(options.locator('option')).toHaveCount(5);
+  await options.selectOption('4');
+  await s.getByRole('button',{name:'올린 사진만 사용하기 · 빠르게'}).click();
+  await expect(options).toHaveValue('0');
+  await options.selectOption('4');
+  await s.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
+  await expect(s.locator('.dcs-draft-photos img')).toHaveCount(4);
+  expect([shots,checks,plans]).toEqual([4,1,1]);
+  await s.getByRole('button',{name:'문구와 배치만 다시 만들기 · 5크레딧'}).click();
+  await expect(s.getByRole('button',{name:/사진으로 초안 편집/})).toBeVisible();
+  expect([shots,checks,plans]).toEqual([4,1,2]);
+  await page.reload();
+  await s.getByRole('button',{name:/제작 결과 다시 열기/}).click();
+  await expect(s.locator('.dcs-notice')).toContainText('편집용 초안');
+  await expect(s.frameLocator('iframe').locator('body')).not.toContainText('가상의 브랜드명으로 만들어주세요');
+  await expect(s.frameLocator('iframe').locator('img')).toHaveCount(14);
+  expect([shots,checks,plans]).toEqual([4,1,2]);
 });

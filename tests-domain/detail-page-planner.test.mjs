@@ -751,3 +751,62 @@ test('shoe height bars share a scale, respect corrections and never infer drop',
   copy.blocks.hero.title=['너무','긴','제목'];
   assertError(req,copy,'plan.shape');
 });
+
+function fashionReviewRequest() {
+  return normalizeDetailPageRequest({requestId:'fashion_review_255',category:'detail2/fashion',productCampaign:true,
+    productName:'가상의 브랜드명으로 만들어주세요', description:['첨부이미지를 참고해서 가상의 장점을 만들어주세요'],
+    sellerRequest:'AI추천', reference:{points:[],facts:[]},
+    photos:[...Array.from({length:10},(_,i)=>({id:'p'+(i+1),src:PNG,role:'original',text:i>=8})),
+      ...['대표 장면','제품 정물','형태와 마감','사용 모습'].map((alt,i)=>({alt,id:'s'+i,src:PNG,role:'scene'}))]});
+}
+function reviewProvider(reply) {
+  return {apiKey:'mock',fetchImpl:async(_url,init)=>({ok:true,json:async()=>({
+    choices:[{message:{content:JSON.stringify(reply(JSON.parse(init.body)))}}],usage:{prompt_tokens:10,completion_tokens:5}})})};
+}
+test('fashion 10 + 4: preserve all clean photos, bind gallery order, wrap a long title without a second call',async()=>{
+  const req=fashionReviewRequest(), copy=storyboardCopy(req);
+  const payload=detailPagePlanPayload(req);
+  const schema=payload.response_format.json_schema.schema.properties.blocks.properties;
+  assert.equal(schema.hero.properties.title.items.maxLength,10);
+  assert.ok(schema.hero.properties.brandName);
+  assert.equal(schema['gallery-0'].properties.items.items.properties.photoId,undefined);
+  assert.ok(!detailPagePlanPayload({...req,productName:'실제 브랜드'}).response_format.json_schema.schema.properties.blocks.properties.hero.properties.brandName);
+  copy.blocks.hero.brandName='VELLUNE';
+  copy.blocks.hero.title=['아침 산책부터 저녁 약속까지'];
+  assertError(req,copy,'line.long');
+  let calls=0;
+  const {page}=await runDetailPagePlan(req,reviewProvider(()=>{calls++;return copy;}));
+  assert.equal(calls,1);
+  assert.equal(page.product.name,'VELLUNE');
+  assert.equal(page.blocks[0].title.join(' '),copy.blocks.hero.title[0]);
+  assert.equal(page.blocks[0].title.length,2);
+  assert.equal(page.images.length,12);
+  assert.deepEqual(page.blocks.filter(b=>b.type==='gallery').flatMap(b=>b.tiles.map(t=>t.image)),['p2','p3','p4','p5','p6','p7','p8']);
+  assert.ok(!validatePage(page).some(i=>i.level==='error'));
+});
+test('fashion 10 + 4: retry only rejected section with one image, never replace a successful section',async()=>{
+  const req=fashionReviewRequest(), copy=storyboardCopy(req), calls=[];
+  copy.blocks.hero.brandName='VELLUNE';
+  copy.blocks.empathy.answer=['근거가 없는 230g'];
+  const {page,costMicros}=await runDetailPagePlan(req,reviewProvider(payload=>{
+    calls.push(payload);
+    return calls.length===1 ? copy : {blocks:{empathy:{...copy.blocks.empathy,answer:['끈으로 핏을 조절해요']},hero:{brandName:'IGNORED'}}};
+  }));
+  assert.equal(calls.length,2);assert.equal(costMicros,400);
+  assert.deepEqual(calls.map(p=>p.messages[1].content.filter(c=>c.type==='image_url').length),[12,1]);
+  assert.deepEqual(getBrief(calls[1]).slots.map(s=>s.id),['empathy']);
+  assert.deepEqual(calls[1].response_format.json_schema.schema.properties.blocks.required,['empathy']);
+  assert.equal(page.product.name,'VELLUNE');
+  assert.deepEqual(page.blocks.find(b=>b.id==='empathy').answer,['끈으로 핏을 조절해요']);
+});
+test('repeated unverified claims and invalid names still stop before a paid result',async()=>{
+  const req=fashionReviewRequest(), copy=storyboardCopy(req);
+  copy.blocks.hero.brandName='NO 1';
+  assertError(req,copy,'plan.shape');
+  copy.blocks.hero.brandName='VELLUNE';
+  copy.blocks.hero.title=['가벼운 230 g','매일 신는 슈즈'];
+  let calls=0;
+  await assert.rejects(runDetailPagePlan(req,reviewProvider(()=>{calls++;return copy;})),
+    e=>e.code==='DETAIL_PAGE_REVIEW_FAILED' && e.issues.some(i=>i.code==='fact.unit'));
+  assert.equal(calls,2);
+});

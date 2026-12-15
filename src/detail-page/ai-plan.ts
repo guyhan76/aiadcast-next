@@ -48,10 +48,16 @@ async function planPhoto(src: string, max = 768): Promise<string> {
 
 const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('');
 
-export async function buildPlanRequest(requestId: string, input: PlanInput) {
+export async function buildPlanRequest(requestId: string, input: PlanInput, prepared = new Map<string,string>()) {
   const photos = input.photos.slice(0, 16);
   const small: string[] = [];
-  for (const p of photos) small.push(await planPhoto(p.src, p.text ? 1280 : 768));
+  for (const p of photos) {
+    // Only the current submission shares scaled originals between preflight and planning.
+    const key = (p.text ? 'text:' : 'photo:') + p.src;
+    const value = prepared.get(key) ?? await planPhoto(p.src, p.text ? 1280 : 768);
+    if (input.checkOnly) prepared.set(key, value);
+    small.push(value);
+  }
   const points = input.points.map(x => clip(x, 180)).filter(Boolean).slice(0, 6);
   return {
     requestId, productName: clip(input.name, 160), // Older planners reject unknown categories before reserving credits. In particular
@@ -81,7 +87,7 @@ export const planErrorText = (code: string) => ({
   INVALID_DETAIL_PAGE_REQUEST: '서버 버전 또는 입력이 맞지 않아 중단했어요. 앱과 웹을 업데이트하고 입력을 확인해 주세요.',
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',
-  DETAIL_PAGE_REVIEW_FAILED: '기획 결과가 품질 점검을 통과하지 못했습니다. 크레딧은 차감되지 않았습니다.',
+  DETAIL_PAGE_REVIEW_FAILED: '문구와 구성을 완성하지 못했어요. 기획 비용은 차감되지 않았어요.',
   AD_CLAIMS_NEED_CONSENT: '광고법에 걸릴 수 있는 표현이 있습니다. 확인한 뒤 다시 눌러 주세요. 크레딧은 차감되지 않았습니다.',
   AUTH_REQUIRED: '같은 계정으로 다시 로그인해 제작 결과를 열어 주세요.',
   SESSION_CHANGED: '계정이 바뀌었어요. 제작할 때 사용한 계정으로 다시 열어 주세요.',
