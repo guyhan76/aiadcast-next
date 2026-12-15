@@ -1,22 +1,24 @@
 import {useEffect, useRef, useState} from 'react';
-import {ChevronRight, Cloud, FileImage, Search} from 'lucide-react';
+import {ChevronRight, Cloud, FileImage, Search, Trash2} from 'lucide-react';
 import {DetailCardStudio} from './DetailCardStudio';
 import {storageNamespace} from './beta-session';
 import {offlineDemo} from './demo-mode';
+import {draftPattern} from './detail-page/interrupted-campaign';
 import {accountPages, type AccountPage} from './detail-page/account-pages';
-import {listPages, type DetailSummary} from './detail-page/store';
+import {listPages, removePage, type DetailSummary} from './detail-page/store';
 import {useUiLanguage} from './ui-language';
 import {detailHistoryHash} from './release-channel';
 import './detail-project-history.css';
 
 const batch = 10;
-type Row = Pick<DetailSummary, 'id'|'updatedAt'|'name'> & {expiresAt?: string};
+type Row = Pick<DetailSummary, 'id'|'updatedAt'|'name'> & {expiresAt?: string; count?: number; requested?: number};
 
 export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const {language, t} = useUiLanguage();
   const [scope] = useState(storageNamespace);
   const [pages, setPages] = useState<DetailSummary[]>();
   const [remote, setRemote] = useState<AccountPage[]>();
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [failed, setFailed] = useState(false);
   const [remoteFailed, setRemoteFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -64,6 +66,17 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
     };
   }, [scope, savedId, attempt]);
 
+  async function remove(id:string) {
+    if (storageNamespace()!==scope || !confirm(t('이 기기의 편집본을 지울까요? 서버 보관본은 만료 전까지 남아요.','Delete this local edit? The server copy remains until it expires.'))) return;
+    try {
+      await removePage(scope,id);
+      if (storageNamespace()!==scope) return;
+      setDeleteFailed(false);
+      setPages(rows=>rows?.filter(r=>r.id!==id));
+      retry(n=>n+1);
+    } catch { setDeleteFailed(true); }
+  }
+
   if (savedId) {
     return <DetailCardStudio key={savedId} savedId={savedId} onBackToProjects={() => {
       if (opened.current === savedId) history.back();
@@ -88,6 +101,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
       <a href="#detail-page">{t('새로 만들기','Create new')}</a>
     </div>
     <p>{t('서버 완성본을 열면 이 기기에 저장돼요.','Open a server copy to save it on this device.')}</p>
+    {deleteFailed && <p role="alert">{t('기기에서 지우지 못했어요.','Could not delete the local copy.')}</p>}
     {(failed || remoteFailed) && <div role="alert">
       {failed && t('기기 목록을 불러오지 못했어요. ','Could not load local pages. ')}
       {remoteFailed && t('서버 목록을 불러오지 못했어요.','Could not load server copies.')}
@@ -102,16 +116,18 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
         </label>
         {remote && !matches.length && <p role="status">{t('검색 결과가 없습니다.','No matches.')}</p>}
         <ul>{matches.slice(0, limit).map(row => <li key={row.id}>
-          <button type="button" onClick={() => {
+          <button type="button" className="detail-history-open" onClick={() => {
             opened.current = row.id;
             location.hash = detailHistoryHash + '&open=' + encodeURIComponent(row.id);
           }}>
             <span className="detail-history-icon">{row.expiresAt ? <Cloud size={23} aria-hidden="true"/> : <FileImage size={23} aria-hidden="true"/>}</span>
             <span><strong>{row.name}</strong><time dateTime={row.updatedAt}>{time.format(new Date(row.updatedAt))}</time>
-              {row.expiresAt && <small>{t('서버 완성본 · ','Server copy until ')}{new Date(row.expiresAt).toLocaleString(language==='ko'?'ko-KR':'en-US',
+              {draftPattern.test(row.id) && <small>{row.count ? t(row.requested+'장 중 '+row.count+'장 · 초안 열기 · 추가 차감 없음','Draft · '+row.count+' of '+row.requested+' photos · No charge') : t('편집용 초안','Editable draft')}</small>}
+              {row.expiresAt && <small>{row.count ? t('사진 보관 · ','Photos until ') : t('서버 완성본 · ','Server copy until ')}{new Date(row.expiresAt).toLocaleString(language==='ko'?'ko-KR':'en-US',
                 {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}{t('까지','')}</small>}</span>
             <ChevronRight size={19} aria-hidden="true"/>
           </button>
+          {!row.expiresAt && <button type="button" className="detail-history-delete" aria-label={t(row.name+' 기기에서 지우기','Delete '+row.name+' from device')} onClick={()=>void remove(row.id)}><Trash2 size={17} aria-hidden="true"/></button>}
         </li>)}</ul>
         {limit < matches.length && <button type="button" className="library-more" onClick={() => setLimit(n => n+batch)}>
           {t('상세페이지 더 보기','Show more detail pages')}

@@ -1,3 +1,4 @@
+import {providerRateCode} from './provider-http-error.mjs';
 import {photoDocuments,withSizeGuides} from '../src/detail-page/size-guide.ts';
 import {normalizeCampaign, planDirection, planCampaignCopy} from './detail-campaign.mjs';
 import {cleanDescription, detailIntent, isDetailCommand} from '../src/detail-page/intent.ts';
@@ -835,6 +836,7 @@ function providerCaller(apiKey, fetchImpl, timeoutMs) {
       });
       body = await res.json();
     } catch { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true}); }
+    if (res.status === 429) throw new DetailPagePlanFailure(providerRateCode(body?.error), {costMicros: state.costMicros});
     if (!res.ok) throw new DetailPagePlanFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros: state.costMicros});
     if (!body?.usage) throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true});
     state.costMicros += detailPageUsageMicros(body.usage);

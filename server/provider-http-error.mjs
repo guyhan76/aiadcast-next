@@ -8,6 +8,11 @@ export function retryAfterSeconds(value, now = Date.now()) {
  const seconds=/^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)):/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value)?Math.ceil((Date.parse(value)-now)/1000):NaN;
  return Number.isSafeInteger(seconds)&&seconds>=0&&seconds<=86400?seconds:null;
 }
+export function providerRateCode(error) {
+ const values=[error?.code,error?.type];
+ if(values.includes('credit_balance_exhausted'))return 'PROVIDER_BALANCE_EXHAUSTED';
+ return values.some(v=>quota.has(v))?'PROVIDER_QUOTA_EXHAUSTED':values.some(v=>rate.has(v))?'PROVIDER_TEMPORARY_RATE_LIMIT':'PROVIDER_429_UNCLASSIFIED';
+}
 export async function providerHttpError(response, {timeoutMs=500} = {}) {
  let reader,timer;
  const read=async()=>{
@@ -19,7 +24,6 @@ export async function providerHttpError(response, {timeoutMs=500} = {}) {
  let error;
  try{error=await Promise.race([read(),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),timeoutMs);})]);}catch{}finally{clearTimeout(timer);try{void reader?.cancel().catch(()=>{});}catch{}}
  const providerErrorCode=safeProviderEnum(error?.code),providerErrorType=safeProviderEnum(error?.type);
- const values=[providerErrorCode,providerErrorType];
- const code=response.status!==429?'PROVIDER_REQUEST_FAILED':values.some(v=>quota.has(v))?'PROVIDER_QUOTA_EXHAUSTED':values.some(v=>rate.has(v))?'PROVIDER_TEMPORARY_RATE_LIMIT':'PROVIDER_429_UNCLASSIFIED';
+ const code=response.status!==429?'PROVIDER_REQUEST_FAILED':providerRateCode(error);
  return {code,providerErrorCode,providerErrorType,retryAfterSeconds:retryAfterSeconds(response.headers.get('retry-after'))};
 }

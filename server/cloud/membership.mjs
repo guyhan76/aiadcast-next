@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import {randomUUID,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {CommerceRecords} from './commerce-records.mjs';
+import {detailDrafts} from './detail-drafts.mjs';
 import {cloudSchema} from './postgres.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 
@@ -35,8 +36,17 @@ export class Membership {
  async route(user,method,path,body,serviceFor){
   if(path.startsWith("/api/membership/records/"))return this.records.route(user,method,path,body);
   if(method==='GET' && path==='/api/membership/detail-pages')return this.detailPages(user.id);
-  const detail=/^\/api\/membership\/detail-pages\/(dp[0-9a-f]{32})$/.exec(path);
+  const detail=/^\/api\/membership\/detail-pages\/(d[dp][0-9a-f]{32})$/.exec(path);
   if(method==='GET' && detail)return this.detailPages(user.id,detail[1]);
+  const source=/^\/api\/membership\/detail-pages\/(dd[0-9a-f]{32})\/source\/([0-9])$/.exec(path);
+  if(method==='GET' && source){
+   // The path contains a slot, never an arbitrary user ID or storage hash.
+   const {draft}=await this.detailPages(user.id,source[1]);
+   const hash=draft.sources[Number(source[2])];
+   if(!hash)fail('NOT_FOUND',404);
+   const s=await serviceFor(user);
+   return {artifact:await s.asset(hash)};
+  }
   const file=/^\/api\/membership\/downloads\/([A-Za-z0-9_-]{8,100})\/(preview|original)$/.exec(path);
   if(file&&method==='GET')return this.downloadFile(user.id,file[1],file[2]);
   if(path==='/api/membership/remove-downloads'&&method==='POST'){
@@ -91,6 +101,12 @@ export class Membership {
   const tenant=cloudSchema(owner);
   const missing=()=>fail('NOT_FOUND',404);
   if(!await this.exists(tenant,'detail_page_plans'))return id?missing():{pages:[]};
+  const drafts=(!id || id.startsWith('dd')) && await this.exists(tenant,'generation_records')
+    ? await detailDrafts(this.db,owner) : [];
+  if(id?.startsWith('dd')){
+   const draft=drafts.find(d=>d.summary.id===id);
+   return draft?{draft}:missing();
+  }
   const fields=id?"d.created_at, d.result_json::json->'page' AS page":
    "d.request_id AS id, d.created_at, j.expires_at, d.result_json::json #>> '{page,product,name}' AS name";
   const rows=await this.db.prepare(`SELECT ${fields}
@@ -106,7 +122,7 @@ export class Membership {
    if(!rows.length)return missing();
    return {page:rows[0].page,updatedAt:new Date(rows[0].created_at).toISOString()};
   }
-  return {pages:rows.filter(r=>r.name).map(r=>({id:r.id,name:r.name,
+  return {...(drafts.length?{drafts:drafts.map(d=>d.summary)}:{}),pages:rows.filter(r=>r.name).map(r=>({id:r.id,name:r.name,
    updatedAt:new Date(r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString()}))};
  }
  async downloadFile(owner,id,kind){

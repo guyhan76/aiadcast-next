@@ -79,7 +79,12 @@ export async function sceneRequest(input: {name: string; category: Category; pho
 
 export class SceneFailure extends Error {}
 
-export const sceneErrorText = (code: string) => ({
+export const providerLimit = (code:string) => ['PROVIDER_BALANCE_EXHAUSTED','PROVIDER_QUOTA_EXHAUSTED','PROVIDER_TEMPORARY_RATE_LIMIT','PROVIDER_429_UNCLASSIFIED'].includes(code);
+export const sceneErrorText = (code: string, admin=false) => ({
+  PROVIDER_BALANCE_EXHAUSTED: '공급사 잔액 소진으로 진행할 수 없습니다.',
+  PROVIDER_QUOTA_EXHAUSTED: admin ? 'OpenAI API 잔액이나 사용 한도를 확인해 주세요. 복구 후 이어서 만들 수 있어요.' : 'AI 서비스 한도로 제작이 중단됐어요. 앱 크레딧을 충전할 필요는 없어요.',
+  PROVIDER_TEMPORARY_RATE_LIMIT: 'AI 요청이 많아 잠시 중단됐어요. 조금 후 다시 시도해 주세요.',
+  PROVIDER_429_UNCLASSIFIED: 'AI 서비스가 요청을 제한했어요. 잠시 후 다시 시도해 주세요.',
   NO_TEST_CREDITS: '크레딧이 부족합니다. 충전한 뒤 다시 시도해 주세요.',
   INSUFFICIENT_CREDITS: '크레딧이 부족합니다. 충전한 뒤 다시 시도해 주세요.',
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
