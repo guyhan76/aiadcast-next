@@ -1,0 +1,70 @@
+import {readFileSync} from 'node:fs';
+import {expect,test} from '@playwright/test';
+import {mockSession,protectedScreen} from './helpers/authenticated-session';
+import {draftFromInput} from '../src/detail-page/draft';
+
+const root='/api/membership/detail-pages';
+const entry=(n:number,name:string)=>({id:'dp'+String(n).repeat(32),name,
+  updatedAt:new Date(Date.now()-n*60000).toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()});
+const image='data:image/png;base64,'+readFileSync(new URL('./fixtures/detail-page/tumbler-front.png',import.meta.url)).toString('base64');
+
+test('같은 계정 완성본을 열어 저장하고 최신 편집본을 우선하며 재생성하지 않는다',async({page})=>{
+  const session=mockSession('detail-history-user');
+  await protectedScreen(page,session);
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  const rows=[entry(1,'라운드 로고 선글라스'),entry(2,'여성 벨트 코트'),entry(3,'여성 벨트 코트')];
+  let reads=0,offline=false;
+  const writes:string[]=[];
+  page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url());});
+  await page.route('**'+root+'**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    expect(route.request().headers().authorization).toBe('Bearer '+session.token);
+    if(offline)return route.fulfill({status:503,json:{error:{code:'OFFLINE'}}});
+    if(path===root)return route.fulfill({json:{pages:rows}});
+    reads++;
+    const row=rows.find(r=>path===root+'/'+r.id);
+    if(!row)return route.fulfill({status:404,json:{error:{code:'NOT_FOUND'}}});
+    const result=draftFromInput({name:row.name,category:'fashion',points:['착용이 편해요','가벼운 소재'],
+      photos:[{src:image,role:'original'},{src:image,role:'original'}]},row.id);
+    return route.fulfill({json:{page:result,updatedAt:row.updatedAt}});
+  });
+  await page.goto('/#projects?media=detail');
+  const list=page.locator('.detail-history'), items=list.locator('li button');
+  await expect(items).toHaveCount(3);
+  await expect(list.locator('li small')).toHaveCount(3);
+  const search=list.getByLabel('상세페이지 검색');
+  await search.fill('여성 코트');
+  await expect(items).toHaveCount(2);
+  await search.fill('라운드 선글라스');
+  await expect(items).toHaveCount(1);
+  expect(reads).toBe(0);
+  await items.first().click();
+  const studio=page.locator('.dcs');
+  const preview=studio.frameLocator('iframe');
+  await expect(studio.locator('.dcs-notice')).toContainText('축소');
+  await expect(preview.locator('section').first()).toContainText('선글라스');
+  expect(reads).toBe(1);
+  await preview.locator('section[data-section$="-features"]').click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByLabel('이유 1').fill('편집 문구 보존');
+  await dialog.getByRole('button',{name:'완료'}).click();
+  await studio.getByRole('button',{name:'내 프로젝트로 돌아가기'}).click();
+  await expect(items).toHaveCount(1);
+  await expect(list.locator('li small')).toHaveCount(0);
+  await page.reload();
+  await expect(items).toHaveCount(3);
+  await items.first().click();
+  await expect(preview.locator('section[data-section$="-features"]')).toContainText('편집 문구 보존');
+  expect(reads).toBe(1);
+  offline=true;
+  await page.goBack();
+  await expect(list.getByRole('alert')).toContainText('서버 목록');
+  await expect(items).toHaveCount(1);
+  offline=false;
+  await list.getByRole('button',{name:'다시 확인'}).click();
+  await expect(items).toHaveCount(3);
+  await page.goto('/#projects?media=detail&open=dp'+'9'.repeat(32)+'&scope=other');
+  await expect(studio.getByRole('alert')).toContainText('열지 못했어요');
+  await expect(studio.locator('iframe')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

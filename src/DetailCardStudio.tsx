@@ -1,3 +1,4 @@
+import {accountPage} from './detail-page/account-pages';
 import {checkStoredTables} from './detail-page/saved-tables.ts';
 import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
@@ -218,7 +219,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const intent = detailIntent(name,description,request);
   const {referenceOnly} = intent;
   const parsed = parseQuickInput({...quick(),description:cleanDescription(description)});
-  const show = (next: DetailPage, message: string, receipt: Receipt) => {
+  const prepareResult = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
     const job=detailIntent(receipt.input.name,description,request);
     const docs=job.referenceOnly ? [] : photoDocuments((receipt.input.reference as {documents?:unknown})?.documents,
@@ -233,13 +234,18 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       next.images.some((im,i)=>im.src!==receipt.input.photos[i]?.src))) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     if (isDetailCommand(next.product.name)) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     const nameRequest=job.suggestName || receipt.input.campaign?.direction?.makeName ? receipt.input.name : undefined;
-    setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
     const index = photos.map(({src, ...meta}, i) => {
       const imageId = 'p' + (i + 1);
       return next.images.some(im => im.id === imageId && im.src === src && im.role !== 'scene') ? {...meta, imageId} : {...meta, src};
     });
-    persist(withDemonstration({...composeBeauty(next,request), sourceDescription: next.sourceDescription ?? cleanDescription(description),
-      theme: themeFromRequest(request) ?? (!next.campaign && job.referenceOnly && job.luxury ? 'ivory-gold' : next.theme), input: {description, request, category, nameRequest, photos: index}}), receipt.requestId);
+    const prepared = withDemonstration({...composeBeauty(next,request), sourceDescription: next.sourceDescription ?? cleanDescription(description),
+      theme: themeFromRequest(request) ?? (!next.campaign && job.referenceOnly && job.luxury ? 'ivory-gold' : next.theme), input: {description, request, category, nameRequest, photos: index}});
+    return {prepared, message, photos, nameRequest, description, request, category};
+  };
+  const show = (next: DetailPage, notice: string, receipt: Receipt) => {
+    const {prepared, message, photos, nameRequest, description, request, category} = prepareResult(next, notice, receipt);
+    setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
+    persist(prepared, receipt.requestId);
     setMotion(false);
     setReview(undefined); setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
     window.scrollTo(0, 0);
@@ -498,7 +504,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       } else if (local) {
         await reopen(local);
       } else {
-        const recovered = composeBeauty(result); persist(recovered);
+        const recovered = {...composeBeauty(result), serverPreview:true}; persist(recovered);
         await reopen(recovered,'추가 차감 없이 복구했어요. 사진은 서버에 보관한 축소본입니다.');
       }
       if (id === linkId) {
@@ -524,7 +530,27 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   async function open(id: string, signal?: AbortSignal) {
     try {
       if (scope !== storageNamespace() || id.startsWith('~')) return false;
-      const r = await loadRecord(scope, id);
+      const r = await loadRecord(scope, id).catch(() => undefined);
+      signal?.throwIfAborted();
+      if (!r && signal) {
+        // History reads a finished result only. Prefer full photos from an
+        // interrupted local save, and never replace an existing project.
+        const {page:result, updatedAt} = await accountPage(scope, id, AbortSignal.any([signal, AbortSignal.timeout(25000)]));
+        const receipt = await readReceipt(scope, id).catch(() => undefined);
+        signal.throwIfAborted();
+        if (scope !== storageNamespace()) return false;
+        const original = receipt && !receipt.reviewFailed && receipt.requestId === id;
+        const candidate = original
+          ? prepareResult(restorePage(result, receipt.input.photos, null), '', receipt).prepared
+          : {...composeBeauty(result), serverPreview:true};
+        const copy = await savePage(scope, candidate, '완성본 복구', original ? id : undefined, {restoreAt:updatedAt})
+          .catch(() => undefined);
+        signal.throwIfAborted();
+        const latest = copy?.versions[0]?.page ?? candidate;
+        if (latest.projectId !== id || (copy && copy.scope !== scope)) return false;
+        await reopen(latest, copy ? '' : '이 기기에 저장하지 못했어요. 저장 공간을 확인해 주세요.', signal);
+        return true;
+      }
       const p = r?.versions?.[0]?.page;
       if (!p || r?.scope !== scope || p.projectId !== id) throw Error('PAGE_NOT_FOUND');
       signal?.throwIfAborted();
@@ -539,7 +565,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const p=await checkStoredTables(saved);
     signal?.throwIfAborted();
     if (scope !== storageNamespace()) throw Error('SESSION_CHANGED');
-    if(p!==saved) message='이전 시안의 표 이미지를 숨겼어요. 원본은 참고 자료로 남겨 두었어요. 새 표는 다시 만들 때 반영돼요.';
+    if(p!==saved) message=[message, '이전 시안의 표 이미지는 참고 자료로 남겨 두었어요.'].filter(Boolean).join(' ');
     const restored = p.input?.photos?.map(({src, imageId, ...meta}) => ({
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
@@ -549,11 +575,12 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const invalidTitle=isDetailCommand(p.product.name);
     setStep(invalidTitle?'input':'preview');
     setErr(invalidTitle?'이전 결과의 제목에 요청 문장이 있어요. 입력과 사진을 불러왔으니 다시 만들 수 있어요.':'');
+    if (p.serverPreview && !message.includes('축소')) message = ('서버에 보관한 축소 사진으로 열었어요. ' + message).trim();
     setNotice(message); setEditing(undefined);
     window.scrollTo(0, 0);
   }
   async function remove(id: string) {
-    if (!confirm('이 상세페이지를 지울까요?')) return;
+    if (!confirm('이 기기의 편집본을 지울까요? 보관 기한이 남은 서버 완성본은 내 프로젝트에 표시됩니다.')) return;
     await removePage(scope, id).catch(() => undefined);
     setRecent(r => r.filter(x => x.id !== id));
   }
@@ -619,7 +646,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   if (opening !== 'ready') return <section className="dcs">
     <button type="button" className="dcs-link" onClick={onBackToProjects}>내 프로젝트로 돌아가기</button>
     {opening === 'loading' ? <p role="status">상세페이지를 여는 중이에요.</p>
-      : <p className="dcs-error" role="alert">이 기기에서 상세페이지를 열지 못했어요. 내 프로젝트에서 목록을 확인해 주세요.</p>}
+      : <p className="dcs-error" role="alert">상세페이지를 열지 못했어요. 연결 상태와 서버 보관 기한을 확인해 주세요.</p>}
   </section>;
   if (step === 'preview' && page) {
     const block = page.blocks.find(b => b.id === editing);

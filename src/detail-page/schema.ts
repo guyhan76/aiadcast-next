@@ -197,6 +197,7 @@ export type Block =
 export type BlockType = Block['type'];
 
 export type DetailPage = {
+  serverPreview?: boolean; // 복구한 축소 사진은 다음에 열 때도 구분한다.
   version: 1;
   projectId: string;
   theme: ThemeName;
