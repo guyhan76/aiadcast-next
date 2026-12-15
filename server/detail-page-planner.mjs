@@ -1030,7 +1030,7 @@ export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis
   if (request.campaign) {
     if (request.checkOnly) {
       const direction=await planDirection(request,call);
-      if (!direction) throw new DetailPagePlanFailure('REFERENCE_UNREADABLE',{costMicros:state.costMicros});
+      if (!direction) throw new DetailPagePlanFailure('DETAIL_DIRECTION_FAILED',{costMicros:state.costMicros});
       const typed={...request, category:direction.category};
       const extract=direction.referenceOnly ? null : referenceExtractPayload(typed);
       let read;

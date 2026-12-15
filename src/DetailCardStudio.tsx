@@ -318,7 +318,7 @@ export function DetailCardStudio() {
           const d=(check.reference as {direction?:CampaignDirection}|undefined)?.direction;
           if(!d?.item || !d.subject || !Array.isArray(d.shots) || d.shots.length!==chosenCount ||
              d.shots.some(s=>!s.views?.length || s.views.some(id=>!photos.some((p,i)=>!p.capture && id==='p'+(i+1)))))
-            throw new PlanFailure('REFERENCE_UNREADABLE');
+            throw new PlanFailure('DETAIL_DIRECTION_FAILED');
         } else if(referenceOnly) {
           const guide=check.reference as ReferenceAnalysis|undefined;
           if (!guide?.subject || !Array.isArray(guide.art) || guide.art.length!==chosenCount ||
@@ -334,15 +334,15 @@ export function DetailCardStudio() {
       const direction=onlyAccepted && cachedDirection
         ? {...cachedDirection,shots:cachedDirection.shots.slice(0,saved)}
         : directed ? approved?.direction : undefined;
-      if(directed && !draft && !direction) throw new PlanFailure('REFERENCE_UNREADABLE');
+      if(directed && !draft && !direction) throw new PlanFailure('DETAIL_DIRECTION_FAILED');
       // A second check in the existing vision pass can catch screen captures
       // that looked like product photos on the phone. Keep original IDs stable.
       const documents=referenceOnly ? [] : photoDocuments(approved?.documents,new Set(photos.map((_,i)=>'p'+(i+1))));
       const hidden=new Set(documents.map(d=>d.photoId));
       const sources=photos.map((p,i)=>hidden.has('p'+(i+1))?{...p,capture:true}:p);
       const cleanBase=sceneBase(sources);
-      if(!draft && !cleanBase) throw new PlanFailure('REFERENCE_UNREADABLE');
-      if(!draft && direction?.shots.some(s=>s.views.some(id=>hidden.has(id)))) throw new PlanFailure('REFERENCE_UNREADABLE');
+      if(!draft && !cleanBase) throw new PlanFailure('DETAIL_PRODUCT_PHOTO_REQUIRED');
+      if(!draft && direction?.shots.some(s=>s.views.some(id=>hidden.has(id)))) throw new PlanFailure('DETAIL_DIRECTION_FAILED');
       const guide=referenceOnly && !directed ? reference as ReferenceAnalysis|undefined : undefined;
       const target=direction?.category ?? category ?? guide?.category ?? input.category;
       if (draft) {

@@ -93,7 +93,9 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
 }
 
 export const planErrorText = (code: string) => ({
-  REFERENCE_UNREADABLE: '참고 사진을 읽지 못했어요. 더 선명한 사진으로 바꿔 주세요.',
+  REFERENCE_UNREADABLE: '참고 자료 분석이 끝나지 않았어요. 같은 사진으로 다시 시도해 주세요.',
+  DETAIL_DIRECTION_FAILED: '사진은 불러왔지만 화보 구성을 완성하지 못했어요. 같은 사진으로 다시 시도해 주세요.',
+  DETAIL_PRODUCT_PHOTO_REQUIRED: '첨부한 사진이 모두 참고 자료로 분류됐어요. 상품이 보이는 사진을 한 장 추가해 주세요.',
   NO_TEST_CREDITS: '크레딧이 부족합니다. 크레딧을 충전한 뒤 다시 시도해 주세요.',
   DETAIL_PAGE_UNAVAILABLE: 'AI 기획에 연결할 수 없어요. 잠시 후 다시 연결해 주세요.',
   DETAIL_PAGE_PRICE_CHANGED: 'AI 기획 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
