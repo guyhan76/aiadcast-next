@@ -1,0 +1,57 @@
+name: Korea Play bundle candidate
+on:
+  push:
+    branches: ['codex/kr-play-bundle-130']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unsigned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VITE_AIADCAST_RELEASE_CHANNEL: image-first
+      VITE_AIADCAST_DETAIL_PAGE: 'on'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check web, reporting and billing
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/check-dimension-precision-lock.mjs
+          npm run check:cloud
+          node --test tests-domain/play-billing.test.mjs tests-domain/credits-checkout-v2.test.mjs
+          npm run build
+          node scripts/check-web-build.mjs --require-commit
+          node native/prepare-android.mjs
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          npx playwright test tests/ai-safety-report.spec.ts tests/play-credit-checkout.spec.ts --project=desktop --project=mobile
+      - name: Test Android and build an unsigned Play candidate
+        run: |
+          set -euo pipefail
+          bash android/gradlew -p android --no-daemon --console=plain \
+            -PAIADCAST_API_ORIGIN=https://aiadcast-next.onrender.com \
+            :app:testReleaseUnitTest :app:bundleRelease
+          mkdir -p play-candidate
+          cp android/app/build/outputs/bundle/release/app-release.aab play-candidate/aiadcast-130-unsigned.aab
+          cp android/app/build/outputs/mapping/release/mapping.txt play-candidate/
+          cd play-candidate
+          unzip -tq aiadcast-130-unsigned.aab
+          unzip -p aiadcast-130-unsigned.aab base/assets/web-build.json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha and .version == "0.2.128"'
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+          sha256sum *.aab > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aiadcast-130-unsigned
+          path: play-candidate/
+          if-no-files-found: error
+          retention-days: 7
