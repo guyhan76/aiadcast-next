@@ -639,8 +639,8 @@ test('사진 10장 기본값은 새 사진 없이 기획, 4장 선택 후 검수
   const s=page.locator('.dcs');
   await s.locator('input[type=file]').setInputFiles(Array.from({length:10},(_,i)=>({...png('tumbler-front.png'),name:'product'+i+'.png'})));
   await expect(s.locator('.dcs-thumb')).toHaveCount(10);
-  await s.getByLabel('상품/서비스명').fill('가상의 브랜드명으로 만들어주세요');
-  await s.getByLabel('상세설명').fill('첨부이미지를 참고해서 가상의 장점을 만들어주세요');
+  await s.getByLabel('상품/서비스명').fill('로에 위빙 토트백');
+  await s.getByLabel('상세설명').fill('블랙 짜임과 짧은 손잡이');
   await s.getByLabel('분야').selectOption('fashion');
   await s.getByLabel(/추가요청/).fill('AI추천');
   await expect(s.locator('.dcs-photo-mode summary')).toContainText('올린 사진만 사용');
@@ -661,7 +661,67 @@ test('사진 10장 기본값은 새 사진 없이 기획, 4장 선택 후 검수
   await page.reload();
   await s.getByRole('button',{name:/제작 결과 다시 열기/}).click();
   await expect(s.locator('.dcs-notice')).toContainText('편집용 초안');
-  await expect(s.frameLocator('iframe').locator('body')).not.toContainText('가상의 브랜드명으로 만들어주세요');
+  await expect(s.frameLocator('iframe').locator('body')).toContainText('로에 위빙 토트백');
   await expect(s.frameLocator('iframe').locator('img')).toHaveCount(14);
   expect([shots,checks,plans]).toEqual([4,1,2]);
+});
+
+for (const failed of [false,true]) test('가상 상품명과 참고용 사진 9장 · '+(failed?'화보 실패 시 기획 중단':'새 사진만 기획하고 검수 실패 후 복구'),async({page})=>{
+  const result=png('tumbler-lid.png').buffer;
+  const hash=createHash('sha256').update(result).digest('hex');
+  const name='가상의 해외 명품 브랜드 상품명으로 만들어주세요.';
+  const description='첨부 이미지를 참고해서  만들어 주세요.';
+  let checks=0,shots=0,plans=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/generations**',route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    const body=route.request().postData()!;
+    expect(body).not.toContain(name);
+    expect(body).not.toContain(description);
+    expect(body).toContain('위빙 토트백');
+    shots++;
+    if(failed)return route.fulfill({json:{job:{state:'failed',errorCode:'PROVIDER_FAILED'}}});
+    return route.fulfill({json:{job:{id:'job'+shots,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+result.toString('base64'),width:1000,height:1000,role:'creative'}}}});
+  });
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly) {
+      checks++;
+      expect(r.photos.map((p:{id:string})=>p.id)).toEqual(['p1','p3','p4','p5','p6','p7']);
+      const reference={subject:'위빙 토트백',category:'fashion',points:[],facts:[],
+        art:r.roles.map((role:string,i:number)=>({role,photoId:r.photos[i].id}))};
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference}}});
+    }
+    plans++;
+    expect(r.category).toBe('detail2/fashion');
+    expect(r.photos.map((p:{role:string})=>p.role)).toEqual(['scene','scene']);
+    expect(r.reference).toBeUndefined();
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_PAGE_REVIEW_FAILED',charged:false}});
+  });
+  await page.goto('/#detail-page');
+  const s=page.locator('.dcs'), capture=await textCapture();
+  await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),capture,...Array.from({length:5},(_,i)=>({...png('tumbler-front.png'),name:'p'+i+'.png'})),
+    ...[1,2].map(i=>({...capture,name:'doc'+i+'.png'}))]);
+  await expect(s.locator('.dcs-thumb')).toHaveCount(9);
+  await s.getByLabel('상품/서비스명').fill(name);
+  await s.getByLabel('상세설명').fill(description);
+  await expect(s.locator('.dcs-photo-mode summary')).toContainText('새 화보 2장');
+  await expect(s.locator('.dcs-photo-mode option[value="0"]')).toHaveCount(0);
+  await s.getByRole('button',{name:'AI로 완성하기 · 15크레딧'}).click();
+  if(failed){
+    await expect(s).toContainText('새 화보를 만들지 못해');
+    await expect(s.locator('iframe')).toHaveCount(0);
+  } else {
+    await expect(s.locator('.dcs-draft-photos img')).toHaveCount(2);
+    await page.reload();
+    await s.getByRole('button',{name:/제작 결과 다시 열기/}).click();
+    await expect(s.frameLocator('iframe').locator('img')).toHaveCount(2);
+    await expect(s.frameLocator('iframe').locator('body')).not.toContainText('만들어');
+    await s.getByRole('button',{name:'입력으로 돌아가기'}).click();
+    await expect(s.getByLabel('상품/서비스명')).toHaveValue(name);
+    await expect(s.locator('.dcs-thumb')).toHaveCount(9);
+  }
+  expect([checks,shots,plans]).toEqual([1,2,failed?0:1]);
 });

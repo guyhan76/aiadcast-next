@@ -1,10 +1,6 @@
 // 업로드한 사진이 글자가 많이 박힌 완성 상세페이지·광고 캡처인지 기기 안에서 어림한다(무료, 서버 호출 없음).
 // 가로로 밝기가 자주 바뀌는 줄(글자 줄)이 많고 전체 경계 밀도가 높으면 캡처로 본다.
-// 캡처로 본 사진은 막지 않고, 상세페이지에 자르지 않고 통째로 넣는다(대표 확인 2026-12-13). 그래서 놓치는 쪽(글자가 잘림)이
-// 잘못 잡는 쪽(사진이 통째로 들어감)보다 나쁘다. 글자 줄이 조금 적어도 경계가 고르게 있으면 캡처로 본다.
-// 기준값은 랑콤 공식 상세페이지 캡처 8장(6장 감지, 흰 배경 제품컷·글자 적은 모델컷은 통과), 홈 광고 이미지(감지),
-// 글자 없는 상품·풍경 사진(자갈길 달리기 사진 포함, 모두 통과)으로 맞췄다.
-
+// 캡처와 도면은 새 상세페이지에 사진으로 배치하지 않는다.
 export const CAPTURE_SAMPLE_W = 240;
 const EDGE = 40, ROW_EDGES = 14, TEXT_ROWS = 0.08, DENSITY = 0.03;
 // 제목 한두 줄만 있는 모델컷·광고(랑콤 텍스처 컷 0.065/0.028, 의자 광고 0.119/0.029)도 잡고, 글자 없는 사진 모음(최대 0.056)과
@@ -13,15 +9,34 @@ const LIGHT_ROWS = 0.06, LIGHT_DENSITY = 0.025;
 
 /** gray: 폭 w 의 회색조(0~255) 값. */
 export function captureScore(gray: ArrayLike<number>, w: number, h: number): {rows: number; density: number; capture: boolean} {
-  let textRows = 0, edges = 0;
+  let textRows = 0, edges = 0, paper = 0, bands = 0, busy = 0, wide = 0;
+  let previousInk = 0;
   for (let y = 0; y < h; y++) {
-    let n = 0;
-    for (let x = 0; x < w - 1; x++) if (Math.abs(gray[y * w + x + 1] - gray[y * w + x]) > EDGE) n++;
+    let n = 0, ink = 0, faint = 0;
+    for (let x = 0; x < w; x++) {
+      const v = gray[y*w+x];
+      if (v>=248) paper++;
+      if (v<225) ink++;
+      if (x>0) {
+        const diff=Math.abs(v-gray[y*w+x-1]);
+        if (diff>EDGE) n++;
+        if (diff>22) faint++;
+      }
+    }
+    if (ink>10 && previousInk<=10) bands++;
+    if (ink>w*0.42) wide++;
+    if (faint>=12) busy++;
+    previousInk=ink;
     edges += n;
     if (n >= ROW_EDGES) textRows++;
   }
   const rows = textRows / Math.max(1, h), density = edges / Math.max(1, (w - 1) * h);
-  return {rows, density, capture: (rows >= TEXT_ROWS && density >= DENSITY) || (rows >= LIGHT_ROWS && density >= LIGHT_DENSITY)};
+  // White shopping screens have isolated rows, diagrams have thin sparse
+  // strokes. A woven product typically has one large, continuous foreground.
+  const white = paper / Math.max(1,w*h);
+  const document = white>0.75 && bands>=8 && busy>h*0.16;
+  const drawing = white>0.88 && bands>=3 && busy>h*0.06 && wide<h*0.03;
+  return {rows, density, capture: document || drawing || (rows >= TEXT_ROWS && density >= DENSITY) || (rows >= LIGHT_ROWS && density >= LIGHT_DENSITY)};
 }
 
 /** 원본을 폭 240 회색조로 줄인다. 브라우저 축소는 자갈·잔디 같은 무늬를 글자처럼 거칠게 만들기 때문에 면적 평균으로 직접 줄인다. */

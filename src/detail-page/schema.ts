@@ -209,7 +209,7 @@ export type DetailPage = {
   typeScale?: 'mobile';
   /** 간단 입력 화면의 원문(다시 만들 때 입력칸을 채운다) */
   input?: {
-    description: string; request: string;
+    description: string; request: string; nameRequest?: string;
     /** Source index. Clean photos point to images; reference-only captures are stored locally. */
     photos?: {id: string; imageId?: string; src?: string; capture?: boolean; plain?: boolean; bg?: string}[];
     category?: Category;

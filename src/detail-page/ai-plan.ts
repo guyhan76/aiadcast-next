@@ -1,4 +1,5 @@
 import {apiRequest, ApiRequestFailure} from '../generation-client';
+import {detailIntent} from './intent.ts';
 import type {Category, DetailPage, ImageRole} from './schema.ts';
 
 // AI 기획(5크레딧) 클라이언트: 서버가 크레딧을 예약하고, 검수를 통과한 결과를 전달할 때만 차감을 확정한다.
@@ -49,7 +50,10 @@ async function planPhoto(src: string, max = 768): Promise<string> {
 const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('');
 
 export async function buildPlanRequest(requestId: string, input: PlanInput, prepared = new Map<string,string>()) {
-  const photos = input.photos.slice(0, 16);
+  // Never upload shopping screens for reference-only direction. Keep the
+  // original indices so a photo after a document still selects the right file.
+  const excludeDocs=input.checkOnly && detailIntent(input.name,input.sourceDescription,input.sellerRequest).referenceOnly;
+  const photos = input.photos.slice(0,16).map((p,i)=>({...p,id:'p'+(i+1)})).filter(p=>!excludeDocs || !p.text);
   const small: string[] = [];
   for (const p of photos) {
     // Only the current submission shares scaled originals between preflight and planning.
@@ -66,7 +70,7 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
     ...(input.sourceDescription ? {sourceDescription: input.sourceDescription} : {}),
     ...(input.sellerRequest ? {sellerRequest: input.sellerRequest} : {}),
     ...(points.length ? {description: points} : {}),
-    photos: photos.map((p, i) => ({id: `p${i + 1}`, src: small[i], role: p.role, ...(p.text ? {text: true} : {}), ...(p.alt?.trim() ? {alt: clip(p.alt, 160)} : {})})),
+    photos: photos.map((p, i) => ({id: p.id, src: small[i], role: p.role, ...(p.text ? {text: true} : {}), ...(p.alt?.trim() ? {alt: clip(p.alt, 160)} : {})})),
     facts: input.facts.filter(f => f.label.trim()).slice(0, 40).map((f, i) => ({key: `f${i + 1}`, label: clip(f.label, 80), value: f.value?.trim() ? clip(f.value, input.storyboard ? 1500 : 240) : null})),
     offer: {price: input.price, delivery: input.delivery ? clip(input.delivery, 180) : null, badge: input.badge ? clip(input.badge, 80) : null},
     ...(input.event?.trim() ? {event: clip(input.event, 60)} : {}),
