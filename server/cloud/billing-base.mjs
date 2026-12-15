@@ -219,13 +219,20 @@ export class BillingLedger {
         [attemptId, period].forEach(identifier);
         integer(maximumMicros);
         return await this.transaction(async () => {
+            const job = await this.job(jobId);
+            // Classify the saved, normalized request before comparing a replay or
+            // taking the supplier hold. Other job types have no generation record.
+            if (this.customerCosts?.mayReviewDetail?.(job, maximumMicros)) {
+                const record = await this.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(jobId);
+                if (record)
+                    maximumMicros = this.customerCosts.detailHold(JSON.parse(record.request_json), maximumMicros);
+            }
             const old = await this.db.prepare('SELECT * FROM attempts WHERE id=?').get(attemptId);
             if (old) {
                 if (old.job_id !== jobId || old.period !== period || old.maximum_micros !== maximumMicros)
                     throw Error('Attempt replay mismatch');
                 return { ...old, shouldDispatch: false };
             }
-            const job = await this.job(jobId);
             if (!['reserved', 'running'].includes(job.status) || job.expires_at <= this.now())
                 throw Error('Job is not dispatchable');
             if (await this.db.prepare("SELECT id FROM attempts WHERE job_id=? AND status IN ('pending','uncertain','completed')").get(jobId))

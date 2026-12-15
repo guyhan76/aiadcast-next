@@ -1,4 +1,3 @@
-import {isCampaignPhoto,reviewedPhoto} from './detail-photo-review.mjs';
 import {dimensionReferenceGuide} from './dimension-reference-guide.mjs';
 import {composeDimensionLabels} from './dimension-label-repair.mjs';
 import {composeVectorRepair} from './dimension-vector-overlay.mjs';
@@ -295,12 +294,9 @@ export class OpenAIImageAdapter {
     let cropped;try{cropped=await restoreSelectiveProviderResult(bytes,prepared,source,mask);}catch{throw new ProviderFailure('PROVIDER_INVALID_IMAGE',{uncertain:true});}
     return {...cropped,checkPose:mask.explicit===true&&poseRequested(prompt),usage:result.usage??null,cost:imageUsageCost(result.usage),model:IMAGE_MODEL,revision:IMAGE_REVISION,role:'creative',composition:'complete-ad'};
   }
-  isDetailShot(request) {return isCampaignPhoto(request) && !completeAdRequest(request);}
   async generate(options) {
     const started=Date.now(),diagnostic={timeoutMs:this.timeoutMs,endpoint:options.request.mode==='creative'&&options.source?'edits':'generations'};
-    try {
-      if (this.isDetailShot(options.request) && options.source) return await reviewedPhoto(this,{...options,diagnostic},ProviderFailure);
-      const result=await this.generateResponse({...options,diagnostic});
+    try { const result=await this.generateResponse({...options,diagnostic});
       if(!options.request.output?.coordinateDimensionLayout)return result;
       const {assistCopy}=await import('./text-assistant.mjs');
       const placed=await analyzeCoordinateResult({...options,result,assist:request=>assistCopy({request,apiKey:this.apiKey,fetchImpl:this.fetchImpl,attemptId:request.requestId}),Failure:ProviderFailure});
@@ -308,7 +304,7 @@ export class OpenAIImageAdapter {
       return placed; }
     catch(error) { if(error instanceof Error)error.transportDiagnostic={...diagnostic,elapsedMs:Date.now()-started};throw error; }
   }
-  async generateResponse({ request, source, references = [], attemptId, diagnostic, detailPrompt }) {
+  async generateResponse({ request, source, references = [], attemptId, diagnostic }) {
     if(request.inputMode==='text-example'&&(source||references.length||request.mode!=='creative'||request.subjectType!=='physical-product'||!completeAdRequest(request)))throw new ProviderFailure('INVALID_TEXT_EXAMPLE',{uncertain:false});
     if (!this.apiKey) throw new ProviderFailure('PROVIDER_NOT_CONFIGURED', { uncertain: false });
     const size = photographSize(request);
@@ -318,7 +314,7 @@ export class OpenAIImageAdapter {
     catch { throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:false}); }
     const providerInputs=carouselProviderInputs(request,source,references);
     if(selection)providerInputs.request={...providerInputs.request,batchDirection:{...providerInputs.request.batchDirection,primary:selection.primary,accents:selection.accents}};
-    let prompt = detailPrompt ?? (promptFor(providerInputs.request)+carouselEvidencePrompt(request));
+    let prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
     let reference = request.mode === 'creative' ? providerInputs.source : null;
     const providerReferences=[...providerInputs.references];
     if(reference){
@@ -434,7 +430,7 @@ export function promptFor(request){
 // Only fixed enums and bounded identifiers enter operational diagnostics. Never error messages/bodies.
 export function generationFailureDiagnostic({jobId,stage,error}) {
  const stages=['reserve','provider','edit-finalize','persist-image','persist-metadata','usage','settle','ready'];
- const codes=['DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','DIMENSION_LABEL_UNCLEAR','DIMENSION_LABEL_PLAN_INVALID','DIMENSION_LABEL_MASK_INVALID','DIMENSION_LABEL_COMPOSITION','DIMENSION_VECTOR_LANDMARKS','DIMENSION_VECTOR_AXIS_AUDIT','DIMENSION_VECTOR_PLACEMENT','DIMENSION_VECTOR_MASK','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID'];
+ const codes=['PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','DIMENSION_LABEL_UNCLEAR','DIMENSION_LABEL_PLAN_INVALID','DIMENSION_LABEL_MASK_INVALID','DIMENSION_LABEL_COMPOSITION','DIMENSION_VECTOR_LANDMARKS','DIMENSION_VECTOR_AXIS_AUDIT','DIMENSION_VECTOR_PLACEMENT','DIMENSION_VECTOR_MASK','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID'];
  const d=error?.transportDiagnostic??{},safeNumber=n=>Number.isSafeInteger(n)&&n>=0&&n<=3600000?n:null;
  const transport={elapsedMs:safeNumber(d.elapsedMs),timeoutMs:safeNumber(d.timeoutMs),endpoint:['edits','generations'].includes(d.endpoint)?d.endpoint:null,providerRequestId:typeof d.providerRequestId==='string'&&/^req_[A-Za-z0-9_-]{1,160}$/.test(d.providerRequestId)?d.providerRequestId:null};
  const proposed=error instanceof ProviderFailure?(error.diagnosticCode??error.code):error?.code;

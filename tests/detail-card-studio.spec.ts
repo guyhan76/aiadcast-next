@@ -737,7 +737,8 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
       {role:'cover',label:'정면',scene:'주방 창가',views:['p1','p2'],benefit:'아침 식탁에서 돋보이는 색'},
       {role:'detail',label:'뚜껑',scene:'뚜껑을 가까이',views:['p2','p1'],benefit:'뚜껑의 은색 테두리'},
     ]};
-  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+  await page.route('**/api/version',r=>r.fulfill({headers:{'X-Aiadcast-Detail-Campaign':'3'},json:{schemaVersion:1,service:'aiadcast-next'}}));
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5},
     generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
   await page.route('**/api/detail-pages/plans**',route=>{
     const r=route.request().postDataJSON().request;

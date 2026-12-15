@@ -1,3 +1,6 @@
+import {isDetailShot} from '../detail-campaign-adapter.mjs';
+import {IMAGE_REVISION} from '../openai-image-adapter.mjs';
+
 // Only the server classifies traffic. Customer costs and sales never enter the test budget.
 export async function initializeCustomerAccounting(db) {
  await db.exec(`
@@ -36,6 +39,14 @@ export function customerBalanceSql(prefix,accountParameter,tagged=true) {
 
 export class CustomerImageCosts {
  constructor(db, accountId) { this.db=db; this.accountId=accountId; }
+ // A reviewed detail shoot may use two draws and two vision checks.
+ // This is a supplier reservation only. Customer credits stay per delivered photo.
+ mayReviewDetail(job,maximum){
+  return job.kind==='image' && job.model_revision===IMAGE_REVISION && maximum===500_000;
+ }
+ detailHold(request,maximum){
+  return isDetailShot(request) ? 2*maximum+160_000 : maximum;
+ }
  async reserveOperatingCost(attemptId,jobId,maximum) {
   await this.db.prepare("INSERT INTO customer_image_costs(attempt_id,job_id,account_id,maximum,state) VALUES(?,?,?,?,'pending')").run(attemptId,jobId,this.accountId,maximum);
  }

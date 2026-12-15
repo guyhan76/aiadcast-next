@@ -258,7 +258,6 @@ export function guardedImageAdapter(adapter,guard,gate){
   prepareSelectiveInput:input=>{guard();return adapter.prepareSelectiveInput?.(input);},
   validateSelectiveInput:input=>{guard();return adapter.validateSelectiveInput?.(input);},
   get selectiveEditReady(){return adapter.selectiveEditReady===true&&typeof adapter.editRegion==='function';},
-  isDetailShot:request=>adapter.isDetailShot?.(request)===true,
   generate:options=>run(()=>adapter.generate(options)),
   editRegion:options=>run(()=>{
    if(adapter.selectiveEditReady!==true||typeof adapter.editRegion!=='function')throw new ApiFailure('REGION_EDIT_NOT_AVAILABLE',503);
