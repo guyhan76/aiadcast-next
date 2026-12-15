@@ -46,14 +46,17 @@ async function assetFrom(dataUrl: string): Promise<Asset> {
 }
 
 /** 생성 요청 본문. 광고 문구·규격·연락처는 모두 비워 사진만 나오게 한다. */
-export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string; format?: '4:5' | '1:1'}, requestId: string) {
+export async function sceneRequest(input: {name: string; category: Category; photo: string; scene: string; referenceOnly?:boolean; format?: '4:5' | '1:1'}, requestId: string) {
   const p = newProject();
   const product = await assetFrom(input.photo);
   p.productName = input.name.trim().slice(0, 80);
   p.productProfile = {category: industry[input.category], specType: 'none', material: ''};
   p.product = product;
   p.format = input.format ?? '4:5';
-  p.generation = {mode: 'creative', brief: `상세페이지 사진. 원본 제품 형태·비율·라벨·로고 보존. 새 글자·가격·로고 합성 금지. ${input.scene.trim().slice(0, 540)}`};
+  const direction=input.referenceOnly
+    ? '제품 외관과 비율, 색, 특징을 참고해 조명과 배경, 촬영 구도가 다른 새 화보를 촬영한다. 사진 복사, 캡처, 도면, 상표, 로고, 문구, 가격, 워터마크 금지.'
+    : '원본 제품 형태·비율·라벨·로고 보존. 새 글자·가격·로고 합성 금지.';
+  p.generation = {mode: 'creative', brief: `상세페이지 사진. ${direction} ${input.scene.trim().slice(0,540)}`.slice(0,600)};
   p.dimensions = {...p.dimensions, visible: false};
   p.footer = {company: false, contact: false, email: false, website: false};
   p.copy = {...p.copy, ko: {title: '', description: '', company: '', contact: '', website: ''}};
@@ -70,6 +73,7 @@ export const sceneErrorText = (code: string) => ({
   GENERATION_ALREADY_RUNNING: '다른 이미지 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   CREDIT_QUOTE_CHANGED: '이미지 가격이 바뀌었습니다. 화면을 새로고침해 주세요.',
   BUDGET_NOT_AVAILABLE: '이미지 생성 한도가 부족합니다. 관리자에게 문의해 주세요.',
+  NEW_PHOTO_REQUIRED: '새 화보를 만들지 못해 기획을 중단했어요. 올린 사진은 결과에 넣지 않았어요.',
   MODEL_SCENE_FAILED: '요청한 모델 장면이 나오지 않아 기획을 멈췄어요. 다시 시도해 주세요.',
   LEGACY_TICKET: '기존 장수 이용권은 이 화면에서 연출에 쓰지 않아요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았습니다. 관리자에게 문의해 주세요.',

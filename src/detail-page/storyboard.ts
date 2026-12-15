@@ -6,7 +6,7 @@ import {sceneBriefs} from './full-make.ts';
 
 // Local shot planning. No additional provider request and no invented specification.
 export type Shot = {label: string; brief: string; format: '4:5' | '1:1'};
-const excludesPeople = (s: string) =>
+export const excludesPeople = (s: string) =>
   /(?:사람|인물|모델|얼굴|인체|남성|여성)(?!(?:[^,.!?\n]{0,9})(?:주름|잡티|기미|그림자|메이크업|주근깨)\s*없)[^,.!?\n]{0,9}(?:없|제외|금지|빼|지\s*마|않|말아|불필요|필요\s*없)|(?:no|without)\s+(people|models?|faces?)\b/i.test(s);
 export const wantsModel = (s: string) => !excludesPeople(s) &&
   /인물|모델(?!명|번호|링)|(?:여성|남성|여자|남자).{0,15}(?:적용|등장|사진|보여|연출)|\b(?:female|male)\s+model\b/i.test(s);

@@ -755,7 +755,7 @@ test('shoe height bars share a scale, respect corrections and never infer drop',
 function fashionReviewRequest() {
   return normalizeDetailPageRequest({requestId:'fashion_review_255',category:'detail2/fashion',productCampaign:true,
     productName:'가상의 브랜드명으로 만들어주세요', description:['첨부이미지를 참고해서 가상의 장점을 만들어주세요'],
-    sellerRequest:'AI추천', reference:{points:[],facts:[]},
+    sellerRequest:'원본 사진 그대로 사용', reference:{points:[],facts:[]},
     photos:[...Array.from({length:10},(_,i)=>({id:'p'+(i+1),src:PNG,role:'original',text:i>=8})),
       ...['대표 장면','제품 정물','형태와 마감','사용 모습'].map((alt,i)=>({alt,id:'s'+i,src:PNG,role:'scene'}))]});
 }
@@ -770,14 +770,16 @@ test('fashion 10 + 4: preserve all clean photos, bind gallery order, wrap a long
   assert.equal(schema.hero.properties.title.items.maxLength,10);
   assert.ok(schema.hero.properties.brandName);
   assert.equal(schema['gallery-0'].properties.items.items.properties.photoId,undefined);
-  assert.ok(!detailPagePlanPayload({...req,productName:'실제 브랜드'}).response_format.json_schema.schema.properties.blocks.properties.hero.properties.brandName);
-  copy.blocks.hero.brandName='VELLUNE';
+  const real=normalizeDetailPageRequest({requestId:'real_product_1',category:'detail2/fashion',productCampaign:true,
+    productName:'실제 브랜드',photos:[{id:'p1',src:PNG}]});
+  assert.ok(!detailPagePlanPayload(real).response_format.json_schema.schema.properties.blocks.properties.hero.properties.brandName);
+  copy.blocks.hero.brandName='VELLUNE';copy.blocks.hero.itemName='오르네 위빙백';
   copy.blocks.hero.title=['아침 산책부터 저녁 약속까지'];
   assertError(req,copy,'line.long');
   let calls=0;
   const {page}=await runDetailPagePlan(req,reviewProvider(()=>{calls++;return copy;}));
   assert.equal(calls,1);
-  assert.equal(page.product.name,'VELLUNE');
+  assert.equal(page.product.brandLine,'VELLUNE');assert.equal(page.product.name,'오르네 위빙백');
   assert.equal(page.blocks[0].title.join(' '),copy.blocks.hero.title[0]);
   assert.equal(page.blocks[0].title.length,2);
   assert.equal(page.images.length,12);
@@ -786,7 +788,7 @@ test('fashion 10 + 4: preserve all clean photos, bind gallery order, wrap a long
 });
 test('fashion 10 + 4: retry only rejected section with one image, never replace a successful section',async()=>{
   const req=fashionReviewRequest(), copy=storyboardCopy(req), calls=[];
-  copy.blocks.hero.brandName='VELLUNE';
+  copy.blocks.hero.brandName='VELLUNE';copy.blocks.hero.itemName='오르네 위빙백';
   copy.blocks.empathy.answer=['근거가 없는 230g'];
   const {page,costMicros}=await runDetailPagePlan(req,reviewProvider(payload=>{
     calls.push(payload);
@@ -796,17 +798,87 @@ test('fashion 10 + 4: retry only rejected section with one image, never replace 
   assert.deepEqual(calls.map(p=>p.messages[1].content.filter(c=>c.type==='image_url').length),[12,1]);
   assert.deepEqual(getBrief(calls[1]).slots.map(s=>s.id),['empathy']);
   assert.deepEqual(calls[1].response_format.json_schema.schema.properties.blocks.required,['empathy']);
-  assert.equal(page.product.name,'VELLUNE');
+  assert.equal(page.product.brandLine,'VELLUNE');assert.equal(page.product.name,'오르네 위빙백');
   assert.deepEqual(page.blocks.find(b=>b.id==='empathy').answer,['끈으로 핏을 조절해요']);
 });
 test('repeated unverified claims and invalid names still stop before a paid result',async()=>{
   const req=fashionReviewRequest(), copy=storyboardCopy(req);
   copy.blocks.hero.brandName='NO 1';
   assertError(req,copy,'plan.shape');
-  copy.blocks.hero.brandName='VELLUNE';
+  copy.blocks.hero.brandName='VELLUNE';copy.blocks.hero.itemName='오르네 위빙백';
   copy.blocks.hero.title=['가벼운 230 g','매일 신는 슈즈'];
   let calls=0;
   await assert.rejects(runDetailPagePlan(req,reviewProvider(()=>{calls++;return copy;})),
     e=>e.code==='DETAIL_PAGE_REVIEW_FAILED' && e.issues.some(i=>i.code==='fact.unit'));
   assert.equal(calls,2);
+});
+
+const bagName='가상의 해외 명품 브랜드 상품명으로 만들어주세요.';
+const bagDescription='첨부 이미지를 참고해서  만들어 주세요.';
+const bagInput=()=>({requestId:'reference_bag_01',category:'detail2/fashion',productCampaign:true,
+  productName:bagName,sourceDescription:bagDescription,description:[bagDescription],
+  photos:Array.from({length:9},(_,i)=>({id:'p'+(i+1),role:'original',src:PNG,text:i>=6}))});
+test('name and benefit instructions are not catalogue values and explicit real product choices survive', async()=>{
+  const {detailIntent,cleanDescription}=await import('../src/detail-page/intent.ts');
+  for (const title of [bagName,'가상 브랜드명으로 지어 줘','가상의 브랜드명으로 만들어주세요','가상의 해외 명품 브랜드 상품명으로 만들어 주세요!']) {
+    const intent=detailIntent(title,bagDescription);
+    assert.equal(intent.suggestName,true);
+    assert.equal(intent.referenceOnly,true);
+  }
+  assert.equal(detailIntent('브랜드에서 만든 가방','검은색 손잡이').suggestName,false);
+  assert.equal(detailIntent('오르네 토트백','사진에서 장점만 작성해주세요.').referenceOnly,false);
+  assert.equal(detailIntent('오르네 토트백',bagDescription).referenceOnly,true);
+  assert.equal(detailIntent(bagName,bagDescription,'원본 사진 그대로 사용').referenceOnly,false);
+  assert.equal(detailIntent('오르네 토트백','검은색 손잡이','원본 사진 사용 금지').referenceOnly,true);
+  assert.equal(cleanDescription('검은색 손잡이\n'+bagDescription+'\n금빛 장식'),'검은색 손잡이\n금빛 장식');
+});
+test('reference-only preflight sends six product shots, ignores three documents and rejects a non-photo selection',async()=>{
+  const req=normalizeDetailPageRequest({...bagInput(),checkOnly:true,roles:['대표 장면','형태와 마감']});
+  const payload=referenceExtractPayload(req);
+  assertStrict(payload.response_format.json_schema.schema);
+  assert.equal(payload.messages[1].content.filter(i=>i.type==='image_url').length,6);
+  assert.doesNotMatch(JSON.stringify(payload.messages[1]),/첨부 이미지|해외 명품 브랜드|p7|p8|p9/);
+  const read={subject:'위빙 토트백',category:'fashion',candidates:['p1','p6','p8'],
+    points:['기존 상표'],facts:[{label:'가격',value:'9000원',photoId:'p9'}],
+    art:{cut0:{photoId:'p8'},cut1:{photoId:'p6'}}};
+  await assert.rejects(runDetailPagePlan(req,reviewProvider(()=>read)),err=>{
+    assert.equal(err.code,'AD_CHECK_DONE');
+    const r=err.check.reference;
+    assert.deepEqual(r.art.map(i=>i.photoId),['p1','p6']);
+    assert.equal(r.category,'fashion');assert.equal(r.subject,read.subject);
+    assert.deepEqual([r.points,r.facts,err.check.claims],[[],[],[]]);
+    return true;
+  });
+  await assert.rejects(runDetailPagePlan(req,reviewProvider(()=>({...read,candidates:['p8']}))),{code:'REFERENCE_UNREADABLE'});
+});
+test('fictional brand and item replace both instructions and no uploaded photo enters the result or draft',async()=>{
+  const {renderDetailPage}=await import('../src/detail-page/render.ts');
+  const {photoDraft}=await import('../src/detail-page/photo-draft.ts');
+  const body=bagInput();
+  assert.throws(()=>normalizeDetailPageRequest(body),/photos/);
+  assert.throws(()=>normalizeDetailPageRequest({...body,photos:[...body.photos,{id:'s0',role:'scene',src:PNG}]}),/photos/);
+  const made=['대표 장면','형태와 마감'].map((alt,i)=>({id:'s'+i,src:'new/studio-'+i+'.jpg',role:'scene',alt}));
+  const req=normalizeDetailPageRequest({...body,photos:[...body.photos,...made],
+    reference:{points:['기존 상표'],facts:[{label:'가격',value:'9000원',photoId:'p9'}]}});
+  assert.deepEqual(req.photos,made);
+  assert.ok(!req.reference && req.referenceOnly && req.luxury && req.suggestName);
+  const brief=getBrief(detailPagePlanPayload(req));
+  assert.equal(brief.productName,null);
+  assert.doesNotMatch(JSON.stringify(brief),/만들어|첨부 이미지|기존 상표|9000/);
+  const copy=storyboardCopy(req);
+  Object.assign(copy.blocks.hero,{brandName:'VELLUNE',itemName:'오르네 위빙백'});
+  const {page}=await runDetailPagePlan(req,reviewProvider(()=>copy));
+  assert.ok(!validatePage(page).some(i=>i.level==='error'));
+  const output=renderDetailPage(page,{mode:'static',readable:true});
+  assert.match(output,/VELLUNE/);assert.match(output,/오르네 위빙백/);
+  assert.doesNotMatch(output,/만들어|첨부 이미지|기존 상표|9000원|data:image\/png;base64,iVBOR/);
+  assert.deepEqual(page.images.map(i=>i.src),made.map(i=>i.src));
+  copy.blocks.hero.title=['첨부 이미지 참고'];
+  assertError(req,copy,'copy.instruction');
+  const draft=photoDraft({requestId:body.requestId,input:{category:'fashion',name:bagName,sourceDescription:bagDescription,
+    photos:[...body.photos,...made],facts:[]}});
+  assert.equal(draft.product.name,'상품 소개');
+  assert.equal(draft.sourceDescription,'');
+  assert.deepEqual(draft.images.map(p=>p.src),made.map(p=>p.src));
+  assert.equal(draft.blocks[0].image,draft.images[0].id);
 });

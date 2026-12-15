@@ -1,3 +1,4 @@
+import {cleanDescription, detailIntent, isDetailCommand} from './intent.ts';
 import type {Receipt} from './store.ts';
 import type {DetailPage} from './schema.ts';
 import {defaultThemeFor} from './themes.ts';
@@ -6,10 +7,12 @@ import {defaultThemeFor} from './themes.ts';
 // copy, reference screenshots, derived facts, completion or new generation.
 export function photoDraft({input, requestId}: Receipt): DetailPage {
   const {category} = input;
-  const images = input.photos.map((p,i)=>({...p,id:'p'+(i+1),alt:p.alt || '상품 사진'})).filter(p=>!p.text);
-  const hero = images.find(p=>p.role==='original')!;
-  const name = /(?:만들어|지어|추천해|정해)\s*(?:줘|주세요|주십시오)[.!?]*$/.test(input.name) ? '상품 소개' : input.name;
-  const blocks: DetailPage['blocks'] = [{id:'hero',type:'hero',variant:'studio',image:hero.id,title:['한눈에 보기'],lead:[]}];
+  const intent=detailIntent(input.name,input.sourceDescription,input.sellerRequest);
+  const originals = new Set(input.photos.filter(p=>p.role!=='scene' || p.text).map(p=>p.src));
+  const images = input.photos.map((p,i)=>({...p,id:'p'+(i+1),alt:p.alt || '상품 사진'})).filter(p=>!p.text && (!intent.referenceOnly || (p.role==='scene' && !originals.has(p.src))));
+  const hero = images.find(p=>p.role==='original') ?? images[0];
+  const name = intent.suggestName ? '상품 소개' : input.name;
+  const blocks: DetailPage['blocks'] = [{id:'hero',type:'hero',variant:hero.role==='scene'?'scene':'studio',image:hero.id,title:['한눈에 보기'],lead:[]}];
   const rest = images.filter(p=>p!==hero);
   while (rest.length) {
     const group = rest.splice(0,3);
@@ -18,8 +21,8 @@ export function photoDraft({input, requestId}: Receipt): DetailPage {
   blocks.push({id:'buy',type:'buy',title:['구매 안내'],facts:true});
   return {
     version:1, projectId:requestId, theme:defaultThemeFor[category], images, blocks,
-    productCampaign:category!=='beauty', sourceDescription:input.sourceDescription,
-    product:{id:requestId,name,category,reviews:[],facts:input.facts.map((f,i)=>({...f,key:'f'+(i+1)})),
+    productCampaign:category!=='beauty', sourceDescription:cleanDescription(input.sourceDescription ?? ''),
+    product:{id:requestId,name,category,reviews:[],facts:input.facts.filter(f=>!isDetailCommand(f.value ?? '')).map((f,i)=>({...f,key:'f'+(i+1)})),
       offer:{price:input.price,delivery:input.delivery,badge:input.badge,policies:[]}},
   };
 }
