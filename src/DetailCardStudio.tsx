@@ -322,7 +322,7 @@ export function DetailCardStudio() {
         for (const p of retained) made.push({src:p.src,alt:p.alt ?? '상품 사진',role:'scene'});
       } else if (withScenes && base) {
         if (scenes.current?.key !== key) scenes.current = {key, slots: Array.from({length: chosenCount}, () => ({id: newId()}))};
-        const planned=direction && campaignShots(direction);
+        const planned=direction && campaignShots(direction,[name,description,request].join('\n'));
         const shots = planned ?? design(reference);
         const slots = scenes.current.slots;
         let lightingReference:string|undefined;
@@ -340,7 +340,7 @@ export function DetailCardStudio() {
             if(!views && referenceOnly && !selected) throw new PlanFailure('REFERENCE_UNREADABLE');
             if(direction && i>0 && slots[0].src) lightingReference ??= await planPhoto(slots[0].src,640);
             slot.body ??= await sceneRequest({name:direction?.subject ?? guide?.subject ?? (intent.suggestName ? categoryNames[target] : name),
-              category:target,referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
+              category:target,referenceOnly:direction?.referenceOnly ?? referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? base).src, scene: shot.brief, format: shot.format}, slot.id);
             const generated=(await runScene(slot.body, ctl.signal)).data;
             if((direction || referenceOnly) && (photos.some(p=>p.src===generated) || (direction && made.some(p=>p.src===generated)))) throw new SceneFailure('NEW_PHOTO_REQUIRED');
             slot.src = generated;

@@ -61,6 +61,46 @@ test('v3 captions are bound to reviewed photos, corrected without another draw, 
   for(const bad of [{...copy,action:'일주일만 50% 구매'},{...copy,hook:'무게 300g'},{...copy,action:'첨부 사진을 참고해줘'},{...copy,captions:copy.captions.toReversed()}])
     await assert.rejects(runDetailPagePlan(normalize(finish()),mock(()=>bad)),e=>e.code==='DETAIL_PAGE_REVIEW_FAILED');
 });
+test('seller directions and visual evidence reach the writer without being printed in the page',async()=>{
+  const sellerRequest='버건디 분위기로 연출';
+  const r=structuredClone(finish());
+  r.sellerRequest=sellerRequest;
+  r.sourceDescription='블랙 색상\n'+note+'\n어깨에 멘 모습을 강조해 주세요.';
+  const d=r.campaign.direction;
+  d.palette='wine';
+  const benefits=['한 가방을 두 가지 방식으로','검은 짜임과 금색 대비','어깨에 메고 두 손을 자유롭게'];
+  d.shots.forEach((s,i)=>s.benefit=benefits[i]);
+  const passes=[];
+  const {page}=await runDetailPagePlan(normalize(r),mock(body=>{
+    passes.push(JSON.parse(body.messages[1].content[0].text));
+    return passes.length===1?{...copy,hook:'버건디 분위기로 연출!'}:copy;
+  }));
+  assert.equal(passes.length,2);
+  assert.deepEqual(passes[0].preferences,{nameRequest:name,descriptionRequests:[note,'어깨에 멘 모습을 강조해 주세요.'],sellerRequest});
+  assert.deepEqual(passes[0].sections.map(v=>v.benefit),benefits);
+  assert.match(passes[1].correction,/판매자 요청/);
+  const html=renderDetailPage(page,{mode:'static'});
+  assert.match(html,/class="[^"]*tone-wine/);
+  assert.ok(html.indexOf('손에서 어깨로')>=0 && html.indexOf('손에서 어깨로')<html.indexOf('<img'));
+  assert.doesNotMatch(html,/강조해|분위기로 연출|첨부 이미지를|두 손을 자유롭게/);
+  assert.equal(page.sourceDescription,'블랙 색상');
+});
+test('avoid repeated shots, empty slogans, duplicate copy and inappropriate references',async()=>{
+  for(const bad of [{...copy,hook:'일상의 품격'},{...copy,close:'손에서, 어깨로!'}])
+    await assert.rejects(runDetailPagePlan(normalize(finish()),mock(()=>bad)),e=>e.code==='DETAIL_PAGE_REVIEW_FAILED');
+  const d=structuredClone(direction);
+  d.shots[1].views=['p3'];d.shots[1].benefit='짜임의 입체감';
+  const shots=campaignShots(d,'인물 없이 가방만 보이게');
+  assert.deepEqual(shots[1].views,['p3','p1']);
+  assert.ok(shots.every(s=>s.brief.includes('인물·모델 없이')));
+  assert.match(shots[1].brief,/짜임의 입체감/);
+  const r=structuredClone(finish());
+  r.campaign.direction.shots[2].scene='금빛 장식 접사!';
+  assert.throws(()=>normalize(r),/반복/);
+  assert.equal(detailIntent('토트백','','첨부 사진을 그대로 사용하지 마세요.').referenceOnly,true);
+  assert.equal(detailIntent('토트백','','원본은 넣지 마세요.').referenceOnly,true);
+  assert.equal(detailIntent('토트백','','원본 그대로 사용').keepOriginals,true);
+});
 test('real name and facts survive, beauty claims without evidence are rejected',async()=>{
   const r=structuredClone(finish());
   Object.assign(r,{category:'detail3/beauty',productName:'세럼 A',sourceDescription:'투명한 제형',offer:{price:32000},facts:[{key:'size',label:'용량',value:'30ml'}]});
@@ -83,7 +123,8 @@ async function runPhoto(verdicts,logs,identical=false){
     logs.push({pixels:JSON.parse(body).messages[1].content.filter(v=>v.image_url).length});
     const verdict=verdicts.shift();
     if(verdict==='offline')throw Error();
-    return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify({verdict})}}]});
+    const report=typeof verdict==='object'?verdict:{attachments:'matched',usage:'matched',verdict};
+    return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify(report)}}]});
   }});
   const wrapped=guardedImageAdapter(adapter,()=>{},fn=>fn());
   assert.equal(wrapped.isDetailShot(req),true);
@@ -98,6 +139,16 @@ test('image and both source views reach visual QA, one targeted repair includes 
   assert.deepEqual(logs.map(v=>v.pixels??v.size),[2,3,2,3]);
   assert.match(logs[2].prompt,/Repair after inspection: Reconstruct attachment/);
   assert.equal(cost.microUsd,2*(810+350));assert.equal(cost.draws,2);
+});
+test('a pass cannot override the wrong strap path or carrying pose, a missing assessment fails closed',async()=>{
+  const wrongStrap={verdict:'pass',attachments:'wrong',usage:'matched'};
+  const wrongPose={verdict:'pass',attachments:'matched',usage:'wrong'};
+  const logs=[];
+  await assert.rejects(runPhoto([wrongStrap,wrongPose],logs),e=>e.code==='DETAIL_SHOT_REJECTED');
+  assert.match(logs[2].prompt,/Never let it emerge from the base/);
+  const missing=[];
+  await assert.rejects(runPhoto([{verdict:'pass'}],missing),e=>e.code==='DETAIL_REVIEW_FAILED');
+  assert.equal(missing.length,2);
 });
 test('repeated mismatch or repeated original never delivers a photo, unknown usage never retries',async()=>{
   for(const [reviews,identical,code,cost,n] of [[['parts','parts'],false,'DETAIL_SHOT_REJECTED',2320,4],[[],true,'DETAIL_SHOT_REJECTED',1620,2],

@@ -733,15 +733,16 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   let checks=0,plans=0;
   const orders:string[]=[];
   const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'DEMO',makeName:true,referenceOnly:true,
-    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',shots:[
-      {role:'cover',label:'정면',scene:'주방 창가',views:['p1','p2']},
-      {role:'detail',label:'뚜껑',scene:'뚜껑을 가까이',views:['p2','p1']},
+    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',shots:[
+      {role:'cover',label:'정면',scene:'주방 창가',views:['p1','p2'],benefit:'아침 식탁에서 돋보이는 색'},
+      {role:'detail',label:'뚜껑',scene:'뚜껑을 가까이',views:['p2','p1'],benefit:'뚜껑의 은색 테두리'},
     ]};
   await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
     generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
   await page.route('**/api/detail-pages/plans**',route=>{
     const r=route.request().postDataJSON().request;
     expect(r.category).toMatch(/^detail3\//);
+    expect(r.sellerRequest).toBe('인물 없이 아침 분위기로 만들어 주세요.');
     if(r.checkOnly) {
       checks++;
       expect(r.campaign.count).toBe(2);
@@ -756,6 +757,8 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
     if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
     const body=route.request().postDataJSON();
     expect(body.request.brief).toContain('상세페이지 화보 v3');
+    expect(body.request.brief).toContain('인물·모델 없이 제품만 촬영');
+    expect(body.request.brief).toContain(orders.length?'뚜껑의 은색 테두리':'아침 식탁에서 돋보이는 색');
     expect(body.request.brief).not.toContain('지어주세요');
     expect(body.request.productName).toBe('텀블러');
     const roles=body.request.references.map((v:{purpose:string})=>v.purpose);
@@ -770,6 +773,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   const studio=page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles(inputs);
   await studio.getByRole('button',{name:'브랜드와 상품명도 AI로 짓기'}).click();
+  await studio.locator('[data-field="추가요청"]').fill('인물 없이 아침 분위기로 만들어 주세요.');
   await studio.locator('.dcs-photo-mode summary').click();
   await expect(studio.locator('.dcs-photo-mode option[value="0"]')).toHaveCount(0);
   await studio.locator('.dcs-photo-mode select').selectOption('2');

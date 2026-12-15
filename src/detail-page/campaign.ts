@@ -3,22 +3,33 @@ import type {Category} from './schema.ts';
 
 export const shotRoles = ['cover','detail','use','alternate','context','finish'] as const;
 export const looks = ['atelier','performance','ritual','daylight'] as const;
+export const palettes = ['natural','wine','gold','ice','lilac','midnight','peach','graphite'] as const;
 export const campaignPrefix = '상세페이지 화보 v3 · ';
 export type CampaignDirection = {
+  palette?:typeof palettes[number];
   category:Category; subject:string; makeName:boolean; referenceOnly:boolean; brand:string; item:string;
   identity:string; lighting:string; look:typeof looks[number];
-  shots:{role:typeof shotRoles[number]; label:string; scene:string; views:string[]}[];
+  shots:{role:typeof shotRoles[number]; label:string; scene:string; views:string[]; benefit?:string}[];
 };
 export type CampaignRequest = {count:number; auto?:boolean; direction?:CampaignDirection};
 
 const recipes = new Map(imageRecipes.map(r=>[r.id,r.instruction]));
-export function campaignShots(d:CampaignDirection) {
+export function campaignShots(d:CampaignDirection,request='') {
   const sport=d.look==='performance';
   const recipe = {cover:sport?'low-angle':'premium-product',detail:'macro',use:sport?'action-pose':'contextual-use',
     alternate:'closeup',context:'lifestyle-product',finish:'studio-product'};
-  return d.shots.map(({label,scene,views,role})=>({
-    label,views,format:role==='detail'?'1:1' as const:role==='finish' || role==='context'?'16:9' as const:'4:5' as const,
-    brief:[d.makeName?'창작 브랜드 '+d.brand+' · 원 상표와 글자 제외':'실물 · 고유 라벨과 로고 보존',
-      d.subject, d.identity, d.lighting, label,scene,recipes.get(recipe[role])].join(' / '),
-  }));
+  const productOnly=/(?:모델|사람|인물)(?:은|는|을|를|이|가)?(?:사용|등장|출연)?(?:없이|제외|금지|빼|넣지|쓰지|나오지)|(?:제품|상품)만(?:보이게|나오게|촬영|보여)/.test(request.replace(/\s/g,''));
+  const primary=d.shots[0].views[0];
+  return d.shots.map(({label,scene,views,role,benefit})=>{
+    // Keep the requested angle first. For single-view shots supply the real
+    // cover source as a second view, separate from the generated lighting ref.
+    const evidence=views.length===1 && !views.includes(primary)?[...views,primary]:views;
+    const signature=d.makeName?'창작 브랜드 '+d.brand+' · 원 상표와 글자 제외':'실물 · 고유 라벨과 로고 보존';
+    const essentials=[signature,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,d.identity,
+      role+' · '+label,scene,d.lighting].filter(Boolean).join(' / ');
+    // Spend the brief budget on geometry and the scene before the style hint.
+    const brief=[essentials,benefit,recipes.get(productOnly && role==='use'?'lifestyle-product':recipe[role])]
+      .filter(Boolean).join(' / ').slice(0,600-campaignPrefix.length);
+    return {label,views:evidence,format:role==='detail'?'1:1' as const:role==='finish' || role==='context'?'16:9' as const:'4:5' as const,brief};
+  });
 }
