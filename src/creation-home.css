@@ -71,24 +71,33 @@
   line-height: 1.55;
   word-break: keep-all;
 }
-/* Reserve the full Korean caption width before sizing the cover image. */
+/* Keep the original photo column independent of caption length. */
+.creation-choices[data-korean-image-cards] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr;
+}
 .creation-choices[data-korean-image-cards] a {
-  grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(min(8.125rem, 46%), 1fr);
+  min-height: 0;
 }
-/* Share one column grid so every card's photo is the same size. */
-@supports (grid-template-columns: subgrid) {
-  .creation-choices[data-korean-image-cards] {
-    grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr);
-    column-gap: 0;
-  }
-  .creation-choices[data-korean-image-cards] a {
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    column-gap: 0;
-  }
+.creation-choices[data-korean-image-cards] .creation-choice-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  align-self: stretch;
 }
-.creation-choices[data-korean-image-cards] .creation-choice-copy :is(strong, span) {
-  white-space: nowrap;
+.creation-choices[data-korean-image-cards] .creation-choice-copy {
+  min-width: 0;
+  padding: clamp(.5rem, 8cqi - 1.125rem, 1rem) 4cqi;
+}
+.creation-choices[data-korean-image-cards] .creation-choice-copy strong {
+  margin: .375rem 0 .125rem;
+  font-size: clamp(1rem, 4.6cqi, 1.25rem);
+  line-height: 1.4;
+}
+.creation-choices[data-korean-image-cards] .creation-choice-copy span {
+  font-size: clamp(.8125rem, 3.75cqi, .875rem);
+  line-height: 1.4;
+  text-wrap: balance;
 }
 .creation-choice-cover {
   position: relative;
