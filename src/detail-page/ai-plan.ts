@@ -1,4 +1,4 @@
-import {apiRequest, ApiRequestFailure} from '../generation-client';
+import {apiRequest, apiUrl, ApiRequestFailure} from '../generation-client';
 import {detailIntent} from './intent.ts';
 import type {Category, DetailPage, ImageRole} from './schema.ts';
 
@@ -26,11 +26,18 @@ export type AdClaimNotice = {where: string; phrase: string; why: string; plain?:
 export type AdCheck = {claims: AdClaimNotice[]; reference: unknown};
 type PlanStatus = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: DetailPage; error?: string; check?: AdCheck; credits: number; charged: boolean; wallet?: {credits?: {available: number; reserved: number}}};
 
+async function campaignSupport(): Promise<number|undefined> {
+  try {
+    const r=await fetch(apiUrl('/api/version'),{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if (r.ok && r.headers.get('X-Aiadcast-Detail-Campaign')==='3') return 3;
+  } catch { /* Earlier servers use the original planning flow. */ }
+}
 export async function planAvailability(): Promise<PlanAvailability> {
   try {
     const s = await apiRequest<{detailPagePlan?: {campaignVersion?:number; available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
     const p = s.detailPagePlan;
-    return {campaignVersion:p?.campaignVersion, unlimited: Boolean(s.wallet?.unlimited), available: Boolean(p?.available && p.credits), credits: p?.credits ?? null, balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null};
+    const campaignVersion=p?.campaignVersion ?? (p?.available ? await campaignSupport() : undefined);
+    return {campaignVersion, unlimited: Boolean(s.wallet?.unlimited), available: Boolean(p?.available && p.credits), credits: p?.credits ?? null, balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null};
   } catch { return {available: false, credits: null, balance: null}; }
 }
 

@@ -198,12 +198,18 @@ export class BillingLedger {
   beginAttempt({ jobId, attemptId, period, maximumMicros, limitMicros, periodScoped=false }) {
     [attemptId, period].forEach(identifier); integer(maximumMicros);
     return this.transaction(() => {
+      const job = this.job(jobId);
+      // Classify the saved, normalized request before comparing a replay or
+      // taking the supplier hold. Other job types have no generation record.
+      if (this.customerCosts?.mayReviewDetail?.(job,maximumMicros)) {
+        const record=this.db.prepare('SELECT request_json FROM generation_records WHERE id=?').get(jobId);
+        if(record)maximumMicros=this.customerCosts.detailHold(JSON.parse(record.request_json),maximumMicros);
+      }
       const old = this.db.prepare('SELECT * FROM attempts WHERE id=?').get(attemptId);
       if (old) {
         if (old.job_id !== jobId || old.period !== period || old.maximum_micros !== maximumMicros) throw Error('Attempt replay mismatch');
         return { ...old, shouldDispatch: false };
       }
-      const job = this.job(jobId);
       if (!['reserved','running'].includes(job.status) || job.expires_at <= this.now()) throw Error('Job is not dispatchable');
       if (this.db.prepare("SELECT id FROM attempts WHERE job_id=? AND status IN ('pending','uncertain','completed')").get(jobId)) throw Error('Reconcile existing attempt; do not generate again');
       if (this.db.prepare('SELECT count(*) n FROM attempts WHERE job_id=?').get(jobId).n >= 2) throw Error('Retry limit reached');

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import {normalizeDetailPageRequest as normalize,runDetailPagePlan,createDetailPagePlanner} from '../server/detail-page-planner.mjs';
-import {OpenAIImageAdapter,ProviderFailure} from '../server/openai-image-adapter.mjs';
+import {ProviderFailure} from '../server/openai-image-adapter.mjs';
+import {DetailCampaignAdapter,isDetailShot} from '../server/detail-campaign-adapter.mjs';
 import {guardedImageAdapter} from '../server/beta-server.mjs';
 import {campaignPrefix,campaignShots} from '../src/detail-page/campaign.ts';
 import {detailIntent} from '../src/detail-page/intent.ts';
@@ -114,7 +115,7 @@ async function runPhoto(verdicts,logs,identical=false){
   const source={bytes:await png('black'),mime:'image/png'};
   const references=[{bytes:await png('blue'),mime:'image/png'}];
   const req={mode:'creative',source:{sha256:'s'},subjectType:'physical-product',output:{format:'1:1'},brief:campaignPrefix+campaignShots(direction)[2].brief};
-  const adapter=new OpenAIImageAdapter({apiKey:'fixture',fetchImpl:async(url,{body})=>{
+  const adapter=new DetailCampaignAdapter({apiKey:'fixture',fetchImpl:async(url,{body})=>{
     if(url.endsWith('edits')){
       logs.push({prompt:body.get('prompt'),size:body.getAll('image[]').length});
       const bytes=identical?source.bytes:await png('green');
@@ -127,9 +128,9 @@ async function runPhoto(verdicts,logs,identical=false){
     return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify(report)}}]});
   }});
   const wrapped=guardedImageAdapter(adapter,()=>{},fn=>fn());
-  assert.equal(wrapped.isDetailShot(req),true);
+  assert.equal(isDetailShot(req),true);
   for(const extra of [{brief:'일반 광고'},{dimensionDisplay:{method:'ai'}},{batchDirection:{}},{mode:'original'},{subjectType:'service'}])
-    assert.equal(wrapped.isDetailShot({...req,...extra}),false);
+    assert.equal(isDetailShot({...req,...extra}),false);
   return wrapped.generate({request:req,source,references,attemptId:'a'});
 }
 test('image and both source views reach visual QA, one targeted repair includes both costs',async()=>{
