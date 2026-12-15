@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import sharp from 'sharp';
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {mockSession,protectedScreen} from './helpers/authenticated-session';
@@ -29,7 +31,7 @@ test('같은 계정 완성본을 열어 저장하고 최신 편집본을 우선�
     return route.fulfill({json:{page:result,updatedAt:row.updatedAt}});
   });
   await page.goto('/#projects?media=detail');
-  const list=page.locator('.detail-history'), items=list.locator('li button');
+  const list=page.locator('.detail-history'), items=list.locator('.detail-history-open');
   await expect(items).toHaveCount(3);
   await expect(list.locator('li small')).toHaveCount(3);
   const search=list.getByLabel('상세페이지 검색');
@@ -116,5 +118,54 @@ test('상품별 구성은 저장된 화보의 사진과 편집본을 덮어쓰�
     await expect.poll(alt).toEqual(['cover','detail','use','alternate','context','finish']);
   }
   expect(loads).toBe(2);
+  expect(writes).toEqual([]);
+});
+
+test('이전 버전에서 중단된 화보를 프로젝트에서 원본 3장으로 열고 기기에 보관한다',async({page})=>{
+  const session=mockSession('old-campaign');
+  await protectedScreen(page,session);
+  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+  const summary={...entry(2,'투톤 손목시계'),id:'dd'+'a'.repeat(32),count:3,requested:4};
+  const direction={category:'fashion',item:summary.name,look:'atelier',brand:'',palette:'gold',story:'craft',
+    concept:{headline:'손목 위 금빛 포인트'},shots:['cover','detail','use'].map((role,i)=>({
+      role,label:['첫인상','크라운의 조각감','손목 연출'][i],art:{purpose:['opening','material','experience'][i],tone:'paper',edge:'none'},
+    }))};
+  const jobs=await Promise.all(direction.shots.map(async(_,i)=>{
+    const data=await sharp({create:{width:512,height:640,channels:3,background:{r:40+i*60,g:93,b:45}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    return {id:'old-shot-'+i,state:'accepted',artifactId:hash,artifact:{id:hash,sha256:hash,role:'creative',
+      width:512,height:640,dataUrl:'data:image/png;base64,'+data.toString('base64')}};
+  }));
+  const images=jobs.map(job=>({id:job.id,hash:job.artifactId}));
+  const writes:string[]=[];
+  let reads=0,expired=false;
+  page.on('request',r=>{if(r.method()!=='GET')writes.push(r.method());});
+  await page.route('**'+root+'**',r=>{
+    expect(r.request().headers().authorization).toBe('Bearer '+session.token);
+    if(r.request().url().endsWith(root))return r.fulfill({json:{pages:[],drafts:expired?[]:[summary]}});
+    return r.fulfill({json:{draft:{summary,direction,images}}});
+  });
+  await page.route('**/api/generations/old-shot-*',r=>{
+    const job=jobs.find(j=>r.request().url().endsWith(j.id));
+    expect(r.request().headers().authorization).toBe('Bearer '+session.token);
+    reads++;
+    return r.fulfill({json:{job}});
+  });
+  await page.goto('/#projects?media=detail');
+  const row=page.locator('.detail-history-open');
+  await expect(row).toContainText('4장 중 3장');
+  expect(reads).toBe(0);
+  await row.click();
+  const preview=page.frameLocator('.dcs iframe');
+  await expect(preview.locator('img')).toHaveCount(3);
+  await expect(preview.locator('body')).toContainText('손목 위 금빛 포인트');
+  await expect(preview.locator('body')).toContainText('크라운의 조각감');
+  await expect(page.locator('.dcs-notice')).toContainText('초안');
+  expect(await preview.locator('img').evaluateAll(img=>img.map(i=>i.getAttribute('src')))).toEqual(jobs.map(j=>j.artifact.dataUrl));
+  const delivered=reads;
+  expired=true;
+  await page.reload();
+  await expect(preview.locator('img')).toHaveCount(3);
+  expect(reads).toBe(delivered);
   expect(writes).toEqual([]);
 });

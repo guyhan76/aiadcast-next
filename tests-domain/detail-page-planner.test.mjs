@@ -930,3 +930,14 @@ test('size guides preserve complete rows only, reject UI, repeat first column on
     assert.doesNotMatch(html,/do-not-display|preview-motion/);
   }
 });
+
+test('detail planning distinguishes provider quota from rate limits without resubmitting', async()=>{
+  for(const [code,expected] of [['credit_balance_exhausted','PROVIDER_QUOTA_EXHAUSTED'],
+    ['rate_limit_exceeded','PROVIDER_TEMPORARY_RATE_LIMIT'],['other','PROVIDER_429_UNCLASSIFIED']]){
+    let calls=0;
+    const fetchImpl=async()=>{calls++;return Response.json({error:{code}},{status:429});};
+    await assert.rejects(runDetailPagePlan(normalizeDetailPageRequest(monitorInput()),{apiKey:'mock',fetchImpl}),
+      e=>e.code===expected && !e.uncertain && e.costMicros===0);
+    assert.equal(calls,1);
+  }
+});

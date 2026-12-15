@@ -57,6 +57,7 @@ const sectionOf = (preview: ReturnType<Page['frameLocator']>, id: string) => pre
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
   await protectedScreen(page, mockSession('detail-card-studio'));
+  await page.route('**/api/membership/detail-pages',route=>route.fulfill({json:{pages:[]}}));
   await page.route('**/api/status',route=>route.fulfill({json:fixtureStatus}));
   await page.route('**/api/detail-pages/plans',route=>{
     const r = route.request().postDataJSON().request;
@@ -98,11 +99,12 @@ test('AI 기획 결과를 상세페이지 엔진으로 만들고, 눌러서 글�
 
   // 이 기기에 보관되어 다시 열린다.
   await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
-  await expect(studio.getByText('최근 만든 상세페이지')).toBeVisible();
-  await studio.getByRole('button', {name: /보온 텀블러 500ml/}).first().click();
+  await expect(studio.getByText('최근 만든 상세페이지')).toHaveCount(0);
+  await page.goto('/#projects?media=detail');
+  await page.locator('.detail-history-open').filter({hasText:'보온 텀블러 500ml'}).first().click();
   await expect(sectionOf(preview, 'features')).toContainText('원터치 뚜껑');
   await expect(preview.locator('section[data-section]')).toHaveCount(4);
-  await studio.getByRole('button', {name: '입력으로 돌아가기'}).click();
+  await studio.getByRole('button', {name: '입력 고치고 다시 만들기'}).click();
   await expect(studio.getByLabel('상세설명')).toHaveValue(/오후까지 따뜻하게/);
   // 360px 화면에서 가로로 넘치지 않는다.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -932,7 +934,8 @@ test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시�
   await sheet.getByRole('button',{name:'완료',exact:true}).click();
   await expect(guide.locator('tbody tr').nth(3)).toContainText('55/66 KR');
   await s.getByRole('button',{name:'입력으로 돌아가기'}).click();
-  await s.getByRole('button',{name:/테스트 코트/}).first().click();
+  await page.goto('/#projects?media=detail');
+  await page.locator('.detail-history-open').filter({hasText:'테스트 코트'}).first().click();
   await expect(guide.locator('tbody tr').nth(3)).toContainText('55/66 KR');
   if(info.project.name==='desktop') {
     const [download]=await Promise.all([page.waitForEvent('download'),s.getByRole('button',{name:'이미지로 받기'}).click()]);
@@ -1100,7 +1103,8 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
       setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:msg.id,ok:!(msg.count>10)}})),0);
     }}});
   });
-  await studio.locator('.dcs-recent-row button:not(.dcs-del)').filter({hasText:title}).click();
+  await page.evaluate(()=>{location.hash='#projects?media=detail';});
+  await page.locator('.detail-history-open').filter({hasText:title}).click();
   await expect(frame.locator('img')).toHaveCount(10);
   const sections=await frame.locator('#page>section').count();
   expect(sections).toBeGreaterThanOrEqual(11);
@@ -1129,8 +1133,8 @@ test('내 프로젝트에서 기존 상세페이지 검색, 최신본 편집, �
   const preview = studio.frameLocator('iframe');
   await expect(sectionOf(preview, 'hero')).toContainText('보온 텀블러');
   await studio.getByRole('button', {name:'입력으로 돌아가기'}).click();
-  const recent = studio.locator('.dcs-recent');
-  await expect(recent.getByRole('link', {name:'전체 보기'})).toBeVisible();
+  await expect(studio.locator('.dcs-recent')).toHaveCount(0);
+  await expect(studio.getByRole('button',{name:'새 상품으로 시작'})).toBeVisible();
 
   // Previous builds save just the title, timestamps and revision count in summaries.
   // Add older entries, a deleted page, and one owned by a different account.
@@ -1170,9 +1174,10 @@ test('내 프로젝트에서 기존 상세페이지 검색, 최신본 편집, �
     return first;
   });
   const requests = paid.length;
-  await recent.getByRole('link', {name:'전체 보기'}).click();
+  await page.locator('.mobile-app-nav').getByRole('link',{name:'내 프로젝트'}).click();
+  await page.getByRole('button',{name:'상세페이지',exact:true}).click();
   const list = page.locator('.detail-history');
-  const rows = list.locator('li button');
+  const rows = list.locator('.detail-history-open');
   const tab = page.getByRole('button',{name:'상세페이지',exact:true});
   await expect(tab).toHaveAttribute('aria-pressed','true');
   await expect(rows).toHaveCount(10);
@@ -1222,6 +1227,10 @@ test('내 프로젝트에서 기존 상세페이지 검색, 최신본 편집, �
   await expect(studio.locator('iframe')).toHaveCount(0);
   await back.click();
   await expect(rows.first()).toBeVisible();
+  page.once('dialog',d=>d.accept());
+  await list.locator('li').first().getByRole('button',{name:/기기에서 지우기/}).click();
+  await search.fill('텀블러');
+  await expect(rows).toHaveCount(1);
   expect(id).toMatch(/^dp/);
   expect(paid).toHaveLength(requests);
 });
@@ -1286,4 +1295,58 @@ test('새 화보 전체 지면을 검토하고 가려진 여백을 풀어 원본
   expect(jpgs.length).toBe(7);
   expect((await sharp(jpgs[0].bytes).metadata()).width).toBe(1080);
   expect([shots,checks,plans,proofs]).toEqual([4,1,1,1]);
+});
+
+for (const admin of [false,true]) test('화보 공급 한도 · 3장 보존 및 '+(admin?'남은 장면만 명시적으로 재시도':'기기 초안 복구'),async({page})=>{
+  const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'',makeName:false,referenceOnly:true,
+    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',
+    shots:['cover','detail','use','finish'].map((role,i)=>({role,views:['p1'],label:'사진 '+i,scene:'촬영 '+i}))};
+  const ids:string[]=[];
+  let plans=0,checks=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,wallet:{...fixtureStatus.wallet,unlimited:admin},
+    detailPagePlan:{available:true,credits:5,campaignVersion:3},generation:{enabled:true,creditQuote:admin?
+      {unit:'legacy-ticket',amount:0,policy:'legacy-accept-v1'}:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=route.request().postDataJSON().request;
+    if (r.checkOnly) {
+      checks++;
+      return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(r.photos).toHaveLength(4);
+    return route.fulfill({json:confirmed(r)});
+  });
+  await page.route('**/api/generations',async route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{jobs:[]}});
+    ids.push(route.request().postDataJSON().requestId);
+    if(ids.length===4)return route.fulfill({json:{job:{state:'failed',errorCode:'PROVIDER_QUOTA_EXHAUSTED'}}});
+    const data=await sharp({create:{width:512,height:512,channels:3,background:{r:ids.length*35,g:80,b:100}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    await route.fulfill({json:{job:{id:'job'+ids.length,state:'accepted',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByLabel('상품/서비스명').fill('아침 텀블러');
+  await studio.getByRole('button',{name:'AI로 완성하기 · '+(admin?0:25)+'크레딧'}).click();
+  await expect(studio.locator('.dcs-error')).toContainText(admin?'OpenAI API':'앱 크레딧을 충전할 필요는 없어요');
+  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  await expect(studio.getByRole('button',{name:/이 3장으로 초안 열기/})).toBeVisible();
+  await expect(studio).not.toContainText('다시 눌러');
+  expect([checks,ids.length,plans]).toEqual([1,4,0]);
+  if(admin){
+    await studio.getByRole('button',{name:/남은 1장 이어서 만들기/}).click();
+    await expect(studio.locator('.dcs-notice')).toContainText('기존 장면 3장 재사용');
+    expect([checks,ids.length,new Set(ids).size,plans]).toEqual([1,5,5,1]);
+  }else{
+    await studio.getByRole('button',{name:/이 3장으로 초안 열기/}).click();
+    await expect(studio.frameLocator('iframe').locator('img')).toHaveCount(3);
+    await page.reload();
+    await expect(studio.getByText('최근 만든 상세페이지')).toHaveCount(0);
+    await page.goto('/#projects?media=detail');
+    await page.locator('.detail-history-open').filter({hasText:'편집용 초안'}).click();
+    await expect(studio.frameLocator('iframe').locator('img')).toHaveCount(3);
+    expect([checks,ids.length,plans]).toEqual([1,4,0]);
+  }
 });
