@@ -1,3 +1,4 @@
+import {AiContentReport} from './AiContentReport';
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
@@ -534,6 +535,7 @@ export function DetailCardStudio() {
       </div>}
       <p className="dcs-tip">{motion ? '움직이는 구역을 누르면 영상으로 저장할 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
+      <AiContentReport area="상세페이지" reference={page.product.id}/>
       <PagePreview page={page} fonts={fonts} selected={editing} motion={motion} onPick={id => !busy && setEditing(id)}/>
       {err && <p className="dcs-error" role="alert">{err}</p>}
       <footer className="dcs-foot">

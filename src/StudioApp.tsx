@@ -1,3 +1,4 @@
+import {AiContentReport} from './AiContentReport';
 import {detailPageEnabled,imageFirstRelease,releaseRoute} from './release-channel';
 import {VideoAdPage} from './VideoAdPage';
 import {ShortformPage} from './ShortformPage';
@@ -326,7 +327,9 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
     {current.storyCarousel&&current.adBatch&&<button type="button" onClick={()=>requestPreviewLeave(editDetails)}>{t('입력 내용 보기·수정','View or edit inputs')}</button>}
     {current.storyCarousel&&current.adBatch&&<CarouselCopyReview key={current.adBatch.id} batchId={current.adBatch.id}/>}
     {current.storyCarousel&&current.adBatch&&<p className="carousel-plan-hint">{t('카드 한 장을 선택하면 정밀 편집할 수 있어요. 수정본은 사본으로 저장됩니다.','Select one card for a precision edit. Edits are saved as copies.')}</p>}
-    <OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin(current.storyCarousel?'image-carousel':'create'))} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider></div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
+    <OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin(current.storyCarousel?'image-carousel':'create'))} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider>
+    <AiContentReport area={current.adBatch?'캐러셀':'광고 이미지'} reference={current.adBatch?.id??current.generated?.jobId??current.id} count={current.adBatch?.count}/>
+   </div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
 
   </div>
   <nav className="mobile-app-nav" aria-label={text("모바일 메뉴")}>{navigation.map(([id,label,Icon])=><a key={id} href={'#'+id} onClick={id==='home'?homeNavigation:undefined} aria-current={page===id||(id==='plans'&&page==='checkout')?'page':undefined}><Icon size={20}/><span>{text(label)}</span></a>)}</nav>
