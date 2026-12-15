@@ -788,3 +788,52 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   await expect(frame.locator('body')).toContainText('아침 텀블러');
   await expect(frame.locator('body')).not.toContainText('지어주세요');
 });
+
+for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(uncertain?'응답 미확정 시 축소 주문 차단':'탈락 시 통과한 3장만 선택해 문구와 배치 주문'),async({page})=>{
+  const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'',makeName:false,referenceOnly:true,
+    look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',
+    shots:['cover','detail','use','finish'].map((role,i)=>({role,views:['p1'],label:'사진 '+i,scene:'촬영 '+i,benefit:'특징 '+i}))};
+  let orders=0,plans=0,checks=0;
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans**',route=>{
+    const r=route.request().postDataJSON().request;
+    if(r.checkOnly){
+      checks++;
+      expect(r.campaign.count).toBe(4);
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(r.campaign.count).toBe(3);
+    expect(r.campaign.direction.shots).toEqual(direction.shots.slice(0,3));
+    expect(r.photos.map((p:{role:string})=>p.role)).toEqual(['scene','scene','scene']);
+    expect(r.adConsent).toBe(true);
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_PAGE_REVIEW_FAILED',charged:false}});
+  });
+  await page.route('**/api/generations**',async route=>{
+    if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
+    orders++;
+    if(orders>=4)return route.fulfill({json:{job:{state:'failed',errorCode:uncertain?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
+    const data=await sharp({create:{width:512,height:512,channels:3,background:['red','green','blue'][orders-1]}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    await route.fulfill({json:{job:{id:'job'+orders,projectId:'p',state:'ready',artifactId:hash,
+      artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByLabel('상품/서비스명').fill('아침 텀블러');
+  await studio.getByLabel('상세설명').fill('업계 최고의 보온력');
+  const confirm=page.getByRole('dialog',{name:'광고 표현 확인'}).getByRole('button',{name:/책임을 확인하고 그대로 진행/});
+  await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
+  await confirm.click();
+  await expect(studio.locator('.dcs-error')).toContainText('3장은 이 화면에 보관');
+  expect([checks,orders,plans]).toEqual([1,4,0]);
+  const use=studio.getByRole('button',{name:'이 3장으로 완성하기 · 5크레딧'});
+  if(uncertain){await expect(use).toHaveCount(0);return;}
+  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  await use.click();
+  await confirm.click();
+  await expect(studio.getByRole('button',{name:'문구와 배치만 다시 만들기 · 5크레딧'})).toBeVisible();
+  expect([checks,orders,plans]).toEqual([1,4,1]);
+});

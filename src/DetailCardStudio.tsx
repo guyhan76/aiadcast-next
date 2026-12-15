@@ -150,7 +150,8 @@ export function DetailCardStudio() {
   // 광고 표현 알림(대표 지시 2026-12-13): 빼지 않고 미리 알리고, 판매자가 그대로 진행을 고르면 그대로 만든다.
   const [claims, setClaims] = useState<AdClaimNotice[]>();
   const checked = useRef<{key: string; reference: unknown; claims: AdClaimNotice[]}>(undefined);
-  const scenes = useRef<{key: string; slots: {id: string; src?: string; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
+  const scenes = useRef<{key: string; rejected?: boolean; slots: {id: string; src?: string; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
+  const [acceptedConsentKey,setAcceptedConsentKey] = useState<string>();
   const [cropping, setCropping] = useState<CardPhoto>();
   const [fonts, setFonts] = useState<RenderOptions['fonts']>();
   async function refresh() {
@@ -257,6 +258,12 @@ export function DetailCardStudio() {
     show(photoDraft(receipt), '사진으로 만든 편집용 초안이에요. 구역을 눌러 문구를 넣어 주세요. 추가 차감은 없어요.',receipt);
   }
   const planCost = ai.unlimited ? 0 : ai.credits;
+  // Never offer a shorter paid plan while a photo order is still unresolved.
+  const cachedDirection = checked.current?.key===checkKey
+    ? (checked.current.reference as {direction?:CampaignDirection}|undefined)?.direction : undefined;
+  const canFinishSaved = directed && !draft && !retryPlan && saved>=3 && saved<chosenCount &&
+    scenes.current?.rejected && scenes.current.slots.slice(0,saved).every(s=>s.src) &&
+    cachedDirection?.shots.slice(0,saved).some(s=>s.role==='use');
   const total = planCost === null ? null : withScenes && !draft ? fullCredits(planCost, scene.credits!, retryPlan ? 0 : chosenCount - saved) : planCost;
   const design = (reference?: unknown) => {
     if (referenceOnly) return referenceShots(parsed.category,chosenCount,request,intent.luxury,reference as ReferenceAnalysis|undefined);
@@ -267,13 +274,15 @@ export function DetailCardStudio() {
     return storyboard({name, request, evidence, category: parsed.category, productCampaign:!beauty, art:read?.art}, chosenCount);
   };
 
-  async function generateWithAi(adConsent = false) {
+  async function generateWithAi(adConsent = false, onlyAccepted = false) {
     if (!base || !name.trim() || writing !== undefined || abort.current) return;
+    if (onlyAccepted && (!canFinishSaved || (adConsent && acceptedConsentKey!==key))) return;
     if (retryPlan) return recover(pending.current!.body.requestId);
     if (missingModel || !ai.available || !ai.credits) return;
     if (!adConsent && receipts.some(id=>id!==draft?.requestId) && !confirm('아직 열지 않은 제작 결과가 있어요. 기존 결과와 별개로 새 제작을 시작할까요?')) return;
     const balance = ai.balance;
-    if (!retryPlan && total !== null && balance !== null && balance < total) return setErr(`크레딧이 부족해요. ${total}크레딧이 필요하고 ${balance}크레딧 남았어요.`);
+    const needed=onlyAccepted ? planCost : total;
+    if (!retryPlan && needed !== null && balance !== null && balance < needed) return setErr(`크레딧이 부족해요. ${needed}크레딧이 필요하고 ${balance}크레딧 남았어요.`);
     const ctl = new AbortController();
     abort.current = ctl;
     setWriting(0); setErr(''); setNotice(''); setClaims(undefined);
@@ -311,17 +320,28 @@ export function DetailCardStudio() {
         checked.current = {key: checkKey, reference: check.reference, claims: check.claims};
       }
       if (checked.current?.key === checkKey) for (const c of checked.current.claims) if (!found.some(f => f.phrase === c.phrase)) found.push(c);
-      if (found.length && !adConsent) { setClaims(found); return; }
+      if (found.length && !adConsent) { setAcceptedConsentKey(onlyAccepted ? key : undefined); setClaims(found); return; }
       const reference = checked.current?.key === checkKey ? checked.current.reference : undefined;
       const approved=reference as {direction?:CampaignDirection;points?:string[];facts?:{label:string;value:string}[]}|undefined;
-      const direction=directed ? approved?.direction : undefined;
+      const direction=onlyAccepted && cachedDirection
+        ? {...cachedDirection,shots:cachedDirection.shots.slice(0,saved)}
+        : directed ? approved?.direction : undefined;
       if(directed && !draft && !direction) throw new PlanFailure('REFERENCE_UNREADABLE');
       const guide=referenceOnly && !directed ? reference as ReferenceAnalysis|undefined : undefined;
       const target=direction?.category ?? category ?? guide?.category ?? input.category;
       if (draft) {
         for (const p of retained) made.push({src:p.src,alt:p.alt ?? '상품 사진',role:'scene'});
+      } else if (onlyAccepted) {
+        const cache=scenes.current;
+        if(!cache || cache.key!==key || !direction) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
+        for(const [i,shot] of direction.shots.entries()) {
+          const src=cache.slots[i]?.src;
+          if(!src) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
+          made.push({src,alt:shot.label,role:'scene'});
+        }
       } else if (withScenes && base) {
         if (scenes.current?.key !== key) scenes.current = {key, slots: Array.from({length: chosenCount}, () => ({id: newId()}))};
+        scenes.current.rejected=false;
         const planned=direction && campaignShots(direction,[name,description,request].join('\n'));
         const shots = planned ?? design(reference);
         const slots = scenes.current.slots;
@@ -350,6 +370,8 @@ export function DetailCardStudio() {
             if (ctl.signal.aborted) throw e;
             const code = e instanceof SceneFailure ? e.message : '';
             if(directed) {
+              if(scenes.current?.key===key && (code==='DETAIL_SHOT_REJECTED' || code==='NEW_PHOTO_REQUIRED'))
+                scenes.current.rejected=true;
               if(['DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','CONTENT_REJECTED','PROVIDER_FAILED','NEW_PHOTO_REQUIRED'].includes(code)){
                 slot.id=newId();slot.body=undefined;
               }
@@ -368,7 +390,7 @@ export function DetailCardStudio() {
       if (referenceOnly && !made.length) throw new SceneFailure('NEW_PHOTO_REQUIRED');
       setPhase('문구 작성과 사진 배치 중');
       const planInput = draft?.input ?? {...input, ...(adConsent ? {adConsent: true} : {}),
-        ...(direction ? {category:target,campaign:{count:chosenCount,direction},photos:made,
+        ...(direction ? {category:target,campaign:{count:direction.shots.length,direction},photos:made,
           points:[...input.points,...(approved?.points ?? [])].slice(0,6),
           facts:[...input.facts,...(approved?.facts ?? [])]} :
           referenceOnly ? {category:target,beautyCampaign:target==='beauty',productCampaign:target!=='beauty',photos:made} :
@@ -410,7 +432,7 @@ export function DetailCardStudio() {
       if (!ctl.signal.aborted) {
         const code = e instanceof Error ? e.message : '';
         const text = e instanceof SceneFailure ? sceneErrorText(code) : planErrorText(code);
-        setErr(made.length ? `${text} 만든 장면 이미지 ${made.length}장은 이 화면에 보관 중이에요. 입력을 유지하고 다시 누르면 이어서 만들어요.` : text);
+        setErr(made.length ? `${text} 만든 장면 이미지 ${made.length}장은 이 화면에 보관 중이에요.${code==='DETAIL_SHOT_REJECTED'?'':' 입력을 유지하고 다시 누르면 이어서 만들어요.'}` : text);
       }
       void planAvailability().then(setAi);
     } finally {
@@ -673,6 +695,12 @@ export function DetailCardStudio() {
       <button className="dcs-link" onClick={() => void refresh()}>사진 생성 다시 연결</button>
     </div>}
     {err && <p className="dcs-error" role="alert">{err}</p>}
+    {canFinishSaved && ai.available && planCost!==null && writing===undefined && !checking && <div className="dcs-photo-mode">
+      <strong>통과한 사진만으로 완성할 수 있어요</strong>
+      <div className="dcs-draft-photos">{scenes.current?.slots.slice(0,saved).map((p,i)=><img key={p.id} src={p.src} alt={cachedDirection?.shots[i]?.label}/>)}</div>
+      <p className="dcs-safe">새 사진을 만들지 않고 문구와 배치만 완성해요.</p>
+      <button type="button" disabled={!ready || adding} className="dcs-fast" onClick={()=>void generateWithAi(false,true)}>이 {saved}장으로 완성하기 · {planCost}크레딧</button>
+    </div>}
     {draft && !retryPlan && writing===undefined && <div className="dcs-photo-mode">
       <strong>{retained.length ? `만든 사진 ${retained.length}장을 보관했어요` : '올린 사진으로 바로 시작할 수 있어요'}</strong>
       <div className="dcs-draft-photos">{draft.input.photos.filter(p=>!p.text && (!retained.length || p.role==='scene')).map((p,i)=><img src={p.src} alt={`초안 사진 ${i+1}`} key={i}/>)}</div>
@@ -706,7 +734,7 @@ export function DetailCardStudio() {
               </>}
       {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
     </footer>
-    {claims && <AdClaimsSheet claims={claims} credits={total} onClose={() => { const first = claims.find(c => ['상품명', '상세설명', '추가요청'].includes(c.where)); setClaims(undefined); if (first) focusField(first.where, first.phrase); }} onProceed={() => void generateWithAi(true)}/>}
+    {claims && <AdClaimsSheet claims={claims} credits={acceptedConsentKey ? planCost : total} onClose={() => { const first = claims.find(c => ['상품명', '상세설명', '추가요청'].includes(c.where)); setClaims(undefined); if (first) focusField(first.where, first.phrase); }} onProceed={() => void generateWithAi(true,!!acceptedConsentKey)}/>}
   </section>;
 }
 
