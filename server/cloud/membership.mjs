@@ -34,6 +34,9 @@ export class Membership {
  }
  async route(user,method,path,body,serviceFor){
   if(path.startsWith("/api/membership/records/"))return this.records.route(user,method,path,body);
+  if(method==='GET' && path==='/api/membership/detail-pages')return this.detailPages(user.id);
+  const detail=/^\/api\/membership\/detail-pages\/(dp[0-9a-f]{32})$/.exec(path);
+  if(method==='GET' && detail)return this.detailPages(user.id,detail[1]);
   const file=/^\/api\/membership\/downloads\/([A-Za-z0-9_-]{8,100})\/(preview|original)$/.exec(path);
   if(file&&method==='GET')return this.downloadFile(user.id,file[1],file[2]);
   if(path==='/api/membership/remove-downloads'&&method==='POST'){
@@ -81,6 +84,30 @@ export class Membership {
    return {updated:true};
   }
   fail('NOT_FOUND',404);
+ }
+ // Use the signed-in member's existing schema only. Never initialize a generation
+ // service, reserve credits, or send photo data with the project list.
+ async detailPages(owner,id){
+  const tenant=cloudSchema(owner);
+  const missing=()=>fail('NOT_FOUND',404);
+  if(!await this.exists(tenant,'detail_page_plans'))return id?missing():{pages:[]};
+  const fields=id?"d.created_at, d.result_json::json->'page' AS page":
+   "d.request_id AS id, d.created_at, j.expires_at, d.result_json::json #>> '{page,product,name}' AS name";
+  const rows=await this.db.prepare(`SELECT ${fields}
+   FROM "${tenant}".detail_page_plans d
+   JOIN "${tenant}".jobs j ON j.id=d.id
+   JOIN "${tenant}".job_policies p ON p.job_id=d.id
+   WHERE d.state='completed' AND p.captured=1 AND j.status IN ('ready','accepted')
+    AND j.expires_at>extract(epoch FROM now())*1000
+    AND d.request_id ~ '^dp[0-9a-f]{32}$'
+    AND d.result_json::json #>> '{page,projectId}'=d.request_id
+    ${id?'AND d.request_id=?':'ORDER BY d.created_at DESC,d.request_id DESC'}`).all(...(id?[id]:[]));
+  if(id){
+   if(!rows.length)return missing();
+   return {page:rows[0].page,updatedAt:new Date(rows[0].created_at).toISOString()};
+  }
+  return {pages:rows.filter(r=>r.name).map(r=>({id:r.id,name:r.name,
+   updatedAt:new Date(r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString()}))};
  }
  async downloadFile(owner,id,kind){
   const tenant=cloudSchema(owner),schema='"'+tenant+'".';

@@ -3,7 +3,7 @@ import type {CardPhoto} from './cards.ts';
 import type {DetailPage} from './schema.ts';
 
 // 상세페이지 저장(이 기기, IndexedDB). 저장할 때마다 버전을 남기고 최근 20개까지 되돌릴 수 있다.
-// 계정 간 동기화는 서버 연결 후 추가한다. 다른 계정의 작업이 섞이지 않도록 [scope, id] 를 키로 쓴다.
+// 서버 완성본을 가져와도 수정 이력은 이 기기에만 보관한다. 계정별 [scope, id] 키를 쓴다.
 // 목록은 요약 저장소만 읽는다(사진이 든 버전 본문은 문서를 열 때만 읽는다).
 
 export type DetailVersion = {at: string; note: string; page: DetailPage};
@@ -38,14 +38,19 @@ export function withVersion(record: DetailRecord | undefined, scope: string, pag
 const summaryOf = (r: DetailRecord): DetailSummary => ({id: r.id, scope: r.scope, name: r.name, updatedAt: r.updatedAt, versions: r.versions.length});
 
 /** 읽기·버전 추가·쓰기를 한 트랜잭션에서 처리해, 동시에 저장해도 버전 이력이 덮이지 않는다. */
-export async function savePage(scope: string, page: DetailPage, note = '저장', received?: string): Promise<DetailRecord> {
+export async function savePage(scope: string, page: DetailPage, note = '저장', received?: string, options?: {restoreAt: string}): Promise<DetailRecord> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const t = db.transaction([PAGES, SUMMARIES], 'readwrite');
     let record: DetailRecord;
     const read = t.objectStore(PAGES).get([scope, page.projectId]);
     read.onsuccess = () => {
-      record = withVersion(read.result as DetailRecord | undefined, scope, page, note);
+      // Another tab may have saved a full-resolution edit while the GET was in flight.
+      if (options?.restoreAt && read.result) {
+        record = read.result;
+        return;
+      }
+      record = withVersion(read.result as DetailRecord | undefined, scope, page, note, options?.restoreAt);
       t.objectStore(PAGES).put(record);
       t.objectStore(SUMMARIES).put(summaryOf(record));
       if (received) t.objectStore(PAGES).delete([scope, '~' + received]);

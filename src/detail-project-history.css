@@ -7,7 +7,7 @@
 .detail-history li {border-bottom:1px solid var(--brand-line)}
 .detail-history li button {border:0;background:transparent;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:16px 0;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .detail-history li button:hover strong {text-decoration:underline}
-.detail-history strong {display:block;line-height:1.45;overflow-wrap:anywhere;font-size:16px}
+.detail-history strong {display:block;line-height:1.45;overflow-wrap:anywhere;font-size:16px;word-break:keep-all;text-wrap:balance}
 .detail-history time {display:block;font-size:13px;color:var(--brand-muted);margin-top:4px;font-variant-numeric:tabular-nums}
 .detail-history-icon {display:grid;place-items:center;width:44px;height:52px;background:var(--brand-light);border-radius:10px;color:#34445b}
 .detail-history li button>svg {color:var(--brand-muted)}
@@ -17,3 +17,5 @@
   .detail-history li button {gap:8px}
   .detail-history-heading h2 {font-size:16px}
 }
+.detail-history small {display:block;font-size:12px;color:#1455ae;margin-top:3px;word-break:keep-all}
+.detail-history [role=alert] {font-size:14px;margin-bottom:12px}
