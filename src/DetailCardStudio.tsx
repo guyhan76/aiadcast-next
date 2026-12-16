@@ -1,3 +1,4 @@
+import {DetailShotNotice, isShotIssue, shotAction, type ShotIssue} from './DetailShotNotice';
 import {DetailPhotoAction} from './DetailPhotoAction';
 import {continuedPhoto,editedPhoto} from './detail-page/edit-fields.ts';
 import type {PhotoEdit,PhotoLayout} from './detail-page/schema.ts';
@@ -17,7 +18,7 @@ import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, Crop, ImagePlus, PencilLine, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, CircleStop, Crop, ImagePlus, PencilLine, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
@@ -176,7 +177,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   // 광고 표현 알림(대표 지시 2026-12-13): 빼지 않고 미리 알리고, 판매자가 그대로 진행을 고르면 그대로 만든다.
   const [claims, setClaims] = useState<AdClaimNotice[]>();
   const checked = useRef<{key: string; requestId: string; reference: unknown; claims: AdClaimNotice[]}>(undefined);
-  const scenes = useRef<{key: string; rejected?: boolean; interrupted?: DetailPage; prefix?: CampaignDirection; slots: {id: string; src?: string; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
+  const scenes = useRef<{key: string; issue?: ShotIssue; interrupted?: DetailPage; prefix?: CampaignDirection; slots: {id: string; src?: string; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
   const [acceptedConsentKey,setAcceptedConsentKey] = useState<string>();
   const [cropping, setCropping] = useState<CardPhoto>();
   const [fonts, setFonts] = useState<RenderOptions['fonts']>();
@@ -352,8 +353,16 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   // Never offer a shorter paid plan while a photo order is still unresolved.
   const cachedDirection = checked.current?.key===checkKey
     ? (checked.current.reference as {direction?:CampaignDirection}|undefined)?.direction : undefined;
+  const issue = directed && !draft && !retryPlan && scenes.current?.key===key ? scenes.current.issue : undefined;
+  const inputFooter = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const footer = inputFooter.current;
+    if (issue && writing === undefined && footer && footer.getBoundingClientRect().bottom > window.innerHeight - 80)
+      footer.scrollIntoView({block:'nearest'});
+  }, [issue, writing === undefined, step]);
   const canFinishSaved = directed && !draft && !retryPlan && saved>=3 && saved<chosenCount &&
-    scenes.current?.rejected && scenes.current.slots.slice(0,saved).every(s=>s.src) &&
+    (issue?.code==='DETAIL_SHOT_REJECTED' || issue?.code==='NEW_PHOTO_REQUIRED') &&
+    scenes.current?.slots.slice(0,saved).every(s=>s.src) &&
     cachedDirection?.shots.slice(0,saved).some(s=>s.role==='use');
   const total = planCost === null ? null : withScenes && !draft ? fullCredits(planCost, scene.credits!, retryPlan ? 0 : chosenCount - saved) : planCost;
   const design = (reference?: unknown) => {
@@ -460,7 +469,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         }
       } else if (withScenes && base) {
         if (scenes.current?.key !== key) scenes.current = {key, slots: Array.from({length: chosenCount}, () => ({id: newId()}))};
-        scenes.current.rejected=false;
+        scenes.current.issue=undefined;
         scenes.current.interrupted=undefined;
         const planned=direction && campaignShots(direction,[name,description,request].join('\n'));
         const shots = planned ?? design(reference);
@@ -509,8 +518,9 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
               throw e;
             }
             if(directed) {
-              if(scenes.current?.key===key && (code==='DETAIL_SHOT_REJECTED' || code==='NEW_PHOTO_REQUIRED'))
-                scenes.current.rejected=true;
+              if (scenes.current?.key===key && planned && isShotIssue(code)) {
+                scenes.current.issue={code,number:i+1,label:shot.label,primary:Number(planned[i].views[0].slice(1))};
+              }
               if(['DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','CONTENT_REJECTED','PROVIDER_FAILED','NEW_PHOTO_REQUIRED'].includes(code)){
                 slot.id=newId();slot.body=undefined;
               }
@@ -584,8 +594,11 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
           void planAvailability().then(setAi);
           return;
         }
-        const text = e instanceof SceneFailure ? sceneErrorText(code) : planErrorText(code);
-        setErr(made.length ? `${text} 만든 장면 이미지 ${made.length}장은 이 화면에 보관 중이에요.${code==='DETAIL_SHOT_REJECTED'?'':' 입력을 유지하고 다시 누르면 이어서 만들어요.'}` : text);
+        const shotNotice = e instanceof SceneFailure && scenes.current?.key===key && scenes.current.issue?.code===code;
+        if (!shotNotice) {
+          const message = e instanceof SceneFailure ? sceneErrorText(code) : planErrorText(code);
+          setErr(made.length ? message + ' 완성한 사진 ' + made.length + '장은 그대로 사용해요.' : message);
+        }
       }
       void planAvailability().then(setAi);
     } finally {
@@ -930,22 +943,25 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       <div className="dcs-draft-photos">{interrupted.images.map(p=><img key={p.id} src={p.src} alt={p.alt}/>)}</div>
       <button type="button" className="dcs-fast" onClick={()=>previewInterrupted(interrupted)}>이 {saved}장으로 초안 열기 · 추가 차감 없음</button>
     </div>}
-    {canFinishSaved && ai.available && planCost!==null && writing===undefined && !checking && <div className="dcs-photo-mode">
-      <strong>통과한 사진만으로 완성할 수 있어요</strong>
-      <div className="dcs-draft-photos">{scenes.current?.slots.slice(0,saved).map((p,i)=><img key={p.id} src={p.src} alt={cachedDirection?.shots[i]?.label}/>)}</div>
-      <p className="dcs-safe">새 사진을 만들지 않고 문구와 배치만 완성해요.</p>
-      <button type="button" disabled={!ready || adding} className="dcs-fast" onClick={()=>void generateWithAi(false,true)}>이 {saved}장으로 완성하기 · {planCost}크레딧</button>
-    </div>}
     {draft && !retryPlan && writing===undefined && <div className="dcs-photo-mode">
       <strong>{retained.length ? `만든 사진 ${retained.length}장을 보관했어요` : '올린 사진으로 바로 시작할 수 있어요'}</strong>
       <div className="dcs-draft-photos">{draft.input.photos.filter(p=>!p.text && (!retained.length || p.role==='scene')).map((p,i)=><img src={p.src} alt={`초안 사진 ${i+1}`} key={i}/>)}</div>
       <button className="dcs-fast" onClick={()=>openDraft(draft)}>사진으로 초안 편집 · 추가 차감 없음</button>
     </div>}
     {page && <button className="dcs-link" onClick={startNew}>새 상품으로 시작</button>}
-    </div><footer className="dcs-foot">
+    </div><footer ref={inputFooter} className="dcs-foot">
+      {issue && writing===undefined && scenes.current && <DetailShotNotice issue={issue}
+        source={photos[issue.primary-1]?.src} slots={scenes.current.slots}/>}
       {writing !== undefined
-        ? <><button className="dcs-primary" disabled aria-live="off">{phase || 'AI 제작 중'}… {writing}초</button>
-            <button className="dcs-link" onClick={() => abort.current?.abort()}>진행 확인 중지</button></>
+        ? <div className="dcs-progress-actions">
+            <button type="button" className="dcs-primary dcs-progress" disabled aria-live="off">
+              <span>{phase || 'AI 제작 중'}</span><span>{writing}초</span>
+            </button>
+            <button type="button" className="dcs-primary dcs-stop" onClick={() => abort.current?.abort()}
+              aria-description="이미 요청한 작업은 계속될 수 있어요.">
+              <CircleStop size={19} aria-hidden="true"/>진행 확인 중지
+            </button>
+          </div>
         : retryPlan
           ? <button className="dcs-primary" onClick={() => void recover(pending.current!.body.requestId)}>기존 결과 확인 · 추가 차감 없음</button>
           : checking
@@ -953,14 +969,19 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
             : !ai.available || !ai.credits
               ? <><p role="status" className="dcs-small">AI 기획에 연결되지 않았어요. 입력은 유지됩니다.</p>
                   <button className="dcs-primary" onClick={() => void refresh()}>AI 다시 연결</button></>
-              : <><button className="dcs-primary" disabled={!ready || adding || missingModel}
+              : <><button className={'dcs-primary'+(issue?' dcs-retry':'')} disabled={!ready || adding || missingModel}
                   onClick={() => void generateWithAi(false)}>{v3 && !base ? 'AI로 완성하기'
                     : missingModel && (newOnly || v3) ? '새 화보 생성 연결 필요'
+                    : issue ? `${shotAction(issue,chosenCount)} · ${total}크레딧`
                     : `${draft?'문구와 배치만 다시 만들기':prefix?'총 6장으로 완성하기':interrupted?'남은 '+(chosenCount-saved)+'장 이어서 만들기':'AI로 완성하기'} · ${total}크레딧`}</button>
+                {canFinishSaved && planCost!==null && <button type="button" disabled={!ready || adding}
+                  className="dcs-primary dcs-finish-saved" onClick={()=>void generateWithAi(false,true)}>
+                  이 {saved}장으로 완성하기 · {planCost}크레딧
+                </button>}
                 {ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
                   : draft ? <p className="dcs-small">사진을 다시 만들지 않아요. 기획이 완성되면 {planCost}크레딧이 차감돼요.</p>
-                  : withScenes && <p className="dcs-small">기획 {planCost} + 새 사진 한 장당 {scene.credits}크레딧<br/>{saved > 0 && `완성한 ${saved}장은 다시 써요. `}이미 받은 사진은 기획 실패 시에도 차감돼요.</p>}
+                  : withScenes && <p className="dcs-small">기획 {planCost} + 새 사진 한 장당 {scene.credits}크레딧<br/>{saved > 0 && !issue && `완성한 ${saved}장은 다시 써요. `}이미 받은 사진은 기획 실패 시에도 차감돼요.</p>}
               </>}
       {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.'
         : v3 ? '이름을 입력하거나 ‘AI로 짓기’를 선택해 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
