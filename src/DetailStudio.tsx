@@ -1,0 +1,351 @@
+import {useEffect, useRef, useState} from 'react';
+import {ArrowLeft, Download, ImagePlus, PencilLine, RefreshCw, Sparkles, Trash2, X} from 'lucide-react';
+import {exportBatch, hasNativeExport} from './batch-export';
+import {storageNamespace} from './beta-session';
+import {
+  dataUrlBlob, deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  recoverPlan, recoverSection, saveProject, stitch, studioAvailability, StudioError, studioErrorText,
+  type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
+} from './detail-studio/client';
+import {DetailStudioMotion} from './DetailStudioMotion';
+import './detail-studio.css';
+
+// 상세페이지 스튜디오(AI 완성형)
+// ① 사진·상품명·설명 → ② AI 기획(디자인 시스템·섹션·문구) → ③ 섹션마다 글자까지 완성된 디자인 이미지
+// → ④ 섹션별 문구 수정·다시 만들기, 영상으로 만들기 → ⑤ 쇼핑몰용 긴 이미지와 섹션별 JPG 저장.
+
+const SECTION_CHOICES = [6, 8, 10, 12];
+const PARALLEL = 3;
+const MAX_FILES = 8;
+
+type Props = {onClassic?: () => void};
+
+export function DetailStudio({onClassic}: Props) {
+  const scope = storageNamespace();
+  const [quote, setQuote] = useState<StudioAvailability>();
+  const [projects, setProjects] = useState<StudioProject[]>([]);
+  const [project, setProject] = useState<StudioProject>();
+  const [photos, setPhotos] = useState<string[][]>([]);
+  const [name, setName] = useState('');
+  const [nameMode, setNameMode] = useState<'given' | 'ai'>('given');
+  const [description, setDescription] = useState('');
+  const [price, setPrice] = useState('');
+  const [style, setStyle] = useState('');
+  const [count, setCount] = useState(10);
+  const [phase, setPhase] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<number>();
+  const [saving, setSaving] = useState(false);
+  const abort = useRef<AbortController>(undefined);
+  const live = useRef<StudioProject>(undefined);
+  const file = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void studioAvailability().then(setQuote);
+    void listProjects(scope).then(list => {
+      setProjects(list);
+      const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
+      if (unfinished) void resume(unfinished);
+    }).catch(() => undefined);
+    return () => abort.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+
+  // 항상 최신 프로젝트를 저장한다(여러 섹션이 동시에 끝나도 덮어쓰지 않게 live ref 사용).
+  function update(change: (p: StudioProject) => StudioProject) {
+    const next = change(live.current!);
+    live.current = next;
+    setProject(next);
+    void saveProject(next).catch(() => undefined);
+    return next;
+  }
+  function setShot(i: number, change: Partial<StudioShot>) {
+    return update(p => ({...p, shots: p.shots.map((s, j) => j === i ? {...s, ...change} : s)}));
+  }
+
+  const planCredits = quote?.planCredits ?? 5, sectionCredits = quote?.sectionCredits ?? 5;
+  const total = planCredits + count * sectionCredits;
+  const flatPhotos = photos.flat();
+  const ready = flatPhotos.length > 0 && (nameMode === 'ai' || name.trim().length > 0);
+
+  async function addFiles(list: FileList | null) {
+    if (!list) return;
+    setError('');
+    const room = MAX_FILES - photos.length;
+    const picked = [...list].filter(f => f.type.startsWith('image/')).slice(0, room);
+    for (const f of picked) {
+      try {
+        const parts = await preparePhoto(f);
+        setPhotos(prev => [...prev, parts]);
+      } catch { setError('사진을 읽지 못했어요. 다른 사진을 골라 주세요.'); }
+    }
+  }
+
+  async function paintAll(p: StudioProject, signal: AbortSignal) {
+    let next = 0;
+    const todo = p.shots.map((s, i) => ({s, i})).filter(({s}) => s.state !== 'done').map(({i}) => i);
+    const worker = async () => {
+      for (;;) {
+        const i = todo[next++];
+        if (i === undefined) return;
+        await paint(i, signal);
+      }
+    };
+    await Promise.all(Array.from({length: PARALLEL}, worker));
+  }
+
+  async function paint(i: number, signal: AbortSignal, fix = '') {
+    const current = live.current!.shots[i];
+    // 진행 중이던 주문은 같은 번호로 결과만 다시 받는다.
+    const resuming = current.state === 'running' && current.requestId && !fix;
+    const requestId = resuming ? current.requestId! : newRequestId('dss');
+    setShot(i, {state: 'running', requestId, error: undefined});
+    try {
+      const painted = resuming
+        ? await recoverSection(requestId, signal)
+        : await orderSection(live.current!, i, requestId, sectionCredits, signal, fix);
+      const old = live.current!.shots[i];
+      setShot(i, {state: 'done', image: painted.image, textCheck: painted.textCheck, problems: painted.problems,
+        history: old.image ? [old.image, ...(old.history ?? [])].slice(0, 3) : old.history});
+    } catch (e) {
+      if (signal.aborted) return;
+      setShot(i, {state: 'failed', error: e instanceof StudioError ? e.code : 'STUDIO_FAILED'});
+    }
+  }
+
+  async function make() {
+    if (!ready || phase) return;
+    const ctl = new AbortController(); abort.current = ctl;
+    setError(''); setNotice('');
+    const p: StudioProject = {
+      id: newProjectId(), scope, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      input: {productName: name.trim(), nameMode, description: description.trim(), price: price.trim(), style: style.trim(), sections: count},
+      photos: flatPhotos.slice(0, 12).map((src, i) => ({id: 'p' + (i + 1), src})), shots: [],
+      planRequestId: newRequestId('dsp'),
+    };
+    live.current = p; setProject(p);
+    await saveProject(p).catch(() => undefined);
+    await run(p, ctl.signal, true);
+  }
+
+  async function resume(p: StudioProject) {
+    const ctl = new AbortController(); abort.current = ctl;
+    live.current = p; setProject(p);
+    await run(p, ctl.signal, false);
+  }
+
+  async function run(p: StudioProject, signal: AbortSignal, fresh: boolean) {
+    try {
+      if (!p.plan) {
+        setPhase('AI가 사진과 자료를 읽고 페이지를 기획하고 있어요 (1~2분)');
+        const plan = fresh
+          ? await orderPlan(p, p.planRequestId!, planCredits, signal, s => setPhase(`AI가 사진과 자료를 읽고 페이지를 기획하고 있어요 · ${s}초`))
+          : await recoverPlan(p.planRequestId!, signal);
+        p = update(x => ({...x, plan, shots: plan.sections.map(() => ({state: 'idle'}))}));
+      }
+      setPhase('섹션 디자인을 만들고 있어요');
+      await paintAll(p, signal);
+      const failed = live.current!.shots.filter(s => s.state === 'failed').length;
+      if (failed) setNotice(`${failed}개 섹션을 만들지 못했어요. 해당 섹션의 다시 만들기를 눌러 주세요. 실패한 섹션은 차감되지 않아요.`);
+    } catch (e) {
+      if (signal.aborted) return;
+      const code = e instanceof StudioError ? e.code : 'STUDIO_FAILED';
+      setError(studioErrorText(code));
+      if (!live.current?.plan && ['NO_TEST_CREDITS', 'INSUFFICIENT_CREDITS', 'INVALID_DETAIL_PAGE_REQUEST', 'DETAIL_PAGE_PRICE_CHANGED'].includes(code)) {
+        void deleteProject(live.current!).catch(() => undefined);
+        setProject(undefined); live.current = undefined;
+      }
+    } finally {
+      setPhase('');
+      void listProjects(scope).then(setProjects).catch(() => undefined);
+    }
+  }
+
+  async function redo(i: number, fix: string) {
+    const ctl = new AbortController(); abort.current = ctl;
+    setEditing(undefined); setError('');
+    await paint(i, ctl.signal, fix);
+  }
+
+  function editCopy(i: number, copy: StudioCopy) {
+    update(p => ({...p, plan: {...p.plan!, sections: p.plan!.sections.map((s, j) => j === i ? {...s, copy} : s)}}));
+  }
+
+  function restore(i: number, image: string) {
+    const s = live.current!.shots[i];
+    setShot(i, {image, history: [s.image!, ...(s.history ?? []).filter(h => h !== image)].slice(0, 3)});
+  }
+
+  async function download() {
+    const p = live.current;
+    if (!p || saving) return;
+    const images = p.shots.filter(s => s.state === 'done' && s.image).map(s => s.image!);
+    if (!images.length) return;
+    setSaving(true); setError(''); setNotice('');
+    const ctl = new AbortController();
+    try {
+      const batch = Math.random().toString(16).slice(2, 10);
+      const long = await stitch(images);
+      const files = [new File([long], `aiadcast-${batch}-00-full.jpg`, {type: 'image/jpeg'})];
+      for (const [i, src] of images.entries())
+        files.push(new File([await dataUrlBlob(src)], `aiadcast-${batch}-${String(i + 1).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
+      if (hasNativeExport()) for (let k = 0; k < files.length; k += 10) await exportBatch(files.slice(k, k + 10), 'save', ctl.signal);
+      else await exportBatch(files, 'save', ctl.signal, true);
+      setNotice(`쇼핑몰용 긴 이미지 1장과 섹션 ${images.length}장을 ${hasNativeExport() ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`);
+    } catch { setError('저장하지 못했어요. 다시 눌러 주세요.'); }
+    finally { setSaving(false); }
+  }
+
+  function reset() {
+    abort.current?.abort();
+    setProject(undefined); live.current = undefined; setEditing(undefined);
+    setError(''); setNotice(''); setPhase('');
+    void listProjects(scope).then(setProjects).catch(() => undefined);
+  }
+
+  // ───────────── 결과 화면 ─────────────
+  if (project) {
+    const plan = project.plan;
+    const done = project.shots.filter(s => s.state === 'done').length;
+    const suggested = plan?.facts.filter(f => f.source === 'suggested') ?? [];
+    return <div className="dst">
+      <div className="dst-top">
+        <button type="button" className="dst-back" onClick={reset} aria-label="처음으로"><ArrowLeft size={20}/></button>
+        <div>
+          <h1>{plan ? (plan.brand ? plan.brand + ' ' : '') + plan.productName : project.input.productName || '새 상세페이지'}</h1>
+          {plan && <p className="dst-lead">{done}/{plan.sections.length} 섹션 완성 · 눌러서 문구를 고치거나 다시 만들 수 있어요</p>}
+        </div>
+      </div>
+      {phase && <div role="status" className="dst-progress"><span className="dst-spin"/>{phase}</div>}
+      {error && <p role="alert" className="dst-error">{error}</p>}
+      {notice && <p role="status" className="dst-notice">{notice}</p>}
+      {suggested.length > 0 && <div className="dst-facts">
+        <strong>AI가 제안한 수치예요. 실제와 다르면 해당 섹션의 문구를 고쳐 주세요.</strong>
+        <ul>{suggested.map((f, i) => <li key={i}>{f.text}</li>)}</ul>
+      </div>}
+      {plan && <div className="dst-page">
+        {plan.sections.map((s, i) => {
+          const shot = project.shots[i];
+          return <section key={i} className="dst-section" data-state={shot.state}>
+            {shot.image
+              ? <img src={shot.image} alt={s.title} style={{aspectRatio: s.size.replace('x', '/')}}/>
+              : <div className="dst-placeholder" style={{aspectRatio: s.size.replace('x', '/')}}>
+                  {shot.state === 'running' ? <><span className="dst-spin"/>{i + 1}. {s.title} 만드는 중</> :
+                    shot.state === 'failed' ? <>{i + 1}. {s.title}<small>{studioErrorText(shot.error ?? '')}</small></> : <>{i + 1}. {s.title} 대기 중</>}
+                </div>}
+            {shot.state === 'running' && shot.image && <div className="dst-overlay"><span className="dst-spin"/>다시 만드는 중</div>}
+            {shot.textCheck === 'review' && shot.state === 'done' && <p className="dst-warn">글자가 지정 문구와 다를 수 있어요. 확인 후 필요하면 다시 만들어 주세요.</p>}
+            <div className="dst-tools">
+              <span>{i + 1}. {s.title}</span>
+              <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>문구 수정</button>
+              <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
+              {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName}/>}
+            </div>
+            {(shot.history?.length ?? 0) > 0 && <div className="dst-history">
+              <span>이전 버전</span>
+              {shot.history!.map((h, k) => <button type="button" key={k} onClick={() => restore(i, h)}><img src={h} alt={`이전 버전 ${k + 1}`}/></button>)}
+            </div>}
+            {editing === i && <SectionEditor copy={s.copy} credits={sectionCredits} onCancel={() => setEditing(undefined)}
+              onSave={(copy, fix) => { editCopy(i, copy); void redo(i, fix); }}/>}
+          </section>;
+        })}
+      </div>}
+      {plan && done > 0 && <div className="dst-bar">
+        <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
+          <Download size={18}/>{saving ? '저장하는 중' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
+        </button>
+      </div>}
+    </div>;
+  }
+
+  // ───────────── 입력 화면 ─────────────
+  return <div className="dst">
+    <h1>상세페이지 만들기</h1>
+    <p className="dst-lead">사진과 설명만 주세요. AI가 기획부터 디자인, 문구, 수치 배치까지 섹션마다 완성된 상세페이지로 만들어요.</p>
+    <div className={'dst-drop' + (photos.length ? ' has' : '')}>
+      {photos.length > 0 && <div className="dst-photos">
+        {photos.map((parts, i) => <div className="dst-thumb" key={i}>
+          <img src={parts[0]} alt={`사진 ${i + 1}`}/>
+          {parts.length > 1 && <span>긴 캡처 {parts.length}장</span>}
+          <button type="button" aria-label="사진 빼기" onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}><X size={14}/></button>
+        </div>)}
+      </div>}
+      {photos.length < MAX_FILES && <button type="button" className="dst-attach" onClick={() => file.current?.click()}><ImagePlus size={18}/>사진 추가</button>}
+      <p className="dst-hint">상품 사진, 모델 사진, 기존 상세페이지 캡처 모두 좋아요 (최대 {MAX_FILES}장). 캡처 속 수치와 성분도 AI가 읽어 넣어요.</p>
+      <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles(e.target.files); e.target.value = ''; }}/>
+    </div>
+    <label className="dst-field">상품명</label>
+    <div className="dst-toggle" role="radiogroup">
+      <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
+      <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI로 짓기</button>
+    </div>
+    {nameMode === 'given'
+      ? <input className="dst-input" value={name} maxLength={160} placeholder="예: 랑콤 제니피끄 얼티미트 세럼 50ml" onChange={e => setName(e.target.value)}/>
+      : <p className="dst-hint">사진 속 상품에 어울리는 새 브랜드와 상품명을 AI가 지어요.</p>}
+    <label className="dst-field">설명과 요청 <em>선택</em>
+      <textarea rows={5} maxLength={6000} value={description} onChange={e => setDescription(e.target.value)}
+        placeholder={'강조할 장점, 성분, 수치, 시험 결과, 원하는 분위기를 자유롭게 적어 주세요.\n예: 2주 사용 후 피부 치밀도 +32%, 명품답게 고급스럽게'}/>
+    </label>
+    <div className="dst-row">
+      <label className="dst-field">판매가 <em>선택</em><input className="dst-input" value={price} maxLength={60} placeholder="예: 265,600원" onChange={e => setPrice(e.target.value)}/></label>
+      <label className="dst-field">분위기 <em>선택</em><input className="dst-input" value={style} maxLength={600} placeholder="예: 블랙 & 레드, 스포티" onChange={e => setStyle(e.target.value)}/></label>
+    </div>
+    <label className="dst-field">섹션 수</label>
+    <div className="dst-chips">{SECTION_CHOICES.map(n => <button type="button" key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>)}</div>
+    {error && <p role="alert" className="dst-error">{error}</p>}
+    <div className="dst-bar">
+      <button type="button" className="dst-primary" disabled={!ready || !quote?.available} onClick={() => void make()}>
+        <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
+      </button>
+      <p className="dst-hint">{quote && !quote.available ? '지금은 이 기능을 쓸 수 없어요. 로그인과 크레딧을 확인해 주세요.' :
+        `기획 ${planCredits} + 섹션 ${count}개 × ${sectionCredits}크레딧. 보통 4~6분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
+    </div>
+    {projects.length > 0 && <div className="dst-list">
+      <h2>이 기기에서 만든 상세페이지</h2>
+      {projects.slice(0, 10).map(p => <div key={p.id} className="dst-list-row">
+        <button type="button" onClick={() => void resume(p)}>
+          {p.shots.find(s => s.image)?.image ? <img src={p.shots.find(s => s.image)!.image} alt=""/> : <span className="dst-list-empty"/>}
+          <span><strong>{p.plan?.productName ?? (p.input.productName || '새 상세페이지')}</strong>
+            <small>{new Date(p.updatedAt).toLocaleString('ko-KR')} · {p.shots.filter(s => s.state === 'done').length}/{p.plan?.sections.length ?? p.input.sections} 섹션</small></span>
+        </button>
+        <button type="button" aria-label="삭제" className="dst-del" onClick={() => void deleteProject(p).then(() => listProjects(scope)).then(setProjects)}><Trash2 size={16}/></button>
+      </div>)}
+    </div>}
+    {onClassic && <button type="button" className="dst-classic" onClick={onClassic}>기존 방식으로 만들기</button>}
+  </div>;
+}
+
+function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; credits: number; onSave: (c: StudioCopy, fix: string) => void; onCancel: () => void}) {
+  const [c, setC] = useState(copy);
+  const [fix, setFix] = useState('');
+  const field = (key: 'tag' | 'headline' | 'sub' | 'body' | 'footnote' | 'cta', label: string, rows = 1) =>
+    (copy[key] || key === 'headline' || key === 'sub') && <label className="dst-field">{label}
+      {rows > 1 ? <textarea rows={rows} value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/> :
+        <input className="dst-input" value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/>}
+    </label>;
+  return <div className="dst-editor">
+    {field('tag', '영문 태그')}
+    {field('headline', '제목 (줄바꿈 가능)', 2)}
+    {field('sub', '부제목')}
+    {field('body', '본문', 3)}
+    {c.items.length > 0 && <div className="dst-items">
+      <span className="dst-field">항목·수치</span>
+      {c.items.map((it, k) => <div key={k} className="dst-item">
+        <input value={it.label} placeholder="이름" onChange={e => setC({...c, items: c.items.map((x, j) => j === k ? {...x, label: e.target.value} : x)})}/>
+        <input value={it.value} placeholder="수치" onChange={e => setC({...c, items: c.items.map((x, j) => j === k ? {...x, value: e.target.value} : x)})}/>
+        <input value={it.text} placeholder="설명" onChange={e => setC({...c, items: c.items.map((x, j) => j === k ? {...x, text: e.target.value} : x)})}/>
+        <button type="button" aria-label="항목 빼기" onClick={() => setC({...c, items: c.items.filter((_, j) => j !== k)})}><X size={14}/></button>
+      </div>)}
+    </div>}
+    {field('cta', '버튼 문구')}
+    {field('footnote', '각주', 2)}
+    <label className="dst-field">그림 요청 <em>선택</em>
+      <input className="dst-input" value={fix} maxLength={600} placeholder="예: 모델 없이 제품만, 배경을 더 밝게" onChange={e => setFix(e.target.value)}/>
+    </label>
+    <div className="dst-editor-actions">
+      <button type="button" onClick={onCancel}>닫기</button>
+      <button type="button" className="dst-primary" onClick={() => onSave(c, fix)}>이 섹션 다시 만들기 · {credits}크레딧</button>
+    </div>
+  </div>;
+}
