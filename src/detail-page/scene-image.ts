@@ -77,7 +77,13 @@ export async function sceneRequest(input: {name: string; category: Category; pho
   return {projectId: p.id, requestId, request, creditQuote: lastQuote, ...generationInputs(p)};
 }
 
-export class SceneFailure extends Error {}
+export class SceneFailure extends Error {
+  readonly replaceable:boolean;
+  constructor(code:string,replaceable=false){
+    super(code);
+    this.replaceable=replaceable;
+  }
+}
 
 export const providerLimit = (code:string) => ['PROVIDER_BALANCE_EXHAUSTED','PROVIDER_QUOTA_EXHAUSTED','PROVIDER_TEMPORARY_RATE_LIMIT','PROVIDER_429_UNCLASSIFIED'].includes(code);
 export const sceneErrorText = (code: string, admin=false) => ({
@@ -102,16 +108,22 @@ export const sceneErrorText = (code: string, admin=false) => ({
 /** 요청 → 결과 확인 → 검증된 이미지 반환. 결과를 받은 뒤 확정(accept)까지 마친다. */
 export async function runScene(body: Awaited<ReturnType<typeof sceneRequest>>, signal: AbortSignal, onTick?: (s: number) => void): Promise<Asset> {
   try {
-    let {job} = await apiRequest<{job: GenerationJob}>('/api/generations', body, signal);
+    type Order={job:GenerationJob & {billingStatus?:string}};
+    let {job} = await apiRequest<Order>('/api/generations', body, signal);
     const start = Date.now();
     while (job.state === 'running') {
       if (Date.now() - start > (body.request.brief.startsWith(campaignPrefix) ? 9 : 6) * 60_000) throw new SceneFailure('SCENE_TIMEOUT');
       await new Promise(r => setTimeout(r, 3000));
       signal.throwIfAborted();
       onTick?.(Math.round((Date.now() - start) / 1000));
-      ({job} = await apiRequest<{job: GenerationJob}>(`/api/generations/${encodeURIComponent(job.id)}`, undefined, signal));
+      ({job} = await apiRequest<Order>(`/api/generations/${encodeURIComponent(job.id)}`, undefined, signal));
     }
-    if (!['ready', 'accepted'].includes(job.state) || !job.artifact) throw new SceneFailure(job.errorCode ?? 'SCENE_FAILED');
+    if (!['ready', 'accepted'].includes(job.state) || !job.artifact) {
+      const replaceable=job.state==='failed' && job.errorCode==='DETAIL_SHOT_REJECTED' &&
+        job.billingStatus==='released' && job.creditCaptured===false && !job.artifact && !job.artifactId;
+      if(job.errorCode==='DETAIL_SHOT_REJECTED' && !replaceable)throw new SceneFailure('SCENE_TIMEOUT');
+      throw new SceneFailure(job.errorCode ?? 'SCENE_FAILED',replaceable);
+    }
     const asset = await verifiedArtifact(job);
     if (job.state === 'ready') await apiRequest(`/api/generations/${encodeURIComponent(job.id)}/accept`, {artifactId: job.artifactId}, signal).catch(() => undefined);
     return asset;

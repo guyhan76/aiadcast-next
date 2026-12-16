@@ -37,9 +37,9 @@ export function DetailShotNotice({issue, source, slots}: {
 }) {
   const done = slots.filter(slot => slot.src).length;
   const explanation=!rejectedShot(issue.code) ? explanations[issue.code] :
-    exhausted(issue.failures) ? (done ? '세 가지 구도가 검수를 통과하지 못했어요. 완성한 사진으로 계속할 수 있어요.' : '세 가지 구도가 검수를 통과하지 못했어요. 상품이 선명한 사진으로 바꿔 주세요.') :
-    issue.failures===2 ? '다른 구도도 검수를 통과하지 못했어요. 마지막으로 배경을 단순하게 바꿀 수 있어요.' :
-    '검수를 통과하지 못했어요. 다시 만들면 구도를 바꿔요.';
+    exhausted(issue.failures) ? (done ? '대체 구도도 검수를 통과하지 못했어요. 남은 사진만 다시 기획할 수 있어요.' :
+      '첫 사진을 완성하지 못했어요. 상품이 선명하게 나온 원본을 확인해 주세요.') :
+    explanations[issue.code];
   return <div className="dcs-shot-notice" role="alert">
     <div className="dcs-shot-summary">
       <div>
