@@ -3,11 +3,12 @@ import {ArrowLeft, Download, ImagePlus, PencilLine, RefreshCw, Sparkles, Trash2,
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
-  dataUrlBlob, deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
-  recoverPlan, recoverSection, saveProject, stitch, studioAvailability, StudioError, studioErrorLine, studioErrorText,
+  deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine, studioErrorText,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion} from './DetailStudioMotion';
+import {motionPageFiles} from './detail-studio/motion-page';
 import './detail-studio.css';
 
 // 상세페이지 스튜디오(AI 완성형)
@@ -192,20 +193,29 @@ export function DetailStudio() {
   async function download() {
     const p = live.current;
     if (!p || saving) return;
-    const images = p.shots.filter(s => s.state === 'done' && s.image).map(s => s.image!);
-    if (!images.length) return;
+    const parts = (p.plan?.sections ?? []).flatMap((sec, i) => {
+      const shot = p.shots[i];
+      return shot?.state === 'done' && shot.image ? [{title: sec.title, image: shot.image, motion: shot.motion}] : [];
+    });
+    if (!parts.length) return;
     setSaving(true); setError(''); setNotice('');
     const ctl = new AbortController();
     try {
-      const batch = Math.random().toString(16).slice(2, 10);
-      const long = await stitch(images);
-      const files = [new File([long], `aiadcast-${batch}-00-full.jpg`, {type: 'image/jpeg'})];
-      for (const [i, src] of images.entries())
-        files.push(new File([await dataUrlBlob(src)], `aiadcast-${batch}-${String(i + 1).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
-      if (hasNativeExport()) for (let k = 0; k < files.length; k += 10) await exportBatch(files.slice(k, k + 10), 'save', ctl.signal);
-      else await exportBatch(files, 'save', ctl.signal, true);
-      setNotice(`쇼핑몰용 긴 이미지 1장과 섹션 ${images.length}장을 ${hasNativeExport() ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`);
-    } catch { setError('저장하지 못했어요. 다시 눌러 주세요.'); }
+      const native = hasNativeExport();
+      const {files, motions, sections} = await motionPageFiles(p.plan?.productName ?? p.input.productName, parts, {
+        batch: Math.random().toString(16).slice(2, 10), html: !native, signal: ctl.signal,
+        onProgress: (d, t) => setPhase(`움직이는 이미지(GIF)로 바꾸는 중 ${d}/${t}`)});
+      setPhase('');
+      if (native) {
+        // 앱 사진첩 저장은 한 번에 영상 1개까지라 영상은 따로 저장한다.
+        const still = files.filter(f => !f.type.startsWith('video/')), videos = files.filter(f => f.type.startsWith('video/'));
+        for (let k = 0; k < still.length; k += 10) await exportBatch(still.slice(k, k + 10), 'save', ctl.signal);
+        for (const v of videos) await exportBatch([v], 'save', ctl.signal);
+      } else await exportBatch(files, 'save', ctl.signal, true);
+      setNotice(motions
+        ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? ' + 영상' : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`
+        : `쇼핑몰용 긴 이미지 1장과 섹션 ${sections}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`);
+    } catch { setPhase(''); setError('저장하지 못했어요. 다시 눌러 주세요.'); }
     finally { setSaving(false); }
   }
 
@@ -252,7 +262,8 @@ export function DetailStudio() {
               <span>{i + 1}. {s.title}</span>
               <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>문구 수정</button>
               <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
-              {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName}/>}
+              {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName}
+                motion={shot.motion} onVideo={video => setShot(i, {motion: video})} onRemove={() => setShot(i, {motion: undefined})}/>}
             </div>
             {(shot.history?.length ?? 0) > 0 && <div className="dst-history">
               <span>이전 버전</span>
@@ -265,7 +276,7 @@ export function DetailStudio() {
       </div>}
       {plan && done > 0 && <div className="dst-bar">
         <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
-          <Download size={18}/>{saving ? '저장하는 중' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
+          <Download size={18}/>{saving ? '저장하는 중' : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
         </button>
       </div>}
     </div>;
