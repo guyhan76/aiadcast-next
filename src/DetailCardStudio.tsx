@@ -821,8 +821,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       <input data-field="상품명" value={name} maxLength={v3 ? 160 : 40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
     </label>
     {v3 && !name.trim() && <button type="button" className="dcs-link" onClick={()=>setName('가상의 브랜드와 상품명을 지어주세요')}>브랜드와 상품명도 AI로 짓기</button>}
-    <label className="dcs-field">상품의 장점
-      <textarea aria-label="상품의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
+    <label className="dcs-field">상품/서비스의 장점
+      <textarea aria-label="상품/서비스의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
         placeholder={shoe ? '예: 가벼운 탄성 폼, 발을 받쳐 주는 카본 플레이트, 앞뒤 고무 패치' : beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 한 손으로 열리는 뚜껑, 오래가는 보온력'}/>
     </label>
     <div className="dcs-options">
