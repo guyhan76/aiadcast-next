@@ -110,3 +110,59 @@ test('보유 크레딧이 모자라면 주문 전에 필요한 크레딧과 보�
   await expect(studio.getByRole('alert')).toHaveText('크레딧이 부족해요. 필요 35 · 보유 20크레딧. 충전하거나 섹션 수를 줄여 주세요.');
   expect(orders).toHaveLength(0);
 });
+
+test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어간 모션 상세페이지로 받는다', async ({page}) => {
+  test.setTimeout(90_000);
+  const tile = async (color: string) => 'data:image/jpeg;base64,' + (await sharp({create: {width: 1024, height: 1024, channels: 3, background: color}}).jpeg().toBuffer()).toString('base64');
+  const images = [await tile('#203040'), await tile('#e0e0e0')];
+  const orders: {mode: string; requestId: string}[] = [];
+  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
+  await protectedScreen(page, mockSession('detail-studio-motion'));
+  await page.route('**/api/membership/detail-pages', r => r.fulfill({json: {pages: []}}));
+  await page.route('**/api/status', r => r.fulfill({json: status}));
+  await page.route('**/api/detail-pages/plans', r => {
+    const body = r.request().postDataJSON(); orders.push(body.request);
+    return r.fulfill({status: 202, json: {requestId: body.request.requestId, state: 'running'}});
+  });
+  await page.route('**/api/detail-pages/plans/*', r => {
+    const id = r.request().url().split('/').at(-1)!, o = orders.find(x => x.requestId === id)!;
+    if (o.mode === 'studio-plan') return r.fulfill({json: {requestId: id, state: 'completed', page: plan, charged: true, credits: 5}});
+    const n = orders.filter(x => x.mode === 'studio-section').indexOf(o);
+    return r.fulfill({json: {requestId: id, state: 'completed', charged: true, credits: 5, page: {image: images[n % 2], width: 1024, height: 1024, textCheck: 'ok', problems: []}}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dst');
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
+  await studio.getByRole('button', {name: /상세페이지 만들기/}).click();
+  await expect(studio.locator('.dst-section > img')).toHaveCount(2);
+  await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
+
+  // 두 번째 섹션에 모션 영상이 만들어진 상태(영상 주문 경로는 기존 원페이지 모션 테스트가 다룬다).
+  const video = readFileSync(new URL('./fixtures/detail-page/motion-sample.webm', import.meta.url)).toString('base64');
+  await page.evaluate(async b64 => {
+    const db = await new Promise<IDBDatabase>((ok, fail) => { const r = indexedDB.open('aiadcast-detail-studio', 1); r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
+    const all = await new Promise<{shots: {motion?: Blob}[]}[]>(ok => { const r = db.transaction('projects').objectStore('projects').getAll(); r.onsuccess = () => ok(r.result); });
+    const p = all[0];
+    p.shots[1].motion = new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], {type: 'video/webm'});
+    await new Promise(ok => { const t = db.transaction('projects', 'readwrite'); t.objectStore('projects').put(p); t.oncomplete = ok; });
+  }, video);
+  await page.reload();
+  await studio.getByRole('button', {name: /보온 텀블러 500ml/}).click();
+  await expect(studio.locator('.dst-section').nth(1).locator('video')).toHaveCount(1);
+  await expect(studio.getByText('이 영상은 상세페이지에서 이 섹션 바로 아래에 들어가요.')).toBeVisible();
+
+  const download = page.waitForEvent('download');
+  await studio.getByRole('button', {name: '모션 상세페이지 받기'}).click();
+  const zip = readFileSync(await (await download).path());
+  const text = zip.toString('latin1');
+  for (const name of ['-00-full.jpg', '-01.jpg', '-02.jpg', '-02-motion.gif', '-02-motion.mp4', 'detail-page.html', 'upload-guide.txt']) expect(text).toContain(name);
+  expect(text).not.toContain('-01-motion.gif');
+  expect(text).toContain('GIF89a');
+  expect(text).toMatch(/<img src="aiadcast-[0-9a-f]+-02\.jpg"[^>]*>\n<video src="aiadcast-[0-9a-f]+-02-motion\.mp4"[^>]*autoplay muted loop playsinline/);
+  await expect(studio.getByText(/움직이는 이미지\(GIF\) 1개/)).toBeVisible();
+
+  await studio.getByRole('button', {name: '상세페이지에서 빼기'}).click();
+  await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
+  await page.screenshot({path: test.info().outputPath('motion.png'), fullPage: true});
+});

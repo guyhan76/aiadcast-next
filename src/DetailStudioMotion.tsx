@@ -24,7 +24,9 @@ export function motionShots(section: StudioSection, productName: string): [strin
   ];
 }
 
-export function DetailStudioMotion({image, section, productName}: {image: string; section: StudioSection; productName: string}) {
+/** 만든 영상은 상세페이지 프로젝트에 함께 보관한다(onVideo). 저장된 영상이 있으면 섹션 바로 아래에서 재생한다. */
+export function DetailStudioMotion({image, section, productName, motion, onVideo, onRemove}: {image: string; section: StudioSection; productName: string;
+  motion?: Blob; onVideo: (video: Blob) => void; onRemove: () => void}) {
   const [access, setAccess] = useState<Access>();
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'failed'>('idle');
   const [video, setVideo] = useState<string>();
@@ -32,7 +34,12 @@ export function DetailStudioMotion({image, section, productName}: {image: string
   const abort = useRef<AbortController>(undefined);
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(key(image)) : null;
 
-  useEffect(() => () => { abort.current?.abort(); if (video) URL.revokeObjectURL(video); }, [video]);
+  useEffect(() => {
+    const url = motion ? URL.createObjectURL(motion) : undefined;
+    setVideo(url);
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [motion]);
+  useEffect(() => () => abort.current?.abort(), []);
 
   async function start(recover: boolean) {
     const ctl = new AbortController(); abort.current = ctl;
@@ -50,7 +57,7 @@ export function DetailStudioMotion({image, section, productName}: {image: string
       const draft = {...base, review: {briefKey: JSON.stringify(promptBrief(base, feedMotionSeconds)), sources, shots: motionShots(section, productName),
         captions: ['', '', ''] as [string, string, string], showCaptions: false, music: false, voice: false, musicMood: '', narration: '', contact: ''}};
       const blob = await requestAiVideo(draft, feedMotionSeconds, ctl.signal, () => undefined, [], credits, undefined, requestId, recover, 'feed-motion');
-      setVideo(URL.createObjectURL(blob)); setState('done'); setMessage('');
+      onVideo(blob); setState('done'); setMessage('');
     } catch (e) {
       if (ctl.signal.aborted) return;
       const code = e instanceof Error ? e.message : '';
@@ -61,15 +68,16 @@ export function DetailStudioMotion({image, section, productName}: {image: string
   }
 
   async function save() {
-    if (!video) return;
-    const blob = await (await fetch(video)).blob();
-    const file = new File([blob], 'aiadcast-' + crypto.randomUUID().slice(0, 8) + '-01.mp4', {type: 'video/mp4'});
+    if (!motion) return;
+    const file = new File([motion], 'aiadcast-' + crypto.randomUUID().slice(0, 8) + '-01.mp4', {type: 'video/mp4'});
     await exportBatch([file], 'save', new AbortController().signal).catch(() => setMessage('저장하지 못했어요.'));
   }
 
   if (video) return <div className="dst-motion">
-    <video src={video} autoPlay loop muted playsInline controls/>
-    <button type="button" onClick={() => void save()}><Download size={16}/>{hasNativeExport() ? '영상 저장' : '영상 받기'}</button>
+    <video src={video} autoPlay loop muted playsInline controls aria-label={section.title + ' 모션'}/>
+    <p className="dst-motion-note">이 영상은 상세페이지에서 이 섹션 바로 아래에 들어가요.</p>
+    <button type="button" onClick={() => void save()}><Download size={16}/>{hasNativeExport() ? '영상만 저장' : '영상만 받기'}</button>
+    <button type="button" onClick={onRemove}>상세페이지에서 빼기</button>
   </div>;
   return <>
     <button type="button" disabled={state === 'running'} onClick={() => void start(false)}><Clapperboard size={16}/>{state === 'running' ? '영상 만드는 중' : '영상으로'}</button>

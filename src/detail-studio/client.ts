@@ -22,6 +22,8 @@ export type StudioShot = {
   requestId?: string; state: 'idle' | 'running' | 'done' | 'failed';
   image?: string; textCheck?: 'ok' | 'review'; problems?: string[]; error?: string;
   history?: string[]; video?: {requestId: string; state: 'running' | 'done' | 'failed'; error?: string};
+  /** 이 섹션으로 만든 모션 영상(MP4). 상세페이지에서 섹션 바로 아래에 들어간다. */
+  motion?: Blob;
 };
 export type StudioProject = {
   id: string; scope: string; createdAt: string; updatedAt: string;
