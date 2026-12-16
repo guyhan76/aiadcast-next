@@ -1,0 +1,38 @@
+import {useState} from 'react';
+import {ImageReview} from './ImageReview';
+import {useUiLanguage} from './ui-language';
+import gallery from './assets/home-detail-gallery.json';
+import './home-carousel-examples.css';
+
+// 홈 화면의 상세페이지 예시: 앱에서 실제로 만든 AI 완성형 상세페이지(섹션 이미지 + 섹션 모션 영상).
+type Example = {key: string; label: string[]; sections: number; motion: number[]};
+const examples: Example[] = gallery;
+const assets = import.meta.glob('./assets/home-detail/*/*.{webp,mp4}', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;
+const file = (key: string, name: string) => assets['./assets/home-detail/' + key + '/' + name];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+export function HomeDetailExamples() {
+  const {t} = useUiLanguage();
+  const [selected, setSelected] = useState<Example | null>(null);
+  if (!examples.length) return null;
+  const label = (e: Example) => t(e.label[0], e.label[1]);
+  return <section className="home-series home-detail" aria-label={t('상세페이지 예시', 'Detail page examples')}>
+    <div className="showcase-heading"><strong>{t('상세페이지 예시', 'Detail page examples')}</strong></div>
+    <ul className="home-series-covers">{examples.map(e => <li key={e.key}>
+      <button type="button" aria-haspopup="dialog" onClick={() => setSelected(e)}>
+        <img src={file(e.key, '01.webp')} loading="lazy" decoding="async" alt=""/>
+        <span>{label(e)}</span>
+        <small>{t(e.sections + '섹션' + (e.motion.length ? ' · 모션 ' + e.motion.length : ''), e.sections + ' sections' + (e.motion.length ? ' · ' + e.motion.length + ' motion' : ''))}</small>
+      </button>
+    </li>)}</ul>
+    {selected && <ImageReview label={label(selected) + t(' 상세페이지', ' detail page')} onClose={() => setSelected(null)}>
+      <div className="home-detail-page">
+        {Array.from({length: selected.sections}, (_, i) => i + 1).flatMap(n => [
+          <img key={'s' + n} src={file(selected.key, pad(n) + '.webp')} alt={t(label(selected) + ' 상세페이지 ' + n + '번째 섹션', label(selected) + ' detail page, section ' + n)}/>,
+          ...(selected.motion.includes(n) ? [<video key={'m' + n} src={file(selected.key, pad(n) + '-motion.mp4')} autoPlay muted loop playsInline
+            aria-label={t(n + '번째 섹션 모션', 'Section ' + n + ' motion')}/>] : []),
+        ])}
+      </div>
+    </ImageReview>}
+  </section>;
+}
