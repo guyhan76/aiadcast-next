@@ -57,7 +57,7 @@ test('손목 사진 한 장만 정밀편집하고 비교 후 적용, 저장, 복
   const wear=frame.locator('section[data-section$="-wear"]');
   const photos=()=>frame.locator('img').evaluateAll(images=>images.map(im=>im.getAttribute('src')));
   await expect(wear).toContainText('슈트 손목 연출');
-  await page.getByRole('button',{name:'화보형 구성'}).click();
+  await expect(page.getByRole('button',{name:/기존 구성|화보형 구성/})).toHaveCount(0);
   await expect(wear.locator('.art')).toBeVisible();
   await wear.locator('img').click();
   const sheet=page.getByRole('dialog',{name:'선택 이유 고치기'});

@@ -117,7 +117,7 @@ function findSection(doc: Document, blockId: string): HTMLElement {
   return section;
 }
 
-async function rasterSection(doc: Document, section: HTMLElement, signal: AbortSignal, width = WIDTH) {
+export async function rasterSection(doc: Document, section: HTMLElement, signal: AbortSignal, width = WIDTH) {
   signal.throwIfAborted();
   const h = sectionHeight(section);
   const {head, tail} = sectionSvgParts(doc, section, WIDTH, h);

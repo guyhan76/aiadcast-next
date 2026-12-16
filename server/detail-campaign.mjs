@@ -1,5 +1,6 @@
 // Direction is private production data. Only validated display copy, public product
 // fields and the selected look cross the boundary into an exported page.
+import {productAccent} from '../src/detail-page/motion-art.ts';
 import {orderShots,planEdition,stories,storyFor,treatments} from '../src/detail-page/campaign-layout.ts';
 import {purposes,tones,edges,menu,seriesFrames} from '../src/detail-page/shoot.ts';
 import {photoDocuments} from '../src/detail-page/size-guide.ts';
@@ -224,6 +225,7 @@ const extendedArt = `
 뷰티는 확인 가능한 용기 구조, 제형, 덜어내는 동작, 바르는 순서, 일상 속 사용 시점을 구별한다. 패션은 소재와 마감, 옆과 뒤 실루엣, 착용 동작, 다른 코디를 구별한다. 자료에 없는 성분, 효능, 실험 결과나 전후 변화를 만들어 내지 않는다. 인물 제외 등 판매자 요청을 모든 장면에서 우선한다.`;
 
 const studioPlan = `
+고객에게 배치 선택을 넘기지 않는다. 장면마다 제품을 가리지 않는 여백과 문구 분량을 보고 purpose, treatment, tone, edge를 함께 결정한다. 가로로 긴 장면에는 넓은 레이아웃, 짧은 소재 설명에는 좌우 분할, 검증된 수치에는 근거가 읽히는 지면을 우선한다. 인물의 얼굴과 제품 표시는 글자와 겹치지 않게 한다.
 팔레트 emerald는 딥 그린과 샴페인 골드의 조합이다.
 먼저 sourceViews에 원본 ID당 한 번씩 보이는 면과 visible(실제로 확인한 위치별 특징만 80자 이내)을 기록한다. 다른 사진이나 브랜드 지식을 옮겨 쓰지 않는다. 시계의 전면은 문자 로고, 인덱스, 눈금 링, 보조판 수와 색·위치, 날짜창, 밴드 줄의 배색을 확인한다. 용두 끝과 뒤판 각인은 정면 장식이 아니다. 불확실한 장식은 기록하지 않는다. 각 장면은 views[0] 하나가 해당 부위의 유일한 외관 근거다. 착용에서도 보일 면과 일치시킨다. 서류, 다른 상품과 연출 참고 화면은 외관 근거에서 제외한다. identity와 공통 motif에 특정 면의 문양을 넣지 않는다.
 화장품은 용기와 모델을 함께 보여주는 도입, 빛을 통과하는 제형, 근거가 있는 수치와 성분, 실제 사용 순서와 마지막 구매 장면 중 상품에 맞춰 전개한다. 밝은 수분감, 어두운 광채, 색조 발색 등 상품의 질감에 맞게 색과 광원을 고른다. 러닝화는 질주, 실제 겉창 접지와 핏의 대비를 살리고 제공되지 않은 구조도·분해도·두께는 만들지 않는다. 소재 접사와 사용 모습은 크기와 구도에 확실한 차이를 준다. 근거가 충분하면 evidence를 한 번 배정한다.
@@ -272,7 +274,7 @@ function wrap(s,max) {
 export function buildCampaignPage(r,data) {
   const d=r.campaign.direction;
   const story=storyFor(d.category,d.makeName?d.subject:d.item,d.story);
-  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:wrap(display(data.hook,24),10.2),motion:'zoom'}];
+  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:wrap(display(data.hook,24),10.2),motion:productAccent(d.category,d.item,story)}];
   requireValue(Array.isArray(data.captions) && data.captions.length===r.photos.length-1,'첫 사진을 제외한 사진당 설명 하나');
   const seen=new Set();
   function checkLine(value) {

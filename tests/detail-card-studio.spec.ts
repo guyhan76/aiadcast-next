@@ -345,12 +345,11 @@ test('mobile spec type, section photo replacement and PBP motion keep the same f
   await page.getByRole('button',{name:'완료',exact:true}).click();
   await expect.poll(()=>sectionOf(p,'hero').locator('img').first().getAttribute('src')).not.toEqual(old);
   await s.getByRole('button',{name:'모션 보기'}).click();
-  await expect(p.locator('body')).not.toHaveClass(/static/);
-  await p.locator('.split-glass').scrollIntoViewIfNeeded();
-  await expect(sectionOf(p,'pbp')).toHaveClass(/run/);
-  await expect(spec).toContainText('165Hz');
+  await expect(s.locator('.dcs-movie canvas')).toBeVisible({timeout:15000});
+  await expect(s.getByRole('button',{name:'모션으로 받기'})).toBeEnabled();
   await s.getByRole('button',{name:'정지 이미지'}).click();
   await expect(p.locator('body')).toHaveClass(/static/);
+  await expect(spec).toContainText('165Hz');
   await expect(sectionOf(p,'pbp')).toContainText('입력 B');
 });
 
@@ -871,7 +870,7 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
   expect([checks,orders,plans]).toEqual([1,4,1]);
 });
 
-test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시는 선택한 미리보기에만 보인다',async({page},info)=>{
+test('사이즈표를 사진에서 제외하고 모션 재생 후에도 편집 가능한 표로 유지한다',async({page},info)=>{
   test.setTimeout(90000);
   const rows=[['34 IT','33 KR'],['36 IT','44 KR'],['38 IT','55 KR'],['40 IT','55 / 66 KR'],['42 IT','66 KR'],['44 IT','66/77 KR'],['46 IT','77 KR'],['48 IT','77/88 KR'],['50 IT','88 KR'],['52 IT','99 KR']];
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="900"><rect width="800" height="900" fill="white"/>'+
@@ -914,14 +913,12 @@ test('사이즈표를 사진에서 제외하고 다시 그리며 모션 표시�
   await expect(photo).toHaveCSS('animation-name','none');
   await expect(preview.locator('.preview-motion')).toHaveCount(0);
   await s.getByRole('button',{name:'모션 보기'}).click();
-  const badge=preview.getByRole('button',{name:/모션 · 확대/});
-  await expect(badge).toBeVisible();
-  await expect(guide.locator('button')).toHaveCount(0);
-  await expect(photo).toHaveCSS('animation-name','prPush');
-  await expect(photo).toHaveCSS('animation-play-state','running');
-  await badge.click();
-  await expect(page.getByRole('dialog')).toContainText(/영상 받기|영상 저장을 지원하지/);
-  await page.getByRole('button',{name:'닫기'}).click();
+  await expect(s.locator('.dcs-movie canvas')).toBeVisible({timeout:15000});
+  await expect(s.locator('.dcs-movie')).toContainText('바람결');
+  await expect(s.locator('.preview-motion')).toHaveCount(0);
+  await s.getByRole('button',{name:'모션 일시정지'}).click();
+  await s.getByLabel('모션 재생 위치').fill('1.5');
+  await expect(s.getByLabel('모션 재생 위치')).toHaveValue('1.5');
   await s.getByRole('button',{name:'정지 이미지'}).click();
   await expect(photo).toHaveCSS('animation-name','none');
   await expect(badge).toHaveCount(0);
@@ -1380,6 +1377,8 @@ test('원본 고정 화보는 실물 사진을 유지하고 확대 위치를 편
   await expect(studio.getByRole('button',{name:'올린 사진만 사용하기',pressed:true})).toBeVisible();
   await studio.getByRole('button',{name:'AI로 완성하기 · 5크레딧'}).click();
   const frame=studio.frameLocator('iframe');
+  await expect(studio.getByRole('button',{name:/기존 구성|화보형 구성|상품별 구성/})).toHaveCount(0);
+  await expect(studio.getByRole('button',{name:'모션으로 받기'})).toBeEnabled();
   const zoom=frame.locator('.s-loupe');
   await expect(zoom).toBeVisible({timeout:15000});
   expect(await zoom.locator('img').getAttribute('src')).toEqual(await frame.locator('.s-hero img').getAttribute('src'));
@@ -1391,5 +1390,35 @@ test('원본 고정 화보는 실물 사진을 유지하고 확대 위치를 편
   const entries=readStoreZip(readFileSync((await file.path())!));
   expect(entries.length).toBeGreaterThanOrEqual(4);
   expect((await sharp(entries[0].bytes).metadata()).width).toBe(1080);
+  expect([orders,paid]).toEqual([0,1]);
+
+  await studio.getByRole('button',{name:'모션 보기'}).click();
+  const canvas=studio.locator('.dcs-movie canvas');
+  await expect(canvas).toBeVisible({timeout:15000});
+  await expect(canvas).toHaveAttribute('aria-label',/금속 광택/);
+  await studio.getByRole('button',{name:'모션 일시정지'}).click();
+  const seek=studio.getByLabel('모션 재생 위치');
+  // Both timestamps are within the opening hold. Any pixel difference
+  // must come from the reflection, not scrolling or a new photograph.
+  const frameAt=async(t:string)=>{
+    await seek.fill(t);
+    return canvas.evaluate(el=>{
+      const c=el as HTMLCanvasElement;
+      const pixels=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;
+      let hash=0;
+      for(let i=0;i<pixels.length;i+=64)hash=Math.imul(hash^pixels[i],16777619);
+      return hash;
+    });
+  };
+  expect(await frameAt('0.7')).not.toEqual(await frameAt('1.5'));
+  await studio.getByRole('button',{name:'모션으로 받기'}).click();
+  await studio.getByRole('button',{name:'취소',exact:true}).click();
+  await expect(studio.getByRole('button',{name:'이미지로 받기'})).toBeEnabled();
+  const [clip]=await Promise.all([page.waitForEvent('download',{timeout:45000}),studio.getByRole('button',{name:'모션으로 받기'}).click()]);
+  expect(clip.suggestedFilename()).toMatch(/-motion\.(mp4|webm)$/);
+  const movie=readFileSync((await clip.path())!);
+  expect(movie.length).toBeGreaterThan(4096);
+  if(clip.suggestedFilename().endsWith('.webm'))expect(movie.subarray(0,4).toString('hex')).toEqual('1a45dfa3');
+  else expect(movie.toString('ascii',4,8)).toEqual('ftyp');
   expect([orders,paid]).toEqual([0,1]);
 });
