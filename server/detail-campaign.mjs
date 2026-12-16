@@ -3,7 +3,7 @@
 import {orderShots,planEdition,stories,storyFor,treatments} from '../src/detail-page/campaign-layout.ts';
 import {purposes,tones,edges,menu,seriesFrames} from '../src/detail-page/shoot.ts';
 import {photoDocuments} from '../src/detail-page/size-guide.ts';
-import {looks, maxCampaignShots, palettes, shotRoles} from '../src/detail-page/campaign.ts';
+import {looks, maxCampaignShots, palettes, shotRoles, surfaces} from '../src/detail-page/campaign.ts';
 import {descriptionInstructions,isDetailCommand} from '../src/detail-page/intent.ts';
 import {validatePage, findAdClaims, textUnits} from '../src/detail-page/rules.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
@@ -13,6 +13,7 @@ const shape = properties => ({type:'object',properties,required:Object.keys(prop
 const choices=values=>({...str,enum:values});
 const list=(items,min,max=min)=>({type:'array',items,minItems:min,maxItems:max});
 const directionSchema = (ids,count,studio) => shape({
+  ...(studio?{sourceViews:list(shape({id:choices([...ids]),surface:choices(surfaces),visible:str}),ids.size)}:{}),
   ...(studio?{concept:shape({ideas:list(str,3),pick:{type:'integer',enum:[0,1,2]},motif:str,headline:str})}:{}),
   category:{...str,enum:Object.keys(defaultThemeFor)}, subject:str, makeName:bool, referenceOnly:bool,
   brand:str,item:str,identity:str,lighting:str,story:{...str,enum:stories},palette:{...str,enum:palettes},look:{...str,enum:looks},
@@ -52,6 +53,23 @@ function display(value,max,optional=false) {
   return s;
 }
 const keyOf=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+// A brand or a caseback engraving is not evidence for a dial ornament.
+function checkSurface(item,view,text) {
+  if(!view || !/시계|\bwatch\b/i.test(item))return;
+  if(view.surface==='front' && /메두사|medusa/i.test(text))
+    requireValue(/메두사|medusa/i.test(view.visible) && !/(?:없|않|제외|금지|no\b|without)/i.test(view.visible),
+      '정면 원본에서 확인되지 않은 장식은 빼세요','surface');
+}
+function readViews(raw,ids){
+  requireValue(Array.isArray(raw) && raw.length>0 && raw.length<=10 && (!ids || raw.length===ids.size),'원본별 관찰 누락','surface');
+  const seen=new Set();
+  return raw.map(v=>{
+    requireValue(v && /^p(?:[1-9]|10)$/.test(v.id) && typeof v.id==='string' && (!ids || ids.has(v.id)) && !seen.has(v.id)
+      && surfaces.includes(v.surface),'원본 번호와 촬영면 확인','surface');
+    seen.add(v.id);
+    return {id:v.id,surface:v.surface,visible:field(v.visible,110)};
+  });
+}
 const paperwork=/상품\s*번호|상세\s*설명|판매자\s*정보|캡처\s*화면|필수\s*표기|상품명\s*입력|추가\s*요청/;
 function privatePreferences(r) {
   return {
@@ -92,7 +110,7 @@ function brandFromTitle(title,suggestion) {
 function directionFor(raw,r,ids) {
   requireValue(raw && typeof raw.makeName==='boolean' && typeof raw.referenceOnly==='boolean' && typeof raw.category==='string' && Object.hasOwn(defaultThemeFor,raw.category) && looks.includes(raw.look),'분야와 스타일 확인');
   const category=r.campaign.auto ? raw.category : r.category;
-  const makeName=!!(r.suggestName || raw.makeName);
+  const makeName=!!(r.suggestName || (!raw.concept && raw.makeName));
   const referenceOnly=!!(r.referenceOnly || raw.referenceOnly || makeName);
   const brand=makeName ? display(raw.brand,44) : display(brandFromTitle(r.productName,raw.brand),44,true);
   const item=display(makeName ? raw.item : r.productName,makeName?52:160);
@@ -104,6 +122,7 @@ function directionFor(raw,r,ids) {
   const subject=display(raw.subject,48);
   const identity=field(raw.identity,150),lighting=field(raw.lighting,90);
   const n=r.campaign.count;
+  const sourceViews=raw.sourceViews!==undefined && !makeName ? readViews(raw.sourceViews,ids) : undefined;
   requireValue(Array.isArray(raw.shots) && raw.shots.length===n,'요청한 장수 확인','count');
   let concept;
   if(r.campaign.studio || raw.concept!==undefined){
@@ -120,6 +139,11 @@ function directionFor(raw,r,ids) {
     requireValue(Array.isArray(views) && views.length>0 && views.length<=4 && new Set(views).size===views.length &&
       views.every(v=>typeof v==='string' && /^p(?:[1-9]|10)$/.test(v) && (!ids || ids.has(v))),'실제 상품 사진 번호만 사용','views');
     const benefit=s.benefit===undefined ? undefined : field(s.benefit,64);
+    if(sourceViews){
+      const view=sourceViews.find(v=>v.id===views[0]);
+      requireValue(view,'장면의 기준 원본 확인','surface');
+      checkSurface(item,view,[s.label,s.scene,s.benefit,i===0?concept?.headline:''].join(' '));
+    }
     requireValue(s.treatment===undefined || treatments.includes(s.treatment),'사진 배치 확인');
     let art;
     if(concept) {
@@ -143,7 +167,7 @@ function directionFor(raw,r,ids) {
   const keepOrder=/순서|먼저|번째|순으로|차례|단계|순차|처음에|마지막에/.test([r.sellerRequest,r.sourceDescription].join(' '));
   if(ids?.size>1)requireValue(new Set(shots.flatMap(s=>s.views)).size>1,'다른 각도의 상품 사진도 사용','angles');
   requireValue(raw.palette===undefined || palettes.includes(raw.palette),'지원하는 색 조합을 고르세요');
-  return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,
+  return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,...(sourceViews?{sourceViews}:{}),
     ...(concept?{concept}:{}),...(raw.story?{story}:{}),shots:ids && !concept && !keepOrder ? orderShots(shots,story) : shots,
     ...(raw.palette?{palette:raw.palette}:{})};
 }
@@ -152,10 +176,17 @@ export function normalizeCampaign(body,normalize) {
   const c=body.campaign;
   requireValue(Number.isInteger(c?.count) && c.count>=1 && c.count<=maxCampaignShots,'화보 수 확인');
   const category=body.category.slice(8);
-  const r=normalize({...body,category:'detail2/'+category,productCampaign:true,beautyCampaign:true,roles:undefined,reference:undefined});
+  const r=normalize({...body,category:'detail2/'+category,productCampaign:true,beautyCampaign:true,roles:undefined,reference:c.originals===true?body.reference:undefined});
   requireValue(r.photos.every(p=>p.src.startsWith('data:image/')),'사진 데이터 필요');
   r.campaign={count:c.count,...(c.studio===true?{studio:true}:{}),auto:r.checkOnly && c.auto===true,
     ask:{name:body.productName,description:body.sourceDescription,request:r.sellerRequest}};
+  if(c.originals===true){
+    requireValue(!r.checkOnly && !r.referenceOnly && !r.suggestName && !c.direction && !c.proof &&
+      r.photos.every((p,i)=>p.role==='original' && p.id==='p'+(i+1)) && r.photos.filter(p=>!p.text).length===c.count,
+      '원본 전용 화보에는 실물 사진이 필요합니다.');
+    r.campaign.originals=true;
+    return r;
+  }
   if(r.checkOnly){
     requireValue(r.photos.length<=10 && r.photos.some(p=>!p.text) && r.photos.every(p=>p.role==='original'),'상품 원본 사진 필요');
     return r;
@@ -193,6 +224,9 @@ const extendedArt = `
 뷰티는 확인 가능한 용기 구조, 제형, 덜어내는 동작, 바르는 순서, 일상 속 사용 시점을 구별한다. 패션은 소재와 마감, 옆과 뒤 실루엣, 착용 동작, 다른 코디를 구별한다. 자료에 없는 성분, 효능, 실험 결과나 전후 변화를 만들어 내지 않는다. 인물 제외 등 판매자 요청을 모든 장면에서 우선한다.`;
 
 const studioPlan = `
+팔레트 emerald는 딥 그린과 샴페인 골드의 조합이다.
+먼저 sourceViews에 원본 ID당 한 번씩 보이는 면과 visible(실제로 확인한 위치별 특징만 80자 이내)을 기록한다. 다른 사진이나 브랜드 지식을 옮겨 쓰지 않는다. 시계의 전면은 문자 로고, 인덱스, 눈금 링, 보조판 수와 색·위치, 날짜창, 밴드 줄의 배색을 확인한다. 용두 끝과 뒤판 각인은 정면 장식이 아니다. 불확실한 장식은 기록하지 않는다. 각 장면은 views[0] 하나가 해당 부위의 유일한 외관 근거다. 착용에서도 보일 면과 일치시킨다. 서류, 다른 상품과 연출 참고 화면은 외관 근거에서 제외한다. identity와 공통 motif에 특정 면의 문양을 넣지 않는다.
+화장품은 용기와 모델을 함께 보여주는 도입, 빛을 통과하는 제형, 근거가 있는 수치와 성분, 실제 사용 순서와 마지막 구매 장면 중 상품에 맞춰 전개한다. 밝은 수분감, 어두운 광채, 색조 발색 등 상품의 질감에 맞게 색과 광원을 고른다. 러닝화는 질주, 실제 겉창 접지와 핏의 대비를 살리고 제공되지 않은 구조도·분해도·두께는 만들지 않는다. 소재 접사와 사용 모습은 크기와 구도에 확실한 차이를 준다. 근거가 충분하면 evidence를 한 번 배정한다.
 기획 시 먼저 서로 다른 구매 동기와 시각 상징을 연결한 시안 세 가지를 ideas에 각각 42자 내로 제안한다. 첫눈에 읽히는 차이, 실물로 입증 가능한 이유, 판매자 요청 적합성을 대조하여 가장 좋은 안의 0부터 시작하는 번호를 pick에 쓴다. 선택안의 조명·배경·반복할 시각 상징과 색 전환을 motif 45자, 첫 고객 문장을 headline에 쓴다. 나머지 시안은 섞지 않는다.
 사진 목록이 아닌 하나의 긴 지면을 기획한다. 첫 장만 opening. 이후 고객의 상황 경험 experience, 제품 구조와 제형 material, 제공된 성분 ingredients, 수치·선택 근거 evidence, 사용 동작 application, 실제 환경 context, 구매 직전의 제품 finish 중 꼭 필요한 목적만 쓴다. 4장 이상은 서로 다른 목적 3개 이상. scene에는 제품의 위치, 광원, 카메라 거리와 동작을 명시한다. label은 바로 게재할 수 있는 소제목. 단순 장면 번호와 촬영 용어를 금지한다.
 뷰티 화보는 허용된 경우 인물과 용기를 한 장면의 주인공으로 시작한다. 빛과 물결 같은 상징을 용기, 제형 접사, 원료의 질감, 피부에 바르는 순간으로 이어 간다. 동일 용기 정면 반복 금지. 검증된 성분과 수치가 없다면 질감·사용 순서로 설득한다. 비교 이미지, 시험, 개선율을 꾸미지 않는다. 패션은 실루엣과 소재, 스포츠는 움직임과 접지 등 구매 결정에 맞춘다.
@@ -250,6 +284,8 @@ export function buildCampaignPage(r,data) {
     seen.add(line);
   }
   const studio=!!d.concept;
+  const surfaceAt=i=>d.sourceViews?.find(v=>v.id===d.shots[i].views[0]);
+  checkSurface(d.item,surfaceAt(0),[data.hook,data.lead].join(' '));
   if(studio){
     requireValue(Array.isArray(data.safeEdges) && data.safeEdges.length===d.shots.length &&
       data.safeEdges.every(edge=>edges.includes(edge)),'표지부터 마지막까지 안전한 여백 확인');
@@ -264,6 +300,7 @@ export function buildCampaignPage(r,data) {
     const image=r.photos[i+1].id;
     requireValue(image===c.photoId,'다음 사진 번호 순서를 지키세요. '+r.photos.slice(1).map(p=>p.id).join(', '));
     const title=display(c.title,28),line=display(c.line,55);
+    checkSurface(d.item,surfaceAt(i+1),title+' '+line);
     checkLine(title);checkLine(line);
     if(studio)requireValue(!/^(선택전확인|사진으로확인|제품디테일|상품정보|디테일확인|구성확인)$/.test(keyOf(title)) &&
       !/^[가-힣A-Za-z]{6,}$/.test(title) && !/같이 봐요$|함께 보여요$/.test(line),'기계적인 라벨 대신 구체적인 차이를 자연스러운 어절로 적으세요');
@@ -287,11 +324,92 @@ export function buildCampaignPage(r,data) {
     theme:({atelier:'ivory-gold',performance:'night-lime',ritual:'night-violet',daylight:'paper-mint'})[d.look],
     product:{id:r.requestId,name:d.item,...(d.brand?{brandLine:d.brand}:{}),category:d.category,facts,offer:r.offer,reviews:[]},
     sourceDescription:[r.sourceDescription,...r.description].filter(Boolean).join('\n'),images:r.photos,blocks};
+  if(r.campaign.originals){
+    page.campaign.originals=true;
+    // Extra cuts reference the same uploaded image ID. Never invent a
+    // reverse angle and never turn a crop into an additional paid shot.
+    for(const v of [...data.views].reverse()){
+      const f=v.detail;
+      if(!f.show)continue;
+      const pos=r.photos.findIndex(p=>p.id===v.id);
+      const title=display(f.title,24),line=display(f.line,48);
+      checkSurface(d.item,v,title+' '+line);
+      checkLine(title);checkLine(line);
+      requireValue([f.x,f.y].every(n=>Number.isInteger(n)&&n>=0&&n<=100),'확대 지점 확인');
+      blocks.splice(pos+1,0,{id:'lens-'+v.id,type:'empathy',image:v.id,pains:[],title:[title],answer:wrap(line,20),
+        detailFocus:{image:v.id,x:f.x,y:f.y}});
+    }
+  }
   const issues=validatePage(page).filter(i=>i.level==='error' && !(r.adConsent && ['banned','banned.beauty'].includes(i.code)));
   requireValue(!issues.length,issues.slice(0,4).map(i=>i.message).join(' '));
   return page;
 }
+const position={type:'integer',minimum:0,maximum:100};
+const originalSchema=ids=>shape({
+  brand:str,look:choices(looks),story:choices(stories),palette:choices(palettes),
+  hook:str,lead:str,close:str,action:str,
+  views:list(shape({id:choices(ids),surface:choices(surfaces),visible:str,tone:choices(tones),purpose:choices(purposes),
+    treatment:choices(treatments),title:str,line:str,detail:shape({show:bool,x:position,y:position,title:str,line:str})}),ids.length),
+});
+const sourceDesk=`
+원본 고정 화보. 사진을 생성하거나 수정하지 않는다. 각 사진에서 먼저 보이는 면(surface), 로고의 글자와 위치, 부품과 색을 visible에 80자 이내로 기록한다. 사진별 근거를 분리한다. 뒷면·용두의 각인은 다이얼 장식이 아니다. 앞면에 없는 장식은 브랜드에서 연상되더라도 추가하지 않는다. 제품명에서 그대로 따온 브랜드가 없으면 brand는 빈칸.
+captions 대신 views를 사진 ID 순서대로 쓴다. 첫 장은 opening, title과 line은 빈칸, hook과 lead는 그 사진이 주는 인상과 구매 이유로 쓴다. 나머지는 실제 보이는 목적과 구도를 고르고 제목과 한 문장씩 쓴다. 착용 사진이 없으면 착용 모습은 설명하지 않는다. 반복되는 장면에는 서로 다른 관찰 지점을 찾는다.
+detail은 눈여겨볼 부위를 별도 확대할 때만 show=true로 한다. 전체 사진과 구별되는 짧은 제목과 설명, 왼쪽 위를 원점으로 한 중심 좌표 x,y를 사진 폭과 높이 각각의 백분율 정수로 준다. 확대할 것이 없으면 false, 좌표 50과 빈 문자열. 페이지 전체에서 최대 세 곳. 위치는 대상을 확인할 때만 지정한다.
+금속 공예는 craft와 표면 질감, 뷰티는 routine 또는 portrait와 제형·사용법, 러닝화는 movement와 실루엣·밑창 중심으로 구성한다. tone은 연속된 명암으로 정리하고 캡처 정보의 출처를 노출하지 않는다. 숫자와 규격은 상품 정보에 맡긴다.`;
+
+export function buildSourcePage(r,data){
+  requireValue(r.campaign.originals && r.photos.length===r.campaign.count && r.photos.every(p=>p.role==='original'&&!p.text),'원본 누락');
+  const views=readViews(data.views,new Set(r.photos.map(p=>p.id)));
+  requireValue(looks.includes(data.look)&&stories.includes(data.story)&&palettes.includes(data.palette),'화보 테마 확인');
+  requireValue(data.views.filter(v=>v.detail?.show).length<=3,'확대 장면은 최대 세 곳입니다.');
+  const shots=data.views.map((v,i)=>{
+    requireValue(v.id===r.photos[i].id && (i===0)===(v.purpose==='opening') && purposes.includes(v.purpose) &&
+      tones.includes(v.tone) && treatments.includes(v.treatment) && typeof v.detail?.show==='boolean','사진 순서와 용도 확인');
+    const role=i===0?'cover':v.purpose==='application'||v.purpose==='experience'?'use':v.purpose==='finish'?'finish':v.purpose==='context'?'context':'detail';
+    return {role,treatment:v.treatment,views:[v.id],art:{purpose:v.purpose,tone:v.tone,edge:'none'}};
+  });
+  const direction={item:r.productName,brand:brandFromTitle(r.productName,data.brand),category:r.category,
+    look:data.look,palette:data.palette,story:data.story,concept:{},sourceViews:views,shots};
+  return buildCampaignPage({...r,campaign:{...r.campaign,direction}},
+    {...data,safeEdges:shots.map(()=>'none'),captions:data.views.slice(1).map(v=>({photoId:v.id,title:v.title,line:v.line}))});
+}
+// Measure only uniformly white top/bottom rows. Never ask a model for a
+// bounding box, mutate the upload, or trim a colored/uncertain background.
+async function whiteMargins(p){
+  try{
+    const {default:sharp}=await import('sharp');
+    const {data,info:{width:w,height:h}}=await sharp(Buffer.from(p.src.split(',')[1],'base64'),{limitInputPixels:16_000_000})
+      .rotate().resize(640,640,{fit:'inside',withoutEnlargement:true}).flatten({background:'#fff'}).toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
+    if(w<80 || h<80)return p;
+    const empty=y=>{
+      for(let n=y*w*3,end=n+w*3;n<end;n++)if(data[n]<246)return false;
+      return true;
+    };
+    let a=0,b=h;
+    while(a<b && empty(a))a++;
+    while(b>a && empty(b-1))b--;
+    if(b-a<h*.12 || a<4 || h-b<4 || a+h-b<h*.13)return p;
+    const padding=Math.round(w*.064);
+    return {...p,paperFrame:{width:w,top:Math.max(0,a-padding),bottom:Math.min(h,b+padding)}};
+  }catch{return p;}
+}
+async function planOriginals(r,call){
+  let correction;
+  for(let pass=0;pass<2;pass++){
+    const raw=await call(payload('detail_originals',originalSchema(r.photos.map(p=>p.id)),copy+sourceDesk,{
+      name:r.productName,category:r.category,preferences:privatePreferences(r),description:r.description,source:r.sourceDescription,
+      facts:r.facts,offer:r.offer,correction},r.photos));
+    try{
+      const page=buildSourcePage(r,JSON.parse(raw));
+      for(const [i,photo] of page.images.entries())page.images[i]=await whiteMargins(photo);
+      return page;
+    }
+    catch(e){correction=e instanceof CampaignValidationError?e.message:'원본별 문구와 확대 좌표를 확인하세요';}
+  }
+  return null;
+}
 export async function planCampaignCopy(r,call) {
+  if(r.campaign.originals)return planOriginals(r,call);
   const studio=!!r.campaign.direction.concept;
   const photos=r.campaign.proof?[...r.photos,{id:'layout-proof',src:r.campaign.proof}]:r.photos;
   let correction;

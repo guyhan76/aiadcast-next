@@ -1052,6 +1052,15 @@ export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis
       throw new DetailPagePlanFailure('AD_CHECK_DONE',{costMicros:state.costMicros,
         check:{claims:[...request.claims,...(read ? referenceClaims(typed,read) : [])],reference}});
     }
+    if(request.campaign.originals){
+      const read=request.reference;
+      if(read){
+        const found=request.adConsent?[]:referenceClaims(request,read);
+        if(found.length)throw new DetailPagePlanFailure('AD_CLAIMS_NEED_CONSENT',{costMicros:state.costMicros,check:{claims:found,reference:read}});
+        request=mergeReference(request,read);
+      }
+      request={...request,documents:extractDocuments(request,read),photos:request.photos.filter(p=>!p.text)};
+    }
     const page=await planCampaignCopy(request,call);
     if (!page) throw new DetailPagePlanFailure('DETAIL_PAGE_REVIEW_FAILED',{costMicros:state.costMicros});
     return {page:withSizeGuides(page,request.documents),issues:[],model:DETAIL_PAGE_MODEL,costMicros:state.costMicros};

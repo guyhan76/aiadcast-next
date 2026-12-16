@@ -12,6 +12,7 @@ export type ImageRole =
   | 'cutout'; // 배경을 지운 원본 제품
 
 export type PageImage = {
+  paperFrame?:{width:number;top:number;bottom:number};
   id: string;
   src: string;
   role: ImageRole;
@@ -82,7 +83,7 @@ export type Tone = 'dark' | 'light';
 // campaign photograph or another section that references the same photo.
 export type PhotoEdit = {image:string;src:string};
 export type PhotoLayout = 'auto'|'full'|'left'|'right'|'inset';
-type BlockBase = {photoEdits?:Record<number,PhotoEdit>; photoLayout?:PhotoLayout; id: string; tone?: Tone; eyebrow?: string; title?: RichText[]};
+type BlockBase = {detailFocus?:{image:string;x:number;y:number};photoEdits?:Record<number,PhotoEdit>; photoLayout?:PhotoLayout; id: string; tone?: Tone; eyebrow?: string; title?: RichText[]};
 
 export type HeroBlock = BlockBase & {
   type: 'hero';
@@ -205,7 +206,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
-  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {editorial?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;editorial?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;

@@ -11,7 +11,7 @@ function groups(page:DetailPage,frames:Frame[]) {
   const spec=page.blocks.find(b=>b.type==='spec' && !b.sizeGuide);
   const facts=page.product.facts.filter(f=>spec?.type==='spec' && (!spec.keys||spec.keys.includes(f.key)) && f.showInSpec!==false && f.value);
   const beauty=page.product.category==='beauty';
-  const visible=new Set(page.blocks.flatMap(b=>b.type==='features'?b.items.map(v=>v.image):b.type==='empathy'?[b.image]:[]));
+  const visible=new Set(page.blocks.flatMap(b=>b.detailFocus?[]:b.type==='features'?b.items.map(v=>v.image):b.type==='empathy'?[b.image]:[]));
   const position=(purpose:string)=>frames.findIndex((f,i)=>f.purpose===purpose && visible.has(page.images[i].id));
   const evidence=position('evidence');
   const ingredients=position('ingredients');
@@ -44,14 +44,28 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
   const shortName=p.brandLine && p.name.toLowerCase().startsWith(p.brandLine.toLowerCase()+' ')
     ? p.name.slice(p.brandLine.length).trim():p.name;
   const name=shortName && shortName!==p.brandLine?'<div class="s-name">'+e(shortName)+'</div>':'';
-  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+story+' s-'+tone+' '+cls+(editorial?' art':'')+'">'+body+'</div>';
-  const picture=(id:string,fx='')=>'<figure>'+image(id)+fx+'</figure>';
+  const originals=editorial && page.campaign?.originals===true;
+  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+story+' s-'+tone+' '+cls+(editorial?' art':'')+
+    (originals?' s-original':'')+'">'+body+'</div>';
+  const picture=(id:string,fx='')=>{
+    const paper=originals && !b.photoEdits && page.images.find(im=>im.id===id)?.paperFrame;
+    if(paper && [paper.width,paper.top,paper.bottom].every(n=>Number.isInteger(n)&&n>=0&&n<=640) &&
+        paper.width>=80 && paper.bottom>paper.top && paper.bottom-paper.top<=paper.width*3){
+      return '<figure class="s-sheet" style="aspect-ratio:'+paper.width+'/'+(paper.bottom-paper.top)+';--paper-top:'+
+        (-100*paper.top/paper.width)+'%">'+image(id)+fx+'</figure>';
+    }
+    return '<figure>'+image(id)+fx+'</figure>';
+  };
   if(b.type==='hero'){
     const f=b.photoEdits || b.image!==page.images[0].id?{...frames[0],edge:'none'}:frames[0];
     const shot=picture(b.image,effect);
     const title='<h1>'+html(b.title)+'</h1>';
     const lead=paragraph(b.lead);
     const top='<div class="s-mast">'+brand+name+'</div>';
+    if(originals){
+      const intro='<div class="s-opening">'+title+lead+'</div>';
+      return skin(f.tone,'ed-cover s-hero s-none',top+(story==='craft'?shot+intro:intro+shot));
+    }
     const under=f.edge==='bottom'||(f.edge==='none' && ['portrait','craft','taste'].includes(story));
     return skin(f.tone,'ed-cover s-hero s-'+f.edge,top+(under?shot+title:title+shot)+lead);
   }
@@ -83,6 +97,16 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
     const frame=(style:string,body:string)=>skin(tone,'s-panel s-'+style+' s-'+edge,body);
     const manual=b.photoLayout;
     const custom=manual==='left'||manual==='right'||manual==='full'||manual==='inset' ? manual : undefined;
+    const focal=b.detailFocus;
+    if(focal){
+      const coords=[focal.x,focal.y].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
+      const active=originals && focal.image===id && coords && !b.photoEdits && !custom;
+      const note='<div class="art-note">'+head+desc+'</div>';
+      if(!active)return frame(custom??'full',shot+note);
+      const focus='<div class="s-loupe" style="--x:'+focal.x+'%;--y:'+focal.y+'%"><figure>'+image(id)+'</figure></div>';
+      const style=pos%3===1?'s-reverse':pos%3===2?'s-ribbon':'s-forward';
+      return skin('ink','s-panel s-lens '+style,focus+note);
+    }
     if(designs && (custom || (!proof && !chapter))){
       const copy=title||desc?'<div class="art-note">'+head+desc+'</div>':'';
       const layout=custom??designs[pos];
@@ -101,6 +125,7 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
         const extra=data.highlights.filter(f=>!brief.includes(f));
         return frame('proof',head+desc+focus+list(extra,'figures')+list(data.fine,'notes'));
       }
+      if(editorial && story==='movement')return frame('proof s-track',head+desc+list(data.highlights,'figures')+shot+list(data.fine,'notes'));
       return frame('proof',head+desc+shot+list(data.highlights,'figures')+list(data.fine,'notes'));
     }
     if(chapter)return frame('formula',head+shot+list(data.formula,'actives')+desc);

@@ -1351,3 +1351,45 @@ for (const admin of [false,true]) test('화보 공급 한도 · 3장 보존 및 
     expect([checks,ids.length,plans]).toEqual([1,4,0]);
   }
 });
+
+test('원본 고정 화보는 실물 사진을 유지하고 확대 위치를 편집해 저장한다',async({page})=>{
+  test.setTimeout(90_000);
+  const {normalizeDetailPageRequest,runDetailPagePlan}=await import('../server/detail-page-planner.mjs');
+  await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  let orders=0,paid=0;
+  await page.route('**/api/generations**',r=>{orders++;return r.abort();});
+  await page.route('**/api/detail-pages/plans**',async route=>{
+    const req=route.request().postDataJSON().request;
+    expect(req.campaign).toEqual({count:1,originals:true});
+    paid++;
+    const result=await runDetailPagePlan(normalizeDetailPageRequest(req),{apiKey:'fixture',fetchImpl:async()=>Response.json({
+      usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify({
+        brand:'',story:'craft',look:'atelier',palette:'emerald',hook:'짙은 초록',lead:'은빛 위에 놓인 녹색',close:'손목 위의 투톤',action:'시계 살펴보기',
+        views:[{id:'p1',surface:'front',visible:'막대 눈금',tone:'ink',purpose:'opening',treatment:'auto',title:'',line:'',
+          detail:{show:true,x:46,y:51,title:'다이얼의 색',line:'밝은 눈금과 대비됩니다.'}}]
+      })}}]})});
+    return route.fulfill({json:{state:'completed',charged:true,credits:5,requestId:req.requestId,page:result.page}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  await studio.getByLabel('상품/서비스명').fill('그린 손목시계');
+  await studio.getByLabel('상품/서비스의 장점').fill('녹색 다이얼과 은빛 밴드');
+  await expect(studio.getByText('원본 고정 화보',{exact:true})).toBeVisible();
+  await expect(studio.getByRole('button',{name:'올린 사진만 사용하기',pressed:true})).toBeVisible();
+  await studio.getByRole('button',{name:'AI로 완성하기 · 5크레딧'}).click();
+  const frame=studio.frameLocator('iframe');
+  const zoom=frame.locator('.s-loupe');
+  await expect(zoom).toBeVisible({timeout:15000});
+  expect(await zoom.locator('img').getAttribute('src')).toEqual(await frame.locator('.s-hero img').getAttribute('src'));
+  await zoom.click();
+  await page.getByLabel('확대 위치 좌우').fill('55');
+  await page.getByRole('button',{name:'완료',exact:true}).click();
+  await expect(zoom).toHaveAttribute('style',/--x:55%/);
+  const [file]=await Promise.all([page.waitForEvent('download'),studio.getByRole('button',{name:'이미지로 받기'}).click()]);
+  const entries=readStoreZip(readFileSync((await file.path())!));
+  expect(entries.length).toBeGreaterThanOrEqual(4);
+  expect((await sharp(entries[0].bytes).metadata()).width).toBe(1080);
+  expect([orders,paid]).toEqual([0,1]);
+});
