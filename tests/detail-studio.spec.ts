@@ -49,7 +49,13 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await expect(studio.locator('.dst-thumb')).toHaveCount(2);
   await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
-  await studio.getByRole('button', {name: '6개'}).click();
+  // 선택 항목은 접혀 있고, 펼치면 카테고리·옵션도 넣을 수 있다.
+  await expect(studio.getByLabel('카테고리')).toHaveCount(0);
+  await studio.getByRole('button', {name: /추가 정보/}).click();
+  await studio.getByLabel('카테고리').fill('텀블러');
+  await studio.getByLabel('옵션').fill('블랙 / 화이트');
+  await expect(studio.getByRole('radio', {name: /길게.*14섹션 · 75크레딧/})).toBeVisible();
+  await studio.getByRole('radio', {name: /짧게/}).click();
   await studio.getByRole('button', {name: /상세페이지 만들기 · 35크레딧/}).click();
   // 다 만들어지면 완성본(섹션을 이어 붙인 한 페이지)을 먼저 보여 준다.
   await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
@@ -60,6 +66,7 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   await expect(studio.getByText('보온 12시간')).toBeVisible();
   expect(orders.map(o => o.mode)).toEqual(['studio-plan', 'studio-section', 'studio-section']);
   expect((orders[0] as unknown as {photos: unknown[]}).photos).toHaveLength(2);
+  expect((orders[0] as unknown as {description: string}).description).toBe('카테고리: 텀블러\n옵션: 블랙 / 화이트');
 
   const second = studio.locator('.dst-section').nth(1);
   await second.getByRole('button', {name: '문구 수정'}).click();
@@ -109,7 +116,7 @@ test('보유 크레딧이 모자라면 주문 전에 필요한 크레딧과 보�
   const studio = page.locator('.dst');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
   await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
-  await studio.getByRole('button', {name: '6개'}).click();
+  await studio.getByRole('radio', {name: /짧게/}).click();
   await studio.getByRole('button', {name: /상세페이지 만들기 · 35크레딧/}).click();
   await expect(studio.getByRole('alert')).toHaveText('크레딧이 부족해요. 필요 35 · 보유 20크레딧. 충전하거나 섹션 수를 줄여 주세요.');
   expect(orders).toHaveLength(0);
