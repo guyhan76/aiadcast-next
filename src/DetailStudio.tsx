@@ -4,7 +4,7 @@ import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
   deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
-  recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine, studioErrorText,
+  recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion} from './DetailStudioMotion';
@@ -286,7 +286,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
               ? <img src={shot.image} alt={s.title} style={{aspectRatio: s.size.replace('x', '/')}}/>
               : <div className="dst-placeholder" style={{aspectRatio: s.size.replace('x', '/')}}>
                   {shot.state === 'running' ? <><span className="dst-spin"/>{i + 1}. {s.title} 만드는 중</> :
-                    shot.state === 'failed' ? <>{i + 1}. {s.title}<small>{studioErrorText(shot.error ?? '')}</small></> : <>{i + 1}. {s.title} 대기 중</>}
+                    shot.state === 'failed' ? <>{i + 1}. {s.title}<small>{studioErrorLine(shot.error ?? 'STUDIO_FAILED')}</small></> : <>{i + 1}. {s.title} 대기 중</>}
                 </div>}
             {shot.state === 'running' && shot.image && <div className="dst-overlay"><span className="dst-spin"/>다시 만드는 중</div>}
             {shot.textCheck === 'review' && shot.state === 'done' && <p className="dst-warn">글자가 지정 문구와 다를 수 있어요. 확인 후 필요하면 다시 만들어 주세요.</p>}
