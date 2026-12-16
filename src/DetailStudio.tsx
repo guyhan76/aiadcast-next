@@ -18,9 +18,7 @@ const SECTION_CHOICES = [6, 8, 10, 12];
 const PARALLEL = 3;
 const MAX_FILES = 8;
 
-type Props = {onClassic?: () => void};
-
-export function DetailStudio({onClassic}: Props) {
+export function DetailStudio() {
   const scope = storageNamespace();
   const [quote, setQuote] = useState<StudioAvailability>();
   const [projects, setProjects] = useState<StudioProject[]>([]);
@@ -67,8 +65,7 @@ export function DetailStudio({onClassic}: Props) {
   const planCredits = quote?.planCredits ?? 5, sectionCredits = quote?.sectionCredits ?? 5;
   const total = planCredits + count * sectionCredits;
   const flatPhotos = photos.flat();
-  const ready = flatPhotos.length > 0 && (nameMode === 'ai' || name.trim().length > 0);
-
+  
   async function addFiles(list: FileList | null) {
     if (!list) return;
     setError('');
@@ -114,8 +111,15 @@ export function DetailStudio({onClassic}: Props) {
     }
   }
 
+  const missing = [flatPhotos.length ? '' : '사진', nameMode === 'ai' || name.trim() ? '' : '상품명'].filter(Boolean);
   async function make() {
-    if (!ready || phase) return;
+    if (phase) return;
+    if (missing.length) {
+      setError(missing.join('과 ') + '을 넣어 주세요.');
+      (missing[0] === '사진' ? document.querySelector<HTMLElement>('.dst-attach') : document.querySelector<HTMLElement>('.dst-name'))?.focus();
+      return;
+    }
+    if (!quote?.available) { setError('지금은 상세페이지를 만들 수 없어요. 로그인과 크레딧을 확인해 주세요.'); return; }
     const ctl = new AbortController(); abort.current = ctl;
     setError(''); setNotice('');
     const p: StudioProject = {
@@ -262,7 +266,7 @@ export function DetailStudio({onClassic}: Props) {
   // ───────────── 입력 화면 ─────────────
   return <div className="dst">
     <h1>상세페이지 만들기</h1>
-    <p className="dst-lead">사진과 설명만 주세요. AI가 기획부터 디자인, 문구, 수치 배치까지 섹션마다 완성된 상세페이지로 만들어요.</p>
+    <p className="dst-lead">사진과 상품명만 넣어 주세요. AI가 기획부터 디자인, 문구, 수치 배치까지 섹션마다 완성된 상세페이지로 만들어요.</p>
     <div className={'dst-drop' + (photos.length ? ' has' : '')}>
       {photos.length > 0 && <div className="dst-photos">
         {photos.map((parts, i) => <div className="dst-thumb" key={i}>
@@ -275,13 +279,13 @@ export function DetailStudio({onClassic}: Props) {
       <p className="dst-hint">상품 사진, 모델 사진, 기존 상세페이지 캡처 모두 좋아요 (최대 {MAX_FILES}장). 캡처 속 수치와 성분도 AI가 읽어 넣어요.</p>
       <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles(e.target.files); e.target.value = ''; }}/>
     </div>
-    <label className="dst-field">상품명</label>
+    <label className="dst-field">상품명 <em>필수</em></label>
     <div className="dst-toggle" role="radiogroup">
       <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
       <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI로 짓기</button>
     </div>
     {nameMode === 'given'
-      ? <input className="dst-input" value={name} maxLength={160} placeholder="예: 랑콤 제니피끄 얼티미트 세럼 50ml" onChange={e => setName(e.target.value)}/>
+      ? <input className="dst-input dst-name" value={name} maxLength={160} placeholder="상품명을 입력해 주세요 (예: 제니피끄 세럼 50ml)" onChange={e => { setName(e.target.value); setError(''); }}/>
       : <p className="dst-hint">사진 속 상품에 어울리는 새 브랜드와 상품명을 AI가 지어요.</p>}
     <label className="dst-field">설명과 요청 <em>선택</em>
       <textarea rows={5} maxLength={6000} value={description} onChange={e => setDescription(e.target.value)}
@@ -295,7 +299,7 @@ export function DetailStudio({onClassic}: Props) {
     <div className="dst-chips">{SECTION_CHOICES.map(n => <button type="button" key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>)}</div>
     {error && <p role="alert" className="dst-error">{error}</p>}
     <div className="dst-bar">
-      <button type="button" className="dst-primary" disabled={!ready || !quote?.available} onClick={() => void make()}>
+      <button type="button" className="dst-primary" onClick={() => void make()}>
         <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
       </button>
       <p className="dst-hint">{quote && !quote.available ? '지금은 이 기능을 쓸 수 없어요. 로그인과 크레딧을 확인해 주세요.' :
@@ -312,7 +316,6 @@ export function DetailStudio({onClassic}: Props) {
         <button type="button" aria-label="삭제" className="dst-del" onClick={() => void deleteProject(p).then(() => listProjects(scope)).then(setProjects)}><Trash2 size={16}/></button>
       </div>)}
     </div>}
-    {onClassic && <button type="button" className="dst-classic" onClick={onClassic}>기존 방식으로 만들기</button>}
   </div>;
 }
 
