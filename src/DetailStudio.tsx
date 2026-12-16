@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, Download, ImagePlus, PencilLine, RefreshCw, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, Download, ChevronDown, ChevronUp, ImagePlus, PencilLine, RefreshCw, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
@@ -15,7 +15,8 @@ import './detail-studio.css';
 // ① 사진·상품명·설명 → ② AI 기획(디자인 시스템·섹션·문구) → ③ 섹션마다 글자까지 완성된 디자인 이미지
 // → ④ 섹션별 문구 수정·다시 만들기, 영상으로 만들기 → ⑤ 쇼핑몰용 긴 이미지와 섹션별 JPG 저장.
 
-const SECTION_CHOICES = [6, 8, 10, 12];
+// 길이는 세 가지만. 우리 섹션 1장은 제목·사진·수치가 다 들어간 완성 화면이라 다른 앱의 2~3섹션 분량이다.
+const LENGTHS = [{label: '짧게', sections: 6}, {label: '기본', sections: 10}, {label: '길게', sections: 14}];
 const PARALLEL = 3;
 const MAX_FILES = 8;
 
@@ -31,6 +32,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [style, setStyle] = useState('');
+  const [category, setCategory] = useState('');
+  const [options, setOptions] = useState('');
+  const [more, setMore] = useState(false);
   const [count, setCount] = useState(10);
   const [phase, setPhase] = useState('');
   const [error, setError] = useState('');
@@ -137,7 +141,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     const ctl = new AbortController(); abort.current = ctl;
     const p: StudioProject = {
       id: newProjectId(), scope, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      input: {productName: name.trim(), nameMode, description: description.trim(), price: price.trim(), style: style.trim(), sections: count},
+      input: {productName: name.trim(), nameMode, description: [category.trim() && '카테고리: ' + category.trim(), options.trim() && '옵션: ' + options.trim(), description.trim()].filter(Boolean).join('\n'), price: price.trim(), style: style.trim(), sections: count},
       photos: flatPhotos.slice(0, 12).map((src, i) => ({id: 'p' + (i + 1), src})), shots: [],
       planRequestId: newRequestId('dsp'),
     };
@@ -313,7 +317,10 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   // ───────────── 입력 화면 ─────────────
   return <div className="dst">
     <h1>상세페이지 만들기</h1>
-    <p className="dst-lead">사진과 상품명만 넣어 주세요. AI가 기획부터 디자인, 문구, 수치 배치까지 섹션마다 완성된 상세페이지로 만들어요.</p>
+    <p className="dst-lead">사진과 상품명만 넣고 한 번 누르면 끝. AI가 사진과 캡처를 읽고 기획·디자인·문구·수치까지 섹션마다 완성 이미지로 만들어요.</p>
+    <ul className="dst-perks" aria-label="함께 되는 것">
+      <li>캡처 속 수치·성분 자동 반영</li><li>섹션별 문구 수정·되돌리기</li><li>섹션 영상</li><li>모션 상세페이지(GIF·웹) 내보내기</li>
+    </ul>
     <div className={'dst-drop' + (photos.length ? ' has' : '')}>
       {photos.length > 0 && <div className="dst-photos">
         {photos.map((parts, i) => <div className="dst-thumb" key={i}>
@@ -334,23 +341,37 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     {nameMode === 'given'
       ? <input className="dst-input dst-name" value={name} maxLength={160} placeholder="상품명을 입력해 주세요 (예: 제니피끄 세럼 50ml)" onChange={e => { setName(e.target.value); setError(''); }}/>
       : <p className="dst-hint">사진 속 상품에 어울리는 새 브랜드와 상품명을 AI가 지어요.</p>}
-    <label className="dst-field">설명과 요청 <em>선택</em>
-      <textarea rows={5} maxLength={6000} value={description} onChange={e => setDescription(e.target.value)}
-        placeholder={'강조할 장점, 성분, 수치, 시험 결과, 원하는 분위기를 자유롭게 적어 주세요.\n예: 2주 사용 후 피부 치밀도 +32%, 명품답게 고급스럽게'}/>
-    </label>
-    <div className="dst-row">
-      <label className="dst-field">판매가 <em>선택</em><input className="dst-input" value={price} maxLength={60} placeholder="예: 265,600원" onChange={e => setPrice(e.target.value)}/></label>
-      <label className="dst-field">분위기 <em>선택</em><input className="dst-input" value={style} maxLength={600} placeholder="예: 블랙 & 레드, 스포티" onChange={e => setStyle(e.target.value)}/></label>
+    <label className="dst-field">상세페이지 길이</label>
+    <div className="dst-length" role="radiogroup" aria-label="상세페이지 길이">
+      {LENGTHS.map(l => <button type="button" role="radio" key={l.sections} aria-checked={count === l.sections} onClick={() => setCount(l.sections)}>
+        <strong>{l.label}</strong><span>{l.sections}섹션 · {planCredits + l.sections * sectionCredits}크레딧</span>
+      </button>)}
     </div>
-    <label className="dst-field">섹션 수</label>
-    <div className="dst-chips">{SECTION_CHOICES.map(n => <button type="button" key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>)}</div>
+    <button type="button" className="dst-more" aria-expanded={more} onClick={() => setMore(m => !m)}>
+      추가 정보 <em>선택</em> {more ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
+    </button>
+    {!more && <p className="dst-hint">비워 두면 AI가 사진과 캡처를 읽고 카테고리·특징·수치·분위기를 알아서 채워요.</p>}
+    {more && <div className="dst-more-body">
+      <div className="dst-row">
+        <label className="dst-field">카테고리<input className="dst-input" value={category} maxLength={60} placeholder="예: 이어폰, 스킨케어" onChange={e => setCategory(e.target.value)}/></label>
+        <label className="dst-field">판매가<input className="dst-input" value={price} maxLength={60} placeholder="예: 7,980원" onChange={e => setPrice(e.target.value)}/></label>
+      </div>
+      <label className="dst-field">특징과 요청
+        <textarea rows={4} maxLength={5000} value={description} onChange={e => setDescription(e.target.value)}
+          placeholder={'강조할 장점, 성분, 수치, 시험 결과를 자유롭게 적어 주세요.\n예: 10mm 드라이버, 2주 사용 후 피부 치밀도 +32%'}/>
+      </label>
+      <div className="dst-row">
+        <label className="dst-field">옵션<input className="dst-input" value={options} maxLength={300} placeholder="예: 블랙 / 화이트, 50ml · 75ml" onChange={e => setOptions(e.target.value)}/></label>
+        <label className="dst-field">분위기<input className="dst-input" value={style} maxLength={600} placeholder="예: 블랙 & 레드, 고급스럽게" onChange={e => setStyle(e.target.value)}/></label>
+      </div>
+    </div>}
     {error && <p role="alert" className="dst-error">{error}</p>}
     <div className="dst-bar">
       <button type="button" className="dst-primary" onClick={() => void make()}>
         <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
       </button>
       <p className="dst-hint">{quote?.reason === 'login' ? '로그인한 뒤 만들 수 있어요.' :
-        `기획 ${planCredits} + 섹션 ${count}개 × ${sectionCredits}크레딧. 보통 4~6분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
+        `보통 ${count > 10 ? '6~8' : '4~6'}분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
     </div>
     <p className="dst-hint dst-saved-hint">만든 상세페이지는 자동으로 <a href="#projects?media=detail">내 프로젝트 → 상세페이지</a>에 저장돼요.</p>
   </div>;
