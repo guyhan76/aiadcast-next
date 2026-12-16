@@ -16,8 +16,8 @@ import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, Crop, ImagePlus, X} from 'lucide-react';
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {ArrowLeft, Crop, ImagePlus, PencilLine, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
@@ -40,6 +40,8 @@ import './detail-card-studio.css';
 // 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 AI 기획 미리보기, 누르면 글자 고치기·구역 빼기 → ③ JPG와 전체 모션 영상 개별 저장.
 // 판매자의 실물 사진은 보존한다. 가상 상품과 참고 전용 요청은 새 화보만 배치한다.
 const PAGE_W = 860;
+// Keep the existing planner and saved-project format separate from the editable title.
+const AI_NAME_REQUEST = '가상의 브랜드와 상품명을 지어주세요';
 /** 추가요청의 분위기 낱말로 테마를 고른다. 없으면 업종 기본 테마. */
 function themeFromRequest(text: string): DetailPage['theme'] | undefined {
   if (/고급|프리미엄|럭셔리|우아|명품|하이엔드/.test(text)) return 'ivory-gold';
@@ -138,7 +140,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const [opening, setOpening] = useState<'loading'|'failed'|'ready'>(savedId ? 'loading' : 'ready');
   const [step, setStep] = useState<'input' | 'preview'>('input');
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
-  const [name, setName] = useState(''), [description, setDescription] = useState(''), [request, setRequest] = useState('');
+  const nameId = useId();
+  const [manualName, setManualName] = useState('');
+  const [aiNaming, setAiNaming] = useState(false);
+  const [description, setDescription] = useState(''), [request, setRequest] = useState('');
   const [category, setCategory] = useState<Category>();
   const [shotCount, setShotCount] = useState<number>();
   const [motion, setMotion] = useState(false);
@@ -157,6 +162,13 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
   const [ai, setAi] = useState<PlanAvailability>({available: false, credits: null, balance: null});
+  const v3 = ai.campaignVersion===3;
+  const automaticName = v3 && aiNaming;
+  const name = automaticName ? AI_NAME_REQUEST : manualName;
+  function restoreName(value: string) {
+    setAiNaming(value === AI_NAME_REQUEST);
+    setManualName(value === AI_NAME_REQUEST ? '' : value);
+  }
   const [writing, setWriting] = useState<number>();
   const [phase, setPhase] = useState('');
   const [scene, setScene] = useState<SceneQuote>({available: false, credits: null, balance: null});
@@ -257,8 +269,11 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     return {prepared, message, photos, nameRequest, description, request, category};
   };
   const show = (next: DetailPage, notice: string, receipt: Receipt) => {
-    const {prepared, message, photos, nameRequest, description, request, category} = prepareResult(next, notice, receipt);
-    setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
+    const {prepared, message, photos: sources, nameRequest, description, request, category} = prepareResult(next, notice, receipt);
+    // Back from this preview should still offer the seller's unsent manual draft.
+    if (!automaticName || nameRequest !== AI_NAME_REQUEST || sources[0]?.id !== photos[0]?.id)
+      restoreName(nameRequest ?? next.product.name);
+    setPhotos(sources); setDescription(description); setRequest(request); setCategory(category);
     persist(prepared, receipt.requestId);
     setMotion(false);
     setReview(undefined); setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
@@ -269,7 +284,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const model = wantsModel(request);
   const beauty = parsed.category === 'beauty';
   const shoe = isRunningShoe(parsed.category,name,description);
-  const v3 = ai.campaignVersion===3;
   const newOnly = referenceOnly || (v3 && intent.suggestName && !intent.keepOriginals);
   const limit = v3 ? maxCampaignShots : beauty || shoe ? maxBeautyShots : fullSceneCount;
   const originals = photos.filter(p=>!p.capture).length;
@@ -323,7 +337,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       const sixKey=campaignKey(true,kind,originals,kind,item,note,instructions,6)+':6';
       scenes.current={key:sixKey,prefix:direction,slots:Array.from({length:6},(_,i)=>({id:newId(),src:continuedPhoto(partial,i)}))};
       checked.current=undefined;
-      setPhotos(originals); setCategory(kind); setName(item); setDescription(note); setRequest(instructions);
+      setPhotos(originals); setCategory(kind); restoreName(item); setDescription(note); setRequest(instructions);
       setShotCount(6); setEditing(undefined); setReview(undefined); setStep('input');
       setNotice('');
       window.scrollTo(0,0);
@@ -675,7 +689,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
     setPhotos(restored ?? p.images.filter(im => im.role !== 'scene').map(im => ({id: newId(), src: im.src, capture: im.text})));
-    setPage(cleanDraftLabels(p)); setName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
+    setPage(cleanDraftLabels(p)); restoreName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
     setDescription(p.input?.description ?? p.sourceDescription ?? ''); setRequest(p.input?.request ?? '');
     const invalidTitle=isDetailCommand(p.product.name);
     setStep(invalidTitle?'input':'preview');
@@ -688,7 +702,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   function startNew() {
     setCategory(undefined); setShotCount(undefined); setMotion(false);
     scenes.current = undefined; pending.current = undefined; checked.current = undefined;
-    setReview(undefined); setPage(undefined); setPhotos([]); setName(''); setDescription(''); setRequest(''); setErr(''); setNotice('');
+    setReview(undefined); setPage(undefined); setPhotos([]); restoreName(''); setDescription(''); setRequest(''); setErr(''); setNotice('');
   }
 
   async function saveFiles() {
@@ -834,10 +848,23 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       <p className="dcs-drop-hint">{photos.length ? `${photos.length}/${maxPhotos}장` : `최대 ${maxPhotos}장`} · 한 장당 {detailPhotoMB}MB 이하</p>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="상품 사진" onChange={e => void addPhotos(e.target.files)}/>
     </div>
-    <label className="dcs-field">상품/서비스명
-      <input data-field="상품명" value={name} maxLength={v3 ? 160 : 40} onChange={e => setName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>
-    </label>
-    {v3 && !name.trim() && <button type="button" className="dcs-link" onClick={()=>setName('가상의 브랜드와 상품명을 지어주세요')}>브랜드와 상품명도 AI로 짓기</button>}
+    <div className="dcs-field">
+      <label htmlFor={automaticName ? undefined : nameId}>상품/서비스명</label>
+      {v3 && <div className="dcs-naming" role="radiogroup" aria-label="이름 입력 방식">
+        <label>
+          <input type="radio" name={nameId} value="manual" checked={!automaticName} onChange={()=>setAiNaming(false)}/>
+          <span><PencilLine size={17} aria-hidden="true"/>직접 입력</span>
+        </label>
+        <label>
+          <input type="radio" name={nameId} value="ai" checked={automaticName} onChange={()=>setAiNaming(true)}/>
+          <span><Sparkles size={17} aria-hidden="true"/>AI로 짓기</span>
+        </label>
+      </div>}
+      {automaticName
+        ? <p className="dcs-naming-hint" role="status">브랜드와 상품명을 함께 지어요.</p>
+        : <input id={nameId} data-field="상품명" value={manualName} maxLength={v3 ? 160 : 40}
+            onChange={e => setManualName(e.target.value)} placeholder="예: 스테인리스 보온 텀블러 500ml"/>}
+    </div>
     <label className="dcs-field">상품/서비스의 장점
       <textarea aria-label="상품/서비스의 장점 · 상세설명" data-field="상세설명" value={description} rows={Math.min(10,Math.max(beauty ? 3 : 2,description.split('\n').length+1))} maxLength={1500} onChange={e => setDescription(e.target.value)}
         placeholder={shoe ? '예: 가벼운 탄성 폼, 발을 받쳐 주는 카본 플레이트, 앞뒤 고무 패치' : beauty ? '예: 건조한 피부에 수분을 채우는 세럼\n히알루론산 함유, 산뜻한 제형\n가격 29,000원' : '예: 한 손으로 열리는 뚜껑, 오래가는 보온력'}/>
@@ -927,13 +954,16 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
               ? <><p role="status" className="dcs-small">AI 기획에 연결되지 않았어요. 입력은 유지됩니다.</p>
                   <button className="dcs-primary" onClick={() => void refresh()}>AI 다시 연결</button></>
               : <><button className="dcs-primary" disabled={!ready || adding || missingModel}
-                  onClick={() => void generateWithAi(false)}>{missingModel && (newOnly || v3) ? '새 화보 생성 연결 필요' : `${draft?'문구와 배치만 다시 만들기':prefix?'총 6장으로 완성하기':interrupted?'남은 '+(chosenCount-saved)+'장 이어서 만들기':'AI로 완성하기'} · ${total}크레딧`}</button>
+                  onClick={() => void generateWithAi(false)}>{v3 && !base ? 'AI로 완성하기'
+                    : missingModel && (newOnly || v3) ? '새 화보 생성 연결 필요'
+                    : `${draft?'문구와 배치만 다시 만들기':prefix?'총 6장으로 완성하기':interrupted?'남은 '+(chosenCount-saved)+'장 이어서 만들기':'AI로 완성하기'} · ${total}크레딧`}</button>
                 {ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
                   : draft ? <p className="dcs-small">사진을 다시 만들지 않아요. 기획이 완성되면 {planCost}크레딧이 차감돼요.</p>
                   : withScenes && <p className="dcs-small">기획 {planCost} + 새 사진 한 장당 {scene.credits}크레딧<br/>{saved > 0 && `완성한 ${saved}장은 다시 써요. `}이미 받은 사진은 기획 실패 시에도 차감돼요.</p>}
               </>}
-      {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
+      {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.'
+        : v3 ? '이름을 입력하거나 ‘AI로 짓기’를 선택해 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
     </footer>
     {claims && <AdClaimsSheet claims={claims} credits={acceptedConsentKey ? planCost : total} onClose={() => { const first = claims.find(c => ['상품명', '상세설명', '추가요청'].includes(c.where)); setClaims(undefined); if (first) focusField(first.where, first.phrase); }} onProceed={() => void generateWithAi(true,!!acceptedConsentKey)}/>}
   </section>;
