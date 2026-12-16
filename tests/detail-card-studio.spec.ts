@@ -921,7 +921,9 @@ test('사이즈표를 사진에서 제외하고 모션 재생 후에도 편집 �
   await expect(s.getByLabel('모션 재생 위치')).toHaveValue('1.5');
   await s.getByRole('button',{name:'정지 이미지'}).click();
   await expect(photo).toHaveCSS('animation-name','none');
-  await expect(badge).toHaveCount(0);
+  await expect(preview.locator('.preview-motion')).toHaveCount(0);
+  await expect(preview.getByRole('button',{name:/모션 · 확대/})).toHaveCount(0);
+  await expect(s.locator('.dcs-movie')).toHaveCount(0);
   // Keep the row clear of the app's fixed footer and tab bar.
   const fourth=guide.locator('tbody tr').nth(3);
   const bounds=await fourth.boundingBox();
@@ -1382,7 +1384,17 @@ test('원본 고정 화보는 실물 사진을 유지하고 확대 위치를 편
   const zoom=frame.locator('.s-loupe');
   await expect(zoom).toBeVisible({timeout:15000});
   expect(await zoom.locator('img').getAttribute('src')).toEqual(await frame.locator('.s-hero img').getAttribute('src'));
+  // The outer page scrolls, not the scaled iframe. Bring the actual photo
+  // above the sticky download controls before clicking it.
+  await zoom.evaluate(el=>el.ownerDocument.fonts.ready.then(()=>true));
+  const lens=await zoom.boundingBox();
+  await page.evaluate(y=>window.scrollBy(0,y-innerHeight/2),lens!.y+lens!.height/2);
+  await expect.poll(async()=>{
+    const box=await zoom.boundingBox(),foot=await studio.locator('.dcs-foot').boundingBox();
+    return !!box && !!foot && box.y+box.height/2<foot.y;
+  }).toBe(true);
   await zoom.click();
+  await expect(page.getByLabel('확대 위치 좌우')).toBeVisible();
   await page.getByLabel('확대 위치 좌우').fill('55');
   await page.getByRole('button',{name:'완료',exact:true}).click();
   await expect(zoom).toHaveAttribute('style',/--x:55%/);
