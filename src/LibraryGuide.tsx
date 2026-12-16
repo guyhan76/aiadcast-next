@@ -88,10 +88,10 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
   {media==='detail'?<DetailProjectHistory savedId={savedId}/>:media==='video'?<VideoProjectHistory/>:<>
   <div className="project-import"><PrecisionEditAction label={t('사진·백업 불러와 정밀 편집','Open a photo or backup to edit')}/></div>
   <section className="download-library" aria-label={t('광고 목록','Ads')}>
-   {cards.length>0&&<div className="library-toolbar">
+   {cards.length>0&&<>
     <label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>
-    {filtered.length>0&&<div className={selection.editing?'download-selecting':'download-actions'}>{selection.tools}</div>}
-   </div>}
+    {filtered.length>0&&<div className={'library-toolbar '+(selection.editing?'download-selecting':'download-actions')}>{selection.tools}</div>}
+   </>}
    {shareDialog}
    {summary&&<p role="status" className="download-feedback">{summary}</p>}
    {error&&<p role="alert">{error}</p>}{openError&&<p role="alert">{openError}</p>}

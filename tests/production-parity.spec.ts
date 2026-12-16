@@ -453,8 +453,42 @@ for(const native of [false,true])test('project image controls stay easy to reach
   expect(box.width).toBeGreaterThanOrEqual(page.viewportSize()!.width<600 ? (await list.boundingBox())!.width-1 : 180);
  }
  await select.click();
+ const controls=list.locator('.selection-controls');
+ const count=controls.getByRole('status');
+ const actions=list.locator('.selection-actions button');
+ const all=controls.getByRole('button',{name:'전체 선택'});
+ await expect(count).toContainText('7장 중 0장 선택');
+ await expect(controls.locator('button')).toHaveCount(2);
+ await expect(actions).toHaveCount(3);
+ await expect(list.locator('.selection-actions button:disabled')).toHaveCount(3);
+ const viewport=page.viewportSize()!;
+ for(const width of [320,viewport.width]){
+  await page.setViewportSize({...viewport,width});
+  const boxes=await actions.evaluateAll(buttons=>buttons.map(b=>{
+   const {width,height,top}=b.getBoundingClientRect();
+   return {width,height,top,overflow:b.scrollWidth>b.clientWidth};
+  }));
+  const available=(await list.boundingBox())!.width;
+  for(const box of boxes){
+   expect(box.height).toBeGreaterThanOrEqual(52);
+   expect(box.top).toBe(boxes[0].top);
+   expect(box.width).toBeGreaterThanOrEqual((available-18)/3);
+   expect(Math.abs(box.width-boxes[0].width)).toBeLessThan(1);
+   expect(box.overflow).toBe(false);
+  }
+  expect(await controls.locator('button').evaluateAll(bs=>bs.every(b=>b.clientHeight>=48))).toBe(true);
+ }
  await list.getByRole('checkbox').first().check();
+ await expect(count).toContainText('7장 중 1장 선택');
+ await expect(all).toHaveAttribute('aria-pressed','mixed');
+ await expect(list.locator('.selection-actions button:enabled')).toHaveCount(3);
+ await all.click();
+ await expect(count).toContainText('7장 중 7장 선택');
+ await expect(list.getByRole('button',{name:'전체 저장 (7)'})).toBeEnabled();
+ await controls.getByRole('button',{name:'선택 해제'}).click();
+ await expect(count).toContainText('7장 중 0장 선택');
  await list.getByRole('button',{name:'취소',exact:true}).click();
+ await expect(controls).toHaveCount(0);
  await more.click();
  await expect(list.locator('.ad-card')).toHaveCount(7);
  await expect(more).toHaveCount(0);
