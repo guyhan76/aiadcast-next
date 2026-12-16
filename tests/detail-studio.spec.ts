@@ -41,9 +41,14 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   await page.goto('/#detail-page');
   const studio = page.locator('.dst');
   await expect(studio.getByRole('heading', {name: '상세페이지 만들기'})).toBeVisible();
+  await expect(studio.getByText('기존 방식으로 만들기')).toHaveCount(0);
+  // 빈 입력으로 눌러도 버튼은 살아 있고, 무엇이 빠졌는지 알려 준다(주문하지 않음).
+  await studio.getByRole('button', {name: /상세페이지 만들기 · 55크레딧/}).click();
+  await expect(studio.getByRole('alert')).toHaveText('사진과 상품명을 넣어 주세요.');
+  expect(orders).toHaveLength(0);
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
   await expect(studio.locator('.dst-thumb')).toHaveCount(2);
-  await studio.getByPlaceholder(/랑콤/).fill('보온 텀블러 500ml');
+  await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
   await studio.getByRole('button', {name: '6개'}).click();
   await studio.getByRole('button', {name: /상세페이지 만들기 · 35크레딧/}).click();
   await expect(studio.locator('.dst-section img')).toHaveCount(2);
