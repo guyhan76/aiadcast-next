@@ -1,4 +1,5 @@
 import {shootBrief, type Art, type Concept} from './shoot.ts';
+import {isDisplay} from './display-editorial.ts';
 import {imageRecipes} from '../image-skills.ts';
 import type {Story, treatments} from './campaign-layout.ts';
 import type {Category} from './schema.ts';
@@ -44,6 +45,7 @@ export function campaignShots(d:CampaignDirection,request='') {
     alternate:'lifestyle-product',context:'lifestyle-product',finish:'studio-product'};
   const productOnly=/(?:모델|사람|인물)(?:은|는|을|를|이|가)?(?:사용|등장|출연)?(?:없이|제외|금지|빼|넣지|쓰지|나오지)|(?:제품|상품)만(?:보이게|나오게|촬영|보여)/.test(request.replace(/\s/g,''));
   const primary=d.shots[0].views[0];
+  const screen=isDisplay(d);
   const used=new Set<string>();
   return d.shots.map(shot=>{
     const {label,scene,views,role,benefit}=shot;
@@ -57,7 +59,8 @@ export function campaignShots(d:CampaignDirection,request='') {
     const identity=[signature,lock,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,bound?'':d.identity];
     if(shot.art && d.concept) {
       const brief=shootBrief(shot,identity,d.lighting,d.concept.motif+' / '+d.concept.ideas[d.concept.pick],productOnly,600-campaignPrefix.length,used);
-      const format=shot.art.purpose==='ingredients'?'1:1' as const:shotFormat(d.story,role);
+      const wide=screen && (role!=='detail' || shot.art.purpose==='evidence');
+      const format=wide?'16:9' as const:shot.art.purpose==='ingredients'?'1:1' as const:shotFormat(d.story,role);
       return {label,views:evidence,format,brief};
     }
     const essentials=[...identity,

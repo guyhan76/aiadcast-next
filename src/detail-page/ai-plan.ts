@@ -1,3 +1,4 @@
+import {localStyles} from './reference-style.ts';
 import {apiRequest, apiUrl, ApiRequestFailure} from '../generation-client';
 import {detailIntent} from './intent.ts';
 import type {Category, DetailPage, ImageRole} from './schema.ts';
@@ -60,7 +61,10 @@ const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('')
 export async function buildPlanRequest(requestId: string, input: PlanInput, prepared = new Map<string,string>()) {
   // Never upload shopping screens for reference-only direction. Keep the
   // original indices so a photo after a document still selects the right file.
-  const excludeDocs=input.checkOnly && detailIntent(input.name,input.sourceDescription,input.sellerRequest).referenceOnly;
+  const intent=detailIntent(input.name,input.sourceDescription,input.sellerRequest);
+  const excludeDocs=input.checkOnly && intent.referenceOnly;
+  const styles=excludeDocs && input.campaign?.studio && intent.suggestName
+    ? await localStyles(input.photos.filter(p=>p.text).map(p=>p.src)) : [];
   const photos = input.photos.slice(0,16).map((p,i)=>({...p,id:'p'+(i+1)})).filter(p=>!excludeDocs || !p.text);
   const small: string[] = [];
   for (const p of photos) {
@@ -74,7 +78,7 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
   return {
     requestId, productName: clip(input.name, 160), // Older planners reject unknown categories before reserving credits. In particular
     // they must never interpret a new check-only request as a billable plan.
-    ...(input.campaign ? {campaign:input.campaign} : {}),
+    ...(input.campaign ? {campaign:styles.length?{...input.campaign,styles}:input.campaign} : {}),
     category: input.campaign ? 'detail3/'+input.category : input.storyboard ? `detail2/${input.category}` : input.category,
     ...(input.sourceDescription ? {sourceDescription: input.sourceDescription} : {}),
     ...(input.sellerRequest ? {sellerRequest: input.sellerRequest} : {}),

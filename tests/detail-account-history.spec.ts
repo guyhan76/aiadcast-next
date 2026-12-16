@@ -206,7 +206,22 @@ for(const target of [6,10])test('이전 버전에서 중단된 화보를 프로�
     return r.fulfill({json:{job:{id:'more-photo-'+orders,state:'accepted',artifactId:hash,artifact:{
       id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
   });
-  await page.getByRole('button',{name:'기존 3장으로 '+target+'장 제작 준비'}).click();
+  const resume=page.getByRole('button',{name:review?'이어서 만들기':'6장으로 늘리기',exact:true});
+  await expect(resume).toHaveAccessibleDescription('기존 3장으로 '+target+'장 제작 준비');
+  await expect(page.locator('.dcs-draft-bar')).toContainText(review?'초안 · 10장 중 3장':'초안 · 3장');
+  await expect(page.locator('.dcs-tip,.dcs-help')).toHaveCount(0);
+  const box=await resume.boundingBox(), previewBox=await page.locator('.dcs-page-frame').boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(previewBox!.y-box!.y-box!.height).toBeGreaterThanOrEqual(16);
+  const edit=page.getByRole('button',{name:'입력 고치고 다시 만들기'});
+  const editBox=await edit.boundingBox(), downloads=await page.locator('.dcs-downloads').boundingBox();
+  expect(editBox!.width).toBeCloseTo(downloads!.width,0);
+  expect(editBox!.height).toBeGreaterThanOrEqual(48);
+  const help=page.getByRole('button',{name:'편집 안내'});
+  await help.click();
+  await expect(page.locator('.dcs-help')).toContainText('정밀편집 비용');
+  await help.click();
+  await resume.click();
   await expect(page.locator('.dcs-shot-grid button[aria-pressed=true]')).toHaveText(target+'장');
   expect(writes).toEqual([]);
   await page.getByRole('button',{name:'총 '+target+'장으로 완성하기 · '+price+'크레딧'}).click();

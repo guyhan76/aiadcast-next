@@ -3,7 +3,7 @@ import {DetailShotNotice, isShotIssue, shotAction, type ShotIssue} from './Detai
 import {DetailPhotoAction} from './DetailPhotoAction';
 import {continuedPhoto,editedPhoto} from './detail-page/edit-fields.ts';
 import type {PhotoEdit,PhotoLayout} from './detail-page/schema.ts';
-import {cleanDraftLabels,draftNotice, draftPattern, interruptedCampaign} from './detail-page/interrupted-campaign.ts';
+import {cleanDraftLabels, draftPattern, interruptedCampaign} from './detail-page/interrupted-campaign.ts';
 import {accountPage, resumeSources} from './detail-page/account-pages';
 import {checkStoredTables} from './detail-page/saved-tables.ts';
 import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
@@ -19,7 +19,7 @@ import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
 import {beautyStyle, composeBeauty, directions, type BeautyStyle} from './detail-page/beauty-direction.ts';
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, CircleStop, Crop, ImagePlus, PencilLine, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, ChevronRight, CircleHelp, CircleStop, Crop, ImagePlus, PencilLine, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
@@ -240,6 +240,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const quick = () => ({name, description, request, photos, category});
   const intent = detailIntent(name,description,request);
   const {referenceOnly} = intent;
+  const styleOnly=v3 && referenceOnly && intent.suggestName;
+  const captureLabel=styleOnly?'색감 참고':referenceOnly?'제외':'참고용';
   const parsed = parseQuickInput({...quick(),description:cleanDescription(description)});
   const prepareResult = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
@@ -321,7 +323,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     // order. A later completed page must have its own plan ID.
     setPage(page?.projectId===partial.projectId ? page : partial);
     setErr('');
-    setNotice(notice || draftNotice);
     setEditing(undefined);
     setMotion(false);
     setStep('preview');
@@ -698,20 +699,20 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         signal.throwIfAborted();
         const latest = copy?.versions[0]?.page ?? candidate;
         if (latest.projectId !== id || (copy && copy.scope !== scope)) return false;
-        await reopen(latest, copy ? '' : '이 기기에 저장하지 못했어요. 저장 공간을 확인해 주세요.', signal);
+        await reopen(latest, copy ? '' : '이 기기에 저장하지 못했어요. 저장 공간을 확인해 주세요.', signal, copy?.versions[0]?.note);
         return true;
       }
       const p = r?.versions?.[0]?.page;
       if (!p || r?.scope !== scope || p.projectId !== id) throw Error('PAGE_NOT_FOUND');
       signal?.throwIfAborted();
-      await reopen(p, '', signal);
+      await reopen(p, '', signal, r.versions[0].note);
       return true;
     } catch {
       if (!signal?.aborted) setErr(draftPattern.test(id) ? '화보 초안을 열지 못했어요. 연결과 사진 보관 기한을 확인해 주세요.' : '저장한 상세페이지를 열지 못했어요.');
       return false;
     }
   }
-  async function reopen(saved: DetailPage, message='', signal?: AbortSignal) {
+  async function reopen(saved: DetailPage, message='', signal?: AbortSignal, note?:string) {
     const p=await checkStoredTables(saved);
     signal?.throwIfAborted();
     if (scope !== storageNamespace()) throw Error('SESSION_CHANGED');
@@ -720,12 +721,11 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
     setPhotos(restored ?? p.images.filter(im => im.role !== 'scene').map(im => ({id: newId(), src: im.src, capture: im.text})));
-    setPage(cleanDraftLabels(p)); restoreName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
+    setPage(cleanDraftLabels(p,note)); restoreName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
     setDescription(p.input?.description ?? p.sourceDescription ?? ''); setRequest(p.input?.request ?? '');
     const invalidTitle=isDetailCommand(p.product.name);
     setStep(invalidTitle?'input':'preview');
     setErr(invalidTitle?'이전 결과의 제목에 요청 문장이 있어요. 입력과 사진을 불러왔으니 다시 만들 수 있어요.':'');
-    if (draftPattern.test(p.projectId)) message = [draftNotice,message].filter(Boolean).join(' ');
     if (p.serverPreview && !message.includes('축소')) message = ('서버에 보관한 축소 사진으로 열었어요. ' + message).trim();
     setNotice(message); setEditing(undefined);
     window.scrollTo(0, 0);
@@ -805,12 +805,12 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const block = page.blocks.find(b => b.id === editing);
     const hasMovie=page.images.some(image=>image.src && !image.text);
     const playing=motion && hasMovie;
+    const isDraft=draftPattern.test(page.projectId);
+    const target=page.resumeCount ?? (page.images.length===3 && page.campaign?.roles.includes('detail') &&
+      page.campaign.roles.includes('use') ? 6 : undefined);
     return <section className="dcs dcs-preview">
-      <header className="dcs-bar">
-        <button disabled={!!busy} className="dcs-back" onClick={onBackToProjects ?? (() => { setStep('input'); setEditing(undefined); })} aria-label={onBackToProjects ? '내 프로젝트로 돌아가기' : '입력으로 돌아가기'}><ArrowLeft size={20}/></button>
-        <h1>미리보기</h1>
-        <span/>
-      </header>
+      <PreviewHeader busy={!!busy} projects={!!onBackToProjects}
+        back={onBackToProjects ?? (() => { setStep('input'); setEditing(undefined); })}/>
       {hasMovie && <div className="dcs-switch" role="group" aria-label="미리보기 방식">
         <button type="button" disabled={!!busy} aria-pressed={!playing} onClick={()=>setMotion(false)}>정지 이미지</button>
         <button type="button" disabled={!!busy} aria-pressed={playing} onClick={()=>{setEditing(undefined);setMotion(true);}}>모션 보기</button>
@@ -824,13 +824,15 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {page.blocks.some(b=>b.id==='beauty-results') &&
           <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
       </div>}
-      {!playing && <p className="dcs-tip">사진을 누르면 정밀편집과 문구 수정이 가능해요.</p>}
+      {isDraft && <div className="dcs-draft-bar">
+        <span className="dcs-notice">초안 · {page.resumeCount ? page.resumeCount+'장 중 ' : ''}{page.images.length}장</span>
+        {target && v3 && scene.available &&
+          <button className="dcs-continue" type="button" disabled={!!busy} onClick={()=>void prepareContinuation(page)}
+            aria-description={'기존 '+page.images.length+'장으로 '+target+'장 제작 준비'}>
+            {page.resumeCount ? '이어서 만들기' : target+'장으로 늘리기'}<ChevronRight size={17} aria-hidden="true"/>
+          </button>}
+      </div>}
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
-      {draftPattern.test(page.projectId) && (page.resumeCount || (page.images.length===3 &&
-        page.campaign?.roles.includes('detail') && page.campaign.roles.includes('use'))) && v3 && scene.available && !busy &&
-        <button className="dcs-primary dcs-checkpoint" type="button" onClick={()=>void prepareContinuation(page)}>
-          {page.resumeCount ? '기존 '+page.images.length+'장으로 '+page.resumeCount+'장 제작 준비' : '기존 3장으로 6장 제작 준비'}
-        </button>}
       {playing ? preview?.movie ? <DetailMovie movie={preview.movie} busy={!!busy}/>
         : preview ? <p role="alert" className="dcs-error">모션을 불러오지 못했어요. 정지 이미지로 돌아가 다시 시도해 주세요.</p>
         : <p role="status" className="dcs-tip">전체 모션 준비 중</p>
@@ -842,8 +844,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
           {hasMovie && <button type="button" className="dcs-primary dcs-video" disabled={playing && !preview}
             onClick={()=>void saveMotion()}>모션으로 받기</button>}
         </div>}
-        {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
-          : <button className="dcs-link" onClick={() => { setStep('input'); setEditing(undefined); }}>입력 고치고 다시 만들기</button>}
+        {busy ? <button className="dcs-revise" onClick={() => abort.current?.abort()}>취소</button>
+          : <button className="dcs-revise" type="button" onClick={() => { setStep('input'); setEditing(undefined); }}>
+              <PencilLine size={18} aria-hidden="true"/>입력 고치고 다시 만들기
+            </button>}
       </footer>
       {block && <SectionSheet key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
         onDone={next => { change(next); setEditing(undefined); }}/>}
@@ -866,7 +870,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {photos.map((p, i) => <div className="dcs-thumb" key={p.id}>
           <img src={p.src} alt={p === base && !referenceOnly ? '대표 사진' : `사진 ${i + 1}`}/>
           {p === base && !referenceOnly && <span>대표</span>}
-          {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} ${referenceOnly?'제외':'참고용'} · 사진 자르기`} onClick={() => setCropping(p)}>{referenceOnly?'제외':'참고용'}</button>}
+          {p.capture && <button className="dcs-thumb-warn" aria-label={`사진 ${i + 1} ${captureLabel} · 사진 자르기`} onClick={() => setCropping(p)}>{captureLabel}</button>}
           <button aria-label="사진 빼기" onClick={() => setPhotos(ps => ps.filter(x => x.id !== p.id))}><X size={14}/></button>
         </div>)}
       </div>}
@@ -925,7 +929,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       <p className="dcs-safe">{fixedPhotos ? '제품을 다시 그리지 않고 원본 사진과 확대 컷으로 구성해요.' : v3 && missingModel
         ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
-        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
+        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'
@@ -1047,6 +1051,20 @@ function DetailInputGuide() {
 }
 
 /** 미리보기: 저장될 이미지와 같은 정지 화면. 화면 폭에 맞춰 줄여 보여 주고, 누른 구역을 알려 준다. */
+function PreviewHeader({busy,projects,back}:{busy:boolean;projects:boolean;back:()=>void}) {
+  const [help,setHelp]=useState(false);
+  return <>
+    <header className="dcs-bar">
+      <button disabled={busy} className="dcs-back" onClick={back} aria-label={projects?'내 프로젝트로 돌아가기':'입력으로 돌아가기'}><ArrowLeft size={21}/></button>
+      <h1>미리보기</h1>
+      <button type="button" className="dcs-back" aria-label="편집 안내" aria-expanded={help} onClick={()=>setHelp(!help)}>
+        {help?<X size={21}/>:<CircleHelp size={20}/>}
+      </button>
+    </header>
+    {help && <p className="dcs-help">정지 이미지에서 고칠 부분을 누르세요. 문구 수정과 저장은 무료예요. 사진 정밀편집 비용은 요청 전에 알려드려요.</p>}
+  </>;
+}
+
 function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?: RenderOptions['fonts']; selected?: string; onPick: (id: string) => void}) {
   const box = useRef<HTMLDivElement>(null), frame = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(360), [height, setHeight] = useState(2000);
