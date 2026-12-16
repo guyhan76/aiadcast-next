@@ -73,7 +73,19 @@ export function shootBrief(shot:CampaignDirection['shots'][number],identity:stri
   const conflict = art.tone==='paper' ? /검은|어두운|블랙|암전|dark|black/i : /화이트|하얀|흰색|밝은 배경|white backdrop/i;
   if(conflict.test(light))light='제품 고유색과 시리즈의 조명 색온도 유지';
   if(conflict.test(motif))motif='';
-  const required=[...identity,shot.role+' · '+shot.label,screen?screenScene(shot.scene):shot.scene,light].filter(Boolean).join(' / ');
+  // Bind the diagram or material study to the shot, not just its category.
+  const setting:Partial<Record<NonNullable<typeof shot.topic>,string>>={
+    width:'정면 파노라마. 중앙의 주제와 양쪽 끝에 서로 다른 배경 정보. 화면 가운데 이음새 없이',
+    curve:'높은 시점에서 실물 상단의 굽은 선과 반사광을 따라간다. 곡률 변형 금지',
+    split:'실물 모니터 한 대. 패널 안에서만 양쪽에 서로 다른 작업을 나란히. 가짜 글자와 중앙 베젤 금지',
+    refresh:'움직임의 궤적은 패널 안에만, 프레임과 스탠드는 정지한 상태로 선명하게',
+    colour:'패널 경계가 드러나는 사선 근접 촬영. 화면 안에만 섬세한 질감과 색 대비',
+    texture:'사광을 받은 표면의 질감과 자연스러운 반사, 용기 형태와 실제 색은 그대로',
+    formula:'확인된 재료만 사용. 허구의 분자나 단면 합성 금지',
+    construction:'실제로 보이는 소재의 경계와 결. 구조를 상상해 분해하지 않는다',
+    stride:'낮은 측면 시점. 원본의 윤곽과 굽 높이, 접지면 그림자를 또렷하게',
+  };
+  const required=[...identity,shot.topic && setting[shot.topic],shot.role+' · '+shot.label,screen?screenScene(shot.scene):shot.scene,light].filter(Boolean).join(' / ');
   const extra=(screen ? [screenScene(motif)] : [motif,shot.benefit]).filter(Boolean).join(' / ');
   return (tag+required+' / '+extra).slice(0,budget);
 }

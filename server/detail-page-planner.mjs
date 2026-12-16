@@ -1043,12 +1043,13 @@ export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis
       let read=await transcribe(early);
       const direction=await planDirection(read ? mergeReference(request,read) : request,call);
       if (!direction) throw new DetailPagePlanFailure('DETAIL_DIRECTION_FAILED',{costMicros:state.costMicros});
+      const {specs=[],...published}=direction;
       const typed={...request, category:direction.category};
       if(direction.referenceOnly)read=undefined;
       else if(!early)read=await transcribe(referenceExtractPayload(typed));
       const merged=read ? mergeReference(typed,read) : typed;
       const documents=extractDocuments(typed,read);
-      const reference={direction,...(documents.length?{documents}:{}),points:merged.description.slice(typed.description.length),facts:merged.facts.slice(typed.facts.length)};
+      const reference={direction:published,...(documents.length?{documents}:{}),points:merged.description.slice(typed.description.length),facts:[...merged.facts.slice(typed.facts.length),...specs]};
       throw new DetailPagePlanFailure('AD_CHECK_DONE',{costMicros:state.costMicros,
         check:{claims:[...request.claims,...(read ? referenceClaims(typed,read) : [])],reference}});
     }

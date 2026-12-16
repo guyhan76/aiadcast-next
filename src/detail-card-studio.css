@@ -300,3 +300,5 @@
 }
 .dcs .dcs-checkpoint:active{background:#e9ebef}
 .dcs-shot-notice~.dcs-small{text-wrap:balance;word-break:keep-all}
+.dcs-spec-source{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:10px;font-size:14px;font-weight:650;cursor:pointer}
+.dcs-spec-source input[type=checkbox]{flex:none;width:21px;height:21px;accent-color:#152032;margin:0}

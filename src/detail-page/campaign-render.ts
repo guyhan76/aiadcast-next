@@ -1,3 +1,4 @@
+import {publicationSection} from './publication-render.ts';
 import type {Block,DetailPage} from './schema.ts';
 import {seriesSection,seriesCss} from './series-render.ts';
 import {looks,palettes} from './campaign.ts';
@@ -9,6 +10,10 @@ export function campaignClass(page:DetailPage) {
     (tone && palettes.includes(tone) ? ' tone-'+tone : '');
 }
 export function campaignSection(page:DetailPage,b:Block,tools:CampaignTools) {
+  if(page.campaign?.publication){
+    const section=publicationSection(page,b,tools);
+    if(section!==undefined)return section;
+  }
   if(page.campaign?.frames) {
     const series=seriesSection(page,b,tools);
     if(series!==undefined)return series;

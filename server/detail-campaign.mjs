@@ -1,3 +1,5 @@
+import {addPressSchema,pressBrief,printCopy,specBrief,confirmedSpecs} from './detail-publication.mjs';
+import {publication,subjects,finishes} from '../src/detail-page/publication.ts';
 import {referenceStyles} from '../src/detail-page/reference-style.ts';
 import {isDisplay} from '../src/detail-page/display-editorial.ts';
 // Direction is private production data. Only validated display copy, public product
@@ -137,6 +139,8 @@ function directionFor(raw,r,ids) {
     concept={ideas,pick:c.pick,motif:field(c.motif,72),headline:display(c.headline,30)};
     checkForEcho(concept.headline,r);
   }
+  const press=!!concept && !!r.campaign.publication;
+  const finish=ids?raw.finish:raw.publication?.finish;
   const shots=raw.shots.map((s,i)=>{
     requireValue(shotRoles.includes(s.role) && (i===0)===(s.role==='cover'),'첫 컷만 cover','roles');
     const views=ids && Array.isArray(s.views) && s.views.length<=4 ? [...new Set(s.views)] : s.views;
@@ -158,7 +162,7 @@ function directionFor(raw,r,ids) {
         '촬영별 목적, 여백과 실제 카탈로그 기법을 확인하세요');
       art={purpose:a.purpose,tone:a.tone,edge:a.edge,skills:[...new Set(a.skills)]};
     }
-    return {...(art?{art}:{}),role:s.role,...(s.treatment?{treatment:s.treatment}:{}),label:display(s.label,24),scene:field(s.scene,160),views,...(benefit?{benefit}:{})};
+    return {...(press && subjects.includes(s.topic)?{topic:s.topic}:{}),...(art?{art}:{}),role:s.role,...(s.treatment?{treatment:s.treatment}:{}),label:display(s.label,24),scene:field(s.scene,160),views,...(benefit?{benefit}:{})};
   });
   for (const k of ['scene','label','benefit']) {
     const normalized=shots.map(s=>s[k]).filter(Boolean).map(keyOf);
@@ -196,7 +200,8 @@ function directionFor(raw,r,ids) {
   const keepOrder=/순서|먼저|번째|순으로|차례|단계|순차|처음에|마지막에/.test([r.sellerRequest,r.sourceDescription].join(' '));
   if(ids?.size>1)requireValue(new Set(shots.flatMap(s=>s.views)).size>1,'다른 각도의 상품 사진도 사용','angles');
   requireValue(raw.palette===undefined || palettes.includes(raw.palette),'지원하는 색 조합을 고르세요');
-  return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,...(sourceViews?{sourceViews}:{}),
+  return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,
+    ...(press?{publication:{finish:finishes.includes(finish)?finish:'stone'}}:{}),...(sourceViews?{sourceViews}:{}),
     ...(concept?{concept}:{}),...(raw.story?{story}:{}),shots:ids && !concept && !keepOrder ? orderShots(shots,story) : shots,
     ...(raw.palette?{palette:raw.palette}:{})};
 }
@@ -207,7 +212,9 @@ export function normalizeCampaign(body,normalize) {
   const category=body.category.slice(8);
   const r=normalize({...body,category:'detail2/'+category,productCampaign:true,beautyCampaign:true,roles:undefined,reference:c.originals===true?body.reference:undefined});
   requireValue(r.photos.every(p=>p.src.startsWith('data:image/')),'사진 데이터 필요');
-  r.campaign={count:c.count,...(c.studio===true?{studio:true}:{}),auto:r.checkOnly && c.auto===true,
+  r.campaign={count:c.count,
+    ...(r.checkOnly ? (c.studio===true && c.publication===true ? {publication:true,...(c.readSpecs===true && r.suggestName && r.referenceOnly?{readSpecs:true}:{})}:{}):
+      c.direction?.publication && !c.originals ? {publication:true}:{}),...(c.studio===true?{studio:true}:{}),auto:r.checkOnly && c.auto===true,
     ask:{name:body.productName,description:body.sourceDescription,request:r.sellerRequest}};
   if(c.originals===true){
     requireValue(!r.checkOnly && !r.referenceOnly && !r.suggestName && !c.direction && !c.proof &&
@@ -274,13 +281,24 @@ skills에는 카탈로그 ID 중 실제 촬영 기법 1개, 필요한 경우 조
 export async function planDirection(r,call) {
   const photos=r.photos.filter(p=>!p.text);
   const ids=new Set(photos.map(p=>p.id));
+  const press=r.campaign.publication;
+  const docs=r.campaign.readSpecs?r.photos.filter(p=>p.text):[];
+  const schema=directionSchema(ids,r.campaign.count,r.campaign.studio);
+  if(press)addPressSchema(schema,docs);
   let correction;
   for(let pass=0;pass<2;pass++){
-    const text=await call(payload('detail_direction',directionSchema(ids,r.campaign.count,r.campaign.studio),art+(r.campaign.count>6?extendedArt:'')+(r.campaign.studio?studioPlan:''),{
+    const text=await call(payload('detail_direction',schema,art+(r.campaign.count>6?extendedArt:'')+(r.campaign.studio?studioPlan:'')+
+      (press?pressBrief:'')+(docs.length?specBrief:''),{
+      ...(docs.length?{specSources:docs.map(p=>p.id)}:{}),
       ...r.campaign,category:r.campaign.auto?'auto':r.category,needsName:r.suggestName,referenceOnly:r.referenceOnly,
       facts:r.facts,...(r.campaign.studio?{verifiedPoints:r.description}:{}),correction,
-    },photos));
-    try{return directionFor(JSON.parse(text),r,ids);}
+    },[...photos,...docs]));
+    try{
+      const raw=JSON.parse(text);
+      const result=directionFor(raw,r,ids);
+      if(docs.length)result.specs=confirmedSpecs(raw.transcript,docs,r);
+      return result;
+    }
     catch(e){
       // Only fixed validation codes reach logs. A parser error can contain seller data.
       const reason=e instanceof CampaignValidationError ? e.reason : e instanceof SyntaxError ? 'json' : 'structure';
@@ -308,10 +326,17 @@ function wrap(s,max) {
   const gap=([a,b])=>Math.abs(textUnits(a)-textUnits(b));
   return pairs.sort((a,b)=>gap(a)-gap(b))[0] ?? [s];
 }
+function coverLines(d,value){
+  if(d.publication){
+    const pause=/^(.{2,16}?[，,?!]) +(.+)$/.exec(value);
+    if(pause && pause.slice(1).every(line=>textUnits(line)<=10.2))return pause.slice(1);
+  }
+  return wrap(value,10.2);
+}
 export function buildCampaignPage(r,data) {
   const d=r.campaign.direction;
   const story=storyFor(d.category,d.makeName?d.subject:d.item,d.story);
-  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:wrap(display(data.hook,24),10.2),motion:productAccent(d.category,d.item,story)}];
+  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:coverLines(d,display(data.hook,24)),motion:productAccent(d.category,d.item,story)}];
   requireValue(Array.isArray(data.captions) && data.captions.length===r.photos.length-1,'첫 사진을 제외한 사진당 설명 하나','caption_count');
   const seen=new Set();
   function checkLine(value) {
@@ -349,8 +374,9 @@ export function buildCampaignPage(r,data) {
       blocks[1].items.push({image,title,body:[line]});
       return;
     }
-    blocks.push(i===0 ? {id:'detail',type:'features',items:[{image,title,body:[line]}]} :
-      {id:'use-'+image,type:'empathy',image,title:[title],pains:[],answer:wrap(line,20)});
+    const splitTitle=d.publication && i>0?wrap(title,14):[title];
+    blocks.push(i===0 ? {id:'detail',type:'features',items:[{image,title,body:d.publication?wrap(line,30):[line]}]} :
+      {id:'use-'+image,type:'empathy',image,title:splitTitle,pains:[],answer:wrap(line,20)});
   });
   const facts=r.facts.filter(f=>f.value && !isDetailCommand(f.label+' '+f.value));
   if(facts.length)blocks.push({id:'spec',type:'spec',title:['상품 정보']});
@@ -363,6 +389,7 @@ export function buildCampaignPage(r,data) {
     theme:({atelier:'ivory-gold',performance:'night-lime',ritual:'night-violet',daylight:'paper-mint'})[d.look],
     product:{id:r.requestId,name:d.item,...(d.brand?{brandLine:d.brand}:{}),category:d.category,facts,offer:r.offer,reviews:[]},
     sourceDescription:[r.sourceDescription,...r.description].filter(Boolean).join('\n'),images:r.photos,blocks};
+  if(d.publication && studio && !r.campaign.originals)page.campaign.publication=publication(d);
   if(page.campaign.display)page.images=r.photos.map((photo,i)=>({...photo,alt:i?d.item+' · '+data.captions[i-1].title:d.item}));
   if(r.campaign.originals){
     page.campaign.originals=true;
@@ -454,7 +481,7 @@ export async function planCampaignCopy(r,call) {
   const photos=r.campaign.proof?[...r.photos,{id:'layout-proof',src:r.campaign.proof}]:r.photos;
   let correction;
   for(let pass=0;pass<2;pass++){
-    const raw=await call(payload('detail_editorial',copySchema(r.photos.slice(1).map(p=>p.id),studio),copy+(studio?desk:''),{
+    const raw=await call(payload('detail_editorial',copySchema(r.photos.slice(1).map(p=>p.id),studio),copy+(studio?desk:'')+(r.campaign.direction.publication?printCopy:''),{
       preferences:privatePreferences(r),direction:r.campaign.direction,
       outputOrder:{captions:r.photos.slice(1).map(p=>p.id),...(studio?{safeEdges:r.photos.map(p=>p.id)}:{})},
       sections:r.photos.map((p,i)=>({photoId:p.id,role:r.campaign.direction.shots[i].role,benefit:r.campaign.direction.shots[i].benefit})),

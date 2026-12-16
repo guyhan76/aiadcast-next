@@ -7,6 +7,7 @@ import {cleanDraftLabels, draftPattern, interruptedCampaign} from './detail-page
 import {accountPage, resumeSources} from './detail-page/account-pages';
 import {checkStoredTables} from './detail-page/saved-tables.ts';
 import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
+import {salesFacts} from './detail-page/publication.ts';
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
@@ -31,7 +32,7 @@ import {findAdClaims} from './detail-page/rules.ts';
 import {providerLimit, runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
 import {fullCredits, fullSceneCount, sceneBase, stopScenes} from './detail-page/full-make.ts';
 import {readReceipt, receiptIds, writeReceipt, discardReceipt, type Receipt, loadRecord, savePage} from './detail-page/store.ts';
-import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
+import {detailTypefaces, renderDetailPage, type RenderOptions} from './detail-page/render.ts';
 import {pageFonts} from './detail-page/fonts.ts';
 import {recommendedShots, wantsModel, storyboard, supportsSplitScreen, withDemonstration} from './detail-page/storyboard.ts';
 import {parseQuickInput, categoryNames} from './detail-page/quick.ts';
@@ -144,6 +145,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
   const nameId = useId();
   const [manualName, setManualName] = useState('');
+  const [specSource,setSpecSource]=useState('');
   const [aiNaming, setAiNaming] = useState(false);
   const [description, setDescription] = useState(''), [request, setRequest] = useState('');
   const [category, setCategory] = useState<Category>();
@@ -179,7 +181,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   // 광고 표현 알림(대표 지시 2026-12-13): 빼지 않고 미리 알리고, 판매자가 그대로 진행을 고르면 그대로 만든다.
   const [claims, setClaims] = useState<AdClaimNotice[]>();
   const checked = useRef<{key: string; requestId: string; reference: unknown; claims: AdClaimNotice[]}>(undefined);
-  const scenes = useRef<{key: string; issue?: ShotIssue; interrupted?: DetailPage; stored?:boolean; prefix?: CampaignDirection;
+  const scenes = useRef<{key: string; issue?: ShotIssue; interrupted?: DetailPage; stored?:boolean; resumeSpecs?:DetailPage['resumeSpecs']; prefix?: CampaignDirection;
     positions?:number[]; slots: {id: string; src?: string; failures?:number; blocked?:ShotIssue;
     accepted?:CampaignDirection['shots'][number]; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
   const [acceptedConsentKey,setAcceptedConsentKey] = useState<string>();
@@ -244,7 +246,9 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const intent = detailIntent(name,description,request);
   const {referenceOnly} = intent;
   const styleOnly=v3 && referenceOnly && intent.suggestName;
-  const captureLabel=styleOnly?'색감 참고':referenceOnly?'제외':'참고용';
+  const sourcesKey=styleOnly && textPhotos(photos).length?JSON.stringify(photos.map(p=>[p.id,!!p.capture])):'';
+  const readSpecs=!!sourcesKey && specSource===sourcesKey;
+  const captureLabel=readSpecs?'사양 참고':styleOnly?'색감 참고':referenceOnly?'제외':'참고용';
   const parsed = parseQuickInput({...quick(),description:cleanDescription(description)});
   const prepareResult = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
@@ -304,7 +308,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const withScenes = !!base && scene.available && scene.credits !== null && chosenCount > 0;
   const directed = v3 && withScenes;
   const fixedPhotos=v3 && chosenCount===0 && !newOnly && !intent.suggestName && originals>0 && originals<=maxCampaignShots;
-  const checkKey = campaignKey(v3,category,photos,parsed.category,name,description,request,chosenCount);
+  const checkKey = campaignKey(v3,category,photos,parsed.category,name,description,request,chosenCount)+(readSpecs?':specs':'');
   const key = checkKey + ':' + chosenCount;
   const saved = scenes.current?.key === key ? scenes.current.slots.filter(s => s.src).length : 0;
   const interrupted = scenes.current?.key === key ? scenes.current.interrupted : undefined;
@@ -346,7 +350,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       const resumeKey=campaignKey(true,kind,originals,kind,restoredName,note,instructions,count)+':'+count;
       const positions=partial.resumePositions??partial.images.map((_,i)=>i);
       if(!validPositions(positions,partial.images.length,count))throw Error('INVALID_DETAIL_DRAFT');
-      scenes.current={key:resumeKey,prefix:direction,positions,slots:Array.from({length:count},(_,i)=>{
+      setSpecSource('');
+      scenes.current={key:resumeKey,prefix:direction,positions,resumeSpecs:partial.resumeSpecs,slots:Array.from({length:count},(_,i)=>{
         const index=positions.indexOf(i);
         return {id:newId(),src:index<0?undefined:continuedPhoto(partial,index)};
       })};
@@ -406,7 +411,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const clock = window.setInterval(()=>setWriting(Math.floor((Date.now()-started)/1000)),1000);
     const prepared = new Map<string,string>();
     let submitted:Receipt | undefined;
-    const input = {...parsed, sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
+    const typed=salesFacts(parsed.facts,cleanDescription(description));
+    const retainedSpecs=prefix?scenes.current?.resumeSpecs??[]:[];
+    const facts=[...typed,...retainedSpecs.filter(v=>!typed.some(t=>t.label===v.label))];
+    const input = {...parsed, ...(directed?{facts}:{}), sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
     const made: {src: string; alt: string; role: 'scene'}[] = [], failed: string[] = [];
     try {
       // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
@@ -417,7 +425,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       if (!draft && (withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
         const roles = withScenes && !directed ? design().map(s=>s.label) : undefined;
         setPhase(directed ? '사진 비교와 상품명·화보 기획 중' : roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
-        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category,studio:true}} : {})},prepared);
+        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category,studio:true,publication:true,...(readSpecs?{readSpecs:true}:{})}} : {})},prepared);
         if (prefix) {
           const savedOrder=prefix.shots.map((s,i)=>((positions?.[i]??i)+1)+'번 '+s.role+' '+s.label).join(', ');
           const prefixOnly=positions?.every((pos,i)=>pos===i);
@@ -515,6 +523,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
             const partial=interruptedCampaign(id,kept.direction,kept.photos.map(p=>p.src));
             partial.resumeCount=chosenCount;
             partial.resumeDirection=kept.direction;
+            partial.resumeSpecs=readSpecs ? approved?.facts : cache.resumeSpecs;
             partial.resumePositions=kept.indices;
             const receipt:Receipt={requestId:id,photos:sources,input:{...input,category:target,photos:kept.photos,
               campaign:{count:kept.photos.length,direction:kept.direction}}};
@@ -992,10 +1001,15 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {!newOnly && <button type="button" className="dcs-originals" aria-pressed={chosenCount===0}
           onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ''}</button>}
       </div>
+      {directed && sourcesKey && !prefix && <label className="dcs-spec-source">
+        <input type="checkbox" checked={readSpecs} disabled={!!busy || !!saved || !!draft || !!retryPlan}
+          onChange={e=>setSpecSource(e.currentTarget.checked?sourcesKey:'')}/>
+        첨부한 캡처가 모두 같은 상품이에요
+      </label>}
       <p className="dcs-safe">{fixedPhotos ? '제품을 다시 그리지 않고 원본 사진과 확대 컷으로 구성해요.' : v3 && missingModel
         ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
-        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
+        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? prefix && scenes.current?.resumeSpecs?.length ? ' 전에 확인한 사양을 그대로 써요.' : readSpecs ? ' 캡처를 AI에 보내 제품 사양도 읽어요.' : styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'
@@ -1148,7 +1162,26 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const html=useMemo(()=>renderDetailPage(page,{mode:'static',fonts,hideEmpty:true,readable:true}),[page,fonts]);
+  // A saved page can render before the local typefaces arrive. Updating
+  // srcDoc again would discard all images and the current editing target.
+  const html=useMemo(()=>renderDetailPage(page,{mode:'static',hideEmpty:true,readable:true}),[page]);
+  const typefaces=useMemo(()=>fonts?detailTypefaces(page,fonts):'',[page,fonts]);
+  function applyFonts(doc:Document,css:string) {
+    if(!css || !doc.getElementById('page') || doc.getElementById('preview-fonts'))return;
+    const style=doc.createElement('style');
+    style.id='preview-fonts';
+    style.textContent=css;
+    doc.head.appendChild(style);
+    measurePage(doc);
+    void doc.fonts?.ready.then(()=>measurePage(doc));
+  }
+  function measurePage(doc:Document) {
+    if(frame.current?.contentDocument===doc)setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+  }
+  useLayoutEffect(()=>{
+    const doc=frame.current?.contentDocument;
+    if(doc)applyFonts(doc,typefaces);
+  },[typefaces]);
   const scale = width / PAGE_W;
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -1162,9 +1195,9 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
     hint.textContent += '.cta-bar{display:none!important}section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
     doc.head.appendChild(hint);
-    const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+    applyFonts(doc,typefaces);
+    const measure=()=>measurePage(doc);
     measure();
-    void doc.fonts?.ready.then(measure);
     Array.from(doc.images).forEach(img => img.addEventListener('load', measure));
     doc.addEventListener('click', e => {
       const section = (e.target as Element | null)?.closest?.('section[data-section]');

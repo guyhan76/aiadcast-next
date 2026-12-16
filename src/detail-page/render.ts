@@ -1,5 +1,6 @@
 import {localPhotoSource} from './edit-fields.ts';
 import {renderSizeGuide,sizeGuideCss} from './size-guide-render.ts';
+import {publicationCss} from './publication-render.ts';
 import {campaignClass,campaignSection,campaignCss} from './campaign-render.ts';
 import {productSection, productCss} from './product-render.ts';
 import {beautyCss, beautySection} from './beauty-render.ts';
@@ -30,7 +31,7 @@ export type RenderOptions = {
   readable?: boolean;
   issues?: Issue[];
   /** 글꼴 파일 위치. fonts.<weight> 에 data URL 을 넣으면 단일 파일이 된다 */
-  fonts?: Partial<Record<400 | 500 | 700 | 800 | 900, string>>;
+  fonts?: Partial<Record<400 | 500 | 700 | 800 | 900 | 'metric' | 'racing', string>>;
   /** 이미지 src 바꾸기 (상대경로 → data URL 등) */
   resolveImage?: (img: PageImage) => string;
   /** 영상 내보내기: 보는 기기의 '동작 줄이기' 설정과 상관없이 모션을 그린다(파일은 다른 사람이 본다) */
@@ -231,11 +232,16 @@ export function motionOf(b: Block): {kind: string; seconds: number} | null {
 
 // ───────────── 스타일 ─────────────
 
+export function detailTypefaces(page:DetailPage,f:NonNullable<RenderOptions['fonts']>){
+  const faces = ([400, 500, 700, 800, 900] as const).filter(w => f[w]).map(w => `@font-face{font-family:P;src:url(${f[w]}) format("woff2");font-weight:${w}}`).join('');
+  const type=page.campaign?.publication?([['metric','Metric','font-weight:200 800'],['racing','Racing','font-style:italic;font-weight:700']] as const)
+    .map(([key,name,weight])=>f[key]?`@font-face{font-family:${name};src:url(${f[key]}) format("woff2");${weight}}`:'').join(''):'';
+  return faces+type;
+}
+
 function css(page: DetailPage, opt: RenderOptions) {
   const t = themes[page.theme];
-  const f = opt.fonts ?? {};
-  const faces = ([400, 500, 700, 800, 900] as const).filter(w => f[w]).map(w => `@font-face{font-family:P;src:url(${f[w]}) format("woff2");font-weight:${w}}`).join('');
-  return `${faces}
+  return `${detailTypefaces(page,opt.fonts??{})}
 :root{--ink:${t.ink};--ink2:${t.ink2};--paper:${t.paper};--studio:${t.studio};--acc:${t.accent};--on-acc:${t.onAccent};--acc2:${t.accent2};--lmark:${t.lightMark};--lmark-t:${t.lightMarkText};--leye:${t.lightEyebrow};--ltext:${t.lightText};--muted:${t.muted};--line:rgba(255,255,255,.14);--note:#7c5cff}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#2a2f38;font-family:P,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}
@@ -545,7 +551,7 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
-<style>${css(page, opt)}${editorialCss}${page.campaign?campaignCss:page.beautyStyle?beautyCss:page.productCampaign?productCss:''}${page.blocks.some(b=>b.type==='spec' && b.sizeGuide)?sizeGuideCss:''}</style></head>
+<style>${css(page, opt)}${editorialCss}${page.campaign?campaignCss:page.beautyStyle?beautyCss:page.productCampaign?productCss:''}${page.blocks.some(b=>b.type==='spec' && b.sizeGuide)?sizeGuideCss:''}${page.campaign?.publication?publicationCss:''}</style></head>
 <body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + esc(page.theme) : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
