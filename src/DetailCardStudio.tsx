@@ -828,7 +828,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       {draftPattern.test(page.projectId) && (page.resumeCount || (page.images.length===3 &&
         page.campaign?.roles.includes('detail') && page.campaign.roles.includes('use'))) && v3 && scene.available && !busy &&
-        <button className="dcs-fast" type="button" onClick={()=>void prepareContinuation(page)}>
+        <button className="dcs-primary dcs-checkpoint" type="button" onClick={()=>void prepareContinuation(page)}>
           {page.resumeCount ? '기존 '+page.images.length+'장으로 '+page.resumeCount+'장 제작 준비' : '기존 3장으로 6장 제작 준비'}
         </button>}
       {playing ? preview?.movie ? <DetailMovie movie={preview.movie} busy={!!busy}/>
@@ -998,14 +998,18 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
                   className={stopped?'dcs-primary':'dcs-primary dcs-finish-saved'} onClick={()=>void generateWithAi(false,true)}>
                   이 {saved}장으로 완성하기 · {planCost}크레딧
                 </button>}
-                {issue && interrupted && <button type="button" className="dcs-fast" onClick={()=>previewInterrupted(interrupted)}>
-                  이 {saved}장으로 초안 열기 · 추가 차감 없음
-                </button>}
-                {ai.unlimited && total === 0
+                {stopped && !canFinishSaved ? null : ai.unlimited && total === 0
                   ? <p className="dcs-small">관리자 테스트 · 크레딧 차감 없음</p>
                   : draft ? <p className="dcs-small">사진을 다시 만들지 않아요. 기획이 완성되면 {planCost}크레딧이 차감돼요.</p>
                   : withScenes && <p className="dcs-small">기획 {planCost} + 새 사진 한 장당 {scene.credits}크레딧<br/>{saved > 0 && !issue && `완성한 ${saved}장은 다시 써요. `}이미 받은 사진은 기획 실패 시에도 차감돼요.</p>}
               </>}
+      {issue && interrupted && writing===undefined && <button type="button" className="dcs-primary dcs-checkpoint"
+        aria-label={'이 '+saved+'장으로 초안 열기 · 추가 차감 없음'} onClick={()=>previewInterrupted(interrupted)}>
+        초안 열기 · 추가 차감 없음
+      </button>}
+      {stopped && !saved && writing===undefined && <button type="button" className="dcs-primary" onClick={()=>{
+        fileInput.current?.closest('.dcs-drop')?.scrollIntoView({block:'center'});
+      }}>원본 사진 확인하기</button>}
       {!ready && writing === undefined && <p className="dcs-small">{!base ? '글자 없는 상품 사진을 한 장 이상 넣어 주세요.'
         : v3 ? '이름을 입력하거나 ‘AI로 짓기’를 선택해 주세요.' : '상품/서비스명을 적어 주세요.'}</p>}
     </footer>
