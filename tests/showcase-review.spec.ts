@@ -21,7 +21,7 @@ test('single-file preview embeds all approved home advertisements',async({page})
  const gallery=page.locator('.home-showcase');await expect(gallery.getByRole('tab')).toHaveCount(0);
  const channels=page.getByRole('region',{name:'다양한 매체에 활용하세요'});
  await expect(channels).toBeVisible();
- await expect(page.locator('.home-showcase + .home-series + .showcase-uses:last-child')).toHaveCount(1);
+ await expect(page.locator('.home-showcase + .home-series + .home-detail + .showcase-uses:last-child')).toHaveCount(1);
  await expect(channels.getByRole('listitem')).toHaveText(['인스타그램','유튜브','홈페이지','블로그','포스터','홍보브로셔']);
  await expect(page.getByText('이미지 비율',{exact:true})).toHaveCount(0);
  if(page.viewportSize()!.width<600){const boxes=await channels.getByRole('listitem').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right};}));for(let i=0;i<6;i+=2){expect(Math.abs(boxes[i].y-boxes[i+1].y)).toBeLessThan(2);expect(boxes[i+1].x).toBeGreaterThan(boxes[i].x);}expect(Math.max(...boxes.map(b=>b.right))).toBeLessThanOrEqual(page.viewportSize()!.width);}

@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {HomeDetailExamples} from './HomeDetailExamples';
 import {HomeCarouselExamples} from './HomeCarouselExamples';
 import homeGallery from './assets/home-ad-gallery.json';
 import {ChevronLeft,ChevronRight,Maximize2,Pause,Play} from 'lucide-react';
@@ -37,6 +38,7 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
   {enlarged&&<ImageReview label={t(`${campaign.label} 광고`,`Advertisement · ${campaign.label}`)} onClose={()=>setEnlarged(false)}>{artwork()}</ImageReview>}
  </section>
  <HomeCarouselExamples/>
+ <HomeDetailExamples/>
  <section className="showcase-uses" aria-labelledby="home-channel-heading">
   <h2 id="home-channel-heading">{t('다양한 매체에 활용하세요','Create for every channel')}</h2>
   <ul className="showcase-channels">{[t('인스타그램','Instagram'),t('유튜브','YouTube'),t('홈페이지','Website'),t('블로그','Blog'),t('포스터','Poster'),t('홍보브로셔','Promotional brochure')].map(channel=><li key={channel}>{channel}</li>)}</ul>

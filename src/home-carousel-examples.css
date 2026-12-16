@@ -12,3 +12,6 @@
 .home-series-paging button:disabled{opacity:.32;cursor:default}
 .image-review-dialog.has-pages .image-review-scroll{max-height:calc(94dvh - 124px)}
 .image-review-dialog.has-pages .image-review-content:not(.zoomed)>img{height:auto;width:100%;max-height:calc(94dvh - 124px);object-fit:contain}
+.home-detail .home-series-covers img{aspect-ratio:3/4;object-fit:cover;object-position:top}
+.home-detail-page{width:min(100%,540px);margin:0 auto}
+.home-detail-page img,.home-detail-page video{display:block;width:100%;height:auto;max-height:none!important;margin:0}
