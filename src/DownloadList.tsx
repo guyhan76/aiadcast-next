@@ -1,4 +1,4 @@
-import {Image as ImageIcon} from 'lucide-react';
+import {Image as ImageIcon,X} from 'lucide-react';
 import type {AdCard,Delivery} from './library-cards';
 import {useWebFileShare} from './WebFileShare';
 import {hasSavedAcceptedAd} from './generated';
@@ -100,15 +100,19 @@ export function DownloadPreview({item,onSave,onDelete,onShare,saveLabel,saveDisa
  const {image,failed,element,retry}=useDeliveryThumbnail(item.id);
  return <><button type="button" ref={element} className="delivery-preview" aria-label={item.name+' '+(failed?t('미리보기 다시 불러오기','Retry preview'):t('미리보기','Preview'))} onClick={()=>{if(image)dialog.current?.showModal();else retry();}}>
   {image?<img alt="" src={image}/>:<ImageIcon size={24} aria-hidden="true"/>}</button>
-  {image&&<dialog ref={dialog} className="delivery-lightbox" aria-label={item.name}>
-   <button type="button" onClick={()=>dialog.current?.close()}>{t('닫기','Close')}</button>
-   <img src={image} alt={item.name}/>
-   <div className="preview-actions">
-    <button type="button" disabled={saveDisabled} onClick={onSave}>{saveLabel}</button>
-    <button type="button" disabled={saveDisabled} onClick={onShare}>{t('공유','Share')}</button>
-    <button type="button" disabled={deleteDisabled} onClick={onDelete}>{t('삭제','Delete')}</button>
+  {image&&<dialog ref={dialog} className="delivery-lightbox project-image-dialog" aria-label={item.name}>
+   <button type="button" className="project-image-action" onClick={()=>dialog.current?.close()}>
+    <X size={22} aria-hidden="true"/>{t('닫기','Close')}
+   </button>
+   <div className="project-preview-body">
+    <img src={image} alt={item.name}/>
+    <div className="preview-actions">
+     <button type="button" disabled={saveDisabled} onClick={onSave}>{saveLabel}</button>
+     <button type="button" disabled={saveDisabled} onClick={onShare}>{t('공유','Share')}</button>
+     <button type="button" disabled={deleteDisabled} onClick={onDelete}>{t('삭제','Delete')}</button>
+    </div>
+    {feedback&&<p role="status">{feedback}</p>}
    </div>
-   {feedback&&<p role="status">{feedback}</p>}
   </dialog>}</>;
 }
 export async function cardOriginalWithBrief(card:AdCard,signal:AbortSignal,consent:()=>boolean){

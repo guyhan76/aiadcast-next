@@ -13,7 +13,7 @@ import {AcceptedAdEdit} from './AcceptedAdEdit';
 import {isEditableReferencedProduct} from './selective-source';
 import {PrecisionEditAction} from './PrecisionEditAction';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {ArrowUpRight,FolderOpen,Plus,Search} from 'lucide-react';
+import {ArrowUpRight,ChevronDown,FolderOpen,Plus,Search} from 'lucide-react';
 import type {Project} from './model';
 import {render} from './render';
 import {hasUsableCreative,hasSavedAcceptedAd} from './generated';
@@ -88,8 +88,10 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
   {media==='detail'?<DetailProjectHistory savedId={savedId}/>:media==='video'?<VideoProjectHistory/>:<>
   <div className="project-import"><PrecisionEditAction label={t('사진·백업 불러와 정밀 편집','Open a photo or backup to edit')}/></div>
   <section className="download-library" aria-label={t('광고 목록','Ads')}>
-   {cards.length>0&&<label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>}
-   <div className={selection.editing?'download-selecting':'download-actions'}>{selection.tools}</div>
+   {cards.length>0&&<div className="library-toolbar">
+    <label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>
+    {filtered.length>0&&<div className={selection.editing?'download-selecting':'download-actions'}>{selection.tools}</div>}
+   </div>}
    {shareDialog}
    {summary&&<p role="status" className="download-feedback">{summary}</p>}
    {error&&<p role="alert">{error}</p>}{openError&&<p role="alert">{openError}</p>}
@@ -128,7 +130,9 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
      {rows[id]&&<p role="status" className="download-feedback">{rows[id]}</p>}
     </li>;
    })}</ul>:!error&&(!cloud.loading||cards.length>0)&&<div className="project-empty"><FolderOpen size={30} aria-hidden="true"/><h2>{cards.length?t('검색 결과가 없습니다.','No matches.'):t('저장한 광고가 없습니다.','No saved ads yet.')}</h2>{cards.length>0&&<button onClick={()=>{setFilter('');setLimit(5);}}>{t('검색 초기화','Clear search')}</button>}</div>}
-   {limit<filtered.length&&<button type="button" className="library-more" onClick={()=>setLimit(n=>n+5)}>{t('광고 더 보기','Show more ads')}</button>}
+   {limit<filtered.length&&<button type="button" className="library-more project-image-action" onClick={()=>setLimit(n=>n+5)}>
+    {t('이미지 더 보기','Show more images')}<ChevronDown size={21} aria-hidden="true"/>
+   </button>}
   </section></>}
  </>;
 }

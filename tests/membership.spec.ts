@@ -26,7 +26,7 @@ for(const plan of ['free','standard'])test('24-hour downloads and confirmed with
  await expect(library.getByRole('button',{name:'원본 저장',exact:true})).toHaveCount(5);
  await expect(library.getByRole('button',{name:'정밀 편집',exact:true})).toHaveCount(5);
  expect(downloadRequests).toBeGreaterThan(0);
- await library.getByRole('button',{name:'광고 더 보기'}).click();
+ await library.getByRole('button',{name:'이미지 더 보기'}).click();
  await expect(library.locator('.delivery-preview')).toHaveCount(7);
  await expect(library.getByText('마지막 광고')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

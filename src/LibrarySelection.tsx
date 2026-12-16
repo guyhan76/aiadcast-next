@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {Trash2} from 'lucide-react';
+import {ListChecks,Trash2} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
 
 export function useLibrarySelection(ids:string[],remove:(ids:string[])=>Promise<void>,save?: (ids:string[])=>Promise<string[]>,saveIds:string[]=[],share?:(ids:string[])=>Promise<string[]>){
@@ -30,7 +30,9 @@ export function useLibrarySelection(ids:string[],remove:(ids:string[])=>Promise<
  }
  const saveItems=(target:string[])=>exportItems(target,'save'),shareItems=(target:string[])=>exportItems(target,'share');
  const tools=ids.length>0&&<div className="library-manage" role="group" aria-label={t('광고 관리','Manage ads')}>
-  {!editing?<button type="button" disabled={busy} onClick={()=>setEditing(true)}>{t('선택','Select')}</button>:<>
+  {!editing?<button type="button" className="project-image-action" disabled={busy} onClick={()=>setEditing(true)}>
+   <ListChecks size={21} aria-hidden="true"/>{t('이미지 선택','Select images')}
+  </button>:<>
    <button type="button" onClick={()=>setSelected(chosen.length===ids.length?new Set():new Set(ids))} disabled={busy}>{chosen.length===ids.length?t('선택 해제','Deselect all'):t('전체 선택','Select all')}</button>
    {save&&<button type="button" className="save-chosen" disabled={!saveChosen.length||busy} onClick={()=>void saveItems(saveChosen)}>{chosen.length===ids.length?t('전체 저장','Save all'):t('선택 저장','Save selected')}{saveChosen.length?' ('+saveChosen.length+')':''}</button>}
    {share&&<button type="button" disabled={!saveChosen.length||busy} onClick={()=>void shareItems(saveChosen)}>{chosen.length===ids.length?t('전체 공유','Share all'):t('선택 공유','Share selected')}{saveChosen.length?' ('+saveChosen.length+')':''}</button>}

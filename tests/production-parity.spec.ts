@@ -384,8 +384,8 @@ for(const native of [false,true])test('save separate originals and the entire do
    expect(download.suggestedFilename()).toBe('aiadcast-'+items[1].id+'.jpg');
    expect((await readFile((await download.path())!)).equals(files[1])).toBe(true);
   }
-  await expect(button('선택')).toBeVisible();expect(requested).toEqual([1]);
-  await button('선택').click();
+  await expect(button('이미지 선택')).toBeVisible();expect(requested).toEqual([1]);
+  await button('이미지 선택').click();
   await row(0).getByRole('checkbox').check();await row(2).getByRole('checkbox').check();
   const subset=native?null:page.waitForEvent('download');
   await button(/선택 저장.*2/).click();
@@ -399,8 +399,8 @@ for(const native of [false,true])test('save separate originals and the entire do
    expect(bytes.includes(Buffer.from('aiadcast-'+items[0].id+'.png'))).toBe(true);
    expect(bytes.includes(Buffer.from('aiadcast-'+items[2].id+'.webp'))).toBe(true);
   }
-  await expect(button('선택')).toBeVisible();expect(requested).toEqual([1,0,2]);
-  await button('선택').click();await button('전체 선택').click();
+  await expect(button('이미지 선택')).toBeVisible();expect(requested).toEqual([1,0,2]);
+  await button('이미지 선택').click();await button('전체 선택').click();
   page.once('dialog',dialog=>dialog.dismiss());
   await button(/전체 저장.*12/).click();expect(accepted).toBe(0);expect(requested).toEqual([1,0,2]);
   page.once('dialog',dialog=>dialog.accept());
@@ -429,10 +429,56 @@ for(const native of [false,true])test('save separate originals and the entire do
     const written=await page.evaluate(()=>(window as any).exportedFiles as {name:string;base64:string}[]);
     expect(written.map(f=>f.base64)).toEqual([1,0,2,...expected.map(item=>items.indexOf(item))].map(i=>files[i%3].toString('base64')));
   }
-  await list.getByRole('button',{name:'광고 더 보기'}).click();
+  await list.getByRole('button',{name:'이미지 더 보기'}).click();
   await expect(row(unavailable)).toContainText('서버에서 원본을 찾을 수 없습니다.');
   await expect(row(unavailable).getByRole('checkbox')).toBeChecked();
   await expect(button(/선택 저장.*1/)).toBeEnabled();
+});
+
+for(const native of [false,true])test('project image controls stay easy to reach on '+(native?'Android':'web'),async({page})=>{
+ const origin=await prepareParityPage(page,native);
+ const preview='data:image/webp;base64,'+(await sharp({create:{width:540,height:960,channels:3,background:'#243649'}}).webp().toBuffer()).toString('base64');
+ const downloads=Array.from({length:7},(_,i)=>({id:'image-control-'+i,name:'모니터 '+i,reviewRequired:false,expiresAt:new Date(Date.now()+3600000).toISOString()}));
+ await page.route('**/api/membership/downloads',r=>r.fulfill({json:{downloads}}));
+ await page.route('**/api/membership/downloads/*/preview',r=>r.fulfill({json:{preview}}));
+ await page.goto(origin+'/#projects');
+ const list=page.locator('.download-library');
+ const select=list.getByRole('button',{name:'이미지 선택',exact:true});
+ const more=list.getByRole('button',{name:'이미지 더 보기',exact:true});
+ await expect(list.locator('.ad-card')).toHaveCount(5);
+ for(const action of [select,more]){
+  await expect(action).toBeVisible();
+  const box=(await action.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(52);
+  expect(box.width).toBeGreaterThanOrEqual(page.viewportSize()!.width<600 ? (await list.boundingBox())!.width-1 : 180);
+ }
+ await select.click();
+ await list.getByRole('checkbox').first().check();
+ await list.getByRole('button',{name:'취소',exact:true}).click();
+ await more.click();
+ await expect(list.locator('.ad-card')).toHaveCount(7);
+ await expect(more).toHaveCount(0);
+ const thumb=list.getByRole('button',{name:'모니터 0 미리보기'});
+ await expect(thumb.locator('img')).toBeVisible();
+ await thumb.click();
+ const dialog=page.getByRole('dialog',{name:'모니터 0'});
+ const close=dialog.getByRole('button',{name:'닫기',exact:true});
+ await expect(close).toBeFocused();
+ await expect(close).toBeInViewport({ratio:1});
+ expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+ expect((await close.boundingBox())!.width).toBeGreaterThanOrEqual((await dialog.boundingBox())!.width-26);
+ await page.setViewportSize({width:640,height:280});
+ await expect(dialog.getByRole('button',{name:'삭제',exact:true})).toBeInViewport({ratio:1});
+ const body=dialog.locator('.project-preview-body');
+ await body.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await expect(close).toBeInViewport({ratio:1});
+ await close.click();
+ await expect(dialog).toHaveCount(0);
+ await expect(thumb).toBeFocused();
+ await thumb.click();
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect(list.locator('.ad-card')).toHaveCount(7);
 });
 
 for(const native of [false,true])test('instruction editing, credit consent and illustrated download selection on '+(native?'Android':'web'),async({page})=>{
@@ -510,7 +556,7 @@ for(const native of [false,true])test('instruction editing, credit consent and i
  const list=page.locator('.download-library');
  await expect(list.locator('.delivery-preview img').first()).toBeVisible();
  await list.locator('.delivery-preview').first().click();await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();await page.getByRole('dialog').getByRole('button',{name:'닫기'}).click();
- await list.getByRole('button',{name:'선택',exact:true}).click();await list.getByRole('checkbox').first().check();
+ await list.getByRole('button',{name:'이미지 선택',exact:true}).click();await list.getByRole('checkbox').first().check();
  page.once('dialog',d=>d.dismiss());await list.getByRole('button',{name:/선택 삭제/}).click();expect(removed).toEqual([]);
  page.once('dialog',d=>d.accept());await list.getByRole('button',{name:/선택 삭제/}).click();await expect(list.getByText(items[0].name,{exact:true})).toHaveCount(0);
  await list.locator('.delivery-preview').first().click();
@@ -520,7 +566,7 @@ for(const native of [false,true])test('instruction editing, credit consent and i
  await expect(preview).toBeVisible();expect(removed).toEqual([items[0].id]);
  page.once('dialog',d=>d.accept());await preview.getByRole('button',{name:'삭제',exact:true}).click();
  await expect(preview).toHaveCount(0);expect(removed).toEqual([items[0].id,items[1].id]);
- await list.getByRole('button',{name:'선택',exact:true}).click();await list.getByRole('button',{name:'전체 선택'}).click();
+ await list.getByRole('button',{name:'이미지 선택',exact:true}).click();await list.getByRole('button',{name:'전체 선택'}).click();
  page.once('dialog',d=>d.accept());await list.getByRole('button',{name:/전체 삭제/}).click();
  await expect(list.getByText('저장한 광고가 없습니다.')).toBeVisible();expect(removed).toEqual(items.map(i=>i.id));
 });
@@ -544,7 +590,7 @@ for(const native of [false,true])test('delete selected saved projects and the ac
   await page.getByRole('link',{name:'내 프로젝트',exact:true}).filter({visible:true}).first().click();await expect(section.locator('.project-tile')).toHaveCount(3);
   const search=section.getByRole('textbox',{name:'프로젝트 검색'});
   await search.fill('저장 광고');
-  await section.getByRole('button',{name:'선택',exact:true}).click();
+  await section.getByRole('button',{name:'이미지 선택',exact:true}).click();
   await section.getByRole('button',{name:'전체 선택'}).click();
   await expect(section.getByRole('button',{name:'전체 삭제 (2)',exact:true})).toBeVisible();
   const first=section.getByRole('button',{name:/첫 번째 저장 광고/});
@@ -566,7 +612,7 @@ for(const native of [false,true])test('delete selected saved projects and the ac
   page.once('dialog',d=>d.accept());await section.getByRole('button',{name:/선택 삭제/}).click();
   await search.fill('');
   await expect(section.locator('.project-tile')).toHaveCount(2);
-  await section.getByRole('button',{name:'선택',exact:true}).click();await section.getByRole('button',{name:'전체 선택'}).click();
+  await section.getByRole('button',{name:'이미지 선택',exact:true}).click();await section.getByRole('button',{name:'전체 선택'}).click();
   page.once('dialog',d=>d.accept());await section.getByRole('button',{name:/전체 삭제/}).click();
   await expect(section.getByText('저장한 광고가 없습니다.')).toBeVisible();await reloadDraft(page);
   await expect(section.getByText('저장한 광고가 없습니다.')).toBeVisible();
@@ -726,12 +772,12 @@ for(const native of [false,true])test('share one, selected and all project origi
  const finish=async(n:number)=>{
   if(!native)await page.getByRole('dialog',{name:'원본 공유'}).getByRole('button',{name:'공유 창 열기'}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).testShares)).toEqual(indices.slice(0,n).map(group=>group.map(i=>files[i].toString('base64'))));
-  await expect(button('선택')).toBeEnabled();
+  await expect(button('이미지 선택')).toBeEnabled();
  };
  await lib.locator('.ad-card').first().getByRole('button',{name:'공유',exact:true}).click();await finish(1);
- await button('선택').click();await lib.getByRole('checkbox').nth(0).check();await lib.getByRole('checkbox').nth(2).check();
+ await button('이미지 선택').click();await lib.getByRole('checkbox').nth(0).check();await lib.getByRole('checkbox').nth(2).check();
  await button('선택 공유 (2)').click();await finish(2);
- await button('선택').click();await button('전체 선택').click();
+ await button('이미지 선택').click();await button('전체 선택').click();
  await button('전체 공유 (12)').click();
  if(!native){
   await page.getByRole('dialog',{name:'원본 공유'}).getByRole('button',{name:'취소',exact:true}).click();
