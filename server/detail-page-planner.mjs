@@ -1,3 +1,4 @@
+import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, STUDIO_PLAN_CREDITS, STUDIO_SECTION_CREDITS, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS} from './detail-studio.mjs';
 import {providerRateCode} from './provider-http-error.mjs';
 import {photoDocuments,withSizeGuides} from '../src/detail-page/size-guide.ts';
 import {normalizeCampaign, planDirection, planCampaignCopy} from './detail-campaign.mjs';
@@ -1148,9 +1149,18 @@ export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis
 
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
 export function createDetailPagePlanner(apiKey, options = {}) {
+  if (STUDIO_PLAN_CREDITS !== DETAIL_PAGE_PLAN_CREDITS || STUDIO_SECTION_CREDITS !== DETAIL_PAGE_PLAN_CREDITS ||
+    Math.max(STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS) > DETAIL_PAGE_MAX_HOLD_MICROS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
   return {
     campaignVersion: 3, credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
-    normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body) : normalizeDetailPageRequest(body)),
-    plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options}) : runDetailPagePlan(request, {apiKey, ...options})),
+    // 상세페이지 스튜디오(AI 완성형): 기획(studio-plan)과 섹션 한 장(studio-section)도 같은 5크레딧 주문 경로로 받는다.
+    normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body)
+      : body?.mode === 'studio-plan' ? {mode: 'studio-plan', ...normalizePlanRequest(body)}
+      : body?.mode === 'studio-section' ? {mode: 'studio-section', ...normalizeSectionRequest(body)}
+      : normalizeDetailPageRequest(body)),
+    plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options})
+      : request.mode === 'studio-plan' ? planStudio(request, {apiKey, ...options})
+      : request.mode === 'studio-section' ? paintSection(request, {apiKey, ...options})
+      : runDetailPagePlan(request, {apiKey, ...options})),
   };
 }

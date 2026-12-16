@@ -55,7 +55,7 @@ async function start(page: Page) {
 const sectionOf = (preview: ReturnType<Page['frameLocator']>, id: string) => preview.locator(`section[data-section$="-${id}"]`);
 
 test.beforeEach(async ({page}) => {
-  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
+  await page.addInitScript(() => { localStorage.setItem('aiadcast.ui-language', 'ko'); localStorage.setItem('aiadcast.detail-page.mode', 'classic'); });
   await protectedScreen(page, mockSession('detail-card-studio'));
   await page.route('**/api/membership/detail-pages',route=>route.fulfill({json:{pages:[]}}));
   await page.route('**/api/status',route=>route.fulfill({json:fixtureStatus}));

@@ -1,0 +1,208 @@
+import {apiRequest, ApiRequestFailure} from '../generation-client';
+import {storageNamespace} from '../beta-session';
+
+// 상세페이지 스튜디오(AI 완성형) 화면과 서버 사이의 약속.
+// 기획 1회(5크레딧)와 섹션 1장씩(장당 5크레딧)을 같은 상세페이지 주문 경로로 보낸다.
+// 결과는 같은 요청 번호로 다시 조회할 수 있어, 앱을 닫았다 열어도 이미 결제한 결과를 받는다.
+
+export type StudioPhoto = {id: string; src: string; note?: string};
+export type StudioItem = {label: string; value: string; text: string};
+export type StudioCopy = {tag: string; headline: string; sub: string; body: string; items: StudioItem[]; footnote: string; cta: string};
+export type StudioSection = {
+  kind: string; title: string; size: string; background: string; showProduct: boolean; refs: string[];
+  visual: string; layout: string; copy: StudioCopy;
+};
+export type StudioFact = {text: string; source: 'photo' | 'seller' | 'suggested'};
+export type StudioPlan = {
+  version: 4; brand: string; productName: string; productIdentity: string; price: string;
+  design: {concept: string; palette: string; typography: string; mood: string; system: string};
+  sections: StudioSection[]; facts: StudioFact[];
+};
+export type StudioShot = {
+  requestId?: string; state: 'idle' | 'running' | 'done' | 'failed';
+  image?: string; textCheck?: 'ok' | 'review'; problems?: string[]; error?: string;
+  history?: string[]; video?: {requestId: string; state: 'running' | 'done' | 'failed'; error?: string};
+};
+export type StudioProject = {
+  id: string; scope: string; createdAt: string; updatedAt: string;
+  input: {productName: string; nameMode: 'given' | 'ai'; description: string; price: string; style: string; sections: number};
+  photos: StudioPhoto[]; planRequestId?: string; plan?: StudioPlan; shots: StudioShot[];
+};
+export type StudioAvailability = {available: boolean; planCredits: number | null; sectionCredits: number | null; balance: number | null; unlimited: boolean};
+
+export async function studioAvailability(): Promise<StudioAvailability> {
+  try {
+    // 스튜디오 기획·섹션은 기존 상세페이지 AI 기획과 같은 주문 경로와 가격(건당 5크레딧)을 쓴다.
+    const s = await apiRequest<{detailPagePlan?: {available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
+    const d = s.detailPagePlan;
+    return {available: Boolean(d?.available && d.credits), planCredits: d?.credits ?? null, sectionCredits: d?.credits ?? null,
+      balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null, unlimited: Boolean(s.wallet?.unlimited)};
+  } catch { return {available: false, planCredits: null, sectionCredits: null, balance: null, unlimited: false}; }
+}
+
+const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+export const newRequestId = (prefix: 'dsp' | 'dss') => prefix + hex(16);
+export const newProjectId = () => 'studio-' + hex(8);
+
+// ───────────── 사진 준비 ─────────────
+function load(src: string) {
+  return new Promise<HTMLImageElement>((ok, fail) => { const img = new Image(); img.onload = () => ok(img); img.onerror = fail; img.src = src; });
+}
+function jpeg(img: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, max: number) {
+  const scale = Math.min(1, max / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.86);
+}
+/** 일반 사진은 긴 변 1536px로 줄인다. 세로로 아주 긴 캡처(상세페이지 화면)는 여러 장으로 나눈다. */
+export async function preparePhoto(file: Blob): Promise<string[]> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await load(url);
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (h <= w * 2.2) return [jpeg(img, 0, 0, w, h, 1536)];
+    const step = Math.round(w * 1.6), out: string[] = [];
+    for (let top = 0; top < h && out.length < 8; top += step) {
+      const sh = Math.min(step, h - top);
+      if (sh < w * 0.3) break;
+      out.push(jpeg(img, 0, top, w, sh, 1280));
+    }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// ───────────── 주문과 결과 확인 ─────────────
+type Status<T> = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: T; error?: string};
+export class StudioError extends Error { constructor(public code: string) { super(code); } }
+
+async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    signal.throwIfAborted();
+    let status: Status<T>;
+    try { status = await apiRequest<Status<T>>('/api/detail-pages/plans/' + encodeURIComponent(requestId), undefined, signal); }
+    catch (e) {
+      if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
+      if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
+      await new Promise(r => setTimeout(r, 4000)); continue;
+    }
+    if (status.state === 'completed' && status.page) return status.page;
+    if (status.state === 'failed') throw new StudioError(status.error ?? 'STUDIO_FAILED');
+    if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
+    onTick?.(Math.round((Date.now() - start) / 1000));
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, 3000);
+      const stop = () => { clearTimeout(t); reject(signal.reason); };
+      signal.addEventListener('abort', stop, {once: true});
+    });
+  }
+}
+
+async function order<T>(request: object & {requestId: string; mode: 'studio-plan' | 'studio-section'}, expectedCredits: number, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void) {
+  try { await apiRequest('/api/detail-pages/plans', {request, expectedCredits}, signal); }
+  catch (e) {
+    // 응답을 못 받았으면 같은 번호로 결과를 확인한다(중복 결제 없음).
+    if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
+  }
+  return waitFor<T>(request.requestId, signal, limitMs, onTick);
+}
+
+export function planRequest(project: StudioProject, requestId: string) {
+  return {mode: 'studio-plan' as const, requestId, productName: project.input.productName, nameMode: project.input.nameMode, description: project.input.description,
+    price: project.input.price, style: project.input.style, sections: project.input.sections, photos: project.photos};
+}
+export function orderPlan(project: StudioProject, requestId: string, credits: number, signal: AbortSignal, onTick?: (s: number) => void) {
+  return order<StudioPlan>(planRequest(project, requestId), credits, signal, 8 * 60_000, onTick);
+}
+/** 기획 결과는 다시 받을 수 있다(이미 결제한 주문). */
+export function recoverPlan(requestId: string, signal: AbortSignal) { return waitFor<StudioPlan>(requestId, signal, 8 * 60_000); }
+
+export function designText(plan: StudioPlan) {
+  const d = plan.design;
+  return [d.concept, 'Palette: ' + d.palette, 'Typography: ' + d.typography, 'Mood: ' + d.mood, d.system].join('\n');
+}
+export function sectionRequest(project: StudioProject, index: number, requestId: string, fix = '') {
+  const plan = project.plan!;
+  const s = plan.sections[index];
+  const byId = new Map(project.photos.map(p => [p.id, p]));
+  return {
+    mode: 'studio-section' as const, requestId, index, total: plan.sections.length,
+    product: ((plan.brand ? plan.brand + ' ' : '') + plan.productName + '. ' + plan.productIdentity).slice(0, 400),
+    design: designText(plan).slice(0, 2500),
+    previous: plan.sections[index - 1]?.title ?? '', next: plan.sections[index + 1]?.title ?? '',
+    refs: s.showProduct ? s.refs.map(id => byId.get(id)).filter(Boolean).slice(0, 4) : [],
+    section: s, fix,
+  };
+}
+export type PaintedSection = {image: string; width: number; height: number; textCheck: 'ok' | 'review'; problems: string[]};
+export function orderSection(project: StudioProject, index: number, requestId: string, credits: number, signal: AbortSignal, fix = '') {
+  return order<PaintedSection>(sectionRequest(project, index, requestId, fix), credits, signal, 8 * 60_000);
+}
+export function recoverSection(requestId: string, signal: AbortSignal) { return waitFor<PaintedSection>(requestId, signal, 8 * 60_000); }
+
+export const studioErrorText = (code: string) => ({
+  NO_TEST_CREDITS: '크레딧이 부족해요. 충전한 뒤 다시 시도해 주세요.',
+  INSUFFICIENT_CREDITS: '크레딧이 부족해요. 충전한 뒤 다시 시도해 주세요.',
+  DETAIL_PAGE_PRICE_CHANGED: '가격이 바뀌었어요. 화면을 새로고침해 주세요.',
+  DETAIL_PAGE_UNAVAILABLE: '지금은 상세페이지 제작을 쓸 수 없어요. 잠시 후 다시 시도해 주세요.',
+  INVALID_DETAIL_PAGE_REQUEST: '입력을 확인해 주세요. 사진은 1~12장, 상품명이 필요해요.',
+  PROVIDER_QUOTA_EXHAUSTED: 'AI 서비스 한도로 중단됐어요. 크레딧은 차감되지 않았어요.',
+  PROVIDER_TEMPORARY_RATE_LIMIT: 'AI 요청이 몰려 잠시 중단됐어요. 조금 뒤 다시 눌러 주세요.',
+  PROVIDER_SAFETY_REJECTED: 'AI가 이 장면을 그리지 않았어요. 문구나 요청을 바꿔 다시 만들어 주세요.',
+  STUDIO_TIMEOUT: '오래 걸리고 있어요. 잠시 뒤 다시 누르면 같은 주문의 결과를 이어서 확인해요.',
+  BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았어요.',
+} as Record<string, string>)[code] ?? '만들지 못했어요. 다시 눌러 주세요. 실패한 주문은 차감되지 않아요.';
+
+// ───────────── 이 기기 보관(IndexedDB) ─────────────
+const DB = 'aiadcast-detail-studio', STORE = 'projects';
+let connection: Promise<IDBDatabase> | undefined;
+function database() {
+  connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE, {keyPath: ['scope', 'id']}).createIndex('scope', 'scope');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => { connection = undefined; reject(r.error); };
+  });
+  return connection;
+}
+export async function saveProject(p: StudioProject) {
+  const db = await database();
+  await new Promise<void>((ok, fail) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put({...p, updatedAt: new Date().toISOString()});
+    tx.oncomplete = () => ok(); tx.onerror = () => fail(tx.error);
+  });
+}
+export async function listProjects(scope = storageNamespace()): Promise<StudioProject[]> {
+  const db = await database();
+  return new Promise((ok, fail) => {
+    const r = db.transaction(STORE).objectStore(STORE).index('scope').getAll(scope);
+    r.onsuccess = () => ok((r.result as StudioProject[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    r.onerror = () => fail(r.error);
+  });
+}
+export async function deleteProject(p: StudioProject) {
+  const db = await database();
+  await new Promise<void>((ok, fail) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete([p.scope, p.id]);
+    tx.oncomplete = () => ok(); tx.onerror = () => fail(tx.error);
+  });
+}
+
+// ───────────── 내보내기 ─────────────
+export async function stitch(images: string[], width = 860): Promise<Blob> {
+  const loaded = await Promise.all(images.map(load));
+  const heights = loaded.map(img => Math.round(img.naturalHeight * width / img.naturalWidth));
+  const total = heights.reduce((a, b) => a + b, 0);
+  const c = document.createElement('canvas');
+  c.width = width; c.height = total;
+  const g = c.getContext('2d')!;
+  let y = 0;
+  loaded.forEach((img, i) => { g.drawImage(img, 0, y, width, heights[i]); y += heights[i]; });
+  return new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(Error('EXPORT_FAILED')), 'image/jpeg', 0.9));
+}
+export async function dataUrlBlob(src: string) { return (await fetch(src)).blob(); }
