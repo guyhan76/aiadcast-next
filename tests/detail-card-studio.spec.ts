@@ -758,6 +758,41 @@ test('화보 기획에 실패해도 사진과 입력을 유지하고 선명도 �
   expect([checks,shots]).toEqual([1,0]);
 });
 
+test('화보 v3 · 이름 입력 방식 전환은 작성 중인 이름을 보존하고 제작을 요청하지 않는다',async({page,isMobile})=>{
+  const requests:string[]=[];
+  page.on('request',r=>{if(r.method()==='POST' && /\/api\/(?:generations|detail-pages)/.test(r.url()))requests.push(r.url());});
+  await page.route('**/api/status',r=>r.fulfill({json:{...fixtureStatus,detailPagePlan:{...fixtureStatus.detailPagePlan,campaignVersion:3}}}));
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  const group=studio.getByRole('radiogroup',{name:'이름 입력 방식'});
+  const manual=group.getByRole('radio',{name:'직접 입력'});
+  const ai=group.getByRole('radio',{name:'AI로 짓기'});
+  const title=studio.getByRole('textbox',{name:'상품/서비스명'});
+  await group.waitFor({state:'visible'});
+  await expect(manual).toBeChecked();
+  await expect(ai).not.toBeChecked();
+  await expect(group.getByRole('radio')).toHaveCount(2);
+  const [left,right]=await Promise.all([manual.boundingBox(),ai.boundingBox()]);
+  expect(left!.height).toBeGreaterThanOrEqual(44);
+  expect(right!.height).toBeGreaterThanOrEqual(44);
+  expect(left!.y).toBe(right!.y);
+  expect(Math.abs(left!.width-right!.width)).toBeLessThan(1);
+  await title.fill('아침 텀블러 500ml');
+  await studio.getByLabel('상세설명').fill('한 손으로 여는 뚜껑');
+  if(isMobile)await ai.tap();
+  else await manual.press('ArrowRight');
+  await expect(ai).toBeChecked();
+  await expect(manual).not.toBeChecked();
+  await expect(title).toHaveCount(0);
+  await expect(studio.getByText('브랜드와 상품명을 함께 지어요.')).toBeVisible();
+  await expect(studio.getByRole('button',{name:/AI로 완성하기/})).toBeDisabled();
+  if(isMobile)await manual.tap();
+  else await ai.press('ArrowLeft');
+  await expect(title).toHaveValue('아침 텀블러 500ml');
+  await expect(studio.getByLabel('상세설명')).toHaveValue('한 손으로 여는 뚜껑');
+  expect(requests).toEqual([]);
+});
+
 test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실패 뒤 해당 장면부터 이어서 제작',async({page})=>{
   // Only the client contract is exercised here. Use two distinguishable test assets for each side of the boundary.
   const inputs=[png('tumbler-front.png'),png('tumbler-lid.png')];
@@ -776,6 +811,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
     const r=route.request().postDataJSON().request;
     expect(r.category).toMatch(/^detail3\//);
     expect(r.sellerRequest).toBe('인물 없이 아침 분위기로 만들어 주세요.');
+    expect(r.productName).toBe('가상의 브랜드와 상품명을 지어주세요');
     if(r.checkOnly) {
       checks++;
       expect(r.campaign.count).toBe(2);
@@ -805,7 +841,8 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   await page.goto('/#detail-page');
   const studio=page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles(inputs);
-  await studio.getByRole('button',{name:'브랜드와 상품명도 AI로 짓기'}).click();
+  await studio.getByLabel('상품/서비스명').fill('전송하지 않을 상품명');
+  await studio.getByRole('radio',{name:'AI로 짓기'}).check();
   await studio.locator('[data-field="추가요청"]').fill('인물 없이 아침 분위기로 만들어 주세요.');
   await expect(studio.getByRole('button',{name:/올린 사진만 사용하기/})).toHaveCount(0);
   await studio.getByRole('button',{name:'2장',exact:true}).click();
@@ -819,6 +856,13 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   const frame=studio.frameLocator('iframe');
   await expect(frame.locator('body')).toContainText('아침 텀블러');
   await expect(frame.locator('body')).not.toContainText('지어주세요');
+  await studio.getByRole('button',{name:'입력으로 돌아가기'}).click();
+  await expect(studio.getByRole('radio',{name:'AI로 짓기'})).toBeChecked();
+  await studio.getByRole('radio',{name:'직접 입력'}).check();
+  await expect(studio.getByLabel('상품/서비스명')).toHaveValue('전송하지 않을 상품명');
+  await studio.getByRole('button',{name:'새 상품으로 시작'}).click();
+  await expect(studio.getByRole('radio',{name:'직접 입력'})).toBeChecked();
+  await expect(studio.getByLabel('상품/서비스명')).toHaveValue('');
 });
 
 for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(uncertain?'응답 미확정 시 축소 주문 차단':'탈락 시 통과한 3장만 선택해 문구와 배치 주문'),async({page})=>{
