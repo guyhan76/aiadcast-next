@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
 import {ChevronRight, Cloud, FileImage, Search, Trash2} from 'lucide-react';
 import {DetailCardStudio} from './DetailCardStudio';
+import {DetailStudio} from './DetailStudio';
+import {deleteProject, listProjects, type StudioProject} from './detail-studio/client';
 import {storageNamespace} from './beta-session';
 import {offlineDemo} from './demo-mode';
 import {draftPattern} from './detail-page/interrupted-campaign';
@@ -11,12 +13,20 @@ import {detailHistoryHash} from './release-channel';
 import './detail-project-history.css';
 
 const batch = 10;
-type Row = Pick<DetailSummary, 'id'|'updatedAt'|'name'> & {expiresAt?: string; count?: number; requested?: number};
+type Row = Pick<DetailSummary, 'id'|'updatedAt'|'name'> & {expiresAt?: string; count?: number; requested?: number;
+  /** AI 완성형 상세페이지(이 기기 보관) */
+  studio?: {project: StudioProject; thumb?: string; done: number; total: number; motions: number}};
+
+const studioRow = (p: StudioProject): Row => ({id: p.id, updatedAt: p.updatedAt,
+  name: p.plan ? (p.plan.brand && !p.plan.productName.includes(p.plan.brand) ? p.plan.brand + ' ' : '') + p.plan.productName : p.input.productName || '새 상세페이지',
+  studio: {project: p, thumb: p.shots.find(s => s.image)?.image, done: p.shots.filter(s => s.state === 'done').length,
+    total: p.plan?.sections.length ?? p.input.sections, motions: p.shots.filter(s => s.motion).length}});
 
 export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const {language, t} = useUiLanguage();
   const [scope] = useState(storageNamespace);
   const [pages, setPages] = useState<DetailSummary[]>();
+  const [studio, setStudio] = useState<StudioProject[]>([]);
   const [remote, setRemote] = useState<AccountPage[]>();
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,6 +59,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
           setRemoteFailed(true);
         });
       }
+      void listProjects(scope).then(rows => { if (valid()) setStudio(rows); }).catch(() => undefined);
       void listPages(scope).then(rows => {
         if (!valid()) return;
         setPages(rows);
@@ -77,6 +88,18 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
     } catch { setDeleteFailed(true); }
   }
 
+  async function removeStudio(p: StudioProject) {
+    if (storageNamespace()!==scope || !confirm(t('이 상세페이지를 지울까요? 지우면 되돌릴 수 없어요.','Delete this detail page? This cannot be undone.'))) return;
+    try { await deleteProject(p); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
+    catch { setDeleteFailed(true); }
+  }
+
+  if (savedId?.startsWith('studio-')) {
+    return <DetailStudio key={savedId} openId={savedId} onBack={() => {
+      if (opened.current === savedId) history.back();
+      else location.hash = detailHistoryHash;
+    }}/>;
+  }
   if (savedId) {
     return <DetailCardStudio key={savedId} savedId={savedId} onBackToProjects={() => {
       if (opened.current === savedId) history.back();
@@ -89,6 +112,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const merged = new Map<string,Row>();
   for (const row of remote ?? []) merged.set(row.id, row);
   for (const row of pages ?? []) merged.set(row.id, row);
+  for (const p of studio) merged.set(p.id, studioRow(p));
   const words = search.toLocaleLowerCase().trim().split(/\s+/);
   const matches = [...merged.values()].filter(p => words.every(w => p.name.toLocaleLowerCase().includes(w)))
     .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -120,14 +144,15 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
             opened.current = row.id;
             location.hash = detailHistoryHash + '&open=' + encodeURIComponent(row.id);
           }}>
-            <span className="detail-history-icon">{row.expiresAt ? <Cloud size={23} aria-hidden="true"/> : <FileImage size={23} aria-hidden="true"/>}</span>
+            <span className="detail-history-icon">{row.studio?.thumb ? <img src={row.studio.thumb} alt=""/> : row.expiresAt ? <Cloud size={23} aria-hidden="true"/> : <FileImage size={23} aria-hidden="true"/>}</span>
             <span><strong>{row.name}</strong><time dateTime={row.updatedAt}>{time.format(new Date(row.updatedAt))}</time>
+              {row.studio && <small>{t(`${row.studio.done}/${row.studio.total} 섹션`, `${row.studio.done}/${row.studio.total} sections`)}{row.studio.motions ? t(` · 모션 ${row.studio.motions}개`, ` · ${row.studio.motions} motion`) : ''}{row.studio.done < row.studio.total ? t(' · 이어서 만들기', ' · Continue') : ''}</small>}
               {draftPattern.test(row.id) && <small>{row.count ? t(row.requested+'장 중 '+row.count+'장 · 초안 열기 · 추가 차감 없음','Draft · '+row.count+' of '+row.requested+' photos · No charge') : t('편집용 초안','Editable draft')}</small>}
               {row.expiresAt && <small>{row.count ? t('사진 보관 · ','Photos until ') : t('서버 완성본 · ','Server copy until ')}{new Date(row.expiresAt).toLocaleString(language==='ko'?'ko-KR':'en-US',
                 {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}{t('까지','')}</small>}</span>
             <ChevronRight size={19} aria-hidden="true"/>
           </button>
-          {!row.expiresAt && <button type="button" className="detail-history-delete" aria-label={t(row.name+' 기기에서 지우기','Delete '+row.name+' from device')} onClick={()=>void remove(row.id)}><Trash2 size={17} aria-hidden="true"/></button>}
+          {!row.expiresAt && <button type="button" className="detail-history-delete" aria-label={t(row.name+' 기기에서 지우기','Delete '+row.name+' from device')} onClick={()=>void (row.studio ? removeStudio(row.studio.project) : remove(row.id))}><Trash2 size={17} aria-hidden="true"/></button>}
         </li>)}</ul>
         {limit < matches.length && <button type="button" className="library-more" onClick={() => setLimit(n => n+batch)}>
           {t('상세페이지 더 보기','Show more detail pages')}

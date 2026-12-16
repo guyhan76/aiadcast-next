@@ -67,3 +67,9 @@
 .dst-list-row small{display:block;font-size:12px;color:var(--muted)}
 .dst-del{border:0;background:transparent;color:var(--muted);width:36px;height:36px}
 .dst-classic{display:block;margin:28px auto 0;border:0;background:transparent;color:var(--muted);text-decoration:underline;font-size:14px}
+.dst-view{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:12px 0;padding:4px;border-radius:14px;background:#f1f3f6}
+.dst-view button{height:42px;border:0;border-radius:11px;background:transparent;font-weight:750;font-size:15px;color:#475569}
+.dst-view button[aria-pressed=true]{background:#fff;color:#111827;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.dst-full{max-width:860px;margin:0 auto 16px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 4px rgb(0 0 0/.08)}
+.dst-full img,.dst-full video{display:block;width:100%;height:auto}
+.dst-saved-hint a{color:inherit;font-weight:700}
