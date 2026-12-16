@@ -225,6 +225,7 @@ const extendedArt = `
 뷰티는 확인 가능한 용기 구조, 제형, 덜어내는 동작, 바르는 순서, 일상 속 사용 시점을 구별한다. 패션은 소재와 마감, 옆과 뒤 실루엣, 착용 동작, 다른 코디를 구별한다. 자료에 없는 성분, 효능, 실험 결과나 전후 변화를 만들어 내지 않는다. 인물 제외 등 판매자 요청을 모든 장면에서 우선한다.`;
 
 const studioPlan = `
+모니터·TV는 화면에 표시되는 영상과 실물의 베젤·받침대를 구분한다. 홍보물의 숫자, 상품 설명과 배지를 재촬영하지 않는다. 색 표현은 실제 화면 경계와 모서리가 보이는 구도에서 패널 안의 자연스러운 색으로 보여준다. 글자는 나중에 배치한다. 밝은 배경과 어두운 배경을 한 컷에 동시에 지정하지 않는다.
 고객에게 배치 선택을 넘기지 않는다. 장면마다 제품을 가리지 않는 여백과 문구 분량을 보고 purpose, treatment, tone, edge를 함께 결정한다. 가로로 긴 장면에는 넓은 레이아웃, 짧은 소재 설명에는 좌우 분할, 검증된 수치에는 근거가 읽히는 지면을 우선한다. 인물의 얼굴과 제품 표시는 글자와 겹치지 않게 한다.
 팔레트 emerald는 딥 그린과 샴페인 골드의 조합이다.
 먼저 sourceViews에 원본 ID당 한 번씩 보이는 면과 visible(실제로 확인한 위치별 특징만 80자 이내)을 기록한다. 다른 사진이나 브랜드 지식을 옮겨 쓰지 않는다. 시계의 전면은 문자 로고, 인덱스, 눈금 링, 보조판 수와 색·위치, 날짜창, 밴드 줄의 배색을 확인한다. 용두 끝과 뒤판 각인은 정면 장식이 아니다. 불확실한 장식은 기록하지 않는다. 각 장면은 views[0] 하나가 해당 부위의 유일한 외관 근거다. 착용에서도 보일 면과 일치시킨다. 서류, 다른 상품과 연출 참고 화면은 외관 근거에서 제외한다. identity와 공통 motif에 특정 면의 문양을 넣지 않는다.
@@ -262,6 +263,7 @@ const copy = `한국어 상세페이지 카피라이터다. 판매자의 prefere
 hook은 첫 장에서 구매 이유가 보이는 한글 10자 안팎의 자연스러운 한 문장. 글자 수 때문에 띄어쓰기나 조사를 없애지 않는다. 명사를 붙여 쓴 표어 대신 구체적인 장면을 떠올리게 한다. 첫 사진을 제외한 모든 사진에 sections가 제시한 순서대로 captions를 하나씩 준다. 사진 번호는 숫자 순서로 쓴다. photoId는 해당 사진 ID, title은 매번 다른 한글 12자 이내, line은 눈에 보이는 디자인과 사용자 이점을 연결하는 자연스러운 한글 25자 이내 한 문장이다. 사용 컷은 실제 불편을 어떻게 덜어주는지 구체적으로 쓴다.
 마지막 close는 hook과 호응하는 13자 이내, action은 해당 상품의 선택 기준을 넣어 10자 안팎 동사형으로 쓴다. 확인하세요, 선택하세요처럼 목적어 없는 버튼을 피한다. 추상적인 최상급, 설명 라벨, 요청문, 촬영 지시, 마크다운을 쓰지 않는다. 숫자·소재·기능·인증·원산지·효과·가격·구성품은 판매자가 확인한 정보에만 근거한다. 제시되지 않은 경우 외관과 사용 장면만 쓴다.`;
 const desk = `
+outputOrder에 있는 사진 번호 순서와 개수를 정확히 지킨다. layout-proof는 평가 자료이며 captions와 safeEdges 개수에 넣지 않는다. 마지막 컷이 사용 장면이어도 제공된 사진만 설명한다.
 사진을 순서대로 모두 본 뒤 카피를 쓴다. 마지막 layout-proof가 있으면 실제 촬영을 조판한 초안이다. 첫 열 위에서 아래로 읽고 다음 열로 넘어간다. 거기에 있는 글자는 기획 메모이며 근거가 아니다. 첫 시선, 구매 동기, 사용 장면, 비슷한 사진의 반복과 구매 전환을 페이지 전체로 평가한다. 이어지는 구역은 같은 장점을 바꿔 말하지 말고 역할을 나눈다. 사진에 없는 부위나 보이지 않는 동작을 묘사하지 않는다. 마지막 구매 문장은 구체적인 상품 또는 선택할 대상을 포함해야 한다. 제목과 본문에 동일 문장을 반복하거나 사양의 값을 제목으로 다시 읽지 않는다. 구매 전 각 문장은 의문 하나에만 답한다.
 safeEdges는 표지를 포함해 사진마다 한 개씩, 원래의 art.edge가 실제로 얼굴·상품·로고·손과 겹치지 않으면 그대로, 조금이라도 가리면 none. lead에는 첫 문장을 뒷받침하는 단 하나의 실질적인 근거나 사용 상황을 자연스러운 한국어 22자 이내로 쓴다. 문장형 제목은 어절을 띄어 쓴다. 명사만 이어 붙인 표어를 쓰지 않는다. 끝에 어떤 선택을 할 수 있는지 구체화한다. 근거 없는 자외선 차단, 치료, 임상 수치 등은 금지한다.`;
 function wrap(s,max) {
@@ -275,11 +277,11 @@ export function buildCampaignPage(r,data) {
   const d=r.campaign.direction;
   const story=storyFor(d.category,d.makeName?d.subject:d.item,d.story);
   const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:wrap(display(data.hook,24),10.2),motion:productAccent(d.category,d.item,story)}];
-  requireValue(Array.isArray(data.captions) && data.captions.length===r.photos.length-1,'첫 사진을 제외한 사진당 설명 하나');
+  requireValue(Array.isArray(data.captions) && data.captions.length===r.photos.length-1,'첫 사진을 제외한 사진당 설명 하나','caption_count');
   const seen=new Set();
   function checkLine(value) {
     const line=keyOf(value);
-    requireValue(line && !seen.has(line),'중복 없이 각 장면에 맞는 다른 문구를 쓰세요');
+    requireValue(line && !seen.has(line),'중복 없이 각 장면에 맞는 다른 문구를 쓰세요','duplicate_copy');
     requireValue(!paperwork.test(value) && !/^(?:특별한당신을위해|일상의품격|프리미엄디자인|고급스러운디자인|당신을위한선택|한눈에보기|상품소개|제품소개|상품의장점|제품의특징|상세페이지|구매안내|지금확인하세요)$/.test(line),'이 상품에서만 볼 수 있는 차이를 쓰세요');
     requireValue(!/(?:손목|모델|정장|슈트|착용|화보|제품|사용)\s*(?:연출|촬영|구도|컷)\s*$/.test(value),'촬영 메모 대신 사진에서 보이는 제품 특징을 설명하세요');
     checkForEcho(value,r);
@@ -290,7 +292,7 @@ export function buildCampaignPage(r,data) {
   checkSurface(d.item,surfaceAt(0),[data.hook,data.lead].join(' '));
   if(studio){
     requireValue(Array.isArray(data.safeEdges) && data.safeEdges.length===d.shots.length &&
-      data.safeEdges.every(edge=>edges.includes(edge)),'표지부터 마지막까지 안전한 여백 확인');
+      data.safeEdges.every(edge=>edges.includes(edge)),'표지부터 마지막까지 안전한 여백 확인','edges');
     const lead=display(data.lead,38);
     checkLine(lead);blocks[0].lead=wrap(lead,21);
     requireValue(!(/^[가-힣a-zA-Z]{5,}$/.test(data.hook)),'첫 문장에 구체적인 장면과 자연스러운 띄어쓰기를 넣으세요');
@@ -343,7 +345,7 @@ export function buildCampaignPage(r,data) {
     }
   }
   const issues=validatePage(page).filter(i=>i.level==='error' && !(r.adConsent && ['banned','banned.beauty'].includes(i.code)));
-  requireValue(!issues.length,issues.slice(0,4).map(i=>i.message).join(' '));
+  requireValue(!issues.length,issues.slice(0,4).map(i=>i.message).join(' '),'page');
   return page;
 }
 const position={type:'integer',minimum:0,maximum:100};
@@ -418,11 +420,16 @@ export async function planCampaignCopy(r,call) {
   for(let pass=0;pass<2;pass++){
     const raw=await call(payload('detail_editorial',copySchema(r.photos.slice(1).map(p=>p.id),studio),copy+(studio?desk:''),{
       preferences:privatePreferences(r),direction:r.campaign.direction,
+      outputOrder:{captions:r.photos.slice(1).map(p=>p.id),...(studio?{safeEdges:r.photos.map(p=>p.id)}:{})},
       sections:r.photos.map((p,i)=>({photoId:p.id,role:r.campaign.direction.shots[i].role,benefit:r.campaign.direction.shots[i].benefit})),
       description:r.description,source:r.sourceDescription,facts:r.facts,offer:r.offer,correction,
     },photos));
     try {return buildCampaignPage(r,JSON.parse(raw));}
-    catch(e){correction=e instanceof TypeError ? e.message:'형식 확인';}
+    catch(e){
+      const reason=e instanceof CampaignValidationError ? e.reason : e instanceof SyntaxError?'json':'structure';
+      console.warn(JSON.stringify({event:'detail_copy_rejected',pass:pass+1,reason}));
+      correction=e instanceof CampaignValidationError ? e.message:'형식 확인';
+    }
   }
   return null;
 }

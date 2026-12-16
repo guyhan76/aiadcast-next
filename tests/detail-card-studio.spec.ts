@@ -940,6 +940,7 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
     look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',
     shots:['cover','detail','use','finish'].map((role,i)=>({role,views:['p1'],label:'사진 '+i,scene:'촬영 '+i,benefit:'특징 '+i}))};
   let orders=0,plans=0,checks=0;
+  const attempts:{id:string;brief:string}[]=[];
   await page.route('**/api/status',route=>route.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
     generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
   await page.route('**/api/detail-pages/plans**',route=>{
@@ -959,7 +960,11 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
   await page.route('**/api/generations**',async route=>{
     if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
     orders++;
-    if(orders>=4)return route.fulfill({json:{job:{state:'failed',errorCode:uncertain?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
+    if(orders>=4){
+      const body=route.request().postDataJSON();
+      attempts.push({id:body.requestId,brief:body.request.brief});
+      return route.fulfill({json:{job:{state:'failed',errorCode:uncertain?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
+    }
     const data=await sharp({create:{width:512,height:512,channels:3,background:['red','green','blue'][orders-1]}}).png().toBuffer();
     const hash=createHash('sha256').update(data).digest('hex');
     await route.fulfill({json:{job:{id:'job'+orders,projectId:'p',state:'ready',artifactId:hash,
@@ -978,12 +983,33 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
   await expect(studio.getByRole('button',{name:uncertain?'4번 결과 확인 후 계속 · 10크레딧':'4번 다시 만들기 · 10크레딧'})).toBeEnabled();
   expect([checks,orders,plans]).toEqual([1,4,0]);
   const use=studio.getByRole('button',{name:'이 3장으로 완성하기 · 5크레딧'});
-  if(uncertain){await expect(use).toHaveCount(0);return;}
-  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  if(uncertain){
+    await expect(use).toHaveCount(0);
+    await studio.getByRole('button',{name:'4번 결과 확인 후 계속 · 10크레딧'}).click();
+    await confirm.click();
+    await expect.poll(()=>attempts.length).toBe(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    await expect(use).toHaveCount(0);
+    return;
+  }
+  await expect(studio.getByRole('alert')).toContainText('내 프로젝트에 저장했어요');
+  const retry=studio.getByRole('button',{name:'4번 다시 만들기 · 10크레딧'});
+  for(const text of ['배경을 단순하게','세 가지 구도']){
+    await retry.click();
+    await confirm.click();
+    await expect(studio.getByRole('alert')).toContainText(text);
+    await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  }
+  expect(new Set(attempts.map(v=>v.id)).size).toBe(3);
+  expect(new Set(attempts.map(v=>v.brief)).size).toBe(3);
+  expect(attempts[1].brief).toContain('@retry[reframe]');
+  expect(attempts[2].brief).toContain('@retry[clean]');
+  await expect(retry).toHaveCount(0);
+  await expect(studio.getByRole('button',{name:'이 3장으로 초안 열기 · 추가 차감 없음'})).toBeVisible();
   await use.click();
   await confirm.click();
   await expect(studio.getByRole('button',{name:'문구와 배치만 다시 만들기 · 5크레딧'})).toBeVisible();
-  expect([checks,orders,plans]).toEqual([1,4,1]);
+  expect([checks,orders,plans]).toEqual([1,6,1]);
 });
 
 test('사이즈표를 사진에서 제외하고 모션 재생 후에도 편집 가능한 표로 유지한다',async({page},info)=>{

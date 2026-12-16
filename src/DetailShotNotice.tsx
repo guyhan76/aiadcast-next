@@ -1,3 +1,4 @@
+import {exhausted, rejectedShot} from './detail-page/shot-recovery.ts';
 import {CircleAlert} from 'lucide-react';
 
 const explanations = {
@@ -12,6 +13,8 @@ export type ShotIssue = {
   number: number;
   label: string;
   primary: number;
+  failures:number;
+  stored?:boolean;
 };
 
 export function isShotIssue(code: string): code is ShotIssue['code'] {
@@ -33,13 +36,17 @@ export function DetailShotNotice({issue, source, slots}: {
   slots: {id: string; src?: string}[];
 }) {
   const done = slots.filter(slot => slot.src).length;
+  const explanation=!rejectedShot(issue.code) ? explanations[issue.code] :
+    exhausted(issue.failures) ? (done ? '세 가지 구도가 검수를 통과하지 못했어요. 완성한 사진으로 계속할 수 있어요.' : '세 가지 구도가 검수를 통과하지 못했어요. 상품이 선명한 사진으로 바꿔 주세요.') :
+    issue.failures===2 ? '다른 구도도 검수를 통과하지 못했어요. 마지막으로 배경을 단순하게 바꿀 수 있어요.' :
+    '검수를 통과하지 못했어요. 다시 만들면 구도를 바꿔요.';
   return <div className="dcs-shot-notice" role="alert">
     <div className="dcs-shot-summary">
       <div>
         <strong><CircleAlert size={18} aria-hidden="true"/>
           <span>AI 화보 {issue.number}번{issue.label && ' · ' + issue.label}</span>
         </strong>
-        <p>{explanations[issue.code]}</p>
+        <p>{explanation}</p>
       </div>
       {source && <figure>
         <img src={source} alt={`참고한 원본 사진 ${issue.primary}번`}/>
@@ -56,6 +63,8 @@ export function DetailShotNotice({issue, source, slots}: {
         <span aria-hidden="true">{i+1}</span>
       </div>)}
     </div>}
-    {done > 0 && <p className="dcs-kept">완성한 사진은 그대로 사용해요.</p>}
+    {done > 0 && <p className="dcs-kept">{issue.stored ? '완성한 사진은 이 기기의 내 프로젝트에 저장했어요.' :
+      issue.stored===false ? '기기에 저장하지 못했어요. 화면을 닫기 전에 초안을 열어 저장해 주세요.' :
+      '완성한 사진은 그대로 사용해요.'}</p>}
   </div>;
 }
