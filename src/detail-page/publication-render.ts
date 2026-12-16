@@ -56,11 +56,15 @@ export function publicationSection(page:DetailPage,b:Block,{escape:e,rich:r,imag
     let visual=picture;
     let top=heading+desc;
     if(b.type==='hero'){
-      const hero='<div class="pub-hook"><h1>'+title+'</h1>'+desc+'</div>';
+      const hook=title.replace(/^([^<]+)<br>([^<]+)$/,'$1<br><span>$2</span>');
+      const hero='<div class="pub-hook"><h1>'+hook+'</h1>'+desc+'</div>';
       const after=pub.family==='beauty' || pub.family==='running';
       return sheet(i,'pub-lead',mast+(after?picture+hero:hero+picture)+extra);
     }
-    if(form==='numeral' && val){
+    if(topic==='curve' && val && form==='field' && /^\d{3,4}R$/i.test(val.value!)){
+      top=heading;
+      extra='<div class="pub-curve"><b>'+e(val.value!)+'</b><span>'+e(val.label)+'</span></div>'+desc+stats(rows.slice(1));
+    }else if(form==='numeral' && val){
       top=heading+'<div class="pub-number"><span>'+e(val.label)+'</span><b'+(val.value!.length>7?' class="pub-long"':'')+'>'+e(val.value!)+'</b></div>';
       extra=desc+stats(rows.slice(1));
     }else if(form==='spread' && val){
@@ -104,6 +108,7 @@ export const publicationCss=`
 .pub header>*{min-width:0}
 .pub-brand{letter-spacing:.055em;text-transform:uppercase}
 .pub-brand+.pub-name{font-size:28px;font-weight:600;letter-spacing:.01em;text-align:right}
+.pub-display h1 span,.pub-running h1 span{color:var(--accent)}
 .pub .pub-hook{padding:46px 54px 43px;text-align:center}
 .pub h1,.pub h2{font-size:60px;font-weight:800;line-height:1.19;letter-spacing:-.052em;text-wrap:balance}
 .pub h1{font-size:78px;font-weight:900}
@@ -111,7 +116,7 @@ export const publicationCss=`
 .pub-copy,.pub-caption{padding:72px 54px 48px}
 .pub-caption{padding-top:42px}
 .pub-tag{font:800 23px/1.2 Metric,sans-serif;letter-spacing:.12em;color:var(--accent);margin-bottom:22px}
-.pub-running .pub-tag:before,.pub-display .pub-tag:before{content:"";display:inline-block;width:6px;height:18px;margin-right:26px;background:currentColor;box-shadow:10px 0 currentColor,20px 0 currentColor;transform:skewX(-20deg)}
+.pub-running .pub-tag:before,.pub-display .pub-tag:before{content:"";display:inline-block;width:6px;height:18px;margin-right:34px;background:currentColor;box-shadow:10px 0 currentColor,20px 0 currentColor;transform:skewX(-20deg)}
 .pub figure{background:var(--bg);align-self:center}
 .pub-edge-top img{mask-image:linear-gradient(transparent,#000 15%)}
 .pub-edge-bottom img{mask-image:linear-gradient(#000 85%,transparent)}
@@ -144,7 +149,13 @@ export const publicationCss=`
 .pub-number span{font-weight:600;font-size:28px}
 .pub-number b,.pub-compare b,.pub-running.pub-lead .pub-name{font:italic 700 156px/.99 Racing,Metric,P,sans-serif;color:var(--accent);letter-spacing:-.025em;text-align:center;max-width:100%}
 .pub-number .pub-long{font-size:96px}
-.pub-form-numeral>p{padding:18px 54px 46px;text-align:center}
+.pub-curve{text-align:center;padding:18px 54px 0}
+.pub-curve b{font:700 84px/1 Metric,P,sans-serif;letter-spacing:-.065em}
+.pub-curve span{margin-left:22px;color:var(--accent);font-weight:700}
+.pub-form-numeral>p,.pub-curve+p{padding:16px 54px 46px;text-align:center}
+.pub-form-numeral>p:has(+dl),.pub-curve+p:has(+dl){padding-bottom:10px}
+.pub[data-topic=curve] .pub-copy{text-align:center}
+.pub[data-topic=curve] .pub-stats:has(>div:only-child) div{flex-direction:row;gap:24px;align-items:baseline;justify-content:center}
 .pub-form-numeral .pub-copy,.pub-form-close{text-align:center}
 .pub-range,.pub-pairing{margin:35px 54px 0;border:3px solid var(--accent);display:flex;justify-content:center;font:700 33px/1.2 Metric,P,sans-serif}
 .pub-range span,.pub-pairing span{width:50%;text-align:center;padding:22px 0}
@@ -161,6 +172,10 @@ export const publicationCss=`
 .pub-beauty .pub-name{font-weight:500;font-size:34px;letter-spacing:.03em;text-align:center;margin-top:14px}
 .pub-beauty h1,.pub-beauty h2{font-weight:700;letter-spacing:-.038em;font-size:54px;line-height:1.32}
 .pub-beauty h1{font-size:62px}
+.pub-beauty.pub-lead .pub-edge-bottom+.pub-hook{padding-top:20px}
+.pub-beauty .pub-side .pub-copy{padding:22px 34px}
+.pub-beauty .pub-side h2{font-size:46px}
+.pub-beauty .pub-side .pub-tag{font-size:22px;letter-spacing:.12em}
 .pub-beauty .pub-hook,.pub-beauty .pub-copy{padding:68px 62px}
 .pub-beauty .pub-tag{font-family:var(--display-type);font-weight:400;letter-spacing:.2em}
 .pub-orbits{display:grid;grid-template-columns:1fr 42% 1fr;align-items:center;gap:12px;padding:4px 26px 32px}

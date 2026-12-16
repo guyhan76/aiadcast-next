@@ -206,6 +206,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
+  resumeSpecs?:{label:string;value:string}[]; // Verified document values, without permission to re-upload.
   resumeDirection?:import('./campaign.ts').CampaignDirection; // Local draft only.
   resumePositions?:number[]; // Original zero-based positions when a shot was deferred.
   resumeCount?:number; // Requested size of an interrupted draft, never a delivered photo count.

@@ -59,7 +59,7 @@ export async function planPhoto(src: string, max = 768): Promise<string> {
 const clip = (s: string, n: number) => Array.from(s.trim()).slice(0, n).join('');
 
 export async function buildPlanRequest(requestId: string, input: PlanInput, prepared = new Map<string,string>()) {
-  // Never upload shopping screens for reference-only direction. Keep the
+  // Exclude shopping screens by default, except for explicit same-item transcription. Keep the
   // original indices so a photo after a document still selects the right file.
   const intent=detailIntent(input.name,input.sourceDescription,input.sellerRequest);
   const readSpecs=input.campaign?.readSpecs && input.campaign.publication && input.campaign.studio && intent.suggestName;

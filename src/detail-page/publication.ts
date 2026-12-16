@@ -29,6 +29,9 @@ const units:[string,RegExp][]=[
   ['패널',/^((?:광시야각\s*)?(?:VA|IPS|OLED|TN))\s*(?:패널)?$/i],
   ['색역',/^((?:DCI-P3|sRGB)\s*\d{1,3}(?:\.\d+)?\s*%)$/i],
   ['화면 분할',/^((?:PBP|Picture by Picture)(?:\s*지원)?)$/i],
+  ['색 표현',/^((?:퀀텀\s*닷|Quantum Dot)(?:\s*디스플레이)?)$/i],
+  ['다이내믹 레인지',/^(HDR(?:10)?(?:\s*지원)?)$/i],
+  ['베젤',/^(베젤리스|bezelless)$/i],
   ['동기화',/^((?:AMD\s*)?FreeSync|G-SYNC compatible)$/i],
   ['무게',/^(?:한 짝\s*)?(?:무게|중량)\s*((?:약\s*)?\d+(?:\.\d+)?\s*g(?:\s*\([^()]{1,16}\))?)$/i],
   ['드롭',/^(?:힐\s*)?드[롭랍]\s*(\d+(?:\.\d+)?\s*mm)$/i],
@@ -53,7 +56,7 @@ export function literalSpecs(description:string,existing:Row[]=[]) {
 
 export function salesFacts(existing:Row[],description:string){
   const facts=existing.map(f=>({...f,label:f.label.replace(/^(?:[-•]|\d{1,2}[.)]\s+)\s*/,'')}))
-    .filter(f=>f.label && !/^[\d, ]+$/.test(f.label));
+    .filter(f=>f.label && !/^(?:(?:화면\s*비(?:율)?|명암비)\s*)?[\d, ]+$/.test(f.label));
   return [...facts,...literalSpecs(description,facts)];
 }
 
@@ -82,8 +85,8 @@ export type Layout='lead'|'field'|'spread'|'rail'|'reverse'|'orbit'|'numeral'|'p
 export type Panel={topic:Subject;layout:Layout;rows:Fact[];notes:Fact[]};
 const groups:Partial<Record<Subject,RegExp>>={
   width:/화면\s*비|가로세로비|종횡비|화면비|비율/,curve:/곡률|시야각/,refresh:/주사율|응답\s*속도|리프레시|동기화/,
-  split:/화면\s*분할|동시\s*입력|PBP/i,colour:/색역|명암비|패널|색재현|색상수|색공간|HDR|DCI-P3/i,
-  ports:/단자|연결|입력|출력|HDMI|포트|DP\b/i,construction:/갑피|플레이트|밑창|아웃솔|중창|안감|미드솔|겉감|고무|폼|소재|구조/,
+  split:/화면\s*분할|동시\s*입력|PBP/i,colour:/색역|명암비|패널|색재현|색상수|색공간|색 표현|다이내믹 레인지|HDR|DCI-P3/i,
+  ports:/단자|연결|입력|출력|HDMI|포트|DisplayPort|오디오|DP\b/i,construction:/갑피|플레이트|밑창|아웃솔|중창|안감|미드솔|겉감|고무|폼|소재|구조/,
   stride:/드롭|드랍|앞꿈치|뒤꿈치|앞굽|뒷굽|무게|중량|레이어/,fit:/사이즈|발볼|착화|권장/,shade:/호수|색상|컬러|피니시|색조/,usage:/사용법|사용량|사용\s*순서/,
 };
 export function panelsFor(page:DetailPage,pub:Publication) {
@@ -107,7 +110,7 @@ export function panelsFor(page:DetailPage,pub:Publication) {
     const {topic}=panel;
     if(topic==='formula' && pub.family==='beauty')take(panel,f=>beautyGroup(f)==='formula');
     else if(topic==='results' && pub.family==='beauty'){
-      if(notes.length && !notes.some(f=>/가상|예시|미확인/.test(f.value!))){
+      if(notes.length && !notes.some(f=>/가상|예시|미확인|시안/.test(f.value!))){
         take(panel,f=>beautyGroup(f)==='measures' && f.value!.length<=10,6);
         if(panel.rows.length){panel.notes=notes;for(const f of notes)used.add(f.key);}
       }
@@ -118,6 +121,8 @@ export function panelsFor(page:DetailPage,pub:Publication) {
     /화면 크기|해상도|곡률|주사율|응답속도|패널|화면 비율|용량|무게|드롭|사이즈|두께|중량|색상 수/.test(f.label) && !/%|위$|배$/.test(f.value!),3);
   const seen=new Set<Layout>();
   panels.forEach((p,i)=>{
+    const priority=p.topic==='refresh'?/주사율|리프레시/:p.topic==='curve'?/곡률/:undefined;
+    if(priority)p.rows.sort((a,b)=>Number(priority.test(b.label))-Number(priority.test(a.label)));
     const metric=p.rows[0]?.value??'';
     const side:Layout=i%2?'rail':'reverse';
     let layout:Layout=i===0?'lead':p.topic==='finish'?'close':
@@ -125,9 +130,9 @@ export function panelsFor(page:DetailPage,pub:Publication) {
       p.topic==='split'&&p.rows.some(r=>/^(?:PBP|Picture by Picture)(?:\s*지원)?$/i.test(r.value!))?'pair':
       p.topic==='results' && p.notes.length && p.rows.length>=2?'orbit':
       (p.topic==='construction'||p.topic==='formula'||p.topic==='ports')&&p.rows.length?'index':
-      metric.length>0 && metric.length<=10 && /\d/.test(metric) && !/%|배$|위$/.test(metric) && pub.family!=='beauty'?'numeral':
+      p.topic!=='curve' && metric.length>0 && metric.length<=10 && /\d/.test(metric) && !/%|배$|위$/.test(metric) && pub.family!=='beauty'?'numeral':
       ['texture','usage','fit','shade'].includes(p.topic)&&pub.family!=='display'?side:'field';
-    if(i>0&&layout===panels[i-1].layout)layout=layout==='field'?(pub.family==='display'?'reverse':side):'field';
+    if(i>0&&layout===panels[i-1].layout && p.topic!=='refresh')layout=layout==='field'?(pub.family==='display'?'reverse':side):'field';
     if(layout==='spread' && p.topic!=='width')layout='reverse';
     if(i>2 && seen.size<3 && !p.rows.length && layout==='field')layout=side;
     p.layout=layout;seen.add(layout);

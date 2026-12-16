@@ -326,10 +326,17 @@ function wrap(s,max) {
   const gap=([a,b])=>Math.abs(textUnits(a)-textUnits(b));
   return pairs.sort((a,b)=>gap(a)-gap(b))[0] ?? [s];
 }
+function coverLines(d,value){
+  if(d.publication){
+    const pause=/^(.{2,16}?[，,?!]) +(.+)$/.exec(value);
+    if(pause && pause.slice(1).every(line=>textUnits(line)<=10.2))return pause.slice(1);
+  }
+  return wrap(value,10.2);
+}
 export function buildCampaignPage(r,data) {
   const d=r.campaign.direction;
   const story=storyFor(d.category,d.makeName?d.subject:d.item,d.story);
-  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:wrap(display(data.hook,24),10.2),motion:productAccent(d.category,d.item,story)}];
+  const blocks=[{id:'hero',type:'hero',variant:'scene',image:r.photos[0].id,title:coverLines(d,display(data.hook,24)),motion:productAccent(d.category,d.item,story)}];
   requireValue(Array.isArray(data.captions) && data.captions.length===r.photos.length-1,'첫 사진을 제외한 사진당 설명 하나','caption_count');
   const seen=new Set();
   function checkLine(value) {

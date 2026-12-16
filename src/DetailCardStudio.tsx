@@ -181,7 +181,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   // 광고 표현 알림(대표 지시 2026-12-13): 빼지 않고 미리 알리고, 판매자가 그대로 진행을 고르면 그대로 만든다.
   const [claims, setClaims] = useState<AdClaimNotice[]>();
   const checked = useRef<{key: string; requestId: string; reference: unknown; claims: AdClaimNotice[]}>(undefined);
-  const scenes = useRef<{key: string; issue?: ShotIssue; interrupted?: DetailPage; stored?:boolean; prefix?: CampaignDirection;
+  const scenes = useRef<{key: string; issue?: ShotIssue; interrupted?: DetailPage; stored?:boolean; resumeSpecs?:DetailPage['resumeSpecs']; prefix?: CampaignDirection;
     positions?:number[]; slots: {id: string; src?: string; failures?:number; blocked?:ShotIssue;
     accepted?:CampaignDirection['shots'][number]; body?: Awaited<ReturnType<typeof sceneRequest>>}[]}>(undefined);
   const [acceptedConsentKey,setAcceptedConsentKey] = useState<string>();
@@ -350,7 +350,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       const resumeKey=campaignKey(true,kind,originals,kind,restoredName,note,instructions,count)+':'+count;
       const positions=partial.resumePositions??partial.images.map((_,i)=>i);
       if(!validPositions(positions,partial.images.length,count))throw Error('INVALID_DETAIL_DRAFT');
-      scenes.current={key:resumeKey,prefix:direction,positions,slots:Array.from({length:count},(_,i)=>{
+      setSpecSource('');
+      scenes.current={key:resumeKey,prefix:direction,positions,resumeSpecs:partial.resumeSpecs,slots:Array.from({length:count},(_,i)=>{
         const index=positions.indexOf(i);
         return {id:newId(),src:index<0?undefined:continuedPhoto(partial,index)};
       })};
@@ -410,7 +411,10 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const clock = window.setInterval(()=>setWriting(Math.floor((Date.now()-started)/1000)),1000);
     const prepared = new Map<string,string>();
     let submitted:Receipt | undefined;
-    const input = {...parsed, ...(directed?{facts:salesFacts(parsed.facts,cleanDescription(description))}:{}), sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
+    const typed=salesFacts(parsed.facts,cleanDescription(description));
+    const retainedSpecs=prefix?scenes.current?.resumeSpecs??[]:[];
+    const facts=[...typed,...retainedSpecs.filter(v=>!typed.some(t=>t.label===v.label))];
+    const input = {...parsed, ...(directed?{facts}:{}), sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
     const made: {src: string; alt: string; role: 'scene'}[] = [], failed: string[] = [];
     try {
       // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
@@ -519,6 +523,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
             const partial=interruptedCampaign(id,kept.direction,kept.photos.map(p=>p.src));
             partial.resumeCount=chosenCount;
             partial.resumeDirection=kept.direction;
+            partial.resumeSpecs=readSpecs ? approved?.facts : cache.resumeSpecs;
             partial.resumePositions=kept.indices;
             const receipt:Receipt={requestId:id,photos:sources,input:{...input,category:target,photos:kept.photos,
               campaign:{count:kept.photos.length,direction:kept.direction}}};
@@ -996,7 +1001,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {!newOnly && <button type="button" className="dcs-originals" aria-pressed={chosenCount===0}
           onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ''}</button>}
       </div>
-      {directed && sourcesKey && <label className="dcs-spec-source">
+      {directed && sourcesKey && !prefix && <label className="dcs-spec-source">
         <input type="checkbox" checked={readSpecs} disabled={!!busy || !!saved || !!draft || !!retryPlan}
           onChange={e=>setSpecSource(e.currentTarget.checked?sourcesKey:'')}/>
         첨부한 캡처가 모두 같은 상품이에요
@@ -1004,7 +1009,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       <p className="dcs-safe">{fixedPhotos ? '제품을 다시 그리지 않고 원본 사진과 확대 컷으로 구성해요.' : v3 && missingModel
         ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
-        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? readSpecs ? ' 캡처를 AI에 보내 제품 사양도 읽어요.' : styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
+        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? prefix && scenes.current?.resumeSpecs?.length ? ' 전에 확인한 사양을 그대로 써요.' : readSpecs ? ' 캡처를 AI에 보내 제품 사양도 읽어요.' : styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'

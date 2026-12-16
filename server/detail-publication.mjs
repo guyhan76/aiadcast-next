@@ -33,5 +33,6 @@ export function confirmedSpecs(raw,docs,r) {
     if(docs.some(p=>p.id===x?.id) && typeof x.literal==='string' && x.literal.length<=40 &&
       !/[\n\r<>|·]/.test(x.literal) && !/,\s/.test(x.literal))lines.push(x.literal);
   }
-  return literalSpecs(lines.join('\n'),r.facts).filter(f=>!/[()]/.test(f.value)||/ms\s*\(OD\)$/i.test(f.value));
+  return literalSpecs(lines.join('\n'),r.facts).filter(f=>
+    (/\d/.test(f.value) || f.label==='화면 분할') && (!/[()]/.test(f.value)||/ms\s*\(OD\)$/i.test(f.value)));
 }

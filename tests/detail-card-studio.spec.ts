@@ -1566,10 +1566,10 @@ for(const reload of [false,true])test('모니터 10장 · 4번 탈락 후 '+(rel
   const backup={label:'책상 위 실루엣',scene:'옆에서 바라본 화면과 책상의 수평선',benefit:'책상에 놓인 화면의 가로 폭을 가늠해요'};
   const finalLabels=labels.map((s,i)=>!reload && i===3?backup.label:s);
   const roles=['cover','use','detail','detail','alternate','context','use','detail','context','finish'];
-  const direction={category:'tech',subject:'초와이드 모니터',item:'Arc49 QD',brand:'Verona',makeName:true,referenceOnly:true,
+  const direction={publication:{finish:'carbon'},category:'tech',subject:'초와이드 모니터',item:'Arc49 QD',brand:'Verona',makeName:true,referenceOnly:true,
     look:'performance',identity:'가로로 긴 곡면 화면',lighting:'차분한 회색',palette:'ice',
     concept:{ideas:['깊이','거리','공간'],pick:0,motif:'빛의 경계',headline:'경계를 넓히다'},
-    shots:roles.map((role,i)=>({role,label:labels[i],scene:labels[i]+' 원래 연출',benefit:labels[i]+' 특징',views:['p1'],
+    shots:roles.map((role,i)=>({role,topic:i===1?'width':i===5?'split':'scene',label:labels[i],scene:labels[i]+' 원래 연출',benefit:labels[i]+' 특징',views:['p1'],
       alternative:labels[i]+' 새로운 시점',...(i===3?{substitute:backup}:{}),art:{purpose:i===0?'opening':role==='detail'?'material':'experience',
         skills:['studio-key-fill'],tone:'ink',edge:'none'}}))};
   const timeline:number[]=[],accepted=new Map<number,string>();
@@ -1582,6 +1582,7 @@ for(const reload of [false,true])test('모니터 10장 · 4번 탈락 후 '+(rel
     expect(r.campaign.count).toBe(10);
     if(r.checkOnly){
       checks++;
+      expect(r.campaign.publication).toBe(true);
       if(checks===2)expect(r.sellerRequest).toContain('5번 alternate');
       return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
     }
@@ -1637,6 +1638,7 @@ for(const reload of [false,true])test('모니터 10장 · 4번 탈락 후 '+(rel
   await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
   await studio.getByRole('radio',{name:'AI로 짓기'}).check();
   await studio.getByLabel('분야').selectOption('tech');
+  await studio.getByLabel('상품/서비스의 장점 · 상세설명').fill('1. 32:9 화면비\n2. PBP\n3. 144Hz');
   await studio.getByRole('button',{name:'10장',exact:true}).click();
   await studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'}).click();
   if(reload){
@@ -1656,4 +1658,8 @@ for(const reload of [false,true])test('모니터 10장 · 4번 탈락 후 '+(rel
   const images=studio.frameLocator('iframe').locator('img');
   await expect(images).toHaveCount(10);
   expect(await images.evaluateAll(els=>els.map(e=>e.getAttribute('src')))).toEqual(labels.map((_,i)=>accepted.get(i+1)));
+  const frame=studio.frameLocator('iframe');
+  await expect(frame.locator('.pub-display img')).toHaveCount(10);
+  await expect(frame.locator('[data-diagram]')).toHaveCount(2);
+  await expect(frame.locator('.pub-compare')).toContainText('32:9');
 });
