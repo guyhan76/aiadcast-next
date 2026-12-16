@@ -1,4 +1,5 @@
 import {displayStudy} from './shot-recovery.ts';
+import {displayName} from './display-editorial.ts';
 import {imageRecipes} from '../image-skills.ts';
 import type {CampaignDirection} from './campaign.ts';
 
@@ -52,18 +53,28 @@ function distinctTechniques(art:Art,scene:string,productOnly:boolean,used:Set<st
   return ids;
 }
 
+// An earlier direction can still contain instructions to photograph ad
+// lettering. Retain the viewpoint and subject, not the conflicting overlay.
+function screenScene(value:string){
+  return value.split(/[,，。]|\.\s+/).filter(part=>
+    !/(?:숫자|수치|비율 표기|문구|배지|글자|사양|스펙|텍스트).*(?:읽히|보이|표시|삽입|표기|배치|촬영|인쇄|그려|넣어)/.test(part))
+    .join(', ').trim();
+}
+
 export function shootBrief(shot:CampaignDirection['shots'][number],identity:string[],light:string,motif:string,productOnly:boolean,budget:number,used=new Set<string>()) {
   const art=shot.art!;
+  const screen=displayName.test(identity.join(' '));
   const display=displayStudy(identity.join(' ')+' '+shot.label);
-  const ids=distinctTechniques(display ? {...art,skills:['closeup','studio-key-fill']} : art,shot.scene,productOnly,used);
+  const style=screen?{...art,skills:art.skills.filter(id=>!['light-rays','energy-glow','motion-blur','action-pose'].includes(id))}:art;
+  const ids=distinctTechniques(display ? {...art,skills:['closeup','studio-key-fill']} : style,shot.scene,productOnly,used);
   const tag='@art['+[art.purpose,art.tone,art.edge,ids.join(',')].join(':')+'] ';
   // A deliberate light chapter may follow a dark cover. Do not ask the
   // photographer to use two backgrounds, or to copy the cover's motif here.
   const conflict = art.tone==='paper' ? /검은|어두운|블랙|암전|dark|black/i : /화이트|하얀|흰색|밝은 배경|white backdrop/i;
   if(conflict.test(light))light='제품 고유색과 시리즈의 조명 색온도 유지';
   if(conflict.test(motif))motif='';
-  const required=[...identity,shot.role+' · '+shot.label,shot.scene,light].filter(Boolean).join(' / ');
-  const extra=[motif,shot.benefit].filter(Boolean).join(' / ');
+  const required=[...identity,shot.role+' · '+shot.label,screen?screenScene(shot.scene):shot.scene,light].filter(Boolean).join(' / ');
+  const extra=(screen ? [screenScene(motif)] : [motif,shot.benefit]).filter(Boolean).join(' / ');
   return (tag+required+' / '+extra).slice(0,budget);
 }
 
@@ -71,13 +82,18 @@ export function productionBrief(raw:string) {
   const match=/^@art\[([a-z]+):([a-z]+):([a-z]+):([a-zA-Z0-9,-]+)\] /.exec(raw);
   if(!match)return raw;
   const [,purpose,tone,edge,ids]=match;
-  const scene=raw.slice(match[0].length);
+  let scene=raw.slice(match[0].length);
   if(!purposes.some(v=>v===purpose)||!tones.some(v=>v===tone)||!edges.some(v=>v===edge))return scene;
   const study=displayStudy(scene);
+  const screen=displayName.test(scene);
+  if(screen)scene=scene.split(' / ').map(part=>part.startsWith('@source[')?part:screenScene(part)).join(' / ');
   const techniques=resolveSkills({purpose,tone,edge,skills:study?['closeup','studio-key-fill']:ids.split(',')} as Art,scene,scene.includes('인물·모델 없이'));
   const grade=tone==='ink'?'low-key, deep shadows':'high-key, luminous highlights';
   return [
     scene,
+    screen?'Keep content inside the actual display. Respect the reference aspect ratio, curve, bezel and stand. No printed specifications, graphics outside the panel or copied screenshot. Keep the hardware sharp.':'',
+    screen && purpose==='opening'?'Show the complete silhouette, nearly spanning the width, with restrained edge lighting. Prioritize the display over props and scenery.':'',
+    screen && purpose==='experience'?'Show the display at eye level in use, with just enough physical context to read the viewing distance. Keep the screen the focal point.':'',
     purpose==='evidence'?'Keep the complete, legible product near center against a quiet continuous backdrop. Give the silhouette room on both sides. Show real scale, never illustrate a statistic.':'',
     'Editorial aim: '+purpose+'. Grade the backdrop '+grade+' within the shared color family. Vary scale, gesture and viewpoint, preserving the same item.',
     edge==='none'?'Keep the subject naturally framed.':('Leave the '+edge+' 22% visually quiet in the background tone. No face, printed label, attachment or essential feature in that area. Typography is added later.'),

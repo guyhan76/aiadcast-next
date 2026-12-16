@@ -208,7 +208,7 @@ export type DetailPage = {
   theme: ThemeName;
   resumeDirection?:import('./campaign.ts').CampaignDirection; // Local draft only.
   resumeCount?:number; // Requested size of an interrupted draft, never a delivered photo count.
-  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;editorial?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;editorial?:boolean;display?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;

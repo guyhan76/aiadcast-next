@@ -19,7 +19,10 @@ function groups(page:DetailPage,frames:Frame[]) {
   const metrics=beauty && notes.length && !notes.some(f=>/시안|예시|가상|미확인/.test(f.value!))
     ? facts.filter(f=>beautyGroup(f)==='measures' && f.value!.length<=9).slice(0,6):[];
   const formula=beauty && ingredients>0 ? facts.filter(f=>beautyGroup(f)==='formula' && f.value!.length<=44).slice(0,4):[];
-  const highlights=evidence>0 ? metrics.length?metrics:highlightFacts(page.campaign!.edition!.story,
+  const screenFacts=page.campaign?.display ? facts.filter(f=>
+    /화면|크기|해상도|곡률|주사율|응답\s*속도|패널|밝기|색역/.test(f.label) && f.value!.length<=15 &&
+    !/%|배$|위$/.test(f.value!) && !condition.test(f.label)).slice(0,4) : [];
+  const highlights=evidence>0 ? metrics.length?metrics:screenFacts.length?screenFacts:highlightFacts(page.campaign!.edition!.story,
     facts.filter(f=>!formula.includes(f) && !condition.test(f.label) && !/%|배$|위$/.test(f.value!))) : [];
   const fine=metrics.length && highlights.length ? notes : [];
   return {evidence,ingredients,highlights,formula,fine,remaining:facts.filter(f=>![...highlights,...fine,...formula].includes(f))};
@@ -35,6 +38,7 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
   const p=page.product;
   const data=groups(page,frames);
   const editorial=page.campaign?.editorial===true;
+  const display=editorial && page.campaign?.display===true && !page.campaign.originals;
   const designs=editorial?panelDesigns(page,frames):undefined;
   const list=(facts:Fact[],cls:string)=>facts.length?'<dl class="s-'+cls+'">'+facts.map(f=>
     '<div><dt>'+e(f.label)+'</dt><dd>'+e(f.value!)+'</dd></div>').join('')+'</dl>':'';
@@ -45,7 +49,7 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
     ? p.name.slice(p.brandLine.length).trim():p.name;
   const name=shortName && shortName!==p.brandLine?'<div class="s-name">'+e(shortName)+'</div>':'';
   const originals=editorial && page.campaign?.originals===true;
-  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+story+' s-'+tone+' '+cls+(editorial?' art':'')+
+  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+(display?'display':story)+' s-'+tone+' '+cls+(editorial?' art':'')+
     (originals?' s-original':'')+'">'+body+'</div>';
   const picture=(id:string,fx='')=>{
     const paper=originals && !b.photoEdits && page.images.find(im=>im.id===id)?.paperFrame;
@@ -62,6 +66,11 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
     const title='<h1>'+html(b.title)+'</h1>';
     const lead=paragraph(b.lead);
     const top='<div class="s-mast">'+brand+name+'</div>';
+    if(display){
+      // Keep the panel at page width. Only a reviewed edge may blend into
+      // the masthead. Unreviewed or retouched pixels stay entirely clear.
+      return skin(f.tone,'ed-cover s-hero s-'+f.edge,top+shot+'<div class="screen-copy">'+title+lead+'</div>');
+    }
     if(originals){
       const intro='<div class="s-opening">'+title+lead+'</div>';
       return skin(f.tone,'ed-cover s-hero s-none',top+(story==='craft'?shot+intro:intro+shot));
@@ -97,6 +106,12 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
     const frame=(style:string,body:string)=>skin(tone,'s-panel s-'+style+' s-'+edge,body);
     const manual=b.photoLayout;
     const custom=manual==='left'||manual==='right'||manual==='full'||manual==='inset' ? manual : undefined;
+    if(display && !custom && !b.detailFocus){
+      const note=title||desc?'<div class="screen-copy">'+head+desc+'</div>':'';
+      const figures=proof?list(data.highlights,'figures')+list(data.fine,'notes'):'';
+      const before=edge==='top' || (edge==='none' && purpose==='material');
+      return frame('screen s-'+purpose,(before ? note+shot : shot+note)+figures);
+    }
     const focal=b.detailFocus;
     if(focal){
       const coords=[focal.x,focal.y].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
@@ -237,4 +252,26 @@ export const seriesCss=String.raw`
 .s-ink.s-routine .s-kicker{display:flex;align-items:center;justify-content:center;gap:22px}
 .s-ink.s-routine .s-kicker:before,.s-ink.s-routine .s-kicker:after{content:"";width:60px;height:1px;background:var(--hint);opacity:.56}
 
-`+artCss;
+`+artCss+String.raw`
+.s-display.art{--screen-glow:color-mix(in srgb,var(--hint) 10%,var(--bg));background:var(--bg);color:var(--fg)}
+.s-display.art .s-brand{font:600 35px/1.25 P,sans-serif;letter-spacing:.05em}
+.s-display.art.s-hero .s-mast{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:10px 27px;padding:50px 123px 40px;background:radial-gradient(ellipse at top,var(--screen-glow),transparent 75%)}
+.s-display.art .s-name{font-size:37px;line-height:1.24;font-weight:600;letter-spacing:-.01em;margin:0;color:var(--fg)}
+.s-display.art .s-brand{color:var(--hint)}
+.s-display.art.s-hero figure,.s-display.art.s-screen figure{margin:0}
+.s-display.art .screen-copy{padding:54px 55px 70px;text-align:center;margin:0;background:radial-gradient(ellipse at top,var(--screen-glow),transparent 76%)}
+.s-display.art .screen-copy :is(h1,h2){font-weight:650;line-height:1.22;letter-spacing:-.045em;padding:0;margin:0;text-wrap:balance}
+.s-display.art .screen-copy h1{font-size:67px}
+.s-display.art .screen-copy h2{font-size:53px}
+.s-display.art .screen-copy p{font-size:34px;line-height:1.5;padding:0;margin:22px 0 0;opacity:.85}
+.s-display.art .screen-copy h2:empty{display:none}
+.s-display.art .screen-copy h2:empty+p{margin-top:0}
+.s-display.art.s-screen{padding:0}
+.s-display.art.s-screen .s-figures{padding-bottom:40px}
+.s-display.art.s-screen .s-figures dd{font-weight:650;font-size:55px}
+.s-display.art.s-screen .screen-copy:has(+figure){background:none;padding:62px 59px 44px;border-top:1px solid var(--rule)}
+.s-display.art:is(.s-material,.s-context) .screen-copy{text-align:left}
+.s-display.art:is(.s-material,.s-context) h2{color:var(--hint)}
+.s-display.art.s-close{background:radial-gradient(ellipse at bottom,var(--screen-glow),transparent 78%),var(--bg);border-top:1px solid var(--rule);padding:85px 52px}
+.s-display.art.s-close .s-action{border-radius:99px;background:var(--fg);color:var(--bg);font-size:32px}
+`;

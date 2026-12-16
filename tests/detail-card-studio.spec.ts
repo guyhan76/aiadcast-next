@@ -874,6 +874,8 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
     if(r.checkOnly) {
       checks++;
       expect(r.campaign.count).toBe(2);
+      expect(r.photos.map((photo:{id:string})=>photo.id)).toEqual(['p1','p2']);
+      expect(r.campaign.styles).toEqual([{tone:'dark',accent:'cool',space:expect.stringMatching(/^(top|bottom|full)$/)}]);
       return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
     }
     plans++;
@@ -899,7 +901,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   });
   await page.goto('/#detail-page');
   const studio=page.locator('.dcs');
-  await studio.locator('input[type=file]').setInputFiles(inputs);
+  await studio.locator('input[type=file]').setInputFiles([...inputs,await textCapture()]);
   await studio.getByLabel('상품/서비스명').fill('전송하지 않을 상품명');
   await studio.getByRole('radio',{name:'AI로 짓기'}).check();
   await studio.locator('[data-field="추가요청"]').fill('인물 없이 아침 분위기로 만들어 주세요.');

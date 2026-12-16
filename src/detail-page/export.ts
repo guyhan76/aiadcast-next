@@ -1,3 +1,4 @@
+import {isDisplay} from './display-editorial.ts';
 import {renderDetailPage, type RenderOptions} from './render.ts';
 import {seriesFrames} from './shoot.ts';
 import {planEdition,storyFor} from './campaign-layout.ts';
@@ -484,7 +485,7 @@ export async function layoutProof(input:Awaited<ReturnType<typeof buildPlanReque
   blocks.push({type:'buy',id:'buy',title:[d.item]});
   const page:DetailPage={projectId:input.requestId,version:1,productCampaign:true,theme:'ivory-gold',
     product:{id:input.requestId,name:d.item,category:d.category,brandLine:d.brand,facts:input.facts,offer:{...input.offer,policies:[]},reviews:[]},
-    campaign:{editorial:true,look:d.look,palette:d.palette,roles:d.shots.map(s=>s.role),frames,edition:planEdition(story,d.shots)},
+    campaign:{editorial:true,display:isDisplay(d),look:d.look,palette:d.palette,roles:d.shots.map(s=>s.role),frames,edition:planEdition(story,d.shots)},
     images:input.photos.map(p=>({...p,alt:p.alt??''})),blocks};
   let mounted:Mounted|undefined;
   try{

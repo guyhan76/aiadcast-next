@@ -1,3 +1,5 @@
+import {referenceStyles} from '../src/detail-page/reference-style.ts';
+import {isDisplay} from '../src/detail-page/display-editorial.ts';
 // Direction is private production data. Only validated display copy, public product
 // fields and the selected look cross the boundary into an exported page.
 import {productAccent} from '../src/detail-page/motion-art.ts';
@@ -189,6 +191,8 @@ export function normalizeCampaign(body,normalize) {
     return r;
   }
   if(r.checkOnly){
+    const styles=referenceStyles(c.styles);
+    if(c.studio===true && r.suggestName && styles.length)r.campaign.styles=styles;
     requireValue(r.photos.length<=10 && r.photos.some(p=>!p.text) && r.photos.every(p=>p.role==='original'),'상품 원본 사진 필요');
     return r;
   }
@@ -225,6 +229,8 @@ const extendedArt = `
 뷰티는 확인 가능한 용기 구조, 제형, 덜어내는 동작, 바르는 순서, 일상 속 사용 시점을 구별한다. 패션은 소재와 마감, 옆과 뒤 실루엣, 착용 동작, 다른 코디를 구별한다. 자료에 없는 성분, 효능, 실험 결과나 전후 변화를 만들어 내지 않는다. 인물 제외 등 판매자 요청을 모든 장면에서 우선한다.`;
 
 const studioPlan = `
+첨부한 광고 일부에서 제품과 배경의 면적 비율, 광원, 색 대비, 여백의 방향만 관찰한다. styles는 기기에서 요약한 캡처별 명암(tone), 색온도(accent), 여백(space) 순서다. 상품 정보로 쓰지 않는다. 판매자의 요청을 우선하고 일치하는 시각 요소를 motif·lighting·scene에 구체적으로 연결한다. 첫 장의 대표색과 빛이 다음 장의 실제 소재나 사용 환경에 어떻게 이어지는지 표현한다. 브랜드명이나 수치, 화면 속 구호는 옮기지 않는다.
+모니터·TV는 게임도 제품 중심으로 구성한다. 첫 장은 가로 폭이 돋보이는 정면 전경, 접사는 확인 가능한 곡선이나 테두리의 질감, 사용 장면은 실제 책상이나 시청 거리에서 체감할 차이로 연결한다. 배경만 다른 정면 반복, 장식용 속도선과 광선은 피한다. 전체 제품은 가로 구도에 맞춰 edge none을 우선한다. 장면 설명에 문구·숫자를 읽히게 하라는 지시를 넣지 않는다. 이름을 창작해도 subject에 실물의 종류를 명시한다.
 모니터·TV는 화면에 표시되는 영상과 실물의 베젤·받침대를 구분한다. 홍보물의 숫자, 상품 설명과 배지를 재촬영하지 않는다. 색 표현은 실제 화면 경계와 모서리가 보이는 구도에서 패널 안의 자연스러운 색으로 보여준다. 글자는 나중에 배치한다. 밝은 배경과 어두운 배경을 한 컷에 동시에 지정하지 않는다.
 고객에게 배치 선택을 넘기지 않는다. 장면마다 제품을 가리지 않는 여백과 문구 분량을 보고 purpose, treatment, tone, edge를 함께 결정한다. 가로로 긴 장면에는 넓은 레이아웃, 짧은 소재 설명에는 좌우 분할, 검증된 수치에는 근거가 읽히는 지면을 우선한다. 인물의 얼굴과 제품 표시는 글자와 겹치지 않게 한다.
 팔레트 emerald는 딥 그린과 샴페인 골드의 조합이다.
@@ -263,6 +269,7 @@ const copy = `한국어 상세페이지 카피라이터다. 판매자의 prefere
 hook은 첫 장에서 구매 이유가 보이는 한글 10자 안팎의 자연스러운 한 문장. 글자 수 때문에 띄어쓰기나 조사를 없애지 않는다. 명사를 붙여 쓴 표어 대신 구체적인 장면을 떠올리게 한다. 첫 사진을 제외한 모든 사진에 sections가 제시한 순서대로 captions를 하나씩 준다. 사진 번호는 숫자 순서로 쓴다. photoId는 해당 사진 ID, title은 매번 다른 한글 12자 이내, line은 눈에 보이는 디자인과 사용자 이점을 연결하는 자연스러운 한글 25자 이내 한 문장이다. 사용 컷은 실제 불편을 어떻게 덜어주는지 구체적으로 쓴다.
 마지막 close는 hook과 호응하는 13자 이내, action은 해당 상품의 선택 기준을 넣어 10자 안팎 동사형으로 쓴다. 확인하세요, 선택하세요처럼 목적어 없는 버튼을 피한다. 추상적인 최상급, 설명 라벨, 요청문, 촬영 지시, 마크다운을 쓰지 않는다. 숫자·소재·기능·인증·원산지·효과·가격·구성품은 판매자가 확인한 정보에만 근거한다. 제시되지 않은 경우 외관과 사용 장면만 쓴다.`;
 const desk = `
+모니터와 TV는 스포츠 광고의 구호 대신 화면이 만드는 구체적인 시청 경험을 말한다. 첫 문장은 화면 속 장면과 제품의 차이를 자연스럽게 연결한다. 화면 폭, 베젤, 책상에서의 사용, 움직임과 색 표현 중 사진마다 다른 근거를 하나만 쓴다. 넓다·압도적·몰입 같은 말만 반복하지 않는다. 모델명과 촬영 계획에 들어 있는 숫자는 사양의 근거가 아니다. 판매자가 확인한 수치는 본문에서 의미를 설명하고 표에 적힌 수치를 중복 나열하지 않는다.
 outputOrder에 있는 사진 번호 순서와 개수를 정확히 지킨다. layout-proof는 평가 자료이며 captions와 safeEdges 개수에 넣지 않는다. 마지막 컷이 사용 장면이어도 제공된 사진만 설명한다.
 사진을 순서대로 모두 본 뒤 카피를 쓴다. 마지막 layout-proof가 있으면 실제 촬영을 조판한 초안이다. 첫 열 위에서 아래로 읽고 다음 열로 넘어간다. 거기에 있는 글자는 기획 메모이며 근거가 아니다. 첫 시선, 구매 동기, 사용 장면, 비슷한 사진의 반복과 구매 전환을 페이지 전체로 평가한다. 이어지는 구역은 같은 장점을 바꿔 말하지 말고 역할을 나눈다. 사진에 없는 부위나 보이지 않는 동작을 묘사하지 않는다. 마지막 구매 문장은 구체적인 상품 또는 선택할 대상을 포함해야 한다. 제목과 본문에 동일 문장을 반복하거나 사양의 값을 제목으로 다시 읽지 않는다. 구매 전 각 문장은 의문 하나에만 답한다.
 safeEdges는 표지를 포함해 사진마다 한 개씩, 원래의 art.edge가 실제로 얼굴·상품·로고·손과 겹치지 않으면 그대로, 조금이라도 가리면 none. lead에는 첫 문장을 뒷받침하는 단 하나의 실질적인 근거나 사용 상황을 자연스러운 한국어 22자 이내로 쓴다. 문장형 제목은 어절을 띄어 쓴다. 명사만 이어 붙인 표어를 쓰지 않는다. 끝에 어떤 선택을 할 수 있는지 구체화한다. 근거 없는 자외선 차단, 치료, 임상 수치 등은 금지한다.`;
@@ -324,10 +331,11 @@ export function buildCampaignPage(r,data) {
   requireValue(!/\d/u.test(actionText) && !findAdClaims(actionText,d.category).length,'버튼에 수치나 광고 주장 금지');
   requireValue(/구매|선택|담기|확인|만나|주문|살펴|시작|둘러|보러|쇼핑|고르|장바구니|구경|알아보/.test(actionText),'구체적 구매 행동 필요');
   blocks.push({id:'buy',type:'buy',title:wrap(data.close.trim(),14),actionText});
-  const page={projectId:r.requestId,version:1,productCampaign:true,campaign:{look:d.look,...(studio?{editorial:true,frames:seriesFrames(d,data.safeEdges)}:{}),edition:planEdition(story,d.shots),...(d.palette?{palette:d.palette}:{}),roles:d.shots.map(s=>s.role)},
+  const page={projectId:r.requestId,version:1,productCampaign:true,campaign:{look:d.look,...(studio?{editorial:true,...(!r.campaign.originals && isDisplay(d)?{display:true}:{}),frames:seriesFrames(d,data.safeEdges)}:{}),edition:planEdition(story,d.shots),...(d.palette?{palette:d.palette}:{}),roles:d.shots.map(s=>s.role)},
     theme:({atelier:'ivory-gold',performance:'night-lime',ritual:'night-violet',daylight:'paper-mint'})[d.look],
     product:{id:r.requestId,name:d.item,...(d.brand?{brandLine:d.brand}:{}),category:d.category,facts,offer:r.offer,reviews:[]},
     sourceDescription:[r.sourceDescription,...r.description].filter(Boolean).join('\n'),images:r.photos,blocks};
+  if(page.campaign.display)page.images=r.photos.map((photo,i)=>({...photo,alt:i?d.item+' · '+data.captions[i-1].title:d.item}));
   if(r.campaign.originals){
     page.campaign.originals=true;
     // Extra cuts reference the same uploaded image ID. Never invent a
