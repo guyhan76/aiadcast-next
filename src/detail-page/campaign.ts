@@ -7,9 +7,12 @@ import type {Category} from './schema.ts';
 export const maxCampaignShots = 10;
 export const shotRoles = ['cover','detail','use','alternate','context','finish'] as const;
 export const looks = ['atelier','performance','ritual','daylight'] as const;
-export const palettes = ['natural','wine','gold','ice','lilac','midnight','peach','graphite'] as const;
+export const palettes = ['natural','wine','gold','ice','lilac','midnight','peach','graphite','emerald'] as const;
 export const campaignPrefix = '상세페이지 화보 v3 · ';
+export const surfaces=['front','back','side','top','base','inside','worn','other'] as const;
+export type SourceView={id:string;surface:typeof surfaces[number];visible:string};
 export type CampaignDirection = {
+  sourceViews?:SourceView[];
   story?:Story;
   concept?:Concept;
   palette?:typeof palettes[number];
@@ -17,7 +20,11 @@ export type CampaignDirection = {
   identity:string; lighting:string; look:typeof looks[number];
   shots:{art?:Art;treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string; views:string[]; benefit?:string}[];
 };
-export type CampaignRequest = {count:number; studio?:boolean; proof?:string; auto?:boolean; direction?:CampaignDirection};
+export type CampaignRequest = {count:number; originals?:boolean; studio?:boolean; proof?:string; auto?:boolean; direction?:CampaignDirection};
+
+export function preferOriginals(name:string,description:string,request:string) {
+  return /손목시계|시계|\bwatch\b/i.test(name) && !/착용|손목에|연출|모델|화보|새로|인물|배경|생성|촬영|만들어|\d+\s*장/.test(description+' '+request);
+}
 
 function shotFormat(story:Story|undefined,role:typeof shotRoles[number]):'1:1'|'4:5'|'16:9' {
   if(role==='cover') {
@@ -40,11 +47,14 @@ export function campaignShots(d:CampaignDirection,request='') {
   const used=new Set<string>();
   return d.shots.map(shot=>{
     const {label,scene,views,role,benefit}=shot;
-    // Keep the requested angle first. For single-view shots supply the real
-    // cover source as a second view, separate from the generated lighting ref.
-    const evidence=views.length===1 && !views.includes(primary)?[...views,primary]:views;
+    // The first real view owns this surface. An engraving on another face
+    // and an AI cover can never supply missing details of this view.
+    const bound=!d.makeName && !!d.concept;
+    const face=bound ? d.sourceViews?.find(v=>v.id===views[0]) : undefined;
+    const evidence=bound ? views.slice(0,1) : views.length===1 && !views.includes(primary)?[...views,primary]:views;
     const signature=d.makeName?'창작 브랜드 '+d.brand+' · 원 상표와 글자 제외':'실물 · 고유 라벨과 로고 보존';
-    const identity=[signature,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,d.identity];
+    const lock=bound?'@source['+(face?.surface??'other')+'] '+(face?.visible??'첫 원본에 보이는 면만 유지'):'';
+    const identity=[signature,lock,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,bound?'':d.identity];
     if(shot.art && d.concept) {
       const brief=shootBrief(shot,identity,d.lighting,d.concept.motif+' / '+d.concept.ideas[d.concept.pick],productOnly,600-campaignPrefix.length,used);
       const format=shot.art.purpose==='ingredients'?'1:1' as const:shotFormat(d.story,role);

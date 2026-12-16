@@ -106,4 +106,69 @@ export const artCss=String.raw`
 .art.s-close h2{font-size:56px;letter-spacing:-.04em}
 .art.s-close .s-action{min-width:64%;padding:28px 42px;font-size:36px;gap:25px}
 .art.s-close .s-brand{font-size:50px}
+/* In a verified clear edge, carry the image into the type. Never cover the
+   body of an edited photo or a photo without a confirmed quiet edge. */
+.art.s-hero.s-top figure,.art.s-intro.s-top figure{margin-top:-52px}
+.art.s-hero.s-top :is(h1,.s-mast),.art.s-hero.s-bottom h1{position:relative;z-index:2}
+.art.s-hero.s-bottom figure+h1{margin-top:-61px}
+.art.s-hero.s-top figure:after{background:linear-gradient(var(--bg),transparent 22%)}
+.art.s-hero.s-top h1{padding-bottom:54px}
+.art.s-hero.s-bottom figure:after{background:linear-gradient(transparent 78%,var(--bg))}
+.art.s-routine.s-texture,.art.s-portrait.s-texture{background:radial-gradient(ellipse at 50% 104%,var(--wash),var(--bg) 74%)}
+.art.s-routine.s-formula .s-actives>div{border-top:0;padding:32px 26px;background:linear-gradient(145deg,var(--wash),transparent)}
+.art.s-routine.s-proof .s-side>div{padding-block:22px;border-block-end:1px solid var(--rule)}
+.art.s-movement.s-panel .art-note h2,.art.s-movement.s-proof h2{font-weight:900;letter-spacing:-.055em}
+.art.s-movement.s-panel .art-note:before{height:8px;background:var(--hint);width:61px;transform:skew(-21deg);border:0}
+.art.s-track .s-figures{display:flex;flex-wrap:wrap;justify-content:center;font-variant-numeric:tabular-nums;margin:45px 42px 24px}
+.art.s-track .s-figures>div{display:flex;flex:1 0 30%;flex-direction:column-reverse;gap:14px;padding:25px;border:0;border-left:3px solid var(--hint);text-align:left}
+.art.s-track .s-figures dd{margin:0;font-size:54px;line-height:1.15;font-weight:900;font-style:italic}
+.art.s-track .s-figures dt{font-size:29px}
+.art.s-original.s-hero{background:var(--bg)}
+.art.s-original.s-hero .s-mast{padding:60px 50px 31px}
+.art.s-original .s-opening{padding:5px 62px 67px}
+.art.s-original .s-opening h1{padding:0;line-height:1.24;letter-spacing:-.055em}
+.art.s-original .s-opening p{padding:20px 0 0;font-size:34px;line-height:1.5}
+.art.s-original.s-hero figure,.art.s-original.s-panel figure{margin:0;background:white}
+.art.s-original.s-hero figure img{max-height:1150px;object-fit:contain}
+.art.s-original.s-movement .s-opening h1{background:none;color:var(--fg)}
+.art.s-original.s-panel.s-portrait-panel figure{margin-left:110px}
+.art.s-original.s-lens{position:relative;display:grid;align-items:center;grid-template-columns:55% 45%;padding:62px 0;
+ background:radial-gradient(ellipse at 15% 0%,color-mix(in srgb,var(--foil) 20%,var(--dark)),var(--dark) 70%)}
+.art.s-original.s-lens.s-reverse{grid-template-columns:45% 55%;background:radial-gradient(ellipse at 95% 100%,color-mix(in srgb,var(--foil) 22%,var(--dark)),var(--dark) 70%)}
+.art.s-lens .s-loupe{position:relative;margin:0 16px 0 49px;border:2px solid var(--hint);padding:12px;border-radius:50%}
+.art.s-lens .s-loupe figure{position:relative;aspect-ratio:1;overflow:hidden;border-radius:50%;isolation:isolate}
+.art.s-lens .s-loupe figure img{position:absolute;left:50%;top:50%;width:227%;max-width:none;height:auto;transform:translate(calc(-1 * var(--x)),calc(-1 * var(--y)))}
+.art.s-lens.s-reverse .s-loupe{grid-column:2;grid-row:1;margin:0 49px 0 16px}
+.art.s-lens .art-note{padding:30px 41px}
+.art.s-lens .art-note h2{font-weight:600;color:var(--hint);font-size:44px}
+.art.s-lens .art-note h2:before{content:"";display:block;width:64px;border-top:2px solid var(--hint);margin:0 0 24px}
+.art.s-lens .art-note p{font-size:32px;line-height:1.54}
+.art.s-lens.s-reverse .art-note{grid-column:1;grid-row:1;padding-left:55px}
+.art.s-lens:is(.s-movement,.s-method) .s-loupe,.art.s-lens:is(.s-movement,.s-method) .s-loupe figure{border-radius:0}
+.art.s-lens.s-movement .s-loupe{padding:0;border:0}
+.art.s-original.s-craft.s-spec .s-record dd{font-weight:600}
+.art.s-original.s-craft.s-close .s-brand{letter-spacing:.16em}
+.tone-emerald{--paper:#faf8ef;--dark:#032921;--foil:#f4d693}
+.art.s-original.s-craft.s-hero .s-mast{padding:72px 40px 14px;margin:0;background:white;color:var(--dark)}
+.art.s-original.s-craft.s-hero .s-mast .s-name{color:var(--dark)}
+.art.s-original.s-craft.s-hero .s-opening{padding:64px 52px 55px}
+.art.s-original.s-craft.s-hero .s-opening h1{font-size:64px}
+.art.s-original.s-craft.s-hero .s-mast:after{width:90px}
+.art.s-original.s-craft.s-hero .s-brand{font-size:79px}
+.art.s-original.s-craft.s-hero figure{padding:0 28px}
+.art.s-original.s-craft.s-spec .s-record>div{grid-template-columns:43% 1fr}
+.art.s-original .s-sheet img{position:absolute;top:0;left:0;width:100%;margin-top:var(--paper-top);max-height:none!important}
+.art.s-original.s-hero .s-sheet{padding:0!important}
+.art.s-original.s-lens.s-reverse .s-loupe,.art.s-original.s-lens.s-reverse figure{border-radius:0}
+.art.s-original.s-lens.s-reverse .s-loupe{margin:0;border:0;padding:0}
+.art.s-original.s-lens.s-reverse figure{aspect-ratio:4/3}
+.art.s-original.s-lens.s-reverse figure img{width:255%}
+.art.s-original.s-lens.s-ribbon{padding:0;grid-template-columns:46% 54%}
+.art.s-original.s-lens.s-ribbon .s-loupe{padding:0;margin:0;border-radius:0;border:none}
+.art.s-original.s-lens.s-ribbon .s-loupe figure{border-radius:0;aspect-ratio:4/5}
+.art.s-original.s-lens.s-ribbon .art-note{padding:44px 52px}
+.art.s-original.s-lens.s-ribbon .art-note h2{font-size:48px}
+.art.s-original.s-craft.s-hero.s-paper .s-opening{padding-bottom:48px}
+.art.s-original.s-craft.s-spread .art-note{margin:0;padding-inline:52px}
+.art.s-original.s-craft.s-spread .art-note h2{font-size:43px}
 `;

@@ -9,7 +9,7 @@ import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/int
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
 import {previewEdition} from './detail-page/campaign-layout.ts';
-import {campaignShots,maxCampaignShots,type CampaignDirection} from './detail-page/campaign.ts';
+import {campaignShots,maxCampaignShots,preferOriginals,type CampaignDirection} from './detail-page/campaign.ts';
 import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
 import {beautyCount, hintFor, maxBeautyShots, type Direction} from './detail-page/beauty-campaign.ts';
@@ -236,9 +236,15 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     next=withSizeGuides(next,docs);
     if (docs.some(d=>d.kind==='unreadable')) message+=' · 정확히 읽지 못한 사이즈표는 제외했어요.';
     if (next.blocks.some(b=>b.type==='spec' && b.sizeGuide)) message+=' · 사이즈표를 눌러 값을 확인해 주세요.';
-    if ((receipt.input.campaign || job.referenceOnly) && (!next.images.length || next.images.some(im=>im.role!=='scene' || photos.some(p=>p.src===im.src))))
+    const fixed=receipt.input.campaign?.originals===true;
+    if (((receipt.input.campaign && !fixed) || job.referenceOnly) && (!next.images.length || next.images.some(im=>im.role!=='scene' || photos.some(p=>p.src===im.src))))
       throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
-    if (next.campaign && (!receipt.input.campaign || next.images.length!==receipt.input.campaign.count ||
+    if(fixed && next.campaign){
+      const originals=receipt.input.photos.filter(p=>p.role==='original' && !p.text);
+      if(!next.campaign.originals || next.images.length!==originals.length ||
+        next.images.some((im,i)=>im.role!=='original'||im.src!==originals[i].src))throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
+    }
+    if (!fixed && next.campaign && (!receipt.input.campaign || next.images.length!==receipt.input.campaign.count ||
       next.images.some((im,i)=>im.src!==receipt.input.photos[i]?.src))) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     if (isDetailCommand(next.product.name)) throw new PlanFailure('INVALID_DETAIL_PAGE_REQUEST');
     const nameRequest=job.suggestName || receipt.input.campaign?.direction?.makeName ? receipt.input.name : undefined;
@@ -271,11 +277,12 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const legacyCount = referenceOnly ? 2 : originals >= 5 && !model ? 0 : beauty && base ? beautyCount(description, photos.some(p=>p.capture)) :
     Math.max(shoe && base ? 3 : 0, recommendedShots(originals, request));
   // Never silently switch a new campaign to originals when the provider goes offline.
-  const autoCount = intent.keepOriginals && !newOnly ? 0 : intent.luxury && newOnly ? 6 : 4;
+  const autoCount = !newOnly && (intent.keepOriginals || (!intent.suggestName && !model && preferOriginals(name,description,request))) ? 0 : intent.luxury && newOnly ? 6 : 4;
   const recommended = v3 ? autoCount : legacyCount;
   const chosenCount = Math.min(newOnly && !shotCount ? recommended : shotCount ?? recommended,limit);
   const withScenes = !!base && scene.available && scene.credits !== null && chosenCount > 0;
   const directed = v3 && withScenes;
+  const fixedPhotos=v3 && chosenCount===0 && !newOnly && !intent.suggestName && originals>0 && originals<=maxCampaignShots;
   const checkKey = campaignKey(v3,category,photos,parsed.category,name,description,request,chosenCount);
   const key = checkKey + ':' + chosenCount;
   const saved = scenes.current?.key === key ? scenes.current.slots.filter(s => s.src).length : 0;
@@ -459,7 +466,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
             const selected = hint?.photoId ? sources.find((p,j)=>!p.capture && hint.photoId==='p'+(j+1)) : undefined;
             const views=planned?.[i].views.map(id=>photos[Number(id.slice(1))-1].src);
             if(!views && referenceOnly && !selected) throw new PlanFailure('REFERENCE_UNREADABLE');
-            if(direction && i>0 && slots[0].src) lightingReference ??= await planPhoto(slots[0].src,640);
+            if(direction && (!direction.concept || direction.makeName) && i>0 && slots[0].src) lightingReference ??= await planPhoto(slots[0].src,640);
             slot.body ??= await sceneRequest({name:direction?.subject ?? guide?.subject ?? (intent.suggestName ? categoryNames[target] : name),
               category:target,referenceOnly:direction?.referenceOnly ?? referenceOnly, views:views?.slice(1),lightingReference,photo:views?.[0] ?? (selected ?? cleanBase!).src, scene: shot.brief, format: shot.format}, slot.id);
             const generated=(await runScene(slot.body, ctl.signal)).data;
@@ -515,7 +522,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
           points:[...input.points,...(approved?.points ?? [])].slice(0,6),
           facts:[...input.facts,...(approved?.facts ?? [])]} :
           referenceOnly ? {category:target,beautyCampaign:target==='beauty',productCampaign:target!=='beauty',photos:made} :
-          {...(reference ? {reference} : {}), photos:[...input.photos.slice(0,16-made.length).map((p,i)=>hidden.has('p'+(i+1))?{...p,text:true}:p),...made]})};
+          {...(reference ? {reference} : {}), ...(fixedPhotos?{campaign:{originals:true,count:sources.filter(p=>!p.capture).length}}:{}),
+            photos:[...input.photos.slice(0,16-made.length).map((p,i)=>hidden.has('p'+(i+1))?{...p,text:true}:p),...made]})};
       ctl.signal.throwIfAborted();
       const body = await buildPlanRequest('dp' + crypto.randomUUID().replace(/-/g, ''), planInput,prepared);
       ctl.signal.throwIfAborted();
@@ -536,7 +544,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       if (draft) await forget(draft.requestId);
       const restored = restorePage(planned, planInput.photos, null);
       const used = (charged ? ai.credits : 0) + (draft ? 0 : (made.length - saved) * (scene.credits ?? 0));
-      const parts = [made.length ? `AI 장면 이미지 ${made.length}장을 넣어 완성했어요` : 'AI가 만들었어요'];
+      const parts = [restored.campaign?.originals ? '올린 사진으로 완성했어요' : made.length ? `AI 장면 이미지 ${made.length}장을 넣어 완성했어요` : 'AI가 만들었어요'];
       if (saved) parts.push(`기존 장면 ${saved}장 재사용`);
       if (used) parts.push(`${used}크레딧 사용`);
       if (failed.length) parts.push(`장면 ${failed.length}장은 만들지 못해 차감하지 않았어요`);
@@ -844,7 +852,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     {base && ai.available && (v3 || scene.available || model || newOnly) && <div className="dcs-photo-mode dcs-shot-picker">
       <div className="dcs-shot-heading">
         <strong aria-live="polite">{draft || (saved && saved===chosenCount) ? (retained.length || saved ? `만든 사진 ${retained.length || saved}장 재사용` : '올린 사진만 사용')
-          : prefix ? '화보 총 6장' : newOnly || (v3 && chosenCount>0) ? `새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '새 화보 장수'}</strong>
+          : fixedPhotos ? '원본 고정 화보' : prefix ? '화보 총 6장' : newOnly || (v3 && chosenCount>0) ? `새 화보 ${chosenCount}장` : withScenes ? `AI 사진 ${chosenCount}장 추가` : '새 화보 장수'}</strong>
         {shotCount===undefined ? <span>자동 추천</span>
           : <button type="button" onClick={()=>setShotCount(undefined)}>자동으로 복귀</button>}
       </div>
@@ -855,7 +863,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {!newOnly && <button type="button" className="dcs-originals" aria-pressed={chosenCount===0}
           onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ''}</button>}
       </div>
-      <p className="dcs-safe">{v3 && missingModel
+      <p className="dcs-safe">{fixedPhotos ? '제품을 다시 그리지 않고 원본 사진과 확대 컷으로 구성해요.' : v3 && missingModel
         ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
         ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
@@ -1048,6 +1056,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
   const [guide,setGuide]=useState(block.type==='spec' ? block.sizeGuide : undefined);
   const isBuy = block.type === 'buy', isSpec = (block.type === 'spec' && !guide) || (isBuy && (block as {facts?: boolean}).facts);
   const [layout,setLayout]=useState<PhotoLayout>(block.photoLayout??'auto');
+  const [focus,setFocus]=useState(block.detailFocus);
   const [edits,setEdits]=useState<Record<number,PhotoEdit>>(block.photoEdits??{});
   const arrange=page.campaign?.editorial && page.campaign.frames && (block.type==='features'||block.type==='empathy');
   function done(accepted=edits) {
@@ -1062,6 +1071,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
       if(Object.keys(keep).length)nextBlock.photoEdits=keep;
       else delete nextBlock.photoEdits;
       if(arrange)nextBlock.photoLayout=layout;
+      if(focus)nextBlock.detailFocus=focus;
       let next:DetailPage={...p,blocks:p.blocks.map(b=>b.id===block.id?nextBlock:b)};
       if (guide) next={...next,blocks:next.blocks.map(b=>b.id===block.id && b.type==='spec'?{...b,sizeGuide:validGuide(guide)}:b)};
       if (isBuy) {
@@ -1103,6 +1113,10 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
           onSelect={src=>setEdits(current=>({...current,[i]:{image:photo.id,src}}))}
           onReset={()=>setEdits(current=>{const next={...current};delete next[i];return next;})}/>;
       })}
+      {arrange && layout==='auto' && focus && focus.image===images[0] && !edits[0] &&
+        <div>{(['x','y'] as const).map(axis=><label className="dcs-field" key={axis}>확대 위치 {axis==='x'?'좌우':'위아래'}
+          <input type="range" min="0" max="100" value={focus[axis]} onChange={e=>setFocus({...focus,[axis]:Number(e.currentTarget.value)})}/>
+        </label>)}</div>}
       {arrange && <label className="dcs-field">사진 배치
         <select value={layout} onChange={e=>setLayout(e.target.value as PhotoLayout)}>
           <option value="auto">장면에 맞게</option><option value="full">전체 너비</option>

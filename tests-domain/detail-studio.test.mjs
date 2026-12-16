@@ -166,3 +166,77 @@ test('a single placement can be retouched without altering the source, other use
   assert.equal(continuedPhoto(page,2),photo(3).src);
   assert.doesNotMatch(renderDetailPage(page),/Y29weQ==/);
 });
+
+test('a real item uses only the matching face and never transfers a back engraving to a dial',async()=>{
+  const {req,direction,copy}=data(3);
+  const d={...direction,category:'fashion',story:'craft',item:'투톤 시계',subject:'초록 시계',identity:'뒷면의 메두사',
+    sourceViews:[{id:'p1',surface:'front',visible:'흰색 문자 로고와 녹색 보조판'},{id:'p2',surface:'back',visible:'메두사 각인'}]};
+  d.shots[0].views=['p1','p2'];
+  d.shots[1].views=['p2'];
+  const input=normalizeDetailPageRequest({...req,category:'detail3/fashion',productName:d.item,campaign:{count:3,direction:d}});
+  const shots=campaignShots(input.campaign.direction);
+  assert.deepEqual(shots.map(s=>s.views),[['p1'],['p2'],['p1']]);
+  assert.match(shots[0].brief,/@source\[front\].*문자 로고/);
+  assert.doesNotMatch(shots[0].brief,/메두사/);
+  assert.match(shots[1].brief,/@source\[back\].*메두사/);
+  assert.throws(()=>buildCampaignPage(input,{...copy,hook:'정면의 메두사'}),/정면/);
+  assert.throws(()=>normalizeDetailPageRequest({...req,category:'detail3/fashion',productName:d.item,campaign:{count:3,
+    direction:{...d,sourceViews:[d.sourceViews[0],d.sourceViews[0]]}}}),/원본/);
+});
+
+test('source-only copy preserves every original id, omits screen pixels and supports editable closeups',async()=>{
+  const {preferOriginals}=await import('../src/detail-page/campaign.ts');
+  assert.ok(preferOriginals('투톤 손목시계','',''));
+  assert.ok(!preferOriginals('투톤 손목시계','','모델 착용'));
+  const request={requestId:'dpwatch123',productName:'그린 시계',category:'detail3/fashion',campaign:{count:2,originals:true},
+    photos:[photo(1,'original'),{...photo(2,'original'),text:true},photo(3,'original')],
+    reference:{points:[],facts:[{photoId:'p2',label:'지름',value:'4.5 cm'}]}};
+  const output={brand:'',look:'atelier',story:'craft',palette:'emerald',hook:'깊은 그린',lead:'흰색 눈금과 선명한 대비',close:'손목 위의 색',action:'시계 살펴보기',
+    views:[{id:'p1',surface:'front',visible:'글자와 막대 눈금',tone:'ink',purpose:'opening',treatment:'auto',title:'',line:'',
+      detail:{show:true,x:43,y:52,title:'선명한 눈금',line:'녹색 위로 밝게 빛납니다.'}},
+      {id:'p3',surface:'back',visible:'메두사 각인',tone:'paper',purpose:'experience',treatment:'rail',title:'뒷면의 메두사',line:'원 안에 새긴 얼굴이 보입니다.',detail:{show:false}}]};
+  const run=async response=>runDetailPagePlan(normalizeDetailPageRequest(request),{apiKey:'test',fetchImpl:async (url,init)=>{
+    const p=JSON.parse(init.body);
+    assert.equal(p.response_format.json_schema.name,'detail_originals');
+    assert.deepEqual(p.messages.at(-1).content.filter(v=>v.image_url).map(v=>v.image_url.url),[request.photos[0].src,request.photos[2].src]);
+    return Response.json({usage:{prompt_tokens:100,completion_tokens:50},choices:[{message:{content:JSON.stringify(response)}}]});
+  }});
+  const {page}=await run(output);
+  assert.equal(page.campaign.originals,true);
+  assert.deepEqual(page.images.map(p=>p.id),['p1','p3']);
+  const html=renderDetailPage(page,{mode:'static'}).split('<div class="page"')[1];
+  assert.ok(!html.includes(request.photos[1].src));assert.ok(html.includes('4.5 cm'));
+  assert.equal(html.split(request.photos[0].src).length,3);
+  assert.match(html,/s-loupe.*--x:43%;--y:52%/);
+  assert.doesNotMatch(html.split('data-section="02-lens-p1"')[0],/메두사/);
+  await assert.rejects(run({...output,views:output.views.toReversed()}),/DETAIL_PAGE_REVIEW_FAILED/);
+  await assert.rejects(run({...output,hook:'메두사의 시선'}),/DETAIL_PAGE_REVIEW_FAILED/);
+  assert.throws(()=>normalizeDetailPageRequest({...request,photos:[photo(1),photo(2,'original')]}));
+  assert.throws(()=>normalizeDetailPageRequest({...request,sellerRequest:'원본을 쓰지 말고 참고만 해주세요.'}));
+});
+
+test('an overall pass cannot authorize a changed logo, different dial or unreadable product',async()=>{
+  const {reviewedPhoto}=await import('../server/detail-photo-review.mjs');
+  const {default:sharp}=await import('sharp');
+  const make=color=>sharp({create:{width:120,height:140,channels:3,background:color}}).png().toBuffer();
+  const [source,draw]=await Promise.all(['black','white'].map(make));
+  class Failure extends Error{constructor(code,options){super(code);Object.assign(this,options);}}
+  const ok={attachments:'matched',usage:'not_requested',verdict:'pass',surface:'matched',markings:'matched',components:'matched'};
+  const run=(answers,log)=>reviewedPhoto({
+    async drawDetail({detailPrompt}){log.push(detailPrompt);return {bytes:draw,cost:{microUsd:10}};},
+    async fetchImpl(_,init){
+      const p=JSON.parse(init.body);
+      assert.ok(p.response_format.json_schema.schema.required.includes('markings'));
+      return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{message:{content:JSON.stringify(answers.shift())}}]});
+    },
+  },{source:{bytes:source},request:{brief:campaignPrefix+'@source[front] 그린 다이얼'}},Failure);
+  const log=[];
+  const repaired=await run([{...ok,markings:'wrong'},ok],log);
+  assert.match(log[1],/Repair after inspection: Remove invented/);
+  assert.equal(repaired.cost.draws,2);
+  await assert.rejects(run([{...ok,surface:'wrong'},{...ok,components:'wrong'}],[]),/DETAIL_SHOT_REJECTED/);
+  const unknown=[];
+  await assert.rejects(run([{...ok,markings:'unverifiable'}],unknown),/DETAIL_SHOT_REJECTED/);
+  assert.equal(unknown.length,1);
+  await assert.rejects(run([{...ok,markings:undefined}],[]),/DETAIL_REVIEW_FAILED/);
+});
