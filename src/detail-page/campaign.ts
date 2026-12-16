@@ -37,6 +37,7 @@ export function campaignShots(d:CampaignDirection,request='') {
     alternate:'lifestyle-product',context:'lifestyle-product',finish:'studio-product'};
   const productOnly=/(?:모델|사람|인물)(?:은|는|을|를|이|가)?(?:사용|등장|출연)?(?:없이|제외|금지|빼|넣지|쓰지|나오지)|(?:제품|상품)만(?:보이게|나오게|촬영|보여)/.test(request.replace(/\s/g,''));
   const primary=d.shots[0].views[0];
+  const used=new Set<string>();
   return d.shots.map(shot=>{
     const {label,scene,views,role,benefit}=shot;
     // Keep the requested angle first. For single-view shots supply the real
@@ -45,7 +46,7 @@ export function campaignShots(d:CampaignDirection,request='') {
     const signature=d.makeName?'창작 브랜드 '+d.brand+' · 원 상표와 글자 제외':'실물 · 고유 라벨과 로고 보존';
     const identity=[signature,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,d.identity];
     if(shot.art && d.concept) {
-      const brief=shootBrief(shot,identity,d.lighting,d.concept.motif+' / '+d.concept.ideas[d.concept.pick],productOnly,600-campaignPrefix.length);
+      const brief=shootBrief(shot,identity,d.lighting,d.concept.motif+' / '+d.concept.ideas[d.concept.pick],productOnly,600-campaignPrefix.length,used);
       const format=shot.art.purpose==='ingredients'?'1:1' as const:shotFormat(d.story,role);
       return {label,views:evidence,format,brief};
     }

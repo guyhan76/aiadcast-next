@@ -1,3 +1,4 @@
+import {panelDesigns,artCss} from './art-panels.ts';
 import type {Block,DetailPage,Fact} from './schema.ts';
 import type {CampaignTools} from './edition-render.ts';
 import {highlightFacts,stories,treatments} from './campaign-layout.ts';
@@ -33,6 +34,8 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
   const beauty=page.product.category==='beauty';
   const p=page.product;
   const data=groups(page,frames);
+  const editorial=page.campaign?.editorial===true;
+  const designs=editorial?panelDesigns(page,frames):undefined;
   const list=(facts:Fact[],cls:string)=>facts.length?'<dl class="s-'+cls+'">'+facts.map(f=>
     '<div><dt>'+e(f.label)+'</dt><dd>'+e(f.value!)+'</dd></div>').join('')+'</dl>':'';
   const html=(s?:string[])=>s?.map(r).join('<br>')??'';
@@ -41,10 +44,10 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
   const shortName=p.brandLine && p.name.toLowerCase().startsWith(p.brandLine.toLowerCase()+' ')
     ? p.name.slice(p.brandLine.length).trim():p.name;
   const name=shortName && shortName!==p.brandLine?'<div class="s-name">'+e(shortName)+'</div>':'';
-  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+story+' s-'+tone+' '+cls+'">'+body+'</div>';
+  const skin=(tone:Frame['tone'],cls:string,body:string)=>'<div class="s-page s-'+story+' s-'+tone+' '+cls+(editorial?' art':'')+'">'+body+'</div>';
   const picture=(id:string,fx='')=>'<figure>'+image(id)+fx+'</figure>';
   if(b.type==='hero'){
-    const f=frames[0];
+    const f=b.photoEdits || b.image!==page.images[0].id?{...frames[0],edge:'none'}:frames[0];
     const shot=picture(b.image,effect);
     const title='<h1>'+html(b.title)+'</h1>';
     const lead=paragraph(b.lead);
@@ -59,7 +62,7 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
   if(b.type==='buy'){
     const o=p.offer;
     const policies=[...new Set([o.delivery,o.badge,...o.policies.map(v=>v.value && v.label+' '+v.value)].filter(Boolean))];
-    return skin(frames[0].tone,'s-close',effect+brand+'<h2>'+html(b.title)+'</h2>'+paragraph(b.lead)+name+
+    return skin(editorial?frames.at(-1)!.tone:frames[0].tone,'s-close',effect+brand+'<h2>'+html(b.title)+'</h2>'+paragraph(b.lead)+name+
       (o.price!=null?'<strong>'+o.price.toLocaleString('ko-KR')+'원</strong>':'')+policies.map(v=>'<p>'+e(v!)+'</p>').join('')+
       (b.actionText?'<div class="s-action">'+e(b.actionText)+'<span>↗</span></div>':''));
   }
@@ -69,14 +72,25 @@ export function seriesSection(page:DetailPage,b:Block,{escape:e,rich:r,image,eff
     const f=frames[pos],purpose=f.purpose;
     const form=treatments.includes(panels[pos])?panels[pos]:'spread';
     const marker=beauty?captions[purpose]:purpose==='application'?'IN USE':purpose==='material'?'MATERIAL':purpose==='evidence'?'DETAILS':'';
-    const eyebrow=marker?'<div class="s-kicker">'+marker+'</div>':'';
+    const eyebrow=marker&&!editorial?'<div class="s-kicker">'+marker+'</div>':'';
     const head=eyebrow+'<h2>'+title+'</h2>';
     const desc=paragraph(lines);
     const shot=picture(id);
     const chapter=purpose==='ingredients' && pos===data.ingredients && data.formula.length;
     const proof=pos===data.evidence && data.highlights.length;
     const tone=f.tone;
-    const frame=(style:string,body:string)=>skin(tone,'s-panel s-'+style+' s-'+f.edge,body);
+    const edge=b.photoEdits?'none':f.edge;
+    const frame=(style:string,body:string)=>skin(tone,'s-panel s-'+style+' s-'+edge,body);
+    const manual=b.photoLayout;
+    const custom=manual==='left'||manual==='right'||manual==='full'||manual==='inset' ? manual : undefined;
+    if(designs && (custom || (!proof && !chapter))){
+      const copy=title||desc?'<div class="art-note">'+head+desc+'</div>':'';
+      const layout=custom??designs[pos];
+      const above=layout==='intro'||layout==='texture';
+      const extras=(proof?list(data.highlights,'figures')+list(data.fine,'notes'):'')+
+        (chapter?list(data.formula,'actives'):'');
+      return frame(layout,(above?copy+shot:shot+copy)+extras);
+    }
     if(proof){
       // Keep the product unobscured. Short proof points flank the still life,
       // long lines and context always have the full width of the page.
@@ -197,4 +211,5 @@ export const seriesCss=String.raw`
 .s-page .s-figures>div:last-child:nth-child(odd){grid-column:1/-1}
 .s-ink.s-routine .s-kicker{display:flex;align-items:center;justify-content:center;gap:22px}
 .s-ink.s-routine .s-kicker:before,.s-ink.s-routine .s-kicker:after{content:"";width:60px;height:1px;background:var(--hint);opacity:.56}
-`;
+
+`+artCss;

@@ -1,4 +1,7 @@
-import {draftNotice, draftPattern, interruptedCampaign} from './detail-page/interrupted-campaign.ts';
+import {DetailPhotoAction} from './DetailPhotoAction';
+import {continuedPhoto,editedPhoto} from './detail-page/edit-fields.ts';
+import type {PhotoEdit,PhotoLayout} from './detail-page/schema.ts';
+import {cleanDraftLabels,draftNotice, draftPattern, interruptedCampaign} from './detail-page/interrupted-campaign.ts';
 import {accountPage, resumeSources} from './detail-page/account-pages';
 import {checkStoredTables} from './detail-page/saved-tables.ts';
 import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
@@ -313,7 +316,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       const note=partial.input?.description ?? '';
       const instructions=partial.input?.request ?? '';
       const sixKey=campaignKey(true,kind,originals,kind,item,note,instructions,6)+':6';
-      scenes.current={key:sixKey,prefix:direction,slots:Array.from({length:6},(_,i)=>({id:newId(),src:partial.images[i]?.src}))};
+      scenes.current={key:sixKey,prefix:direction,slots:Array.from({length:6},(_,i)=>({id:newId(),src:continuedPhoto(partial,i)}))};
       checked.current=undefined;
       setPhotos(originals); setCategory(kind); setName(item); setDescription(note); setRequest(instructions);
       setShotCount(6); setEditing(undefined); setReview(undefined); setStep('input');
@@ -668,7 +671,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     setPhotos(restored ?? p.images.filter(im => im.role !== 'scene').map(im => ({id: newId(), src: im.src, capture: im.text})));
     const params=new URLSearchParams(location.hash.split('?')[1]);
     setProductView(!!savedId && params.get('open')===savedId && params.get('layout')==='product');
-    setPage(p); setName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
+    setPage(cleanDraftLabels(p)); setName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
     setDescription(p.input?.description ?? p.sourceDescription ?? ''); setRequest(p.input?.request ?? '');
     const invalidTitle=isDetailCommand(p.product.name);
     setStep(invalidTitle?'input':'preview');
@@ -760,6 +763,13 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         <button type="button" disabled={!!busy} aria-pressed={!productView} onClick={()=>{ setEditing(undefined); setProductView(false); }}>기존 구성</button>
         <button type="button" disabled={!!busy} aria-pressed={productView} onClick={()=>{ setEditing(undefined); setProductView(true); }}>상품별 구성</button>
       </div>}
+      {page.campaign?.frames && page.campaign.edition && <div className="dcs-switch" role="group" aria-label="화보 배치">
+        {[false,true].map(editorial=><button type="button" key={String(editorial)} disabled={!!busy}
+          aria-pressed={!!page.campaign!.editorial===editorial}
+          onClick={()=>{if(!!page.campaign!.editorial!==editorial)change(p=>({...p,campaign:{...p.campaign!,editorial}}));}}>
+          {editorial?'화보형 구성':'기존 구성'}
+        </button>)}
+      </div>}
       {page.beautyStyle && <div className="dcs-palette">
         <label htmlFor="dcs-palette">배경과 글자색</label>
         <select id="dcs-palette" value={page.beautyStyle} disabled={!!busy} onChange={event=>{
@@ -769,7 +779,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {page.blocks.some(b=>b.id==='beauty-results') &&
           <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
       </div>}
-      <p className="dcs-tip">{playing ? '▶ 모션 표시를 누르면 해당 구역을 영상으로 받을 수 있어요.' : '구역을 눌러 글자와 사진을 바꿀 수 있어요.'}</p>
+      <p className="dcs-tip">{playing ? '▶ 모션 표시를 누르면 해당 구역을 영상으로 받을 수 있어요.' : '사진을 누르면 정밀편집과 문구 수정이 가능해요.'}</p>
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       {draftPattern.test(page.projectId) && page.images.length===3 && page.campaign?.roles.includes('detail') &&
         page.campaign.roles.includes('use') && v3 && scene.available && !busy &&
@@ -1037,11 +1047,22 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
   const [facts, setFacts] = useState(() => page.product.facts.map(f => ({...f})));
   const [guide,setGuide]=useState(block.type==='spec' ? block.sizeGuide : undefined);
   const isBuy = block.type === 'buy', isSpec = (block.type === 'spec' && !guide) || (isBuy && (block as {facts?: boolean}).facts);
-  function done() {
+  const [layout,setLayout]=useState<PhotoLayout>(block.photoLayout??'auto');
+  const [edits,setEdits]=useState<Record<number,PhotoEdit>>(block.photoEdits??{});
+  const arrange=page.campaign?.editorial && page.campaign.frames && (block.type==='features'||block.type==='empathy');
+  function done(accepted=edits) {
     onDone(p => {
       // 고치지 않은 칸은 강조 표시([[ ]], ** **)를 그대로 둔다.
       const changed = Object.fromEntries(fields.filter(f => values[f.key] !== f.shown).map(f => [f.key, values[f.key]]));
-      let next: DetailPage = {...p, blocks: p.blocks.map(b => (b.id === block.id ? replacePictures(applyFields(b, changed), images, p) : b))};
+      const nextBlock=replacePictures(applyFields(block,changed),images,p);
+      const keep:Record<number,PhotoEdit>={};
+      pictureFields(nextBlock).forEach(({image},i)=>{
+        if(accepted[i]?.image===image)keep[i]=accepted[i];
+      });
+      if(Object.keys(keep).length)nextBlock.photoEdits=keep;
+      else delete nextBlock.photoEdits;
+      if(arrange)nextBlock.photoLayout=layout;
+      let next:DetailPage={...p,blocks:p.blocks.map(b=>b.id===block.id?nextBlock:b)};
       if (guide) next={...next,blocks:next.blocks.map(b=>b.id===block.id && b.type==='spec'?{...b,sizeGuide:validGuide(guide)}:b)};
       if (isBuy) {
         // 숫자가 없는 가격(예: '문의')은 0원으로 바꾸지 않고 이전 값을 둔다. 배지는 배송·혜택을 고쳤을 때만 바꾼다.
@@ -1072,6 +1093,22 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
       {onVideo && (videoMime()
         ? <button className="dcs-motion-save" onClick={onVideo}>저장된 시안의 이 구역 영상 받기</button>
         : <p>이 기기는 영상 저장을 지원하지 않아요.</p>)}
+      {boxes.map((_,i)=>{
+        const photo=page.images.find(im=>im.id===images[i] && !im.text);
+        if(!photo?.src || guide)return null;
+        const edited=edits[i]?.image===photo.id ? editedPhoto({...block,photoEdits:edits},i,photo.id) : undefined;
+        return <DetailPhotoAction key={i+'-'+photo.id} photo={photo} page={page} number={boxes.length>1?i+1:undefined}
+          caption={values['items.'+i+'.title']??values.title??''} edited={edited}
+          onApply={src=>done({...edits,[i]:{image:photo.id,src}})}
+          onSelect={src=>setEdits(current=>({...current,[i]:{image:photo.id,src}}))}
+          onReset={()=>setEdits(current=>{const next={...current};delete next[i];return next;})}/>;
+      })}
+      {arrange && <label className="dcs-field">사진 배치
+        <select value={layout} onChange={e=>setLayout(e.target.value as PhotoLayout)}>
+          <option value="auto">장면에 맞게</option><option value="full">전체 너비</option>
+          <option value="left">사진 왼쪽</option><option value="right">사진 오른쪽</option><option value="inset">여백 강조</option>
+        </select>
+      </label>}
       {boxes.length > 0 && page.images.length > 1 && <details className="dcs-pictures">
         <summary>사진 바꾸기</summary>
         {boxes.map((field,i) => <div key={i}>
@@ -1111,7 +1148,7 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
         </div>)}
         {facts.length < (page.beautyStyle ? 40 : 12) && <button className="dcs-link" onClick={() => setFacts(fs => [...fs, {key: 'f' + crypto.randomUUID().slice(0, 6), label: '', value: '', source: '판매자 입력'}])}>+ 정보 추가</button>}
       </div>}
-      <button className="dcs-primary" disabled={!!guide && !validGuide(guide)} onClick={done}>완료</button>
+      <button className="dcs-primary" disabled={!!guide && !validGuide(guide)} onClick={()=>done()}>완료</button>
       {removable(block) && <button className="dcs-link danger" onClick={() => onDone(p => removeBlock(p, block.id))}>이 구역 빼기</button>}
     </div>
   </div>;

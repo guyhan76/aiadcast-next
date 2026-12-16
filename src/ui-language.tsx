@@ -33,3 +33,14 @@ export function LanguageSwitcher(){
  const {language,setLanguage,t}=useUiLanguage();
  return <label className="ui-language-switch"><Globe2 size={16} aria-hidden="true"/><span className="sr-only">{t('앱 언어','App language')}</span><select aria-label={t('앱 언어','App language')} value={language} onChange={e=>setLanguage(e.target.value as UiLanguage)}><option value="ko">한국어</option><option value="en">English</option></select></label>;
 }
+
+// Reuse shared controls where the destination of the action has a different
+// name (for example, applying an edit to a photo instead of a video opening).
+export function UiCopyScope({labels,children}:{labels:ReadonlyMap<string,readonly [string,string]>;children:ReactNode}){
+ const context=useUiLanguage();
+ const value=useMemo<UiContext>(()=>({...context,t:(ko,en)=>{
+  const replacement=labels.get(ko);
+  return replacement?context.t(...replacement):context.t(ko,en);
+ }}),[context,labels]);
+ return <UiLanguageContext.Provider value={value}>{children}</UiLanguageContext.Provider>;
+}
