@@ -13,7 +13,7 @@ export async function detailDrafts(db, owner) {
     SELECT p.* FROM plans p WHERE p.error_code='AD_CHECK_DONE'
       AND p.request_id ~ '^dc[0-9a-f]{32}$' AND EXISTS (
         SELECT 1 FROM ${schema}generation_records f WHERE f.created_at>p.created_at
-          AND (p.next_at IS NULL OR f.created_at<p.next_at) AND f.error_code IN ('PROVIDER_QUOTA_EXHAUSTED','PROVIDER_BALANCE_EXHAUSTED')
+          AND (p.next_at IS NULL OR f.created_at<p.next_at) AND f.error_code IN ('PROVIDER_QUOTA_EXHAUSTED','PROVIDER_BALANCE_EXHAUSTED','DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','NEW_PHOTO_REQUIRED')
       )
   )
   SELECT p.request_id, d.result_json::json #> '{check,reference,direction}' AS direction,
@@ -30,28 +30,32 @@ export async function detailDrafts(db, owner) {
     if (!groups.has(row.request_id)) groups.set(row.request_id, []);
     groups.get(row.request_id).push(row);
   }
-  const isQuota = row => ['PROVIDER_QUOTA_EXHAUSTED','PROVIDER_BALANCE_EXHAUSTED'].includes(row.error_code);
+  const reviewFailure = row => ['DETAIL_SHOT_REJECTED','DETAIL_REVIEW_FAILED','NEW_PHOTO_REQUIRED'].includes(row.error_code);
+  const released = row => row.status==='released' && (reviewFailure(row) ||
+    ['PROVIDER_QUOTA_EXHAUSTED','PROVIDER_BALANCE_EXHAUSTED'].includes(row.error_code));
   const drafts = [];
   for (const [key, group] of groups) {
     const last = group.at(-1), d = last.direction;
     if (!d?.item || !d.subject || !Array.isArray(d.shots) || d.shots[0]?.role!=='cover' ||
-        !isQuota(last) || last.status!=='released') continue;
+        !released(last)) continue;
     const images = [];
     for (const row of group) {
       const shot = d.shots[images.length];
       if (!shot?.label || !shot.scene || row.product!==d.subject.trim().slice(0,80) ||
           !row.brief?.startsWith('상세페이지 화보 v3 · ') ||
           !row.brief.includes(shot.role+' · '+shot.label+' / '+shot.scene)) { images.length=0; break; }
-      if (isQuota(row) && row.status==='released') continue;
+      if (released(row)) continue;
       if (row.status!=='accepted' || row.error_code || row.expires_at<=now || !row.artifact_hash ||
           row.artifact_role!=='creative' || images.some(im=>im.hash===row.artifact_hash)) { images.length=0; break; }
       images.push({id:row.id,hash:row.artifact_hash,expiresAt:row.expires_at});
     }
     if (!images.length || images.length>=d.shots.length || d.shots.length>10) continue;
-    const summary = {id:'dd'+key.slice(2), name:d.item, count:images.length, requested:d.shots.length, updatedAt:new Date(last.created_at).toISOString(),
+    const summary = {id:'dd'+key.slice(2), name:d.item, count:images.length, requested:d.shots.length,
+      ...(reviewFailure(last)?{resumeCount:d.shots.length}:{}), updatedAt:new Date(last.created_at).toISOString(),
       expiresAt:new Date(Math.min(...images.map(i=>i.expiresAt))).toISOString()};
     const sources = [...new Set(group.filter(r=>r.expires_at>now && r.source_hash).map(r=>r.source_hash))];
-    drafts.push({summary, images, sources, direction:{...d, shots:d.shots.slice(0,images.length)}});
+    const sourceSlots=group.filter(r=>r.status==='accepted').map(r=>sources.indexOf(r.source_hash));
+    drafts.push({summary, images, sources, sourceSlots, direction:{...d, shots:d.shots.slice(0,images.length)}});
 
   }
   return drafts;

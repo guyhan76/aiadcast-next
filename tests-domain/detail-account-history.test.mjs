@@ -83,6 +83,24 @@ test('interrupted campaign matches only the same owner, checked product and orde
   await assert.rejects(source(user,4),{code:'NOT_FOUND'});
   await tenant.prepare("UPDATE generation_records SET error_code='PROVIDER_BALANCE_EXHAUSTED' WHERE id='test-job-3'").run();
   assert.deepEqual(await read(),{pages:[],drafts:[summary]});
+  // An older tab retried the same rejected shot, then tried copywriting
+  // with only the three approved photos. Still recover exactly those three.
+  await tenant.prepare("UPDATE generation_records SET error_code='DETAIL_SHOT_REJECTED' WHERE id='test-job-3'").run();
+  for(const n of [4,5]){
+    await tenant.prepare("INSERT INTO generation_records SELECT ?,?,request_json,NULL,artifact_role,error_code,source_hash FROM generation_records WHERE id='test-job-3'")
+      .run('test-job-'+n,now+n+1);
+    await tenant.prepare('INSERT INTO generation_keys VALUES(?,?)').run('test-job-'+n,'dps'+String(n).repeat(32));
+    await tenant.prepare('INSERT INTO jobs VALUES(?,?,?)').run('test-job-'+n,'released',now+600000);
+  }
+  await tenant.prepare('INSERT INTO detail_page_plans VALUES(?,?,?,?,?,?)')
+    .run('copy','dp'+key,'failed',null,now+7,'DETAIL_PAGE_REVIEW_FAILED');
+  const recovered={...summary,updatedAt:new Date(now+6).toISOString(),resumeCount:4};
+  assert.deepEqual(await read(),{pages:[],drafts:[recovered]});
+  assert.deepEqual((await read(user,'/'+id)).draft.images.map(x=>x.id),['test-job-0','test-job-1','test-job-2']);
+  await assert.rejects(read(other,'/'+id),{code:'NOT_FOUND'});
+  await tenant.prepare("UPDATE jobs SET status='running' WHERE id='test-job-5'").run();
+  assert.deepEqual(await read(),{pages:[]});
+  await tenant.prepare("UPDATE jobs SET status='released' WHERE id='test-job-5'").run();
   for(const status of ['running','ready','refunded','released']){
     await tenant.prepare("UPDATE jobs SET status=? WHERE id='test-job-1'").run(status);
     assert.deepEqual(await read(),{pages:[]});

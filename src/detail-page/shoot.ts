@@ -1,3 +1,4 @@
+import {displayStudy} from './shot-recovery.ts';
 import {imageRecipes} from '../image-skills.ts';
 import type {CampaignDirection} from './campaign.ts';
 
@@ -53,8 +54,14 @@ function distinctTechniques(art:Art,scene:string,productOnly:boolean,used:Set<st
 
 export function shootBrief(shot:CampaignDirection['shots'][number],identity:string[],light:string,motif:string,productOnly:boolean,budget:number,used=new Set<string>()) {
   const art=shot.art!;
-  const ids=distinctTechniques(art,shot.scene,productOnly,used);
+  const display=displayStudy(identity.join(' ')+' '+shot.label);
+  const ids=distinctTechniques(display ? {...art,skills:['closeup','studio-key-fill']} : art,shot.scene,productOnly,used);
   const tag='@art['+[art.purpose,art.tone,art.edge,ids.join(',')].join(':')+'] ';
+  // A deliberate light chapter may follow a dark cover. Do not ask the
+  // photographer to use two backgrounds, or to copy the cover's motif here.
+  const conflict = art.tone==='paper' ? /검은|어두운|블랙|암전|dark|black/i : /화이트|하얀|흰색|밝은 배경|white backdrop/i;
+  if(conflict.test(light))light='제품 고유색과 시리즈의 조명 색온도 유지';
+  if(conflict.test(motif))motif='';
   const required=[...identity,shot.role+' · '+shot.label,shot.scene,light].filter(Boolean).join(' / ');
   const extra=[motif,shot.benefit].filter(Boolean).join(' / ');
   return (tag+required+' / '+extra).slice(0,budget);
@@ -66,7 +73,8 @@ export function productionBrief(raw:string) {
   const [,purpose,tone,edge,ids]=match;
   const scene=raw.slice(match[0].length);
   if(!purposes.some(v=>v===purpose)||!tones.some(v=>v===tone)||!edges.some(v=>v===edge))return scene;
-  const techniques=resolveSkills({purpose,tone,edge,skills:ids.split(',')} as Art,scene,scene.includes('인물·모델 없이'));
+  const study=displayStudy(scene);
+  const techniques=resolveSkills({purpose,tone,edge,skills:study?['closeup','studio-key-fill']:ids.split(',')} as Art,scene,scene.includes('인물·모델 없이'));
   const grade=tone==='ink'?'low-key, deep shadows':'high-key, luminous highlights';
   return [
     scene,

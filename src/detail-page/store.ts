@@ -38,7 +38,7 @@ export function withVersion(record: DetailRecord | undefined, scope: string, pag
 const summaryOf = (r: DetailRecord): DetailSummary => ({id: r.id, scope: r.scope, name: r.name, updatedAt: r.updatedAt, versions: r.versions.length});
 
 /** 읽기·버전 추가·쓰기를 한 트랜잭션에서 처리해, 동시에 저장해도 버전 이력이 덮이지 않는다. */
-export async function savePage(scope: string, page: DetailPage, note = '저장', received?: string, options?: {restoreAt: string}): Promise<DetailRecord> {
+export async function savePage(scope: string, page: DetailPage, note = '저장', received?: string, options?: {restoreAt?: string; extendDraft?:boolean; completedDraft?:string}): Promise<DetailRecord> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const t = db.transaction([PAGES, SUMMARIES], 'readwrite');
@@ -46,7 +46,12 @@ export async function savePage(scope: string, page: DetailPage, note = '저장',
     const read = t.objectStore(PAGES).get([scope, page.projectId]);
     read.onsuccess = () => {
       // Another tab may have saved a full-resolution edit while the GET was in flight.
-      if (options?.restoreAt && read.result) {
+      const last:DetailVersion|undefined=read.result?.versions?.[0];
+      // A later interruption can advance the original automatic draft. It
+      // must never overwrite a member edit or a different prefix.
+      const extend=options?.extendDraft && last?.note==='중단된 화보 초안' &&
+        last.page.images.length<page.images.length && last.page.images.every((im,i)=>im.src===page.images[i].src);
+      if (options?.restoreAt && read.result && !extend) {
         record = read.result;
         return;
       }
@@ -54,6 +59,20 @@ export async function savePage(scope: string, page: DetailPage, note = '저장',
       t.objectStore(PAGES).put(record);
       t.objectStore(SUMMARIES).put(summaryOf(record));
       if (received) t.objectStore(PAGES).delete([scope, '~' + received]);
+      // Retire only this order's untouched automatic checkpoint, atomically
+      // with the full save. A partial export or edited draft is independent.
+      const id=options?.completedDraft;
+      if(id && /^dd[0-9a-f]{32}$/.test(id) && id!==page.projectId){
+        const pending=t.objectStore(PAGES).get([scope,id]);
+        pending.onsuccess=()=>{
+          const draft:DetailRecord|undefined=pending.result;
+          if(!draft?.versions.length || !draft.versions.every(v=>v.note==='중단된 화보 초안'))return;
+          const checkpoint=draft.versions[0].page;
+          if(checkpoint.resumeCount!==page.images.length || !checkpoint.images.every((im,i)=>im.src===page.images[i]?.src))return;
+          t.objectStore(PAGES).delete([scope,id]);
+          t.objectStore(SUMMARIES).delete([scope,id]);
+        };
+      }
     };
     t.oncomplete = () => resolve(record);
     t.onerror = t.onabort = () => reject(t.error);

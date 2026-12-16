@@ -1,6 +1,7 @@
 import {providerHttpError} from './provider-http-error.mjs';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
+import {displayStudy} from '../src/detail-page/shot-recovery.ts';
 import {productionBrief} from '../src/detail-page/shoot.ts';
 import {campaignPrefix} from '../src/detail-page/campaign.ts';
 import {DETAIL_PAGE_MODEL,detailPageUsageMicros} from './detail-page-planner.mjs';
@@ -76,12 +77,34 @@ Reject changed construction as parts, other product differences as identity, a n
     ]};
 }
 
+// The photographer and reviewer see the same composition. All physical
+// checks stay in place, including those on the first real product face.
+function sceneBrief(raw) {
+  const variant=/^@retry\[(reframe|clean)\] /.exec(raw);
+  let source=raw.slice(variant?.[0].length??0);
+  const screen=displayStudy(source);
+  if(variant){
+    source=source.replace(/^(@art\[[a-z]+:[a-z]+:[a-z]+:)[a-zA-Z0-9,-]+\]/,
+      (_,start)=>start+(variant[1]==='clean'?'studio-key-fill':'depth-layers,studio-key-fill')+']');
+  }
+  const directions=[];
+  if(screen){
+    directions.push('Photograph the real display hardware. The visible content belongs inside the active display only. Keep a continuous corner and two connected bezel edges in focus, original curvature and thin border. Show the requested colours using a fresh natural scene inside the panel. Never recreate a sales page, overlay text, colour powder or light spilling beyond the bezel. Screen content is not a hardware marking. Preserve all actual hardware and the specified branding policy.');
+    // Older clients can send mutually incompatible lighting and skill cues.
+    if(source.startsWith('@art[') && source.includes(':paper:'))
+      source=source.split(' / ').filter(part=>!/(?:검은|어두운|블랙) 스튜디오/.test(part) || part.includes(' · ')).join(' / ');
+  }
+  if(variant?.[1]==='reframe')directions.push('Use a new framing. Pull back enough to show the adjoining edges and their connections. Keep the intended detail dominant, use side lighting and a quiet, uncluttered backdrop. Keep the same visible face, action and reserved copy area.');
+  if(variant?.[1]==='clean')directions.push('Use a clean source-led composition. Align the camera with the primary visible surface, use a broad diffused key, remove optional props and stylized effects. Keep the required feature and action clear. Change the setting from the original.');
+  return [productionBrief(source),...directions].join('\n');
+}
+
 // Only an explicit, billed visual mismatch permits a second draw. Unknown
 // transport/usage never retries and keeps the provider reservation uncertain.
 export async function reviewedPhoto(adapter,options,Failure) {
   const {request,source,references=[],attemptId}=options;
   const lighting=request.references?.at(-1)?.purpose==='style';
-  const brief=productionBrief(request.brief.slice(campaignPrefix.length));
+  const brief=sceneBrief(request.brief.slice(campaignPrefix.length));
   const strict=brief.includes('@source[')||brief.includes('실물 · 고유 라벨과 로고 보존');
   const refs=await Promise.all([source,...references].map(s=>prepare(s.bytes)));
   let total=0, repair='',reviewCost=0;
@@ -123,9 +146,17 @@ ${repair}`;
       try {verdict=evaluateReview(JSON.parse(body.choices[0].message.content),strict);}
       catch {throw failed('DETAIL_REVIEW_FAILED');}
     }
+    if(verdict!=='pass'){
+      // Only the fixed review vocabulary is logged. Never include the brief,
+      // photos, model response, account or signed asset URLs.
+      console.warn(JSON.stringify({event:'detail_shot_review',pass:pass+1,reason:verdict,
+        outcome:pass===0 && verdict!=='unverifiable'?'repair':'rejected',
+        ...(/^[a-f0-9-]{36}$/.test(attemptId)?{attemptId}:{})}));
+    }
     if(verdict==='unverifiable')throw failed('DETAIL_SHOT_REJECTED');
     if(verdict==='pass')return {...result,cost:{...result.cost,microUsd:total,usd:total/1e6,reviewCostMicros:reviewCost,draws:pass+1}};
     repair='Repair after inspection: '+reasons[verdict];
+    if(displayStudy(brief))repair+=' Adjust the camera distance to show a clear corner and the curve of the panel. Use a clean reference-led shot without advertising graphics. Keep the artwork entirely within the screen.';
   }
   throw failed('DETAIL_SHOT_REJECTED');
 }
