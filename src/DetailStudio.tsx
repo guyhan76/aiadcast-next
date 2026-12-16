@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, Download, ImagePlus, PencilLine, RefreshCw, Sparkles, Trash2, X} from 'lucide-react';
+import {ArrowLeft, Download, ImagePlus, PencilLine, RefreshCw, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
@@ -19,10 +19,11 @@ const SECTION_CHOICES = [6, 8, 10, 12];
 const PARALLEL = 3;
 const MAX_FILES = 8;
 
-export function DetailStudio() {
+/** openId: 내 프로젝트에서 연 상세페이지. onBack: 그 화면으로 돌아가기. */
+export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => void} = {}) {
   const scope = storageNamespace();
   const [quote, setQuote] = useState<StudioAvailability>();
-  const [projects, setProjects] = useState<StudioProject[]>([]);
+  const [view, setView] = useState<'page' | 'edit'>('edit');
   const [project, setProject] = useState<StudioProject>();
   const [photos, setPhotos] = useState<string[][]>([]);
   const [name, setName] = useState('');
@@ -43,7 +44,11 @@ export function DetailStudio() {
   useEffect(() => {
     void studioAvailability().then(setQuote);
     void listProjects(scope).then(list => {
-      setProjects(list);
+      if (openId) {
+        const found = list.find(p => p.id === openId);
+        if (found) open(found); else setError('이 상세페이지를 찾지 못했어요. 다른 기기나 브라우저에서 만든 것일 수 있어요.');
+        return;
+      }
       const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
       if (unfinished) void resume(unfinished);
     }).catch(() => undefined);
@@ -141,6 +146,13 @@ export function DetailStudio() {
     await run(p, ctl.signal, true);
   }
 
+  /** 저장된 상세페이지 열기: 진행 중이던 주문만 이어 받고, 실패한 섹션을 저절로 다시 만들지는 않는다(추가 차감 없음). */
+  function open(p: StudioProject) {
+    if (!p.plan || p.shots.some(s => s.state === 'running')) { void resume(p); return; }
+    live.current = p; setProject(p);
+    setView(p.shots.some(s => s.state === 'done') ? 'page' : 'edit');
+  }
+
   async function resume(p: StudioProject) {
     const ctl = new AbortController(); abort.current = ctl;
     live.current = p; setProject(p);
@@ -160,6 +172,7 @@ export function DetailStudio() {
       await paintAll(p, signal);
       const failed = live.current!.shots.filter(s => s.state === 'failed').length;
       if (failed) setNotice(`${failed}개 섹션을 만들지 못했어요. 해당 섹션의 다시 만들기를 눌러 주세요. 실패한 섹션은 차감되지 않아요.`);
+      else if (!signal.aborted) { setView('page'); setNotice('완성됐어요. 내 프로젝트 → 상세페이지에 저장돼 있어요.'); }
     } catch (e) {
       if (signal.aborted) return;
       const code = e instanceof StudioError ? e.code : 'STUDIO_FAILED';
@@ -171,7 +184,6 @@ export function DetailStudio() {
       }
     } finally {
       setPhase('');
-      void listProjects(scope).then(setProjects).catch(() => undefined);
     }
   }
 
@@ -222,8 +234,8 @@ export function DetailStudio() {
   function reset() {
     abort.current?.abort();
     setProject(undefined); live.current = undefined; setEditing(undefined);
-    setError(''); setNotice(''); setPhase('');
-    void listProjects(scope).then(setProjects).catch(() => undefined);
+    setError(''); setNotice(''); setPhase(''); setView('edit');
+    onBack?.();
   }
 
   // ───────────── 결과 화면 ─────────────
@@ -236,17 +248,33 @@ export function DetailStudio() {
         <button type="button" className="dst-back" onClick={reset} aria-label="처음으로"><ArrowLeft size={20}/></button>
         <div>
           <h1>{plan ? (plan.brand ? plan.brand + ' ' : '') + plan.productName : project.input.productName || '새 상세페이지'}</h1>
-          {plan && <p className="dst-lead">{done}/{plan.sections.length} 섹션 완성 · 눌러서 문구를 고치거나 다시 만들 수 있어요</p>}
+          {plan && <p className="dst-lead">{done}/{plan.sections.length} 섹션 완성{view === 'page'
+            ? (project.shots.some(x => x.motion) ? ` · 모션 ${project.shots.filter(x => x.motion).length}개` : '')
+            : ' · 눌러서 문구를 고치거나 다시 만들 수 있어요'}</p>}
         </div>
       </div>
       {phase && <div role="status" className="dst-progress"><span className="dst-spin"/>{phase}</div>}
       {error && <p role="alert" className="dst-error">{error}</p>}
       {notice && <p role="status" className="dst-notice">{notice}</p>}
-      {suggested.length > 0 && <div className="dst-facts">
+      {plan && done > 0 && <div className="dst-view" role="group" aria-label="보기">
+        <button type="button" aria-pressed={view === 'page'} onClick={() => setView('page')}>완성본 보기</button>
+        <button type="button" aria-pressed={view === 'edit'} onClick={() => setView('edit')}>섹션 고치기</button>
+      </div>}
+      {plan && view === 'page' && done > 0 && <div className="dst-full" aria-label="완성된 상세페이지">
+        {plan.sections.map((s, i) => {
+          const shot = project.shots[i];
+          if (shot.state !== 'done' || !shot.image) return null;
+          return <div key={i}>
+            <img src={shot.image} alt={s.title}/>
+            {shot.motion && <MotionVideo video={shot.motion} label={s.title + ' 모션'}/>}
+          </div>;
+        })}
+      </div>}
+      {view === 'edit' && suggested.length > 0 && <div className="dst-facts">
         <strong>AI가 제안한 수치예요. 실제와 다르면 해당 섹션의 문구를 고쳐 주세요.</strong>
         <ul>{suggested.map((f, i) => <li key={i}>{f.text}</li>)}</ul>
       </div>}
-      {plan && <div className="dst-page">
+      {plan && view === 'edit' && <div className="dst-page">
         {plan.sections.map((s, i) => {
           const shot = project.shots[i];
           return <section key={i} className="dst-section" data-state={shot.state}>
@@ -324,17 +352,7 @@ export function DetailStudio() {
       <p className="dst-hint">{quote?.reason === 'login' ? '로그인한 뒤 만들 수 있어요.' :
         `기획 ${planCredits} + 섹션 ${count}개 × ${sectionCredits}크레딧. 보통 4~6분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
     </div>
-    {projects.length > 0 && <div className="dst-list">
-      <h2>이 기기에서 만든 상세페이지</h2>
-      {projects.slice(0, 10).map(p => <div key={p.id} className="dst-list-row">
-        <button type="button" onClick={() => void resume(p)}>
-          {p.shots.find(s => s.image)?.image ? <img src={p.shots.find(s => s.image)!.image} alt=""/> : <span className="dst-list-empty"/>}
-          <span><strong>{p.plan?.productName ?? (p.input.productName || '새 상세페이지')}</strong>
-            <small>{new Date(p.updatedAt).toLocaleString('ko-KR')} · {p.shots.filter(s => s.state === 'done').length}/{p.plan?.sections.length ?? p.input.sections} 섹션</small></span>
-        </button>
-        <button type="button" aria-label="삭제" className="dst-del" onClick={() => void deleteProject(p).then(() => listProjects(scope)).then(setProjects)}><Trash2 size={16}/></button>
-      </div>)}
-    </div>}
+    <p className="dst-hint dst-saved-hint">만든 상세페이지는 자동으로 <a href="#projects?media=detail">내 프로젝트 → 상세페이지</a>에 저장돼요.</p>
   </div>;
 }
 
@@ -370,4 +388,10 @@ function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; cre
       <button type="button" className="dst-primary" onClick={() => onSave(c, fix)}>이 섹션 다시 만들기 · {credits}크레딧</button>
     </div>
   </div>;
+}
+
+function MotionVideo({video, label}: {video: Blob; label: string}) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => { const u = URL.createObjectURL(video); setUrl(u); return () => URL.revokeObjectURL(u); }, [video]);
+  return url ? <video src={url} autoPlay muted loop playsInline aria-label={label}/> : null;
 }

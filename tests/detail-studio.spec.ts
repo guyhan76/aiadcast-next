@@ -51,6 +51,10 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
   await studio.getByRole('button', {name: '6개'}).click();
   await studio.getByRole('button', {name: /상세페이지 만들기 · 35크레딧/}).click();
+  // 다 만들어지면 완성본(섹션을 이어 붙인 한 페이지)을 먼저 보여 준다.
+  await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
+  await expect(studio.getByText('완성됐어요. 내 프로젝트 → 상세페이지에 저장돼 있어요.')).toBeVisible();
+  await studio.getByRole('button', {name: '섹션 고치기'}).click();
   await expect(studio.locator('.dst-section img')).toHaveCount(2);
   await expect(studio.getByText('AI가 제안한 수치예요')).toBeVisible();
   await expect(studio.getByText('보온 12시간')).toBeVisible();
@@ -135,7 +139,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
   await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
   await studio.getByRole('button', {name: /상세페이지 만들기/}).click();
-  await expect(studio.locator('.dst-section > img')).toHaveCount(2);
+  await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
   await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
 
   // 두 번째 섹션에 모션 영상이 만들어진 상태(영상 주문 경로는 기존 원페이지 모션 테스트가 다룬다).
@@ -147,8 +151,18 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
     p.shots[1].motion = new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], {type: 'video/webm'});
     await new Promise(ok => { const t = db.transaction('projects', 'readwrite'); t.objectStore('projects').put(p); t.oncomplete = ok; });
   }, video);
-  await page.reload();
-  await studio.getByRole('button', {name: /보온 텀블러 500ml/}).click();
+  // 내 프로젝트 → 상세페이지 한 곳에서 찾아 연다. 열면 영상이 섹션 아래에서 재생되는 완성본이 보인다.
+  await page.goto('/#projects?media=detail');
+  const row = page.locator('.detail-history li', {hasText: 'THERMA 보온 텀블러 500ml'});
+  await expect(row.getByText('2/2 섹션 · 모션 1개')).toBeVisible();
+  await page.screenshot({path: test.info().outputPath('projects.png')});
+  await row.locator('.detail-history-open').click();
+  await expect(page).toHaveURL(/open=studio-/);
+  const full = studio.getByLabel('완성된 상세페이지');
+  await expect(full.locator('img')).toHaveCount(2);
+  await expect(full.locator('video')).toHaveCount(1);
+  expect(orders).toHaveLength(3); // 다시 열어도 추가 주문 없음
+  await studio.getByRole('button', {name: '섹션 고치기'}).click();
   await expect(studio.locator('.dst-section').nth(1).locator('video')).toHaveCount(1);
   await expect(studio.getByText('이 영상은 상세페이지에서 이 섹션 바로 아래에 들어가요.')).toBeVisible();
 
@@ -164,5 +178,13 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
 
   await studio.getByRole('button', {name: '상세페이지에서 빼기'}).click();
   await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
+  await studio.getByRole('button', {name: '완성본 보기'}).click();
+  await expect(studio.getByLabel('완성된 상세페이지').locator('video')).toHaveCount(0);
   await page.screenshot({path: test.info().outputPath('motion.png'), fullPage: true});
+  // 뒤로 가면 내 프로젝트 목록으로 돌아가고, 지우면 목록에서 빠진다.
+  await studio.getByRole('button', {name: '처음으로'}).click();
+  await expect(page).toHaveURL(/#projects\?media=detail$/);
+  page.once('dialog', d => void d.accept());
+  await page.getByRole('button', {name: 'THERMA 보온 텀블러 500ml 기기에서 지우기'}).click();
+  await expect(page.locator('.detail-history li', {hasText: 'THERMA 보온 텀블러 500ml'})).toHaveCount(0);
 });

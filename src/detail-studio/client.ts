@@ -198,6 +198,7 @@ export async function saveProject(p: StudioProject) {
     tx.objectStore(STORE).put({...p, updatedAt: new Date().toISOString()});
     tx.oncomplete = () => ok(); tx.onerror = () => fail(tx.error);
   });
+  window.dispatchEvent(new Event('aiadcast-detail-saved'));
 }
 export async function listProjects(scope = storageNamespace()): Promise<StudioProject[]> {
   const db = await database();
