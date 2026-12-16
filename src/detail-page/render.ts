@@ -232,13 +232,16 @@ export function motionOf(b: Block): {kind: string; seconds: number} | null {
 
 // ───────────── 스타일 ─────────────
 
-function css(page: DetailPage, opt: RenderOptions) {
-  const t = themes[page.theme];
-  const f = opt.fonts ?? {};
+export function detailTypefaces(page:DetailPage,f:NonNullable<RenderOptions['fonts']>){
   const faces = ([400, 500, 700, 800, 900] as const).filter(w => f[w]).map(w => `@font-face{font-family:P;src:url(${f[w]}) format("woff2");font-weight:${w}}`).join('');
   const type=page.campaign?.publication?([['metric','Metric','font-weight:200 800'],['racing','Racing','font-style:italic;font-weight:700']] as const)
     .map(([key,name,weight])=>f[key]?`@font-face{font-family:${name};src:url(${f[key]}) format("woff2");${weight}}`:'').join(''):'';
-  return `${faces}${type}
+  return faces+type;
+}
+
+function css(page: DetailPage, opt: RenderOptions) {
+  const t = themes[page.theme];
+  return `${detailTypefaces(page,opt.fonts??{})}
 :root{--ink:${t.ink};--ink2:${t.ink2};--paper:${t.paper};--studio:${t.studio};--acc:${t.accent};--on-acc:${t.onAccent};--acc2:${t.accent2};--lmark:${t.lightMark};--lmark-t:${t.lightMarkText};--leye:${t.lightEyebrow};--ltext:${t.lightText};--muted:${t.muted};--line:rgba(255,255,255,.14);--note:#7c5cff}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#2a2f38;font-family:P,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}

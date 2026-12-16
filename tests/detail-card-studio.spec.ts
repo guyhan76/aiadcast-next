@@ -1215,6 +1215,14 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   await expect(frame.locator('.folio-end')).toContainText('텀블러 선택하기');
   await expect(studio.locator('.dcs-notice')).toContainText('10장');
   await studio.getByRole('button',{name:'입력으로 돌아가기'}).click();
+  // Reopen a saved project before its fonts resolve. Late fonts must not
+  // replace the preview document even briefly or discard the user's selection.
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/fonts/pretendard/Pretendard-Regular.subset.woff2',async route=>{
+    await held;
+    await route.continue();
+  });
   await page.reload();
   if(native)await page.evaluate(()=>{
     const files:string[]=[],counts:number[]=[];
@@ -1228,9 +1236,16 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   });
   await page.evaluate(()=>{location.hash='#projects?media=detail';});
   await page.locator('.detail-history-open').filter({hasText:title}).click();
-  await expect(frame.locator('img')).toHaveCount(10);
+  try{
+    await expect(frame.locator('img')).toHaveCount(10);
+    await frame.locator('#page').evaluate(el=>el.setAttribute('data-same-preview','yes'));
+  }finally{release();}
   const sections=await frame.locator('#page>section').count();
   expect(sections).toBeGreaterThanOrEqual(11);
+  await expect(frame.locator('#preview-fonts')).toHaveCount(1);
+  await expect(frame.locator('#page')).toHaveAttribute('data-same-preview','yes');
+  await expect(frame.locator('#page>section')).toHaveCount(sections);
+  await expect(frame.locator('img')).toHaveCount(10);
   if(native){
     await studio.getByRole('button',{name:'사진첩에 저장하기'}).click();
     await expect(studio.locator('.dcs-notice')).toContainText('사진첩에 저장했어요',{timeout:60000});

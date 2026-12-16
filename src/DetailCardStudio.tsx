@@ -32,7 +32,7 @@ import {findAdClaims} from './detail-page/rules.ts';
 import {providerLimit, runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
 import {fullCredits, fullSceneCount, sceneBase, stopScenes} from './detail-page/full-make.ts';
 import {readReceipt, receiptIds, writeReceipt, discardReceipt, type Receipt, loadRecord, savePage} from './detail-page/store.ts';
-import {renderDetailPage, type RenderOptions} from './detail-page/render.ts';
+import {detailTypefaces, renderDetailPage, type RenderOptions} from './detail-page/render.ts';
 import {pageFonts} from './detail-page/fonts.ts';
 import {recommendedShots, wantsModel, storyboard, supportsSplitScreen, withDemonstration} from './detail-page/storyboard.ts';
 import {parseQuickInput, categoryNames} from './detail-page/quick.ts';
@@ -1162,7 +1162,26 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const html=useMemo(()=>renderDetailPage(page,{mode:'static',fonts,hideEmpty:true,readable:true}),[page,fonts]);
+  // A saved page can render before the local typefaces arrive. Updating
+  // srcDoc again would discard all images and the current editing target.
+  const html=useMemo(()=>renderDetailPage(page,{mode:'static',hideEmpty:true,readable:true}),[page]);
+  const typefaces=useMemo(()=>fonts?detailTypefaces(page,fonts):'',[page,fonts]);
+  function applyFonts(doc:Document,css:string) {
+    if(!css || !doc.getElementById('page') || doc.getElementById('preview-fonts'))return;
+    const style=doc.createElement('style');
+    style.id='preview-fonts';
+    style.textContent=css;
+    doc.head.appendChild(style);
+    measurePage(doc);
+    void doc.fonts?.ready.then(()=>measurePage(doc));
+  }
+  function measurePage(doc:Document) {
+    if(frame.current?.contentDocument===doc)setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+  }
+  useLayoutEffect(()=>{
+    const doc=frame.current?.contentDocument;
+    if(doc)applyFonts(doc,typefaces);
+  },[typefaces]);
   const scale = width / PAGE_W;
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -1176,9 +1195,9 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
     hint.textContent += '.cta-bar{display:none!important}section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
     doc.head.appendChild(hint);
-    const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
+    applyFonts(doc,typefaces);
+    const measure=()=>measurePage(doc);
     measure();
-    void doc.fonts?.ready.then(measure);
     Array.from(doc.images).forEach(img => img.addEventListener('load', measure));
     doc.addEventListener('click', e => {
       const section = (e.target as Element | null)?.closest?.('section[data-section]');
