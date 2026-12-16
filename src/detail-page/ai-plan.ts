@@ -62,7 +62,8 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
   // Never upload shopping screens for reference-only direction. Keep the
   // original indices so a photo after a document still selects the right file.
   const intent=detailIntent(input.name,input.sourceDescription,input.sellerRequest);
-  const excludeDocs=input.checkOnly && intent.referenceOnly;
+  const readSpecs=input.campaign?.readSpecs && input.campaign.publication && input.campaign.studio && intent.suggestName;
+  const excludeDocs=input.checkOnly && intent.referenceOnly && !readSpecs;
   const styles=excludeDocs && input.campaign?.studio && intent.suggestName
     ? await localStyles(input.photos.filter(p=>p.text).map(p=>p.src)) : [];
   const photos = input.photos.slice(0,16).map((p,i)=>({...p,id:'p'+(i+1)})).filter(p=>!excludeDocs || !p.text);

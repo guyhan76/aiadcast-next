@@ -209,7 +209,7 @@ export type DetailPage = {
   resumeDirection?:import('./campaign.ts').CampaignDirection; // Local draft only.
   resumePositions?:number[]; // Original zero-based positions when a shot was deferred.
   resumeCount?:number; // Requested size of an interrupted draft, never a delivered photo count.
-  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;editorial?:boolean;display?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;publication?:import('./publication.ts').Publication;editorial?:boolean;display?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;

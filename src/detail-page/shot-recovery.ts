@@ -26,7 +26,7 @@ export function replacement(shot:Shot,d:CampaignDirection,failures:number):Shot 
   if(!failures)return shot;
   const art=shot.art && {...shot.art,skills:failures===1?['depth-layers','studio-key-fill']:['studio-key-fill']};
   if(failures===3 && shot.substitute && ['detail','alternate','context'].includes(shot.role)){
-    return {...shot,...shot.substitute,art};
+    return {...shot,...shot.substitute,...(shot.topic?{topic:'scene' as const}:{}),art};
   }
   const frame=shot.role+' · '+shot.label;
   const bezel=bezelStudy(d.subject+' / '+frame);

@@ -1,3 +1,4 @@
+import {accentsFor,traceDiagram} from './publication-motion.ts';
 import {canvas,exportFileName,mount,rasterSection,videoMime} from './export.ts';
 import {renderDetailPage,type RenderOptions} from './render.ts';
 import {lightPhoto,productAccent,motionNames} from './motion-art.ts';
@@ -5,7 +6,7 @@ import type {DetailPage} from './schema.ts';
 
 export const movieWidth=720, movieHeight=1280;
 const fps=24;
-type Area={x:number;y:number;w:number;h:number;round:boolean};
+type Area={x:number;y:number;w:number;h:number;round:boolean;topic:string;diagram:string};
 type Strip={image:HTMLCanvasElement;top:number;areas:Area[]};
 export type PageMovie={
   seconds:number;label:string;
@@ -30,7 +31,10 @@ export function camera(height:number){
 function photoAreas(section:HTMLElement,scale:number){
   const parent=section.getBoundingClientRect();
   const areas:Area[]=[];
-  for(const img of section.querySelectorAll('img')){
+  for(const img of section.querySelectorAll('img,[data-diagram]')){
+    const diagram=img.getAttribute('data-diagram')??'';
+    const panel=img.closest('[data-topic]');
+    if(!diagram && panel?.querySelector('[data-diagram]'))continue;
     if(img.closest('.size-guide,table,.s-record,.s-spec,.s-close'))continue;
     const box=img.getBoundingClientRect();
     const frame=img.closest('figure')?.getBoundingClientRect()??parent;
@@ -38,7 +42,7 @@ function photoAreas(section:HTMLElement,scale:number){
     const w=Math.min(parent.right,frame.right,box.right)-left;
     const h=Math.min(parent.bottom,frame.bottom,box.bottom)-top;
     if(w<105||h<75)continue;
-    areas.push({x:(left-parent.left)*scale,y:(top-parent.top)*scale,w:w*scale,h:h*scale,
+    areas.push({diagram,topic:panel?.getAttribute('data-topic')??'',x:(left-parent.left)*scale,y:(top-parent.top)*scale,w:w*scale,h:h*scale,
       round:!!img.closest('.s-lens:not(.s-reverse,.s-ribbon,.s-method,.s-movement)')});
   }
   return areas;
@@ -85,7 +89,10 @@ export async function prepareMovie(page:DetailPage,signal:AbortSignal,fonts:Rend
   finally{m.dispose();}
   if(height>movieHeight&&crossing.length)openingPad=Math.ceil(movieHeight+10-Math.min(...crossing));
   const {seconds,offset}=camera(height+openingPad);
-  return {seconds,label:motionNames[effect],dispose,draw(g,time){
+  const cues=strips.flatMap(strip=>strip.areas);
+  const accents=accentsFor(cues,effect);
+  const names=[...accents.values()].map(v=>v==='range'?'화면비 비교':v==='pair'?'두 입력 전환':motionNames[v]);
+  return {seconds,label:names.join(' · ')||'페이지 보기',dispose,draw(g,time){
     const y0=Math.max(0,Math.round((movieHeight-height)/2))+openingPad-offset(time);
     g.fillStyle='#101621';g.fillRect(0,0,movieWidth,movieHeight);
     if(y0>0&&openingPad)g.drawImage(strips[0].image,0,0,strips[0].image.width,1,0,0,movieWidth,y0);
@@ -94,6 +101,8 @@ export async function prepareMovie(page:DetailPage,signal:AbortSignal,fonts:Rend
       if(y>=movieHeight||y+h<=0)continue;
       g.drawImage(strip.image,0,y,movieWidth,h);
       for(const area of strip.areas){
+        const accent=accents.get(cues.indexOf(area));
+        if(!accent)continue;
         if(y+area.y>=movieHeight||y+area.y+area.h<=0)continue;
         g.save();
         g.translate(area.x,y+area.y);
@@ -101,7 +110,11 @@ export async function prepareMovie(page:DetailPage,signal:AbortSignal,fonts:Rend
         if(area.round)g.ellipse(area.w/2,area.h/2,area.w/2,area.h/2,0,0,Math.PI*2);
         else g.rect(0,0,area.w,area.h);
         g.clip();
-        lightPhoto(g,effect,area.w,area.h,time+i*.72,tint);
+        if(accent==='range'||accent==='pair'){
+          const center=y+area.y+area.h/2;
+          const progress=height<=movieHeight?time/seconds:(.86-center/movieHeight)/.58;
+          traceDiagram(g,accent,area.w,area.h,progress,tint);
+        }else lightPhoto(g,accent,area.w,area.h,time+i*.72,tint);
         g.restore();
       }
     }

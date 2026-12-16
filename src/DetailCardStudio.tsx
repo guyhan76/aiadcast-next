@@ -7,6 +7,7 @@ import {cleanDraftLabels, draftPattern, interruptedCampaign} from './detail-page
 import {accountPage, resumeSources} from './detail-page/account-pages';
 import {checkStoredTables} from './detail-page/saved-tables.ts';
 import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './detail-page/size-guide.ts';
+import {salesFacts} from './detail-page/publication.ts';
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
@@ -144,6 +145,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const [photos, setPhotos] = useState<CardPhoto[]>([]);
   const nameId = useId();
   const [manualName, setManualName] = useState('');
+  const [specSource,setSpecSource]=useState('');
   const [aiNaming, setAiNaming] = useState(false);
   const [description, setDescription] = useState(''), [request, setRequest] = useState('');
   const [category, setCategory] = useState<Category>();
@@ -244,7 +246,9 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const intent = detailIntent(name,description,request);
   const {referenceOnly} = intent;
   const styleOnly=v3 && referenceOnly && intent.suggestName;
-  const captureLabel=styleOnly?'색감 참고':referenceOnly?'제외':'참고용';
+  const sourcesKey=styleOnly && textPhotos(photos).length?JSON.stringify(photos.map(p=>[p.id,!!p.capture])):'';
+  const readSpecs=!!sourcesKey && specSource===sourcesKey;
+  const captureLabel=readSpecs?'사양 참고':styleOnly?'색감 참고':referenceOnly?'제외':'참고용';
   const parsed = parseQuickInput({...quick(),description:cleanDescription(description)});
   const prepareResult = (next: DetailPage, message: string, receipt: Receipt) => {
     const {photos, input: {category, sourceDescription: description = '', sellerRequest: request = ''}} = receipt;
@@ -304,7 +308,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const withScenes = !!base && scene.available && scene.credits !== null && chosenCount > 0;
   const directed = v3 && withScenes;
   const fixedPhotos=v3 && chosenCount===0 && !newOnly && !intent.suggestName && originals>0 && originals<=maxCampaignShots;
-  const checkKey = campaignKey(v3,category,photos,parsed.category,name,description,request,chosenCount);
+  const checkKey = campaignKey(v3,category,photos,parsed.category,name,description,request,chosenCount)+(readSpecs?':specs':'');
   const key = checkKey + ':' + chosenCount;
   const saved = scenes.current?.key === key ? scenes.current.slots.filter(s => s.src).length : 0;
   const interrupted = scenes.current?.key === key ? scenes.current.interrupted : undefined;
@@ -406,7 +410,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     const clock = window.setInterval(()=>setWriting(Math.floor((Date.now()-started)/1000)),1000);
     const prepared = new Map<string,string>();
     let submitted:Receipt | undefined;
-    const input = {...parsed, sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
+    const input = {...parsed, ...(directed?{facts:salesFacts(parsed.facts,cleanDescription(description))}:{}), sourceDescription:description.trim(), storyboard: true, ...(beauty ? {beautyCampaign:true} : {productCampaign:true})};
     const made: {src: string; alt: string; role: 'scene'}[] = [], failed: string[] = [];
     try {
       // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
@@ -417,7 +421,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       if (!draft && (withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
         const roles = withScenes && !directed ? design().map(s=>s.label) : undefined;
         setPhase(directed ? '사진 비교와 상품명·화보 기획 중' : roles ? '상품 사진 분석과 장면 기획 중' : '광고 표현 점검 중');
-        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category,studio:true}} : {})},prepared);
+        const body = await buildPlanRequest('dc' + crypto.randomUUID().replace(/-/g, ''), {...input, checkOnly: true, roles, ...(directed ? {campaign:{count:chosenCount,auto:!category,studio:true,publication:true,...(readSpecs?{readSpecs:true}:{})}} : {})},prepared);
         if (prefix) {
           const savedOrder=prefix.shots.map((s,i)=>((positions?.[i]??i)+1)+'번 '+s.role+' '+s.label).join(', ');
           const prefixOnly=positions?.every((pos,i)=>pos===i);
@@ -992,10 +996,15 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {!newOnly && <button type="button" className="dcs-originals" aria-pressed={chosenCount===0}
           onClick={()=>setShotCount(0)}>올린 사진만 사용하기{model ? ' · 모델 제외' : ''}</button>}
       </div>
+      {directed && sourcesKey && <label className="dcs-spec-source">
+        <input type="checkbox" checked={readSpecs} disabled={!!busy || !!saved || !!draft || !!retryPlan}
+          onChange={e=>setSpecSource(e.currentTarget.checked?sourcesKey:'')}/>
+        첨부한 캡처가 모두 같은 상품이에요
+      </label>}
       <p className="dcs-safe">{fixedPhotos ? '제품을 다시 그리지 않고 원본 사진과 확대 컷으로 구성해요.' : v3 && missingModel
         ? (newOnly ? '지금은 새 화보를 만들 수 없어요. 올린 사진은 결과에 넣지 않아요.' : '지금은 올린 사진만 사용할 수 있어요.')
         : directed || newOnly
-        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
+        ? (intent.suggestName ? '브랜드와 상품명을 새로 짓고, ' : '')+'완성본에는 새 화보만 넣어요.'+(textPhotos(photos).length ? readSpecs ? ' 캡처를 AI에 보내 제품 사양도 읽어요.' : styleOnly ? ' 캡처는 색감과 여백만 참고해요.' : ` 도면·캡처 등 ${textPhotos(photos).length}장은 제외해요.` : '')
         : withScenes
         ? draft || saved===chosenCount ? '새 사진을 만들지 않고 문구와 배치만 완성해요.'
         : model ? '모델과 상품이 함께 나온 사진을 만들어요.' : '상품 화보나 사용 사진을 새로 만들어요. 장수가 늘면 더 오래 걸려요.'

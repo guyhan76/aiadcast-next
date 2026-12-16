@@ -13,16 +13,17 @@ export const campaignPrefix = '상세페이지 화보 v3 · ';
 export const surfaces=['front','back','side','top','base','inside','worn','other'] as const;
 export type SourceView={id:string;surface:typeof surfaces[number];visible:string};
 export type CampaignDirection = {
+  publication?:{finish:import('./publication.ts').Finish};
   sourceViews?:SourceView[];
   story?:Story;
   concept?:Concept;
   palette?:typeof palettes[number];
   category:Category; subject:string; makeName:boolean; referenceOnly:boolean; brand:string; item:string;
   identity:string; lighting:string; look:typeof looks[number];
-  shots:{art?:Art;treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string;
+  shots:{topic?:import('./publication.ts').Subject;art?:Art;treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string;
     alternative?:string; substitute?:{label:string;scene:string;benefit:string}; views:string[]; benefit?:string}[];
 };
-export type CampaignRequest = {count:number; originals?:boolean; studio?:boolean; proof?:string; auto?:boolean; direction?:CampaignDirection};
+export type CampaignRequest = {count:number; publication?:boolean; readSpecs?:boolean; originals?:boolean; studio?:boolean; proof?:string; auto?:boolean; direction?:CampaignDirection};
 
 export function preferOriginals(name:string,description:string,request:string) {
   return /손목시계|시계|\bwatch\b/i.test(name) && !/착용|손목에|연출|모델|화보|새로|인물|배경|생성|촬영|만들어|\d+\s*장/.test(description+' '+request);
@@ -60,7 +61,7 @@ export function campaignShots(d:CampaignDirection,request='') {
     const identity=[signature,lock,productOnly?'인물·모델 없이 제품만 촬영':'',d.subject,bound?'':d.identity];
     if(shot.art && d.concept) {
       const brief=shootBrief(shot,identity,d.lighting,d.concept.motif+' / '+d.concept.ideas[d.concept.pick],productOnly,600-campaignPrefix.length,used);
-      const wide=screen && (role!=='detail' || shot.art.purpose==='evidence');
+      const wide=screen && (!!d.publication && shot.topic!=='colour' || role!=='detail' || shot.art.purpose==='evidence');
       const format=wide?'16:9' as const:shot.art.purpose==='ingredients'?'1:1' as const:shotFormat(d.story,role);
       return {label,views:evidence,format,brief};
     }
