@@ -78,7 +78,11 @@ export type IconName =
 
 export type Tone = 'dark' | 'light';
 
-type BlockBase = {id: string; tone?: Tone; eyebrow?: string; title?: RichText[]};
+// Local, per occurrence. Edits never replace an uploaded source, a signed
+// campaign photograph or another section that references the same photo.
+export type PhotoEdit = {image:string;src:string};
+export type PhotoLayout = 'auto'|'full'|'left'|'right'|'inset';
+type BlockBase = {photoEdits?:Record<number,PhotoEdit>; photoLayout?:PhotoLayout; id: string; tone?: Tone; eyebrow?: string; title?: RichText[]};
 
 export type HeroBlock = BlockBase & {
   type: 'hero';
@@ -201,7 +205,7 @@ export type DetailPage = {
   version: 1;
   projectId: string;
   theme: ThemeName;
-  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
+  campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {editorial?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;
   beautyCampaign?: boolean;
   beautyStyle?: import('./beauty-direction.ts').BeautyStyle;

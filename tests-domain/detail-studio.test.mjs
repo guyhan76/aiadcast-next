@@ -116,3 +116,53 @@ test('one existing transcription precedes the shoot, documents cannot be chosen 
   }}),e=>e.code==='AD_CHECK_DONE');
   assert.equal(calls.length,2);assert.equal(calls[1],'detail_direction');
 });
+
+test('a repeated recipe becomes distinct techniques, and safe edges do not flatten the story',()=>{
+  const {direction,req,copy}=data(6);
+  const tags=campaignShots(direction).map(s=>s.brief.split(']')[0].split(':').at(-1));
+  assert.ok(new Set(tags).size>=4);
+  const page=buildCampaignPage(normalizeDetailPageRequest(req),{...copy,safeEdges:copy.safeEdges.map(()=>'none')});
+  const body=p=>renderDetailPage(p,{mode:'static'}).split('<div class="page"')[1];
+  const result=body(page);
+  assert.equal((result.match(/<img /g)??[]).length,6);
+  assert.match(result,/s-portrait-panel/);
+  assert.match(result,/s-proof/);
+  assert.match(result,/s-formula/);
+  assert.match(result,/s-spread/);
+  assert.doesNotMatch(result,/IN USE|IN CONTEXT|HOW TO USE|@art/);
+  const plain=body({...page,campaign:{...page.campaign,editorial:false}});
+  assert.doesNotMatch(plain,/class="art-note"/);
+  const manual=body({...page,blocks:page.blocks.map(b=>b.id==='detail'?{...b,photoLayout:'right'}:b)});
+  assert.match(manual,/s-panel s-right/);
+  for(const item of ['30 mL','젤','판테놀'])assert.equal(manual.split('>'+item+'<').length,2);
+  assert.throws(()=>buildCampaignPage(normalizeDetailPageRequest(req),{...copy,captions:copy.captions.map((c,i)=>i?c:{...c,title:'슈트 손목 연출'})}));
+});
+
+test('a single placement can be retouched without altering the source, other uses or the paid receipt',async()=>{
+  const {continuedPhoto}=await import('../src/detail-page/edit-fields.ts');
+  const {interruptedCampaign,cleanDraftLabels}=await import('../src/detail-page/interrupted-campaign.ts');
+  const {direction}=data(3);
+  Object.assign(direction,{category:'fashion',item:'투톤 손목시계'});
+  direction.shots[2].label='슈트 손목 연출';
+  const page=interruptedCampaign('dd'+'c'.repeat(32),direction,[photo(1).src,photo(2).src,photo(3).src]);
+  const block=page.blocks[2];
+  assert.equal(block.items[0].title,'손목 위의 실루엣');
+  block.items[0].title=direction.shots[2].label;
+  assert.equal(cleanDraftLabels(page).blocks[2].items[0].title,'손목 위의 실루엣');
+  block.items[0].title='내가 작성한 제목';
+  assert.equal(cleanDraftLabels(page).blocks[2].items[0].title,'내가 작성한 제목');
+  block.items.push({...block.items[0],title:'측면'});
+  page.blocks[1].items[0].image='p3';
+  const edited='data:image/png;base64,Y29weQ==';
+  block.photoEdits={0:{image:'p3',src:edited}};
+  assert.equal(continuedPhoto(page,2),edited);
+  assert.equal(page.images[2].src,photo(3).src);
+  for(const mode of ['static','live']){
+    const html=renderDetailPage(page,{mode});
+    assert.equal(html.split('src="'+edited+'"').length,2);
+    assert.equal(html.split('src="'+photo(3).src+'"').length,3);
+  }
+  block.items[0].image='p1';
+  assert.equal(continuedPhoto(page,2),photo(3).src);
+  assert.doesNotMatch(renderDetailPage(page),/Y29weQ==/);
+});

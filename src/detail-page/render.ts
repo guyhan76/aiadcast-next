@@ -1,3 +1,4 @@
+import {localPhotoSource} from './edit-fields.ts';
 import {renderSizeGuide,sizeGuideCss} from './size-guide-render.ts';
 import {campaignClass,campaignSection,campaignCss} from './campaign-render.ts';
 import {productSection, productCss} from './product-render.ts';
@@ -508,12 +509,14 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
   // 지원하지 않는 구역(예: 이전 시험판의 상세 이미지 구역)은 건너뛴다.
   page = {...page, blocks: page.blocks.filter(b => b.type in renderers)};
   const byId = new Map(page.images.map(i => [i.id, i]));
-  const ctx: Ctx = {
+  const baseContext: Ctx = {
     page, opt,
     img: id => byId.get(id),
     src: id => { const im = byId.get(id); return im ? (opt.resolveImage ? opt.resolveImage(im) : im.src) : ''; },
   };
   const sections = page.blocks.map((b, i) => {
+    const local=b.photoEdits && localPhotoSource(b);
+    const ctx:Ctx=local ? {...baseContext,src:id=>local(id)??baseContext.src(id)} : baseContext;
     const tone = toneOf(b, i);
     const base = sectionClass[b.type] ?? 'pad';
     const mo = b.type==='hero' && (page.productCampaign || page.campaign) && b.variant==='studio' && b.motion!=='none'

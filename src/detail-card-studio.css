@@ -176,3 +176,12 @@
 .dcs-guide th input{font-weight:700;background:#f2f5f9}
 .dcs-guide td button{border:0;background:#f2f5f9;border-radius:50%;display:grid;place-items:center;width:33px;height:33px}
 .dcs-guide td button:disabled{opacity:.35}
+.dcs-sheet .dcs-retouch{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid #edf1f5}
+.dcs-retouch>img{flex:none;width:80px;height:94px;object-fit:contain;background:#f5f5f6;border-radius:9px}
+.dcs-retouch>div{min-width:0;flex:1}
+.dcs-retouch .precision-launch{display:flex;align-items:center;justify-content:center;width:100%;gap:7px;min-height:48px;background:#111928;border:0;border-radius:12px;font-weight:700;color:white;padding:10px}
+.dcs-retouch .dcs-link{margin:4px 0 0;padding:6px 0;font-size:14px}
+.dcs-retouch [role=alert]{color:#ae2e19;font-size:14px;line-height:1.55}
+.dcs-sheet{max-height:86dvh;overscroll-behavior:contain}
+.dcs-retouch .dcs-link{display:block;width:100%;min-height:42px}
+.dcs-sheet .dcs-field select{display:block;width:100%;height:46px;border:1.5px solid var(--line);border-radius:12px;background:white;color:var(--ink);margin-top:6px;padding:0 12px;font:inherit;font-size:16px}

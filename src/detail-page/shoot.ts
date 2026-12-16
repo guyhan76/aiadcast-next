@@ -27,9 +27,33 @@ export function resolveSkills(art:Art,scene:string,productOnly:boolean) {
   return chosen.length ? chosen : ['studio-key-fill'];
 }
 
-export function shootBrief(shot:CampaignDirection['shots'][number],identity:string[],light:string,motif:string,productOnly:boolean,budget:number) {
+// If the planner repeats the same recipe, keep the shared grade and give
+// this photograph its own compatible technique, without adding another call.
+const accents:Record<Art['purpose'],string[]>={
+  opening:['premium-product','depth-layers'],experience:['lifestyle-product','depth-layers'],
+  application:['contextual-use','depth-layers'],material:['macro','closeup','textured-backdrop'],
+  ingredients:['textured-backdrop','closeup','flatlay'],evidence:['studio-product','studio-key-fill'],
+  context:['depth-layers','lifestyle-product'],finish:['premium-product','studio-product'],
+};
+function distinctTechniques(art:Art,scene:string,productOnly:boolean,used:Set<string>){
+  const ids=resolveSkills(art,scene,productOnly);
+  const signature=(values:string[])=>[...values].sort().join(',');
+  if(used.has(signature(ids))){
+    for(const accent of accents[art.purpose]??[]){
+      if(ids.includes(accent))continue;
+      const proposed=resolveSkills({...art,skills:[...ids.slice(0,2),accent]},scene,productOnly);
+      if(!proposed.includes(accent)||used.has(signature(proposed)))continue;
+      used.add(signature(proposed));
+      return proposed;
+    }
+  }
+  used.add(signature(ids));
+  return ids;
+}
+
+export function shootBrief(shot:CampaignDirection['shots'][number],identity:string[],light:string,motif:string,productOnly:boolean,budget:number,used=new Set<string>()) {
   const art=shot.art!;
-  const ids=resolveSkills(art,shot.scene,productOnly);
+  const ids=distinctTechniques(art,shot.scene,productOnly,used);
   const tag='@art['+[art.purpose,art.tone,art.edge,ids.join(',')].join(':')+'] ';
   const required=[...identity,shot.role+' · '+shot.label,shot.scene,light].filter(Boolean).join(' / ');
   const extra=[motif,shot.benefit].filter(Boolean).join(' / ');

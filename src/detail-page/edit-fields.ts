@@ -75,7 +75,7 @@ export const blockLabel = (b: Block): string => b.type==='spec' && b.sizeGuide ?
 // original image assets remain untouched, even on a project restored from v1.
 export function pictureFields(block: Block): {image: string; originalOnly: boolean}[] {
   if (block.type === 'buy' && block.image) return [{image:block.image, originalOnly:true}];
-  if ((block.type === 'spec' || block.type === 'empathy') && block.image) return [{image:block.image, originalOnly:false}];
+  if ((block.type === 'spec' || block.type === 'empathy' || block.type === 'stats') && block.image) return [{image:block.image, originalOnly:false}];
   if (block.type === 'hero') return [{image:block.image, originalOnly:false}];
   if (block.type === 'feature') return [{image:block.image, originalOnly:true}];
   const rows = block.type === 'features' ? block.items : block.type === 'scenes' ? block.scenes
@@ -91,6 +91,7 @@ export function replacePictures(block: Block, pics: string[], page: DetailPage):
     switch (b.type) {
       case 'buy':
       case 'empathy':
+      case 'stats':
       case 'spec': b.image = photo.id; break;
       case 'hero': b.image = photo.id; b.variant = photo.role === 'scene' ? 'scene' : 'studio'; break;
       case 'feature': b.image = photo.id; delete b.callouts; break;
@@ -101,4 +102,38 @@ export function replacePictures(block: Block, pics: string[], page: DetailPage):
     }
   });
   return b;
+}
+
+export function editedPhoto(block:Block, index:number, image:string) {
+  const edit=block.photoEdits?.[index];
+  return edit?.image===image && /^data:image\/(?:png|jpeg|webp);base64,/.test(edit.src) ? edit.src : undefined;
+}
+
+// A repeated image can occur in two slots of one section. The angle viewer
+// also renders a second pass for the static grid. Resolve only local slots.
+export function localPhotoSource(block:Block) {
+  const slots=new Map<string,number[]>();
+  pictureFields(block).forEach(({image},i)=>{
+    const list=slots.get(image)??[];
+    list.push(i);
+    slots.set(image,list);
+  });
+  const cursor=new Map<string,number>();
+  return (id:string)=>{
+    const list=slots.get(id);
+    if(!list)return;
+    const i=cursor.get(id)??0;
+    cursor.set(id,i+1);
+    return editedPhoto(block,list[i%list.length],id);
+  };
+}
+
+// Verify the signed original images before calling this. Only carry over a
+// confirmed edit of the corresponding shot, never an unrelated replacement.
+export function continuedPhoto(page:DetailPage,index:number){
+  const original=page.images[index];
+  if(!original)return;
+  const block=page.blocks.find(b=>b.id===(index===0?'hero':'detail-'+index));
+  return block && pictureFields(block)[0]?.image===original.id
+    ? editedPhoto(block,0,original.id)??original.src : original.src;
 }
