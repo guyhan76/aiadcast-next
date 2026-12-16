@@ -793,7 +793,7 @@ test('화보 v3 · 이름 입력 방식 전환은 작성 중인 이름을 보존
   expect(requests).toEqual([]);
 });
 
-test('화보 v3 · 10장 중 첫 장과 두 번째 검수 안내, 이어 만들기와 진행 확인 중지',async({page},info)=>{
+test('화보 v3 · 10장 중 검수 응답 오류는 자동 재구매하지 않고 진행 확인 중지 지원',async({page},info)=>{
   const direction={category:'living',subject:'텀블러',item:'텀블러',brand:'',makeName:false,referenceOnly:false,
     look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',
     shots:Array.from({length:10},(_,i)=>({role:i?'detail':'cover',views:['p1'],
@@ -817,7 +817,7 @@ test('화보 v3 · 10장 중 첫 장과 두 번째 검수 안내, 이어 만들�
     if(orders.length===2)return r.fulfill({json:{job:{state:'accepted',id:'job1',projectId:'p',artifactId:hash,
       artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
     if(orders.length>=4)return r.fulfill({json:running});
-    return r.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED'}}});
+    return r.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_REVIEW_FAILED'}}});
   });
   await page.goto('/#detail-page');
   const studio=page.locator('.dcs');
@@ -894,7 +894,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
     const roles=body.request.references.map((v:{purpose:string})=>v.purpose);
     expect(roles).toEqual(orders.length?['subject','style']:['subject']);
     orders.push(body.requestId);
-    if(orders.length===2)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED'}}});
+    if(orders.length===2)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED',billingStatus:'released',creditCaptured:false}}});
     const data=scenes[orders.length===1?0:1],hash=createHash('sha256').update(data).digest('hex');
     return route.fulfill({json:{job:{id:'job'+orders.length,projectId:'p',state:'ready',artifactId:hash,
       artifact:{id:hash,sha256:hash,dataUrl:'data:image/png;base64,'+data.toString('base64'),width:512,height:512,role:'creative'}}}});
@@ -908,20 +908,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   await expect(studio.getByRole('button',{name:/올린 사진만 사용하기/})).toHaveCount(0);
   await studio.getByRole('button',{name:'2장',exact:true}).click();
   await studio.getByRole('button',{name:'AI로 완성하기 · 15크레딧'}).click();
-  const alert=studio.getByRole('alert');
-  await expect(alert).toContainText('AI 화보 2번 · 뚜껑');
-  await expect(alert).toContainText('2장 중 1장 완성');
-  await expect(alert).toContainText('남은 1장');
-  await expect(alert.getByRole('img',{name:'참고한 원본 사진 2번'})).toHaveAttribute('src',
-    (await studio.locator('.dcs-thumb img').nth(1).getAttribute('src'))!);
-  await expect(alert.getByRole('img',{name:'완성한 화보 1번'})).toBeVisible();
-  await studio.getByRole('button',{name:'3장',exact:true}).click();
-  await expect(alert).toHaveCount(0);
-  await expect(studio.getByRole('button',{name:'AI로 완성하기 · 20크레딧'})).toBeEnabled();
-  await studio.getByRole('button',{name:'2장',exact:true}).click();
-  await expect(alert).toContainText('AI 화보 2번 · 뚜껑');
-  expect([checks,orders.length,plans]).toEqual([1,2,0]);
-  await studio.getByRole('button',{name:'2번 다시 만들기 · 10크레딧'}).click();
+  // The alternate is reviewed automatically with no additional click or claim prompt.
   await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(2);
   expect([checks,orders.length,new Set(orders).size,plans]).toEqual([1,3,3,1]);
   await studio.getByRole('button',{name:/사진으로 초안 편집/}).click();
@@ -937,7 +924,7 @@ test('화보 v3 · 상품명 자동 작성과 여러 각도 선택, 검수 실�
   await expect(studio.getByLabel('상품/서비스명')).toHaveValue('');
 });
 
-for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(uncertain?'응답 미확정 시 축소 주문 차단':'탈락 시 통과한 3장만 선택해 문구와 배치 주문'),async({page})=>{
+for(const uncertain of [false,true,'billing'])test('화보 v3 · 네 번째 사진 '+(uncertain==='billing'?'차감 미확정 시 중복 주문 차단':uncertain?'응답 미확정 시 축소 주문 차단':'탈락 시 통과한 3장만 선택해 문구와 배치 주문'),async({page})=>{
   const direction={category:'living',subject:'텀블러',item:'아침 텀블러',brand:'',makeName:false,referenceOnly:true,
     look:'daylight',identity:'은색 뚜껑',lighting:'아침 햇살',palette:'ice',
     shots:['cover','detail','use','finish'].map((role,i)=>({role,views:['p1'],label:'사진 '+i,scene:'촬영 '+i,benefit:'특징 '+i}))};
@@ -965,7 +952,7 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
     if(orders>=4){
       const body=route.request().postDataJSON();
       attempts.push({id:body.requestId,brief:body.request.brief});
-      return route.fulfill({json:{job:{state:'failed',errorCode:uncertain?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
+      return route.fulfill({json:{job:{state:'failed',billingStatus:uncertain?'running':'released',creditCaptured:uncertain==='billing',errorCode:uncertain===true?'SCENE_TIMEOUT':'DETAIL_SHOT_REJECTED'}}});
     }
     const data=await sharp({create:{width:512,height:512,channels:3,background:['red','green','blue'][orders-1]}}).png().toBuffer();
     const hash=createHash('sha256').update(data).digest('hex');
@@ -982,8 +969,7 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
   await confirm.click();
   await expect(studio.getByRole('alert')).toContainText('4장 중 3장 완성');
   await expect(studio.getByRole('alert')).toContainText('AI 화보 4번');
-  await expect(studio.getByRole('button',{name:uncertain?'4번 결과 확인 후 계속 · 10크레딧':'4번 다시 만들기 · 10크레딧'})).toBeEnabled();
-  expect([checks,orders,plans]).toEqual([1,4,0]);
+  expect([checks,orders,plans]).toEqual([1,uncertain?4:7,0]);
   const use=studio.getByRole('button',{name:'이 3장으로 완성하기 · 5크레딧'});
   if(uncertain){
     await expect(use).toHaveCount(0);
@@ -995,23 +981,18 @@ for(const uncertain of [false,true])test('화보 v3 · 네 번째 사진 '+(unce
     return;
   }
   await expect(studio.getByRole('alert')).toContainText('내 프로젝트에 저장했어요');
-  const retry=studio.getByRole('button',{name:'4번 다시 만들기 · 10크레딧'});
-  for(const text of ['배경을 단순하게','세 가지 구도']){
-    await retry.click();
-    await confirm.click();
-    await expect(studio.getByRole('alert')).toContainText(text);
-    await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
-  }
-  expect(new Set(attempts.map(v=>v.id)).size).toBe(3);
-  expect(new Set(attempts.map(v=>v.brief)).size).toBe(3);
-  expect(attempts[1].brief).toContain('@retry[reframe]');
-  expect(attempts[2].brief).toContain('@retry[clean]');
-  await expect(retry).toHaveCount(0);
+  await expect(studio.getByRole('alert')).toContainText('대체 구도도');
+  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(3);
+  expect(new Set(attempts.map(v=>v.id)).size).toBe(4);
+  expect(new Set(attempts.map(v=>v.brief)).size).toBe(4);
+  for(const [i,strategy] of ['alternate','studio','reserve'].entries())
+    expect(attempts[i+1].brief).toContain('@retry['+strategy+']');
+  await expect(studio.getByRole('button',{name:'남은 1장 다시 기획하기'})).toBeEnabled();
   await expect(studio.getByRole('button',{name:'이 3장으로 초안 열기 · 추가 차감 없음'})).toBeVisible();
   await use.click();
   await confirm.click();
   await expect(studio.getByRole('button',{name:'문구와 배치만 다시 만들기 · 5크레딧'})).toBeVisible();
-  expect([checks,orders,plans]).toEqual([1,6,1]);
+  expect([checks,orders,plans]).toEqual([1,7,1]);
 });
 
 test('사이즈표를 사진에서 제외하고 모션 재생 후에도 편집 가능한 표로 유지한다',async({page},info)=>{
@@ -1191,7 +1172,7 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
     if(route.request().url().endsWith('/accept'))return route.fulfill({json:{ok:true}});
     orders++;
     expect(route.request().postDataJSON().request.brief).toContain(labels[images.length]);
-    if(orders===10)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED'}}});
+    if(orders===10)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED',billingStatus:'released',creditCaptured:false}}});
     // Stress the single-image height limit on desktop. Keep 4:5 on mobile.
     const height=native?640:960;
     const data=await sharp({create:{width:512,height,channels:3,background:{r:orders*20,g:70,b:45}}}).png().toBuffer();
@@ -1226,13 +1207,9 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   await choose('10장');
   expect([checks,orders,plans]).toEqual([0,0,0]);
   await studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'}).click();
-  await expect(studio.getByRole('alert')).toContainText('10장 중 9장 완성',{timeout:25000});
-  await expect(studio.getByRole('alert')).toContainText('AI 화보 10번 · 마무리');
-  await expect(studio.locator('.dcs-draft-photos img')).toHaveCount(9);
-  expect([checks,orders,plans]).toEqual([1,10,0]);
-  await studio.getByRole('button',{name:'10번 다시 만들기 · 10크레딧'}).click();
   const frame=studio.frameLocator('iframe');
-  await expect(frame.locator('img')).toHaveCount(10,{timeout:20000});
+  await expect(frame.locator('img')).toHaveCount(10,{timeout:25000});
+  expect([checks,orders,plans]).toEqual([1,11,1]);
   expect(await frame.locator('img').evaluateAll(els=>els.map(e=>e.getAttribute('src')))).toEqual(images);
   await expect(frame.locator('.folio-coda')).toContainText('마무리');
   await expect(frame.locator('.folio-end')).toContainText('텀블러 선택하기');
@@ -1579,4 +1556,104 @@ test('원본 고정 화보는 실물 사진을 유지하고 확대 위치를 편
   if(clip.suggestedFilename().endsWith('.webm'))expect(movie.subarray(0,4).toString('hex')).toEqual('1a45dfa3');
   else expect(movie.toString('ascii',4,8)).toEqual('ftyp');
   expect([orders,paid]).toEqual([0,1]);
+});
+
+for(const reload of [false,true])test('모니터 10장 · 4번 탈락 후 '+(reload?'9장 초안에서 빠진 번호만 복구':'중단 없이 대체 구도와 원래 순서 완성'),async({page},info)=>{
+  test.setTimeout(90000);
+  const {normalizeDetailPageRequest}=await import('../server/detail-page-planner.mjs');
+  const {buildCampaignPage}=await import('../server/detail-campaign.mjs');
+  const labels=['넓은 시야','게임 속 움직임','색의 깊이','얇은 테두리','화면 곡선','작업 공간','영화 한 편','받침대 마감','책상 배치','나의 화면'];
+  const backup={label:'책상 위 실루엣',scene:'옆에서 바라본 화면과 책상의 수평선',benefit:'책상에 놓인 화면의 가로 폭을 가늠해요'};
+  const finalLabels=labels.map((s,i)=>!reload && i===3?backup.label:s);
+  const roles=['cover','use','detail','detail','alternate','context','use','detail','context','finish'];
+  const direction={category:'tech',subject:'초와이드 모니터',item:'Arc49 QD',brand:'Verona',makeName:true,referenceOnly:true,
+    look:'performance',identity:'가로로 긴 곡면 화면',lighting:'차분한 회색',palette:'ice',
+    concept:{ideas:['깊이','거리','공간'],pick:0,motif:'빛의 경계',headline:'경계를 넓히다'},
+    shots:roles.map((role,i)=>({role,label:labels[i],scene:labels[i]+' 원래 연출',benefit:labels[i]+' 특징',views:['p1'],
+      alternative:labels[i]+' 새로운 시점',...(i===3?{substitute:backup}:{}),art:{purpose:i===0?'opening':role==='detail'?'material':'experience',
+        skills:['studio-key-fill'],tone:'ink',edge:'none'}}))};
+  const timeline:number[]=[],accepted=new Map<number,string>();
+  let checks=0,plans=0;
+  const attempts=new Set<string>();
+  await page.route('**/api/status',r=>r.fulfill({json:{...fixtureStatus,detailPagePlan:{available:true,credits:5,campaignVersion:3},
+    generation:{enabled:true,creditQuote:{unit:'credit-v2',amount:5,policy:'delivered-2026-10-18'}}}}));
+  await page.route('**/api/detail-pages/plans',route=>{
+    const r=route.request().postDataJSON().request;
+    expect(r.campaign.count).toBe(10);
+    if(r.checkOnly){
+      checks++;
+      if(checks===2)expect(r.sellerRequest).toContain('5번 alternate');
+      return route.fulfill({json:{state:'failed',error:'AD_CHECK_DONE',charged:false,check:{claims:[],reference:{direction}}}});
+    }
+    plans++;
+    expect(accepted.size).toBe(10);
+    expect(r.photos.map((p:{alt:string})=>p.alt)).toEqual(finalLabels);
+    expect(r.campaign.direction.shots.map((s:{label:string})=>s.label)).toEqual(finalLabels);
+    const captions=finalLabels.slice(1).map((title,i)=>({photoId:'p'+(i+2),title,line:title+'의 모습을 살펴보세요.'}));
+    const result=buildCampaignPage(normalizeDetailPageRequest(r),{
+      hook:'넓어진 시야',lead:'한 화면에 펼쳐진 게임 속 세계',close:'눈앞에 펼쳐지는 공간',action:'모니터 살펴보기',
+      captions,safeEdges:labels.map(()=>'none')});
+    return route.fulfill({json:{requestId:r.requestId,state:'completed',charged:true,credits:5,page:result}});
+  });
+  await page.route('**/api/generations',async route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{jobs:[]}});
+    const {request,requestId}=route.request().postDataJSON();
+    const isBackup=request.brief.includes(' · '+backup.label+' / ');
+    const n=isBackup?4:labels.findIndex(label=>request.brief.includes(' · '+label+' / '))+1;
+    expect(n).toBeGreaterThan(0);
+    expect(accepted.has(n)).toBe(false);
+    expect(attempts.has(requestId)).toBe(false);
+    attempts.add(requestId);
+    timeline.push(n);
+    if(n===5){
+      await expect(page.locator('.dcs-foot [role=status]')).toContainText('4번은 나머지 사진');
+      await expect(page.locator('.dcs-progress')).toContainText('3/10장 완성');
+      if(process.env.DP_SAVE_DIR)await page.locator('.dcs-foot').screenshot({path:process.env.DP_SAVE_DIR+'/'+info.project.name+'-auto.png'});
+    }
+    if(n===4 && checks===1){
+      const pass=timeline.filter(v=>v===4).length;
+      if(pass===2){
+        expect(request.brief).toContain('얇은 테두리 새로운 시점');
+        expect(request.brief).not.toContain('얇은 테두리 원래 연출');
+        await expect(page.locator('.dcs-progress')).toContainText('9/10장 완성');
+      }
+      expect(isBackup).toBe(pass===4);
+      if(isBackup){
+        expect(request.brief).toContain(backup.scene);
+        expect(request.brief).not.toContain(labels[3]);
+      }
+      if(pass<4 || reload)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED',
+        billingStatus:'released',creditCaptured:false}}});
+    }
+    const data=await sharp({create:{width:512,height:512,channels:3,background:{r:n*21,g:90,b:135}}}).png().toBuffer();
+    const hash=createHash('sha256').update(data).digest('hex');
+    const dataUrl='data:image/png;base64,'+data.toString('base64');
+    accepted.set(n,dataUrl);
+    return route.fulfill({json:{job:{id:'shot-'+n,state:'accepted',artifactId:hash,creditCaptured:true,
+      artifact:{id:hash,sha256:hash,dataUrl,width:512,height:512,role:'creative'}}}});
+  });
+  await page.goto('/#detail-page');
+  const studio=page.locator('.dcs');
+  await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
+  await studio.getByRole('radio',{name:'AI로 짓기'}).check();
+  await studio.getByLabel('분야').selectOption('tech');
+  await studio.getByRole('button',{name:'10장',exact:true}).click();
+  await studio.getByRole('button',{name:'AI로 완성하기 · 55크레딧'}).click();
+  if(reload){
+    await expect(studio.getByRole('alert')).toContainText('10장 중 9장 완성',{timeout:30000});
+    expect([accepted.size,checks,plans]).toEqual([9,1,0]);
+    await expect(studio.getByRole('img',{name:'완성한 화보 4번'})).toHaveCount(0);
+    await expect(studio.getByRole('img',{name:'완성한 화보 10번'})).toBeVisible();
+    await page.reload();
+    await page.goto('/#projects?media=detail');
+    await page.locator('.detail-history-open').filter({hasText:'Arc49'}).first().click();
+    await studio.getByRole('button',{name:'이어서 만들기',exact:true}).click();
+    await studio.getByRole('button',{name:'총 10장으로 완성하기 · 10크레딧'}).click();
+  }
+  await expect(studio.locator('.dcs-notice')).toContainText(reload?'기존 장면 9장 재사용':'55크레딧 사용',{timeout:30000});
+  expect(timeline).toEqual([1,2,3,4,5,6,7,8,9,10,4,4,4,...(reload?[4]:[])]);
+  expect([accepted.size,checks,plans]).toEqual([10,reload?2:1,1]);
+  const images=studio.frameLocator('iframe').locator('img');
+  await expect(images).toHaveCount(10);
+  expect(await images.evaluateAll(els=>els.map(e=>e.getAttribute('src')))).toEqual(labels.map((_,i)=>accepted.get(i+1)));
 });

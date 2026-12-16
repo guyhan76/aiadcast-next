@@ -1,7 +1,7 @@
 import {providerHttpError} from './provider-http-error.mjs';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-import {displayStudy} from '../src/detail-page/shot-recovery.ts';
+import {bezelStudy,displayStudy} from '../src/detail-page/shot-recovery.ts';
 import {productionBrief} from '../src/detail-page/shoot.ts';
 import {campaignPrefix} from '../src/detail-page/campaign.ts';
 import {DETAIL_PAGE_MODEL,detailPageUsageMicros} from './detail-page-planner.mjs';
@@ -80,22 +80,26 @@ Reject changed construction as parts, other product differences as identity, a n
 // The photographer and reviewer see the same composition. All physical
 // checks stay in place, including those on the first real product face.
 function sceneBrief(raw) {
-  const variant=/^@retry\[(reframe|clean)\] /.exec(raw);
+  const variant=/^@retry\[(reframe|clean|alternate|studio|reserve)\] /.exec(raw);
   let source=raw.slice(variant?.[0].length??0);
   const screen=displayStudy(source);
-  if(variant){
+  const bezel=bezelStudy(source);
+  if(variant || bezel){
     source=source.replace(/^(@art\[[a-z]+:[a-z]+:[a-z]+:)[a-zA-Z0-9,-]+\]/,
-      (_,start)=>start+(variant[1]==='clean'?'studio-key-fill':'depth-layers,studio-key-fill')+']');
+      (_,start)=>start+(bezel || ['clean','studio','reserve'].includes(variant?.[1])?'studio-key-fill':'depth-layers,studio-key-fill')+']');
   }
   const directions=[];
-  if(screen){
+  if(bezel){
+    directions.push('Show a continuous corner where two thin bezel edges meet. Use a medium detail frame including enough active picture AND the real room beyond the panel to judge the border. Keep the visible hardware sharp. Create fresh imagery inside the panel only, with an uninterrupted rim. No diagram, ultra-macro strip, showroom cutout, sales graphics or copy of the supplied screen image.');
+  } else if(screen){
     directions.push('Photograph the real display hardware. The visible content belongs inside the active display only. Keep a continuous corner and two connected bezel edges in focus, original curvature and thin border. Show the requested colours using a fresh natural scene inside the panel. Never recreate a sales page, overlay text, colour powder or light spilling beyond the bezel. Screen content is not a hardware marking. Preserve all actual hardware and the specified branding policy.');
     // Older clients can send mutually incompatible lighting and skill cues.
     if(source.startsWith('@art[') && source.includes(':paper:'))
       source=source.split(' / ').filter(part=>!/(?:검은|어두운|블랙) 스튜디오/.test(part) || part.includes(' · ')).join(' / ');
   }
-  if(variant?.[1]==='reframe')directions.push('Use a new framing. Pull back enough to show the adjoining edges and their connections. Keep the intended detail dominant, use side lighting and a quiet, uncluttered backdrop. Keep the same visible face, action and reserved copy area.');
-  if(variant?.[1]==='clean')directions.push('Use a clean source-led composition. Align the camera with the primary visible surface, use a broad diffused key, remove optional props and stylized effects. Keep the required feature and action clear. Change the setting from the original.');
+  if(['reframe','alternate'].includes(variant?.[1]))directions.push('Use a new framing. Pull back enough to show the adjoining edges and their connections. Keep the intended detail dominant, use side lighting and a quiet, uncluttered backdrop. Keep the same visible face, action and reserved copy area.');
+  if(['clean','studio'].includes(variant?.[1]))directions.push('Use a clean source-led composition. Align the camera with the primary visible surface, use a broad diffused key, remove optional props and stylized effects. Keep the required feature and action clear. Change the setting from the original.');
+  if(variant?.[1]==='reserve')directions.push('Design a different editorial setup around the same real feature and action. Choose a new camera height on the verified side and an asymmetric composition. Trace the silhouette with reflected light, with a soft distant background in the campaign palette. Preserve mandatory actions, wardrobe, geometry, and exclusions. Never repeat a supplied framing.');
   return [productionBrief(source),...directions].join('\n');
 }
 
@@ -104,12 +108,16 @@ function sceneBrief(raw) {
 export async function reviewedPhoto(adapter,options,Failure) {
   const {request,source,references=[],attemptId}=options;
   const lighting=request.references?.at(-1)?.purpose==='style';
-  const brief=sceneBrief(request.brief.slice(campaignPrefix.length));
+  const raw=request.brief.slice(campaignPrefix.length);
+  const brief=sceneBrief(raw);
+  // At most 2 + 1 + 1 + 2 draws for one slot, including replacements.
+  // Older apps use reframe/clean and keep their original two-draw contract.
+  const draws=/^@retry\[(alternate|studio)\] /.test(raw)?1:2;
   const strict=brief.includes('@source[')||brief.includes('실물 · 고유 라벨과 로고 보존');
   const refs=await Promise.all([source,...references].map(s=>prepare(s.bytes)));
   let total=0, repair='',reviewCost=0;
   const failed=code=>new Failure(code,{uncertain:false,knownCostMicros:total});
-  for(let pass=0;pass<2;pass++) {
+  for(let pass=0;pass<draws;pass++) {
     const detailPrompt=`Create one new high-end editorial product photograph for this scene. Edge-to-edge, no panels, headlines, labels added by the photographer or watermark. Use the first photo as the primary product view. Additional photos resolve geometry. Create a new composition, consistent with the campaign light and setting.
 ${lighting?'The last input is the approved cover for lighting and color grading ONLY. Never repeat its pose or framing, the preceding product views are authoritative for every structural detail.':''}
 ${geometry}
@@ -150,7 +158,7 @@ ${repair}`;
       // Only the fixed review vocabulary is logged. Never include the brief,
       // photos, model response, account or signed asset URLs.
       console.warn(JSON.stringify({event:'detail_shot_review',pass:pass+1,reason:verdict,
-        outcome:pass===0 && verdict!=='unverifiable'?'repair':'rejected',
+        outcome:pass+1<draws && verdict!=='unverifiable'?'repair':'rejected',
         ...(/^[a-f0-9-]{36}$/.test(attemptId)?{attemptId}:{})}));
     }
     if(verdict==='unverifiable')throw failed('DETAIL_SHOT_REJECTED');

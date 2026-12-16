@@ -21,7 +21,8 @@ const directionSchema = (ids,count,studio) => shape({
   category:{...str,enum:Object.keys(defaultThemeFor)}, subject:str, makeName:bool, referenceOnly:bool,
   brand:str,item:str,identity:str,lighting:str,story:{...str,enum:stories},palette:{...str,enum:palettes},look:{...str,enum:looks},
   shots:{type:'array',minItems:count,maxItems:count,items:shape({
-    ...(studio?{art:shape({purpose:choices(purposes),tone:choices(tones),edge:choices(edges),skills:list(choices(menu),1,3)})}:{}),
+    ...(studio?{alternative:str,substitute:shape({label:str,scene:str,benefit:str}),
+      art:shape({purpose:choices(purposes),tone:choices(tones),edge:choices(edges),skills:list(choices(menu),1,3)})}:{}),
     role:{...str,enum:shotRoles},treatment:{...str,enum:treatments},label:str,scene:str,benefit:str,
     views:{type:'array',minItems:1,maxItems:Math.min(ids.size,4),items:{...str,enum:[...ids]}},
   })},
@@ -164,6 +165,31 @@ function directionFor(raw,r,ids) {
     requireValue(new Set(normalized).size===normalized.length,'반복되는 구도·이름·고객 이점을 바꾸세요','duplicate_'+k);
   }
   if(ids && concept && n>=4)requireValue(new Set(shots.map(s=>s.art.purpose)).size>=3,'구매 근거와 사용 장면을 구분하세요');
+  // Keep unused alternatives out of the final copy pass. Optional fallbacks
+  // must never break a valid direction, repeat a scene or move a real surface.
+  if(ids && concept){
+    const used=new Set(shots.flatMap(s=>[s.scene,s.label,s.benefit].map(keyOf)));
+    for(const [i,shot] of shots.entries()){
+      const {alternative,substitute}=raw.shots[i];
+      const view=sourceViews?.find(v=>v.id===shot.views[0]);
+      const unique=v=>keyOf(v) && !used.has(keyOf(v));
+      if(alternative)try{
+        const scene=field(alternative,120);
+        checkSurface(item,view,scene);
+        if(unique(scene)){shot.alternative=scene;used.add(keyOf(scene));}
+      }catch(e){if(!(e instanceof CampaignValidationError))throw e;}
+      if(!substitute?.label || !['detail','alternate','context'].includes(shot.role))continue;
+      try{
+        const backup={label:display(substitute.label,24),scene:field(substitute.scene,120),benefit:field(substitute.benefit,64)};
+        const words=Object.values(backup);
+        checkSurface(item,view,words.join(' '));
+        checkForEcho(backup.label,r);
+        if(!words.every(unique) || findAdClaims(words.join(' '),category).length || /\d/.test(words.join(' ')))continue;
+        shot.substitute=backup;
+        words.forEach(v=>used.add(keyOf(v)));
+      }catch(e){if(!(e instanceof CampaignValidationError))throw e;}
+    }
+  }
   if(n>=3)requireValue(shots.some(s=>s.role==='detail') && shots.some(s=>s.role==='use'),'접사와 실제 사용 장면을 각각 포함하세요','roles');
   requireValue(raw.story===undefined || stories.includes(raw.story),'상품에 맞는 전개 확인');
   const story=storyFor(category,makeName?subject:item,raw.story);
@@ -229,6 +255,8 @@ const extendedArt = `
 뷰티는 확인 가능한 용기 구조, 제형, 덜어내는 동작, 바르는 순서, 일상 속 사용 시점을 구별한다. 패션은 소재와 마감, 옆과 뒤 실루엣, 착용 동작, 다른 코디를 구별한다. 자료에 없는 성분, 효능, 실험 결과나 전후 변화를 만들어 내지 않는다. 인물 제외 등 판매자 요청을 모든 장면에서 우선한다.`;
 
 const studioPlan = `
+각 장면의 alternative에는 해당 원본으로 촬영 가능한 별개의 대체 연출 한 가지를 60자 이내로 미리 정한다. 같은 면과 기능, 라벨, 고객 이점, 필수 동작과 인물 제한은 지킨다. 소품만 바꾸지 말고 카메라 거리, 시선 방향, 제품 위치를 새롭게 잡는다. 원본 구도나 다른 장면을 복제하지 않는다. 모니터의 얇은 테두리는 테두리만 확대하지 말고 패널 안의 새 풍경과 외부 배경 사이에 이어진 두 변이 선명하게 보이는 중거리 구도를 대안으로 쓴다.
+detail, alternate, context에서 촬영이 막힐 때를 대비해 substitute에는 같은 역할과 원본 면에서 확인 가능한 다른 관찰 근거를 정한다. 예를 들어 모니터의 테두리 대신 화면이 책상 위 공간과 이루는 선을 보여준다. 기존 컷과 겹치지 않는 label 12자, scene 50자, benefit 30자 이내. 판매자 필수 지시나 인물 제한을 바꾸지 않는다. 적합한 근거가 없거나 필수 기능이 빠지거나 다른 역할이면 세 필드를 빈 문자열로 쓴다. 새 수치·사양·효능 추정 금지.
 첨부한 광고 일부에서 제품과 배경의 면적 비율, 광원, 색 대비, 여백의 방향만 관찰한다. styles는 기기에서 요약한 캡처별 명암(tone), 색온도(accent), 여백(space) 순서다. 상품 정보로 쓰지 않는다. 판매자의 요청을 우선하고 일치하는 시각 요소를 motif·lighting·scene에 구체적으로 연결한다. 첫 장의 대표색과 빛이 다음 장의 실제 소재나 사용 환경에 어떻게 이어지는지 표현한다. 브랜드명이나 수치, 화면 속 구호는 옮기지 않는다.
 모니터·TV는 게임도 제품 중심으로 구성한다. 첫 장은 가로 폭이 돋보이는 정면 전경, 접사는 확인 가능한 곡선이나 테두리의 질감, 사용 장면은 실제 책상이나 시청 거리에서 체감할 차이로 연결한다. 배경만 다른 정면 반복, 장식용 속도선과 광선은 피한다. 전체 제품은 가로 구도에 맞춰 edge none을 우선한다. 장면 설명에 문구·숫자를 읽히게 하라는 지시를 넣지 않는다. 이름을 창작해도 subject에 실물의 종류를 명시한다.
 모니터·TV는 화면에 표시되는 영상과 실물의 베젤·받침대를 구분한다. 홍보물의 숫자, 상품 설명과 배지를 재촬영하지 않는다. 색 표현은 실제 화면 경계와 모서리가 보이는 구도에서 패널 안의 자연스러운 색으로 보여준다. 글자는 나중에 배치한다. 밝은 배경과 어두운 배경을 한 컷에 동시에 지정하지 않는다.

@@ -2,6 +2,14 @@ import type {PlanInput} from './ai-plan.ts';
 import type {CardPhoto} from './cards.ts';
 import type {DetailPage} from './schema.ts';
 
+function keepsShots(before:DetailPage,after:DetailPage) {
+  return before.images.every((im,i)=>{
+    const pos=before.resumePositions?.[i]??i;
+    const next=after.resumePositions?after.resumePositions.indexOf(pos):pos;
+    return im.src===after.images[next]?.src;
+  });
+}
+
 // 상세페이지 저장(이 기기, IndexedDB). 저장할 때마다 버전을 남기고 최근 20개까지 되돌릴 수 있다.
 // 서버 완성본을 가져와도 수정 이력은 이 기기에만 보관한다. 계정별 [scope, id] 키를 쓴다.
 // 목록은 요약 저장소만 읽는다(사진이 든 버전 본문은 문서를 열 때만 읽는다).
@@ -50,12 +58,16 @@ export async function savePage(scope: string, page: DetailPage, note = '저장',
       // A later interruption can advance the original automatic draft. It
       // must never overwrite a member edit or a different prefix.
       const extend=options?.extendDraft && last?.note==='중단된 화보 초안' &&
-        last.page.images.length<page.images.length && last.page.images.every((im,i)=>im.src===page.images[i].src);
+        last.page.images.length<page.images.length && keepsShots(last.page,page);
       if (options?.restoreAt && read.result && !extend) {
         record = read.result;
         return;
       }
-      record = withVersion(read.result as DetailRecord | undefined, scope, page, note, options?.restoreAt);
+      // A running shoot can advance after every delivery. Keep one automatic
+      // copy, not an ever-growing stack of all the same full-size originals.
+      const previous:DetailRecord|undefined=read.result;
+      const replace=extend && previous?.versions.every(v=>v.note==='중단된 화보 초안');
+      record = withVersion(replace?undefined:previous, scope, page, note, options?.restoreAt);
       t.objectStore(PAGES).put(record);
       t.objectStore(SUMMARIES).put(summaryOf(record));
       if (received) t.objectStore(PAGES).delete([scope, '~' + received]);
@@ -68,7 +80,7 @@ export async function savePage(scope: string, page: DetailPage, note = '저장',
           const draft:DetailRecord|undefined=pending.result;
           if(!draft?.versions.length || !draft.versions.every(v=>v.note==='중단된 화보 초안'))return;
           const checkpoint=draft.versions[0].page;
-          if(checkpoint.resumeCount!==page.images.length || !checkpoint.images.every((im,i)=>im.src===page.images[i]?.src))return;
+          if(checkpoint.resumeCount!==page.images.length || !keepsShots(checkpoint,page))return;
           t.objectStore(PAGES).delete([scope,id]);
           t.objectStore(SUMMARIES).delete([scope,id]);
         };

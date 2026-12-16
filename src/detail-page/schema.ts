@@ -207,6 +207,7 @@ export type DetailPage = {
   projectId: string;
   theme: ThemeName;
   resumeDirection?:import('./campaign.ts').CampaignDirection; // Local draft only.
+  resumePositions?:number[]; // Original zero-based positions when a shot was deferred.
   resumeCount?:number; // Requested size of an interrupted draft, never a delivered photo count.
   campaign?: Pick<import('./campaign.ts').CampaignDirection,'look'|'palette'> & {originals?:boolean;editorial?:boolean;display?:boolean; frames?:import('./shoot.ts').Frame[];edition?:import('./campaign-layout.ts').Edition; roles:import('./campaign.ts').CampaignDirection['shots'][number]['role'][]};
   productCampaign?: boolean;

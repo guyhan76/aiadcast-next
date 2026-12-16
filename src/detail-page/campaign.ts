@@ -19,7 +19,8 @@ export type CampaignDirection = {
   palette?:typeof palettes[number];
   category:Category; subject:string; makeName:boolean; referenceOnly:boolean; brand:string; item:string;
   identity:string; lighting:string; look:typeof looks[number];
-  shots:{art?:Art;treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string; views:string[]; benefit?:string}[];
+  shots:{art?:Art;treatment?:typeof treatments[number]; role:typeof shotRoles[number]; label:string; scene:string;
+    alternative?:string; substitute?:{label:string;scene:string;benefit:string}; views:string[]; benefit?:string}[];
 };
 export type CampaignRequest = {count:number; originals?:boolean; studio?:boolean; proof?:string; auto?:boolean; direction?:CampaignDirection};
 
