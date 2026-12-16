@@ -170,7 +170,7 @@ export const studioErrorText = (code: string) => ({
   ORDER_NOT_RECEIVED: '주문이 서버에 닿지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요. 차감되지 않았어요.',
   CREDIT_RESERVATION_FAILED: '크레딧을 잡아 두지 못했어요. 잠시 뒤 다시 눌러 주세요. 차감되지 않았어요.',
   INVALID_DETAIL_PAGE_REQUEST: '입력을 확인해 주세요. 사진은 1~12장, 상품명이 필요해요.',
-  PROVIDER_QUOTA_EXHAUSTED: 'AI 서비스 한도로 중단됐어요. 크레딧은 차감되지 않았어요.',
+  PROVIDER_QUOTA_EXHAUSTED: 'AI 서비스 사용량이 다 차서 지금은 만들 수 없어요. 크레딧은 차감되지 않았어요. 잠시 후 다시 시도해 주세요.',
   PROVIDER_TEMPORARY_RATE_LIMIT: 'AI 요청이 몰려 잠시 중단됐어요. 조금 뒤 다시 눌러 주세요.',
   PROVIDER_SAFETY_REJECTED: 'AI가 이 장면을 그리지 않았어요. 문구나 요청을 바꿔 다시 만들어 주세요.',
   STUDIO_TIMEOUT: '오래 걸리고 있어요. 잠시 뒤 다시 누르면 같은 주문의 결과를 이어서 확인해요.',

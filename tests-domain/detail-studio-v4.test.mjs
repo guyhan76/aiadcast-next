@@ -105,3 +105,17 @@ test('studio plan and sections ride the existing 5-credit detail-page order: cha
   assert.equal(failed.state, 'failed'); assert.equal(failed.charged, false);
   assert.deepEqual((await s.wallet()).credits, {available: 10, reserved: 0});
 });
+
+test('OpenAI 429: 크레딧 소진은 한도 안내로, 일시적 한도는 자동으로 다시 시도한다', async () => {
+  const {limitFailure, retryLimited} = await import('../server/detail-studio.mjs');
+  const state = {costMicros: 0};
+  // 실제 응답(2026-12-16): type insufficient_quota, code credit_balance_exhausted
+  assert.equal(limitFailure({error: {message: 'You have no credits remaining. Add credits to continue using the API.', type: 'insufficient_quota', code: 'credit_balance_exhausted'}}, state).code, 'PROVIDER_QUOTA_EXHAUSTED');
+  assert.equal(limitFailure({error: {message: 'Rate limit reached for images per minute', type: 'requests', code: 'rate_limit_exceeded'}}, state).code, 'PROVIDER_TEMPORARY_RATE_LIMIT');
+  let calls = 0; const waits = [];
+  const ok = await retryLimited(async () => { if (++calls < 3) throw limitFailure({error: {code: 'rate_limit_exceeded'}}, state); return 'done'; }, [5, 7], async ms => { waits.push(ms); });
+  assert.equal(ok, 'done'); assert.deepEqual(waits, [5, 7]);
+  calls = 0;
+  await assert.rejects(retryLimited(async () => { calls++; throw limitFailure({error: {type: 'insufficient_quota'}}, state); }, [5], async () => {}), {code: 'PROVIDER_QUOTA_EXHAUSTED'});
+  assert.equal(calls, 1);
+});

@@ -205,6 +205,24 @@ function photoParts(photos) {
   ]);
 }
 
+// OpenAI 는 크레딧 소진(insufficient_quota / credit_balance_exhausted)과 일시적 요청 한도를 모두 429로 준다.
+// 둘을 구분해야 사용자에게 맞는 안내를 하고, 일시적 한도만 자동으로 다시 시도한다.
+export function limitFailure(json, state) {
+  const e = json?.error ?? {};
+  const quota = /quota|billing|credit/i.test([e.type, e.code, e.message].filter(Boolean).join(' '));
+  return new StudioFailure(quota ? 'PROVIDER_QUOTA_EXHAUSTED' : 'PROVIDER_TEMPORARY_RATE_LIMIT', {costMicros: state.costMicros});
+}
+/** 429(일시적 한도)는 요금이 나가지 않으므로 잠시 쉬었다가 같은 요청을 다시 보낸다. */
+export async function retryLimited(fn, delays = [8_000, 20_000], sleep = ms => new Promise(r => setTimeout(r, ms))) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) {
+      if (e?.code !== 'PROVIDER_TEMPORARY_RATE_LIMIT' || i >= delays.length) throw e;
+      await sleep(delays[i]);
+    }
+  }
+}
+
 async function chat(apiKey, fetchImpl, payload, state, timeoutMs) {
   let res, body;
   try {
@@ -215,7 +233,7 @@ async function chat(apiKey, fetchImpl, payload, state, timeoutMs) {
     });
     body = await res.json();
   } catch { throw new StudioFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true}); }
-  if (res.status === 429) throw new StudioFailure(/quota|billing/i.test(body?.error?.code ?? body?.error?.message ?? '') ? 'PROVIDER_QUOTA_EXHAUSTED' : 'PROVIDER_TEMPORARY_RATE_LIMIT', {costMicros: state.costMicros});
+  if (res.status === 429) throw limitFailure(body, state);
   if (!res.ok) throw new StudioFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros: state.costMicros});
   if (!body?.usage) throw new StudioFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true});
   state.costMicros += textMicros(body.usage);
@@ -247,7 +265,7 @@ function trimPlan(raw, request) {
   };
 }
 
-export async function planStudio(request, {apiKey, fetchImpl = fetch, timeoutMs = 300_000} = {}) {
+export async function planStudio(request, {apiKey, fetchImpl = fetch, timeoutMs = 300_000, retryDelays} = {}) {
   const state = {costMicros: 0};
   const data = {
     nameMode: request.nameMode, productName: request.productName, price: request.price,
@@ -264,7 +282,7 @@ export async function planStudio(request, {apiKey, fetchImpl = fetch, timeoutMs 
   };
   let raw;
   for (let attempt = 0; attempt < 2 && !raw; attempt++) {
-    const text = await chat(apiKey, fetchImpl, payload, state, timeoutMs);
+    const text = await retryLimited(() => chat(apiKey, fetchImpl, payload, state, timeoutMs), retryDelays);
     try {
       const parsed = JSON.parse(text);
       if (Array.isArray(parsed?.sections) && parsed.sections.length === request.sections) raw = parsed;
@@ -346,7 +364,7 @@ async function draw(r, prompt, {apiKey, fetchImpl, timeoutMs}, state) {
         signal: AbortSignal.timeout(timeoutMs)});
     json = await res.json();
   } catch { throw new StudioFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true}); }
-  if (res.status === 429) throw new StudioFailure(/quota|billing/i.test(json?.error?.code ?? json?.error?.message ?? '') ? 'PROVIDER_QUOTA_EXHAUSTED' : 'PROVIDER_TEMPORARY_RATE_LIMIT', {costMicros: state.costMicros});
+  if (res.status === 429) throw limitFailure(json, state);
   if (res.status === 400 && /safety|moderation/i.test(json?.error?.code ?? json?.error?.message ?? '')) throw new StudioFailure('PROVIDER_SAFETY_REJECTED', {costMicros: state.costMicros});
   if (!res.ok) throw new StudioFailure(res.status === 401 ? 'PROVIDER_NOT_CONFIGURED' : 'PROVIDER_FAILED', {costMicros: state.costMicros});
   const b64 = json?.data?.[0]?.b64_json;
@@ -380,12 +398,12 @@ async function proofread(r, jpeg, deps, state) {
   } catch { return {ok: true, problems: [], unchecked: true}; }
 }
 
-export async function paintSection(request, {apiKey, fetchImpl = fetch, timeoutMs = 300_000, verify = true} = {}) {
+export async function paintSection(request, {apiKey, fetchImpl = fetch, timeoutMs = 300_000, verify = true, retryDelays} = {}) {
   const deps = {apiKey, fetchImpl, timeoutMs};
   const state = {costMicros: 0};
   let repair = '', best, attempts = 0, check = {ok: true, problems: []};
   for (; attempts < 2; attempts++) {
-    const png = await draw(request, sectionPrompt(request, repair), deps, state);
+    const png = await retryLimited(() => draw(request, sectionPrompt(request, repair), deps, state), retryDelays);
     const jpeg = await sharp(png).jpeg({quality: 90, mozjpeg: true}).toBuffer();
     best = jpeg;
     if (!verify) break;
