@@ -28,7 +28,7 @@ import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
 import {layoutProof, exportJpgs, videoMime} from './detail-page/export.ts';
 import {PlanFailure, PlanRejected, resumePlan, planPhoto, buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
-import {findAdClaims} from './detail-page/rules.ts';
+import {findInputClaims} from './detail-page/rules.ts';
 import {providerLimit, runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
 import {fullCredits, fullSceneCount, sceneBase, stopScenes} from './detail-page/full-make.ts';
 import {readReceipt, receiptIds, writeReceipt, discardReceipt, type Receipt, loadRecord, savePage} from './detail-page/store.ts';
@@ -420,7 +420,7 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       // 1) 광고 표현 점검: 제목·상세설명·추가요청은 바로, 참고 이미지(글자 있는 사진)는 서버 AI가 읽어서 (차감 없음)
       const found: AdClaimNotice[] = [];
       for (const [where, value] of [['상품명', name], ['상세설명', description], ['추가요청', request]] as const) {
-        for (const c of findAdClaims(value, input.category)) if (!found.some(f => f.phrase === c.phrase)) found.push({where, ...c});
+        for (const c of findInputClaims(value, input.category, where)) if (!found.some(f => f.phrase === c.phrase)) found.push({where, ...c});
       }
       if (!draft && (withScenes || input.photos.some(p => p.text)) && checked.current?.key !== checkKey) {
         const roles = withScenes && !directed ? design().map(s=>s.label) : undefined;

@@ -1,3 +1,4 @@
+import {prepareStudioDirection} from './detail-direction-repair.mjs';
 import {addPressSchema,pressBrief,printCopy,specBrief,confirmedSpecs} from './detail-publication.mjs';
 import {publication,subjects,finishes} from '../src/detail-page/publication.ts';
 import {referenceStyles} from '../src/detail-page/reference-style.ts';
@@ -17,18 +18,21 @@ const str = {type:'string'}, bool = {type:'boolean'};
 const shape = properties => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const choices=values=>({...str,enum:values});
 const list=(items,min,max=min)=>({type:'array',items,minItems:min,maxItems:max});
-const directionSchema = (ids,count,studio) => shape({
-  ...(studio?{sourceViews:list(shape({id:choices([...ids]),surface:choices(surfaces),visible:str}),ids.size)}:{}),
-  ...(studio?{concept:shape({ideas:list(str,3),pick:{type:'integer',enum:[0,1,2]},motif:str,headline:str})}:{}),
-  category:{...str,enum:Object.keys(defaultThemeFor)}, subject:str, makeName:bool, referenceOnly:bool,
-  brand:str,item:str,identity:str,lighting:str,story:{...str,enum:stories},palette:{...str,enum:palettes},look:{...str,enum:looks},
-  shots:{type:'array',minItems:count,maxItems:count,items:shape({
-    ...(studio?{alternative:str,substitute:shape({label:str,scene:str,benefit:str}),
-      art:shape({purpose:choices(purposes),tone:choices(tones),edge:choices(edges),skills:list(choices(menu),1,3)})}:{}),
-    role:{...str,enum:shotRoles},treatment:{...str,enum:treatments},label:str,scene:str,benefit:str,
-    views:{type:'array',minItems:1,maxItems:Math.min(ids.size,4),items:{...str,enum:[...ids]}},
-  })},
-});
+const directionSchema = (ids,count,studio) => {
+  const brief=(n,optional=false)=>studio?{...str,...(optional?{}:{minLength:1}),maxLength:n,description:'공백 포함 '+n+'자 이내 한 줄. 줄바꿈, 탭, 꺾쇠 없이 작성.'}:str;
+  return shape({
+    ...(studio?{sourceViews:list(shape({id:choices([...ids]),surface:choices(surfaces),visible:brief(80)}),ids.size)}:{}),
+    ...(studio?{concept:shape({ideas:list(brief(42),3),pick:{type:'integer',enum:[0,1,2]},motif:brief(45),headline:brief(20)})}:{}),
+    category:{...str,enum:Object.keys(defaultThemeFor)}, subject:brief(30), makeName:bool, referenceOnly:bool,
+    brand:brief(44,true),item:brief(52,true),identity:brief(120),lighting:brief(70),story:{...str,enum:stories},palette:{...str,enum:palettes},look:{...str,enum:looks},
+    shots:{type:'array',minItems:count,maxItems:count,items:shape({
+      ...(studio?{alternative:brief(60,true),substitute:shape({label:brief(12,true),scene:brief(50,true),benefit:brief(30,true)}),
+        art:shape({purpose:choices(purposes),tone:choices(tones),edge:choices(edges),skills:list(choices(menu),1,3)})}:{}),
+      role:{...str,enum:shotRoles},treatment:{...str,enum:treatments},label:brief(15),scene:brief(120),benefit:brief(40),
+      views:{type:'array',minItems:1,maxItems:Math.min(ids.size,4),items:{...str,enum:[...ids]}},
+    })},
+  });
+};
 const copySchema = (ids,studio) => shape({
   ...(studio?{safeEdges:list(choices(edges),ids.length+1),lead:str}:{}),
   hook:str,
@@ -49,13 +53,15 @@ class CampaignValidationError extends TypeError {}
 function requireValue(value,why,reason='field') {
   if(!value) throw Object.assign(new CampaignValidationError(why),{reason});
 }
-function field(s,max,optional=false) {
-  requireValue(typeof s==='string' && (optional||s.trim()) && s.length<=max && !/[<>\u0000-\u001f\u007f]/u.test(s),'필드 길이나 형식 확인');
+function field(s,max,optional=false,path='text') {
+  requireValue(typeof s==='string' && (optional||s.trim()),path+' 값이 필요합니다',path+'_missing');
+  requireValue(s.length<=max,path+' 공백 포함 '+max+'자 이내로 줄이세요',path+'_length');
+  requireValue(!/[<>\u0000-\u001f\u007f]/u.test(s),path+' 꺾쇠와 제어 문자는 제외하세요',path+'_format');
   return s.trim();
 }
-function display(value,max,optional=false) {
-  const s=field(value,max,optional);
-  requireValue(!isDetailCommand(s) && !/가상의?\s*(해외|명품|브랜드)|첨부\s*(이미지|사진)|참조\s*사진|해\s*주세[요여]|만들어\s*줘|프롬프트|AI\s*추천|^상품$/iu.test(s),'요청문 노출 금지');
+function display(value,max,optional=false,path='copy') {
+  const s=field(value,max,optional,path);
+  requireValue(!isDetailCommand(s) && !/가상의?\s*(해외|명품|브랜드)|첨부\s*(이미지|사진)|참조\s*사진|해\s*주세[요여]|만들어\s*줘|프롬프트|AI\s*추천|^상품$/iu.test(s),path+' 요청문 노출 금지',path+'_command');
   return s;
 }
 const keyOf=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
@@ -69,11 +75,11 @@ function checkSurface(item,view,text) {
 function readViews(raw,ids){
   requireValue(Array.isArray(raw) && raw.length>0 && raw.length<=10 && (!ids || raw.length===ids.size),'원본별 관찰 누락','surface');
   const seen=new Set();
-  return raw.map(v=>{
+  return raw.map((v,i)=>{
     requireValue(v && /^p(?:[1-9]|10)$/.test(v.id) && typeof v.id==='string' && (!ids || ids.has(v.id)) && !seen.has(v.id)
       && surfaces.includes(v.surface),'원본 번호와 촬영면 확인','surface');
     seen.add(v.id);
-    return {id:v.id,surface:v.surface,visible:field(v.visible,110)};
+    return {id:v.id,surface:v.surface,visible:field(v.visible,110,false,'source_'+(i+1)+'_visible')};
   });
 }
 const paperwork=/상품\s*번호|상세\s*설명|판매자\s*정보|캡처\s*화면|필수\s*표기|상품명\s*입력|추가\s*요청/;
@@ -91,7 +97,7 @@ function checkForEcho(value,r) {
     for(const line of (raw??'').split(/\n/)){
       const s=keyOf(line);
       if(s.length>=4 && (isDetailCommand(line) || /해줘|주세요|요청|강조|연출|참고|부탁|해줄래|만들|지어|추천|넣어|보여|제외|금지|느낌으로|스타일로|위주로|바꿔/.test(s)))
-        requireValue(!k.includes(s),'판매자 요청 대신 고객이 읽을 문구를 작성하세요');
+        requireValue(!k.includes(s),'판매자 요청 대신 고객이 읽을 문구를 작성하세요','request_echo');
     }
   }
 }
@@ -114,61 +120,74 @@ function brandFromTitle(title,suggestion) {
   return '';
 }
 function directionFor(raw,r,ids) {
-  requireValue(raw && typeof raw.makeName==='boolean' && typeof raw.referenceOnly==='boolean' && typeof raw.category==='string' && Object.hasOwn(defaultThemeFor,raw.category) && looks.includes(raw.look),'분야와 스타일 확인');
+  requireValue(raw && typeof raw.makeName==='boolean' && typeof raw.referenceOnly==='boolean' && typeof raw.category==='string' && Object.hasOwn(defaultThemeFor,raw.category) && looks.includes(raw.look),'분야와 스타일 확인','category_look');
   const category=r.campaign.auto ? raw.category : r.category;
   const makeName=!!(r.suggestName || (!raw.concept && raw.makeName));
   const referenceOnly=!!(r.referenceOnly || raw.referenceOnly || makeName);
-  const brand=makeName ? display(raw.brand,44) : display(brandFromTitle(r.productName,raw.brand),44,true);
-  const item=display(makeName ? raw.item : r.productName,makeName?52:160);
+  const brand=makeName ? display(raw.brand,44,false,'brand') : display(brandFromTitle(r.productName,raw.brand),44,true,'brand');
+  const item=display(makeName ? raw.item : r.productName,makeName?52:160,false,'item');
   if(makeName){
     checkForEcho(brand,r);checkForEcho(item,r);
-    requireValue(keyOf(brand)!==keyOf(item) && !/^(?:브랜드명?|가상브랜드|해외명품|제품명?|상품명|brand|luxury|premium)$/iu.test(keyOf(brand)),'구별되는 창작 브랜드와 상품명을 따로 작성하세요');
+    requireValue(keyOf(brand)!==keyOf(item) && !/^(?:브랜드명?|가상브랜드|해외명품|제품명?|상품명|brand|luxury|premium)$/iu.test(keyOf(brand)),'구별되는 창작 브랜드와 상품명을 따로 작성하세요','name_distinct');
   }
-  if(makeName) requireValue(!findAdClaims(brand+' '+item,category).length && !/\d+\s*(?:%|원|ml|g|cm|배)/iu.test(item+brand),'브랜드나 제품명에 주장을 넣지 마세요');
-  const subject=display(raw.subject,48);
-  const identity=field(raw.identity,150),lighting=field(raw.lighting,90);
+  if(makeName) requireValue(!findAdClaims(brand+' '+item,category).length && ![item,brand].some(name=>/\d+\s*(?:%|원|ml|g|cm|배)/iu.test(name)),'브랜드나 제품명에 주장을 넣지 마세요','name_claim');
+  const subject=display(raw.subject,48,false,'subject');
+  const identity=field(raw.identity,150,false,'identity'),lighting=field(raw.lighting,90,false,'lighting');
   const n=r.campaign.count;
   const sourceViews=raw.sourceViews!==undefined && !makeName ? readViews(raw.sourceViews,ids) : undefined;
   requireValue(Array.isArray(raw.shots) && raw.shots.length===n,'요청한 장수 확인','count');
   let concept;
   if(r.campaign.studio || raw.concept!==undefined){
     const c=raw.concept;
-    requireValue(c && Array.isArray(c.ideas) && c.ideas.length===3 && [0,1,2].includes(c.pick),'세 가지 시안과 선택 번호 확인');
-    const ideas=c.ideas.map(v=>field(v,100));
-    requireValue(new Set(ideas.map(keyOf)).size===3,'서로 다른 세 가지 구매 동기를 비교하세요');
-    concept={ideas,pick:c.pick,motif:field(c.motif,72),headline:display(c.headline,30)};
+    requireValue(c && Array.isArray(c.ideas) && c.ideas.length===3 && [0,1,2].includes(c.pick),'세 가지 시안과 선택 번호 확인','concept_pick');
+    const ideas=c.ideas.map((v,i)=>field(v,100,false,'idea_'+(i+1)));
+    requireValue(new Set(ideas.map(keyOf)).size===3,'서로 다른 세 가지 구매 동기를 비교하세요','ideas_duplicate');
+    // An overlong working headline must never be cut through a condition.
+    // Use the same cover's short retail title after checking both for commands.
+    let headline=c.headline;
+    if(ids && r.campaign.studio && typeof headline==='string' && headline.length>30){
+      checkForEcho(display(headline,120,false,'headline'),r);
+      headline=display(raw.shots[0]?.label,24,false,'shot_1_label');
+    }
+    concept={ideas,pick:c.pick,motif:field(c.motif,72,false,'motif'),headline:display(headline,30,false,'headline')};
     checkForEcho(concept.headline,r);
   }
   const press=!!concept && !!r.campaign.publication;
   const finish=ids?raw.finish:raw.publication?.finish;
   const shots=raw.shots.map((s,i)=>{
+    const path='shot_'+(i+1)+'_';
     requireValue(shotRoles.includes(s.role) && (i===0)===(s.role==='cover'),'첫 컷만 cover','roles');
     const views=ids && Array.isArray(s.views) && s.views.length<=4 ? [...new Set(s.views)] : s.views;
     requireValue(Array.isArray(views) && views.length>0 && views.length<=4 && new Set(views).size===views.length &&
       views.every(v=>typeof v==='string' && /^p(?:[1-9]|10)$/.test(v) && (!ids || ids.has(v))),'실제 상품 사진 번호만 사용','views');
-    const benefit=s.benefit===undefined ? undefined : field(s.benefit,64);
+    const benefit=s.benefit===undefined ? undefined : field(s.benefit,64,false,path+'benefit');
     if(sourceViews){
       const view=sourceViews.find(v=>v.id===views[0]);
       requireValue(view,'장면의 기준 원본 확인','surface');
-      checkSurface(item,view,[s.label,s.scene,s.benefit,i===0?concept?.headline:''].join(' '));
+      checkSurface(item,view,[s.label,s.scene,s.benefit,i===0?raw.concept?.headline:''].join(' '));
     }
-    requireValue(s.treatment===undefined || treatments.includes(s.treatment),'사진 배치 확인');
+    const label=display(s.label,24,false,path+'label');
+    if(concept)checkForEcho(label,r);
+    requireValue(s.treatment===undefined || treatments.includes(s.treatment),path+'사진 배치 확인',path+'treatment');
     let art;
     if(concept) {
       const a=s.art;
-      requireValue(a && purposes.includes(a.purpose) && (i===0)===(a.purpose==='opening') &&
-        tones.includes(a.tone) && edges.includes(a.edge) && Array.isArray(a.skills) &&
-        a.skills.length>=1 && a.skills.length<=3 && a.skills.every(id=>menu.includes(id)) && benefit,
-        '촬영별 목적, 여백과 실제 카탈로그 기법을 확인하세요');
+      requireValue(a && purposes.includes(a.purpose) && (i===0)===(a.purpose==='opening'),
+        path+'purpose 첫 장만 opening으로 지정하세요',path+'purpose');
+      requireValue(tones.includes(a.tone) && edges.includes(a.edge),path+'tone과 edge 확인',path+'layout');
+      requireValue(Array.isArray(a.skills) && a.skills.length>=1 && a.skills.length<=3 && a.skills.every(id=>menu.includes(id)),
+        path+'skills에 카탈로그 ID 1~3개만 사용하세요',path+'skills');
+      requireValue(benefit,path+'benefit에 고객 이점을 작성하세요',path+'benefit_missing');
       art={purpose:a.purpose,tone:a.tone,edge:a.edge,skills:[...new Set(a.skills)]};
     }
-    return {...(press && subjects.includes(s.topic)?{topic:s.topic}:{}),...(art?{art}:{}),role:s.role,...(s.treatment?{treatment:s.treatment}:{}),label:display(s.label,24),scene:field(s.scene,160),views,...(benefit?{benefit}:{})};
+    return {...(press && subjects.includes(s.topic)?{topic:s.topic}:{}),...(art?{art}:{}),role:s.role,...(s.treatment?{treatment:s.treatment}:{}),label,scene:field(s.scene,160,false,path+'scene'),views,...(benefit?{benefit}:{})};
   });
   for (const k of ['scene','label','benefit']) {
     const normalized=shots.map(s=>s[k]).filter(Boolean).map(keyOf);
-    requireValue(new Set(normalized).size===normalized.length,'반복되는 구도·이름·고객 이점을 바꾸세요','duplicate_'+k);
+    const duplicate=normalized.findIndex((v,i)=>normalized.indexOf(v)!==i);
+    requireValue(duplicate<0,(duplicate+1)+'번 장면의 '+k+' 반복을 피하세요','duplicate_'+k);
   }
-  if(ids && concept && n>=4)requireValue(new Set(shots.map(s=>s.art.purpose)).size>=3,'구매 근거와 사용 장면을 구분하세요');
+  if(ids && concept && n>=4)requireValue(new Set(shots.map(s=>s.art.purpose)).size>=3,'구매 근거와 사용 장면을 구분하세요','purpose_diversity');
   // Keep unused alternatives out of the final copy pass. Optional fallbacks
   // must never break a valid direction, repeat a scene or move a real surface.
   if(ids && concept){
@@ -195,11 +214,11 @@ function directionFor(raw,r,ids) {
     }
   }
   if(n>=3)requireValue(shots.some(s=>s.role==='detail') && shots.some(s=>s.role==='use'),'접사와 실제 사용 장면을 각각 포함하세요','roles');
-  requireValue(raw.story===undefined || stories.includes(raw.story),'상품에 맞는 전개 확인');
+  requireValue(raw.story===undefined || stories.includes(raw.story),'상품에 맞는 전개 확인','story');
   const story=storyFor(category,makeName?subject:item,raw.story);
   const keepOrder=/순서|먼저|번째|순으로|차례|단계|순차|처음에|마지막에/.test([r.sellerRequest,r.sourceDescription].join(' '));
   if(ids?.size>1)requireValue(new Set(shots.flatMap(s=>s.views)).size>1,'다른 각도의 상품 사진도 사용','angles');
-  requireValue(raw.palette===undefined || palettes.includes(raw.palette),'지원하는 색 조합을 고르세요');
+  requireValue(raw.palette===undefined || palettes.includes(raw.palette),'지원하는 색 조합을 고르세요','palette');
   return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,
     ...(press?{publication:{finish:finishes.includes(finish)?finish:'stone'}}:{}),...(sourceViews?{sourceViews}:{}),
     ...(concept?{concept}:{}),...(raw.story?{story}:{}),shots:ids && !concept && !keepOrder ? orderShots(shots,story) : shots,
@@ -278,7 +297,15 @@ detail, alternate, context에서 촬영이 막힐 때를 대비해 substitute에
 구성을 복제하지 않는다. 첫 장은 이미지와 한 줄의 약속, 중간은 제품 선택의 근거와 사용 장면, 마지막은 구매 판단으로 이어지게 한다. 예를 들어 세럼이면 용기와 인물의 눈맞춤, 투명한 제형의 빛 굴절, 용기 양옆의 제공 수치, 원료별 질감, 바르는 손동작, 밝은 제품 엔딩 중 필요한 것만 선택한다. 레퍼런스의 브랜드·문장·효과 수치를 복사하지 않는다. 시계는 다이얼의 금속 결, 손목 위의 크기, 옆면과 잠금부 등 확인 가능한 부분을 서로 다른 거리에서 보여준다. 옷이나 소품을 소제목으로 쓰지 않는다.
 skills에는 카탈로그 ID 중 실제 촬영 기법 1개, 필요한 경우 조명·질감 1~2개를 더 고른다. 사진 한 장으로 완성한다. 글자, 합성 판넬, 가짜 내부도, 포장 변경은 배제한다. 전신에 접사, 인물 제외에 모델 기법을 섞지 않는다. 같은 촬영의 반복을 피한다. 각 장면은 별도 생성되므로 모델 외양·배경·제품을 유지할 사항은 identity, lighting, motif에 담는다.
 `;
-export async function planDirection(r,call) {
+// Public feedback is a small enum, never model text or a seller-provided name.
+function directionIssue(reason){
+  if(['surface','views','angles'].includes(reason) || reason.startsWith('source_'))return 'source';
+  if(reason.startsWith('name_') || /^(brand|item)_/.test(reason))return 'name';
+  if(reason.startsWith('duplicate_') || reason==='purpose_diversity' || reason==='ideas_duplicate')return 'repeat';
+  if(/_(command|echo|length|format|missing)$/.test(reason))return 'wording';
+  return 'layout';
+}
+export async function planDirection(r,call,onReject) {
   const photos=r.photos.filter(p=>!p.text);
   const ids=new Set(photos.map(p=>p.id));
   const press=r.campaign.publication;
@@ -295,6 +322,7 @@ export async function planDirection(r,call) {
     },[...photos,...docs]));
     try{
       const raw=JSON.parse(text);
+      if(r.campaign.studio)prepareStudioDirection(raw);
       const result=directionFor(raw,r,ids);
       if(docs.length)result.specs=confirmedSpecs(raw.transcript,docs,r);
       return result;
@@ -303,7 +331,8 @@ export async function planDirection(r,call) {
       // Only fixed validation codes reach logs. A parser error can contain seller data.
       const reason=e instanceof CampaignValidationError ? e.reason : e instanceof SyntaxError ? 'json' : 'structure';
       console.warn(JSON.stringify({event:'detail_direction_rejected',pass:pass+1,reason}));
-      correction=e instanceof CampaignValidationError ? e.message : '형식 확인';
+      if(pass===1)onReject?.(directionIssue(reason));
+      correction=e instanceof CampaignValidationError ? e.reason+' '+e.message : '형식 확인';
     }
   }
   return null;

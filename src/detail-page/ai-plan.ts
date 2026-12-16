@@ -24,7 +24,7 @@ export type PlanInput = {
   campaign?: import('./campaign.ts').CampaignRequest;
 };
 export type AdClaimNotice = {where: string; phrase: string; why: string; plain?: string; tip?: string};
-export type AdCheck = {claims: AdClaimNotice[]; reference: unknown};
+export type AdCheck = {claims: AdClaimNotice[]; reference: unknown; directionIssue?:string};
 type PlanStatus = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: DetailPage; error?: string; check?: AdCheck; credits: number; charged: boolean; wallet?: {credits?: {available: number; reserved: number}}};
 
 async function campaignSupport(): Promise<number|undefined> {
@@ -99,7 +99,12 @@ export async function buildPlanRequest(requestId: string, input: PlanInput, prep
 
 export const planErrorText = (code: string) => ({
   REFERENCE_UNREADABLE: '참고 자료 분석이 끝나지 않았어요. 같은 사진으로 다시 시도해 주세요.',
-  DETAIL_DIRECTION_FAILED: '사진은 불러왔지만 화보 구성을 완성하지 못했어요. 같은 사진으로 다시 시도해 주세요.',
+  DETAIL_DIRECTION_FAILED: '사진과 입력은 그대로 두었어요. AI 기획 검수를 통과하지 못해 제작을 멈췄어요.',
+  DETAIL_SOURCE_MISMATCH: 'AI가 장면에 맞는 상품 사진을 정확히 찾지 못했어요. 사진과 입력은 유지했고 기획 비용은 차감하지 않았어요.',
+  DETAIL_NAME_REJECTED: 'AI가 지은 이름에 문제가 있어요. 상품명을 직접 입력해 진행할 수 있어요. 기획 비용은 차감하지 않았어요.',
+  DETAIL_REPEATED_PLAN: 'AI가 비슷한 장면을 반복해 제작을 멈췄어요. 사진과 입력은 유지했고 기획 비용은 차감하지 않았어요.',
+  DETAIL_PLAN_WORDING: 'AI가 작성한 기획 문구가 기준에 맞지 않았어요. 사진과 입력은 유지했고 기획 비용은 차감하지 않았어요.',
+  DETAIL_PLAN_LAYOUT: 'AI가 장면 구성을 완성하지 못했어요. 사진과 입력은 유지했고 기획 비용은 차감하지 않았어요.',
   DETAIL_PRODUCT_PHOTO_REQUIRED: '첨부한 사진이 모두 참고 자료로 분류됐어요. 상품이 보이는 사진을 한 장 추가해 주세요.',
   NO_TEST_CREDITS: '크레딧이 부족합니다. 크레딧을 충전한 뒤 다시 시도해 주세요.',
   DETAIL_PAGE_UNAVAILABLE: 'AI 기획에 연결할 수 없어요. 잠시 후 다시 연결해 주세요.',
@@ -205,6 +210,11 @@ export async function resumePlan(id: string, signal: AbortSignal, onTick?: (s: n
 /** 광고 표현 점검(차감 없음): 참고 이미지 속 글자까지 읽어 광고법에 걸릴 수 있는 표현과 읽은 내용을 돌려준다. */
 export async function runCheck(body: Awaited<ReturnType<typeof buildPlanRequest>>, credits: number, signal: AbortSignal, onTick?: (s: number) => void): Promise<AdCheck> {
   const s = await poll(body.requestId, signal, onTick, {request:body, expectedCredits:credits});
+  if(s.error==='DETAIL_DIRECTION_FAILED' && s.charged===false && s.check?.directionIssue){
+    const issue=s.check.directionIssue;
+    throw new PlanFailure(issue==='source'?'DETAIL_SOURCE_MISMATCH':issue==='name'?'DETAIL_NAME_REJECTED':
+      issue==='repeat'?'DETAIL_REPEATED_PLAN':issue==='wording'?'DETAIL_PLAN_WORDING':'DETAIL_PLAN_LAYOUT');
+  }
   if (s.error !== 'AD_CHECK_DONE' || !s.check) throw new PlanFailure(s.error ?? 'DETAIL_PAGE_PLAN_FAILED');
   if (s.charged !== false) throw new PlanFailure('CHECK_NOT_CONFIRMED');
   return s.check;
