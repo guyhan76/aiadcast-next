@@ -598,7 +598,8 @@ test('러닝화 사진과 장점 한 줄로 장면을 나누고 승인된 사양
   await s.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
   await expect(s.locator('.dcs-thumb')).toHaveCount(2);
   await s.getByLabel('상품/서비스명').fill('로드 러닝화');
-  await s.getByLabel('상품의 장점').fill('발을 받쳐 주는 가벼운 탄성 폼');
+  await expect(s.getByText('상품/서비스의 장점', {exact: true})).toBeVisible();
+  await s.getByLabel('상품/서비스의 장점').fill('발을 받쳐 주는 가벼운 탄성 폼');
   await expect(s.locator('.dcs-direction')).toContainText(roles.join(' · '));
   await s.getByRole('button',{name:'AI로 완성하기 · 20크레딧'}).click();
   const preview=page.frameLocator('iframe[title="상세페이지 미리보기"]');
@@ -745,7 +746,7 @@ test('화보 기획에 실패해도 사진과 입력을 유지하고 선명도 �
   const studio=page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'),png('tumbler-lid.png')]);
   await studio.getByLabel('상품/서비스명').fill('뚜껑이 있는 텀블러');
-  await studio.getByLabel('상품의 장점').fill('은색 뚜껑');
+  await studio.getByLabel('상품/서비스의 장점').fill('은색 뚜껑');
   await studio.locator('[data-field="추가요청"]').fill('아침 햇살');
   const start=studio.getByRole('button',{name:'AI로 완성하기 · 0크레딧'});
   await start.click();
@@ -1061,7 +1062,7 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   const studio=page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
   await studio.getByLabel('상품/서비스명').fill(title);
-  await studio.getByLabel('상품의 장점').fill('은색 뚜껑');
+  await studio.getByLabel('상품/서비스의 장점').fill('은색 뚜껑');
   const count=studio.getByRole('group',{name:'AI가 새로 만들 사진'});
   await expect(count.getByRole('button',{pressed:true})).toHaveText('4장');
   await expect(count.getByRole('button',{name:/^\d+장$/})).toHaveCount(10);
@@ -1283,7 +1284,7 @@ test('새 화보 전체 지면을 검토하고 가려진 여백을 풀어 원본
   const studio=page.locator('.dcs');
   await studio.locator('input[type=file]').setInputFiles(png('tumbler-front.png'));
   await studio.getByLabel('상품/서비스명').fill('나이트 세럼');
-  await studio.getByLabel('상품의 장점').fill('투명한 젤\n용량: 30 mL');
+  await studio.getByLabel('상품/서비스의 장점').fill('투명한 젤\n용량: 30 mL');
   await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
   const frame=studio.frameLocator('iframe');
   await expect(frame.locator('.s-hero.s-none')).toContainText('밤을 여는 한 방울',{timeout:25000});
