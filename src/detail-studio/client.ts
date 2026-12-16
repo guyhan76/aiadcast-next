@@ -28,16 +28,28 @@ export type StudioProject = {
   input: {productName: string; nameMode: 'given' | 'ai'; description: string; price: string; style: string; sections: number};
   photos: StudioPhoto[]; planRequestId?: string; plan?: StudioPlan; shots: StudioShot[];
 };
-export type StudioAvailability = {available: boolean; planCredits: number | null; sectionCredits: number | null; balance: number | null; unlimited: boolean};
+export type StudioAvailability = {available: boolean; planCredits: number | null; sectionCredits: number | null; balance: number | null; unlimited: boolean;
+  /** ok: 서버가 가능하다고 답함, off: 서버가 꺼져 있다고 답함, login: 로그인 필요, unknown: 상태를 못 읽음(주문은 그대로 보내 본다) */
+  reason: 'ok' | 'off' | 'login' | 'unknown'};
 
-export async function studioAvailability(): Promise<StudioAvailability> {
+async function readAvailability(): Promise<StudioAvailability> {
   try {
     // 스튜디오 기획·섹션은 기존 상세페이지 AI 기획과 같은 주문 경로와 가격(건당 5크레딧)을 쓴다.
     const s = await apiRequest<{detailPagePlan?: {available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
-    const d = s.detailPagePlan;
-    return {available: Boolean(d?.available && d.credits), planCredits: d?.credits ?? null, sectionCredits: d?.credits ?? null,
+    const d = s.detailPagePlan, available = Boolean(d?.available && d.credits);
+    return {available, reason: available ? 'ok' : 'off', planCredits: d?.credits ?? null, sectionCredits: d?.credits ?? null,
       balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null, unlimited: Boolean(s.wallet?.unlimited)};
-  } catch { return {available: false, planCredits: null, sectionCredits: null, balance: null, unlimited: false}; }
+  } catch (e) {
+    return {available: false, reason: e instanceof ApiRequestFailure && e.code === 'AUTH_REQUIRED' ? 'login' : 'unknown',
+      planCredits: null, sectionCredits: null, balance: null, unlimited: false};
+  }
+}
+/** 상태 확인이 잠깐 실패(로그인 직후 세션 교체 등)해도 한 번 더 읽는다. 화면은 이 값으로 주문을 막지 않는다. */
+export async function studioAvailability(): Promise<StudioAvailability> {
+  const first = await readAvailability();
+  if (first.reason !== 'unknown') return first;
+  await new Promise(r => setTimeout(r, 1500));
+  return readAvailability();
 }
 
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
@@ -86,6 +98,8 @@ async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: numbe
     try { status = await apiRequest<Status<T>>('/api/detail-pages/plans/' + encodeURIComponent(requestId), undefined, signal); }
     catch (e) {
       if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
+      // 주문이 서버에 닿지 않았으면(계속 404) 8분을 기다리지 않고 바로 알려 준다.
+      if (e instanceof ApiRequestFailure && e.status === 404 && Date.now() - start > 45_000) throw new StudioError('ORDER_NOT_RECEIVED');
       if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
       await new Promise(r => setTimeout(r, 4000)); continue;
     }
@@ -105,7 +119,8 @@ async function order<T>(request: object & {requestId: string; mode: 'studio-plan
   try { await apiRequest('/api/detail-pages/plans', {request, expectedCredits}, signal); }
   catch (e) {
     // 응답을 못 받았으면 같은 번호로 결과를 확인한다(중복 결제 없음).
-    if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
+    if (e instanceof ApiRequestFailure && e.status === 413) throw new StudioError('PHOTOS_TOO_LARGE');
+    if (e instanceof ApiRequestFailure && e.status !== 404 && (e.status < 500 || e.code === 'DETAIL_PAGE_UNAVAILABLE')) throw new StudioError(e.code);
   }
   return waitFor<T>(request.requestId, signal, limitMs, onTick);
 }
@@ -147,7 +162,11 @@ export const studioErrorText = (code: string) => ({
   NO_TEST_CREDITS: '크레딧이 부족해요. 충전한 뒤 다시 시도해 주세요.',
   INSUFFICIENT_CREDITS: '크레딧이 부족해요. 충전한 뒤 다시 시도해 주세요.',
   DETAIL_PAGE_PRICE_CHANGED: '가격이 바뀌었어요. 화면을 새로고침해 주세요.',
-  DETAIL_PAGE_UNAVAILABLE: '지금은 상세페이지 제작을 쓸 수 없어요. 잠시 후 다시 시도해 주세요.',
+  DETAIL_PAGE_UNAVAILABLE: '서버에서 상세페이지 제작이 꺼져 있어요. 운영 서버의 OpenAI 키와 생성 허용 설정을 확인해야 해요.',
+  AUTH_REQUIRED: '로그인이 풀렸어요. 다시 로그인한 뒤 눌러 주세요.',
+  PHOTOS_TOO_LARGE: '사진 용량이 너무 커요. 사진 수를 줄이거나 긴 캡처를 빼고 다시 눌러 주세요.',
+  ORDER_NOT_RECEIVED: '주문이 서버에 닿지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요. 차감되지 않았어요.',
+  CREDIT_RESERVATION_FAILED: '크레딧을 잡아 두지 못했어요. 잠시 뒤 다시 눌러 주세요. 차감되지 않았어요.',
   INVALID_DETAIL_PAGE_REQUEST: '입력을 확인해 주세요. 사진은 1~12장, 상품명이 필요해요.',
   PROVIDER_QUOTA_EXHAUSTED: 'AI 서비스 한도로 중단됐어요. 크레딧은 차감되지 않았어요.',
   PROVIDER_TEMPORARY_RATE_LIMIT: 'AI 요청이 몰려 잠시 중단됐어요. 조금 뒤 다시 눌러 주세요.',
@@ -155,6 +174,8 @@ export const studioErrorText = (code: string) => ({
   STUDIO_TIMEOUT: '오래 걸리고 있어요. 잠시 뒤 다시 누르면 같은 주문의 결과를 이어서 확인해요.',
   BUDGET_EXCEEDED: '이번 달 사용 한도에 닿았어요.',
 } as Record<string, string>)[code] ?? '만들지 못했어요. 다시 눌러 주세요. 실패한 주문은 차감되지 않아요.';
+/** 사용자에게 보이는 오류 문장 + 원인 확인용 코드 */
+export const studioErrorLine = (code: string) => studioErrorText(code) + ' (코드: ' + code + ')';
 
 // ───────────── 이 기기 보관(IndexedDB) ─────────────
 const DB = 'aiadcast-detail-studio', STORE = 'projects';

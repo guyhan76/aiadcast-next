@@ -4,7 +4,7 @@ import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
   dataUrlBlob, deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
-  recoverPlan, recoverSection, saveProject, stitch, studioAvailability, StudioError, studioErrorText,
+  recoverPlan, recoverSection, saveProject, stitch, studioAvailability, StudioError, studioErrorLine, studioErrorText,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion} from './DetailStudioMotion';
@@ -119,9 +119,16 @@ export function DetailStudio() {
       (missing[0] === '사진' ? document.querySelector<HTMLElement>('.dst-attach') : document.querySelector<HTMLElement>('.dst-name'))?.focus();
       return;
     }
-    if (!quote?.available) { setError('지금은 상세페이지를 만들 수 없어요. 로그인과 크레딧을 확인해 주세요.'); return; }
+    // 화면을 연 뒤 로그인·충전했을 수 있으니 누를 때 다시 확인한다. 서버가 판단하는 것은 주문 응답(오류 코드)으로 알려 준다.
+    setError(''); setNotice(''); setPhase('주문을 준비하고 있어요');
+    const fresh = await studioAvailability();
+    setPhase(''); setQuote(fresh);
+    if (fresh.reason === 'login') { setError(studioErrorLine('AUTH_REQUIRED')); return; }
+    const need = (fresh.planCredits ?? 5) + count * (fresh.sectionCredits ?? 5);
+    if (!fresh.unlimited && fresh.balance != null && fresh.balance < need) {
+      setError(`크레딧이 부족해요. 필요 ${need} · 보유 ${fresh.balance}크레딧. 충전하거나 섹션 수를 줄여 주세요.`); return;
+    }
     const ctl = new AbortController(); abort.current = ctl;
-    setError(''); setNotice('');
     const p: StudioProject = {
       id: newProjectId(), scope, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       input: {productName: name.trim(), nameMode, description: description.trim(), price: price.trim(), style: style.trim(), sections: count},
@@ -155,8 +162,9 @@ export function DetailStudio() {
     } catch (e) {
       if (signal.aborted) return;
       const code = e instanceof StudioError ? e.code : 'STUDIO_FAILED';
-      setError(studioErrorText(code));
-      if (!live.current?.plan && ['NO_TEST_CREDITS', 'INSUFFICIENT_CREDITS', 'INVALID_DETAIL_PAGE_REQUEST', 'DETAIL_PAGE_PRICE_CHANGED'].includes(code)) {
+      setError(studioErrorLine(code));
+      if (!live.current?.plan && ['NO_TEST_CREDITS', 'INSUFFICIENT_CREDITS', 'INVALID_DETAIL_PAGE_REQUEST', 'DETAIL_PAGE_PRICE_CHANGED', 'DETAIL_PAGE_UNAVAILABLE',
+        'AUTH_REQUIRED', 'PHOTOS_TOO_LARGE', 'ORDER_NOT_RECEIVED', 'CREDIT_RESERVATION_FAILED', 'IDEMPOTENCY_CONFLICT'].includes(code)) {
         void deleteProject(live.current!).catch(() => undefined);
         setProject(undefined); live.current = undefined;
       }
@@ -302,7 +310,7 @@ export function DetailStudio() {
       <button type="button" className="dst-primary" onClick={() => void make()}>
         <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
       </button>
-      <p className="dst-hint">{quote && !quote.available ? '지금은 이 기능을 쓸 수 없어요. 로그인과 크레딧을 확인해 주세요.' :
+      <p className="dst-hint">{quote?.reason === 'login' ? '로그인한 뒤 만들 수 있어요.' :
         `기획 ${planCredits} + 섹션 ${count}개 × ${sectionCredits}크레딧. 보통 4~6분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
     </div>
     {projects.length > 0 && <div className="dst-list">
