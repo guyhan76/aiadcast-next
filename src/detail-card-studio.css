@@ -132,9 +132,8 @@
 .dcs-options label{display:grid;gap:6px;flex:1 1 128px;font-weight:650;font-size:14px}
 .dcs-options select{border:1px solid #d6dbe2;color:#1e2a38;background:#fff;border-radius:10px;width:100%;min-height:44px;padding:0 10px;font-size:15px}
 .dcs-switch{display:flex;background:#edf1f5;padding:4px;border-radius:13px}
-.dcs-switch button,.dcs-motion-save{border:0;border-radius:10px;min-height:42px;flex:1;font:inherit;font-weight:700;color:#314056;background:transparent}
-.dcs-switch button[aria-pressed=true],.dcs-motion-save{background:#1e3046;color:white}
-.dcs-motion-save{width:100%;min-height:45px;flex:none}
+.dcs-switch button{border:0;border-radius:10px;min-height:42px;flex:1;font:inherit;font-weight:700;color:#314056;background:transparent}
+.dcs-switch button[aria-pressed=true]{background:#1e3046;color:white}
 .dcs-pictures{min-width:0;border-bottom:1px solid #edf1f5;padding:9px 0}
 .dcs-pictures summary{cursor:pointer;font-weight:700;padding:6px 0}
 .dcs-piclist{display:flex;overflow:auto;gap:8px;padding:8px 0}
@@ -185,3 +184,18 @@
 .dcs-sheet{max-height:86dvh;overscroll-behavior:contain}
 .dcs-retouch .dcs-link{display:block;width:100%;min-height:42px}
 .dcs-sheet .dcs-field select{display:block;width:100%;height:46px;border:1.5px solid var(--line);border-radius:12px;background:white;color:var(--ink);margin-top:6px;padding:0 12px;font:inherit;font-size:16px}
+
+/* Same download actions in either view. Keep the film and transport together. */
+.dcs-downloads{display:flex;width:100%;gap:9px}
+.dcs-downloads .dcs-primary{min-width:0;flex:1;font-size:clamp(14px,4vw,16px)!important;letter-spacing:-.035em;padding:0 4px}
+.dcs-downloads .dcs-video{background:#2353bb}
+.dcs-preview .dcs-progress{display:grid;place-items:center;background:#16253c;color:white;border-radius:14px;height:54px;font-weight:700}
+.dcs-preview .dcs-downloads,.dcs-preview .dcs-progress{width:100%;max-width:394px;margin-inline:auto}
+.dcs-movie{width:min(100%,max(208px,calc((100svh - 355px)*.5625)));margin:14px auto 28px}
+.dcs-movie canvas{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 2px 15px #10203822;background:#101621}
+.dcs-transport{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:#334155;font-variant-numeric:tabular-nums}
+.dcs-transport input{width:0;flex:1;min-width:0;min-height:36px;accent-color:#2353bb;margin:0}
+.dcs-transport button{display:grid;place-items:center;min-width:40px;min-height:42px;color:#16253c;border:0;background:transparent}
+.dcs-movie p{margin:0;text-align:center;font-weight:600;font-size:14px;color:#425268}
+.dcs-preview .dcs-foot{flex-direction:column;align-items:center;gap:0}
+.dcs-preview .dcs-foot .dcs-link{margin:4px auto 0}

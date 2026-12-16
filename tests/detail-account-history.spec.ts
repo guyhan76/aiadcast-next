@@ -101,21 +101,19 @@ test('상품별 구성은 저장된 화보의 사진과 편집본을 덮어쓰�
     await page.goto(url+'&layout=product');
     const studio=page.locator('.dcs');
     const frame=studio.frameLocator('iframe');
-    const alternates=studio.getByRole('button',{name:'상품별 구성'});
-    await expect(alternates).toHaveAttribute('aria-pressed','true');
+    await expect(studio.getByRole('button',{name:/기존 구성|상품별 구성|화보형 구성/})).toHaveCount(0);
     await expect(frame.locator(i?'.ed-portrait .ed-cover':'.ed-silhouette .ed-cover')).toContainText(row.name);
     const alt=()=>frame.locator('section img').evaluateAll(imgs=>imgs.map(im=>im.getAttribute('alt')));
     await expect.poll(alt).toEqual(i?['cover','detail','use','alternate','context','finish']:['cover','use','alternate','detail','context','finish']);
     await studio.getByRole('button',{name:'모션 보기'}).click();
-    await expect(frame.locator('.ed-cover figure .preview-motion')).toHaveCount(1);
-    await studio.getByRole('button',{name:'기존 구성'}).click();
-    await expect(frame.locator('.folio-head')).toContainText(row.name);
-    await alternates.click();
+    await expect(studio.locator('.dcs-movie canvas')).toBeVisible({timeout:15000});
+    await expect(studio.locator('.dcs-movie')).toContainText(i?'렌즈 반사':'바람결');
+    await studio.getByRole('button',{name:'정지 이미지'}).click();
     await expect(frame.locator('.ed-cover')).toBeVisible();
     await page.goto(url);
     await page.reload();
-    await expect(frame.locator('.folio-head')).toContainText(row.name);
-    await expect.poll(alt).toEqual(['cover','detail','use','alternate','context','finish']);
+    await expect(frame.locator(i?'.ed-portrait .ed-cover':'.ed-silhouette .ed-cover')).toContainText(row.name);
+    await expect.poll(alt).toEqual(i?['cover','detail','use','alternate','context','finish']:['cover','use','alternate','detail','context','finish']);
   }
   expect(loads).toBe(2);
   expect(writes).toEqual([]);

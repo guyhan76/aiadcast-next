@@ -83,8 +83,17 @@ export function photoId(b:Block) {
   if (b.type==='hero' || b.type==='empathy') return b.image;
 }
 
-// Older saved projects keep their exact rendering. This is an opt-in view
-// using the existing block IDs so edits and downloads stay bound to the photo.
+// Derive the preview from the stored project without rewriting its history.
+// IDs keep explicit layout overrides, edits and downloads bound to each photo.
+export function automaticLayout(source:DetailPage):DetailPage {
+  const page=previewEdition(source);
+  const c=page.campaign;
+  // New projects carry AI-selected shot purposes, tones and safe margins.
+  // Avoid rendering invented frames for snapshots that predate this data.
+  if(!c?.frames || !c.edition || c.editorial || c.frames.length!==page.images.length)return page;
+  return {...page,campaign:{...c,editorial:true}};
+}
+
 export function previewEdition(page:DetailPage):DetailPage {
   const c=page.campaign;
   if(!c || c.edition) return page;

@@ -8,7 +8,9 @@ import {photoDocuments, validGuide, withSizeGuides, type PhotoDocument} from './
 import {cleanDescription, detailIntent, isDetailCommand} from './detail-page/intent.ts';
 import {referenceShots, type ReferenceAnalysis} from './detail-page/reference-shots.ts';
 import {detailPhotoMB, detailPhotoSizeError, withDetailPhoto} from './detail-page/photo-input.ts';
-import {previewEdition} from './detail-page/campaign-layout.ts';
+import {DetailMovie,useMovie} from './DetailMovie.tsx';
+import {movieFile,prepareMovie} from './detail-page/page-movie.ts';
+import {automaticLayout} from './detail-page/campaign-layout.ts';
 import {campaignShots,maxCampaignShots,preferOriginals,type CampaignDirection} from './detail-page/campaign.ts';
 import {photoDraft} from './detail-page/photo-draft.ts';
 import {isRunningShoe} from './detail-page/product-campaign.ts';
@@ -21,7 +23,7 @@ import {storageNamespace} from './beta-session';
 import {maxPhotos, type CardPhoto} from './detail-page/cards.ts';
 import {looksLikeCapture} from './detail-page/capture-check.ts';
 import {batchName, newBatchId} from './detail-page/card-export.ts';
-import {layoutProof, exportJpgs, exportSectionVideo, motionSections, videoMime} from './detail-page/export.ts';
+import {layoutProof, exportJpgs, videoMime} from './detail-page/export.ts';
 import {PlanFailure, PlanRejected, resumePlan, planPhoto, buildPlanRequest, planAvailability, planErrorText, restorePage, runCheck, runPlan, type AdClaimNotice, type PlanAvailability} from './detail-page/ai-plan.ts';
 import {findAdClaims} from './detail-page/rules.ts';
 import {providerLimit, runScene, SceneFailure, sceneAvailability, sceneErrorText, sceneRequest, type SceneQuote} from './detail-page/scene-image.ts';
@@ -35,7 +37,7 @@ import {applyFields, pictureFields, replacePictures, blockLabel, removable, remo
 import type {Block, Category, DetailPage} from './detail-page/schema.ts';
 import './detail-card-studio.css';
 
-// 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 AI 기획 미리보기, 누르면 글자 고치기·구역 빼기 → ③ 저장 하나.
+// 상세페이지 만들기: ① 사진·상품명·설명 → ② 상세페이지 AI 기획 미리보기, 누르면 글자 고치기·구역 빼기 → ③ JPG와 전체 모션 영상 개별 저장.
 // 판매자의 실물 사진은 보존한다. 가상 상품과 참고 전용 요청은 새 화보만 배치한다.
 const PAGE_W = 860;
 /** 추가요청의 분위기 낱말로 테마를 고른다. 없으면 업종 기본 테마. */
@@ -149,10 +151,8 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   });
   const [checking, setChecking] = useState(true);
   const [storedPage, setPage] = useState<DetailPage>();
-  const [productView, setProductView] = useState(false);
-  const canCompare = !!storedPage?.campaign && !storedPage.campaign.edition;
-  const page = useMemo(() => productView && canCompare && storedPage ? previewEdition(storedPage) : storedPage,
-    [productView, canCompare, storedPage]);
+  const page=useMemo(()=>storedPage && automaticLayout(storedPage),[storedPage]);
+  const preview=useMovie(step==='preview' && motion ? page : undefined);
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
@@ -259,7 +259,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   const show = (next: DetailPage, notice: string, receipt: Receipt) => {
     const {prepared, message, photos, nameRequest, description, request, category} = prepareResult(next, notice, receipt);
     setPhotos(photos); setName(nameRequest ?? next.product.name); setDescription(description); setRequest(request); setCategory(category);
-    setProductView(false);
     persist(prepared, receipt.requestId);
     setMotion(false);
     setReview(undefined); setNotice(message); setErr(''); setEditing(undefined); setStep('preview');
@@ -307,7 +306,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     setErr('');
     setNotice(notice || draftNotice);
     setEditing(undefined);
-    setProductView(false);
     setMotion(false);
     setStep('preview');
     window.scrollTo(0,0);
@@ -677,8 +675,6 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
       ...meta, id: newId(), src: src ?? p.images.find(im => im.id === imageId)?.src ?? '',
     })).filter(photo => photo.src);
     setPhotos(restored ?? p.images.filter(im => im.role !== 'scene').map(im => ({id: newId(), src: im.src, capture: im.text})));
-    const params=new URLSearchParams(location.hash.split('?')[1]);
-    setProductView(!!savedId && params.get('open')===savedId && params.get('layout')==='product');
     setPage(cleanDraftLabels(p)); setName(p.input?.nameRequest ?? p.product.name); setCategory(p.input?.category); setShotCount(undefined); setMotion(false);
     setDescription(p.input?.description ?? p.sourceDescription ?? ''); setRequest(p.input?.request ?? '');
     const invalidTitle=isDetailCommand(p.product.name);
@@ -730,21 +726,28 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
     }
   }
 
-  async function saveMotion(id: string) {
-    if (!page || busy || abort.current || !motionSections(page).includes(id)) return;
-    const ctl = new AbortController();
-    abort.current = ctl;
-    setErr(''); setNotice(''); setBusy('영상 준비 중');
-    try {
-      const file = await exportSectionVideo(page, id, ctl.signal,
-        (d,t) => setBusy(d === t ? '영상 저장 중' : `영상 만드는 중 ${Math.round(d/t*100)}%`),
-        15, {readable:true,hideEmpty:true,fonts:await pageFonts()});
-      await exportBatch([file], 'save', ctl.signal);
-      setNotice(`${file.type === 'video/mp4' ? 'MP4' : 'WebM'} 영상 1편을 저장했어요.`);
-    } catch {
-      if (!ctl.signal.aborted) setErr('이 기기에서 영상을 저장하지 못했어요. 이미지로 저장하거나 다른 브라우저에서 시도해 주세요.');
-    } finally {
-      if (abort.current === ctl) abort.current = undefined;
+  async function saveMotion() {
+    if(!page || busy || abort.current)return;
+    if(!videoMime())return setErr('이 브라우저에서는 영상 저장을 지원하지 않아요. 최신 Chrome에서 열어 주세요.');
+    const ctl=new AbortController();
+    abort.current=ctl;
+    setErr('');setNotice('');setBusy('모션 준비 중');
+    let owned:Awaited<ReturnType<typeof prepareMovie>>|undefined;
+    try{
+      if(!preview?.movie)owned=await prepareMovie(page,ctl.signal,await pageFonts());
+      const film=preview?.movie??owned!;
+      const file=await movieFile(film,ctl.signal,n=>setBusy(n===100?'영상 저장 중':'모션 만드는 중 '+n+'%'));
+      ctl.signal.throwIfAborted();
+      if(scope!==storageNamespace())throw Error('SESSION_CHANGED');
+      await exportBatch([file],'save',ctl.signal);
+      setNotice('전체 모션 영상 '+film.seconds+'초 · '+(file.type==='video/mp4'?'MP4':'WebM')+'로 저장했어요.');
+    }catch(e){
+      if(!ctl.signal.aborted)setErr(e instanceof Error && e.message==='MOVIE_BACKGROUND'
+        ?'화면을 벗어나 영상 저장이 중단됐어요. 이 화면에서 다시 시도해 주세요.'
+        :'영상을 저장하지 못했어요. 이 화면에서 다시 시도하거나 다른 브라우저에서 열어 주세요.');
+    }finally{
+      owned?.dispose();
+      if(abort.current===ctl)abort.current=undefined;
       setBusy('');
     }
   }
@@ -755,30 +758,19 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
   </section>;
   if (step === 'preview' && page) {
     const block = page.blocks.find(b => b.id === editing);
-    const animated=motionSections(page);
-    const playing=motion && animated.length>0;
+    const hasMovie=page.images.some(image=>image.src && !image.text);
+    const playing=motion && hasMovie;
     return <section className="dcs dcs-preview">
       <header className="dcs-bar">
         <button disabled={!!busy} className="dcs-back" onClick={onBackToProjects ?? (() => { setStep('input'); setEditing(undefined); })} aria-label={onBackToProjects ? '내 프로젝트로 돌아가기' : '입력으로 돌아가기'}><ArrowLeft size={20}/></button>
         <h1>미리보기</h1>
         <span/>
       </header>
-      {animated.length > 0 && <div className="dcs-switch" role="group" aria-label="미리보기 방식">
-        <button aria-pressed={!motion} onClick={() => setMotion(false)}>정지 이미지</button>
-        <button aria-pressed={motion} onClick={() => setMotion(true)}>모션 보기</button>
+      {hasMovie && <div className="dcs-switch" role="group" aria-label="미리보기 방식">
+        <button type="button" disabled={!!busy} aria-pressed={!playing} onClick={()=>setMotion(false)}>정지 이미지</button>
+        <button type="button" disabled={!!busy} aria-pressed={playing} onClick={()=>{setEditing(undefined);setMotion(true);}}>모션 보기</button>
       </div>}
-      {canCompare && <div className="dcs-switch" role="group" aria-label="상세페이지 구성">
-        <button type="button" disabled={!!busy} aria-pressed={!productView} onClick={()=>{ setEditing(undefined); setProductView(false); }}>기존 구성</button>
-        <button type="button" disabled={!!busy} aria-pressed={productView} onClick={()=>{ setEditing(undefined); setProductView(true); }}>상품별 구성</button>
-      </div>}
-      {page.campaign?.frames && page.campaign.edition && <div className="dcs-switch" role="group" aria-label="화보 배치">
-        {[false,true].map(editorial=><button type="button" key={String(editorial)} disabled={!!busy}
-          aria-pressed={!!page.campaign!.editorial===editorial}
-          onClick={()=>{if(!!page.campaign!.editorial!==editorial)change(p=>({...p,campaign:{...p.campaign!,editorial}}));}}>
-          {editorial?'화보형 구성':'기존 구성'}
-        </button>)}
-      </div>}
-      {page.beautyStyle && <div className="dcs-palette">
+      {!playing && page.beautyStyle && <div className="dcs-palette">
         <label htmlFor="dcs-palette">배경과 글자색</label>
         <select id="dcs-palette" value={page.beautyStyle} disabled={!!busy} onChange={event=>{
           const style=event.target.value as BeautyStyle;
@@ -787,19 +779,26 @@ export function DetailCardStudio({savedId, onBackToProjects}: {savedId?: string;
         {page.blocks.some(b=>b.id==='beauty-results') &&
           <button type="button" disabled={!!busy} onClick={()=>setEditing('beauty-results')}>수치 고치기</button>}
       </div>}
-      <p className="dcs-tip">{playing ? '▶ 모션 표시를 누르면 해당 구역을 영상으로 받을 수 있어요.' : '사진을 누르면 정밀편집과 문구 수정이 가능해요.'}</p>
+      {!playing && <p className="dcs-tip">사진을 누르면 정밀편집과 문구 수정이 가능해요.</p>}
       {notice && <p className="dcs-notice" role="status">{notice}</p>}
       {draftPattern.test(page.projectId) && page.images.length===3 && page.campaign?.roles.includes('detail') &&
         page.campaign.roles.includes('use') && v3 && scene.available && !busy &&
         <button className="dcs-fast" type="button" onClick={()=>void prepareSix(page)}>기존 3장으로 6장 제작 준비</button>}
-      <PagePreview page={page} fonts={fonts} selected={editing} motion={playing} onPick={id => !busy && setEditing(id)}/>
+      {playing ? preview?.movie ? <DetailMovie movie={preview.movie} busy={!!busy}/>
+        : preview ? <p role="alert" className="dcs-error">모션을 불러오지 못했어요. 정지 이미지로 돌아가 다시 시도해 주세요.</p>
+        : <p role="status" className="dcs-tip">전체 모션 준비 중</p>
+        : <PagePreview page={page} fonts={fonts} selected={editing} onPick={id => !busy && setEditing(id)}/>}
       {err && <p className="dcs-error" role="alert">{err}</p>}
       <footer className="dcs-foot">
-        <button className="dcs-primary" disabled={!!busy} onClick={() => void saveFiles()}>{busy || (native ? '사진첩에 저장하기' : '이미지로 받기')}</button>
+        {busy ? <div role="status" className="dcs-progress">{busy}</div> : <div className="dcs-downloads">
+          <button type="button" className="dcs-primary" onClick={()=>void saveFiles()}>{native?'사진첩에 저장하기':'이미지로 받기'}</button>
+          {hasMovie && <button type="button" className="dcs-primary dcs-video" disabled={playing && !preview}
+            onClick={()=>void saveMotion()}>모션으로 받기</button>}
+        </div>}
         {busy ? <button className="dcs-link" onClick={() => abort.current?.abort()}>취소</button>
           : <button className="dcs-link" onClick={() => { setStep('input'); setEditing(undefined); }}>입력 고치고 다시 만들기</button>}
       </footer>
-      {block && <SectionSheet onVideo={playing && animated.includes(block.id) ? () => {setEditing(undefined); void saveMotion(block.id);} : undefined} key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
+      {block && <SectionSheet key={block.id} page={page} block={block} onClose={() => setEditing(undefined)}
         onDone={next => { change(next); setEditing(undefined); }}/>}
     </section>;
   }
@@ -970,7 +969,7 @@ function DetailInputGuide() {
 }
 
 /** 미리보기: 저장될 이미지와 같은 정지 화면. 화면 폭에 맞춰 줄여 보여 주고, 누른 구역을 알려 준다. */
-function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage; motion: boolean; fonts?: RenderOptions['fonts']; selected?: string; onPick: (id: string) => void}) {
+function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?: RenderOptions['fonts']; selected?: string; onPick: (id: string) => void}) {
   const box = useRef<HTMLDivElement>(null), frame = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(360), [height, setHeight] = useState(2000);
   const pick = useRef(onPick);
@@ -984,9 +983,7 @@ function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage;
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const observer = useRef<IntersectionObserver>(undefined);
-  useEffect(() => () => observer.current?.disconnect(), []);
-  const html = useMemo(() => renderDetailPage(page, {mode: motion ? 'live' : 'static', forceMotion: motion, fonts, hideEmpty: true, readable: true}), [page, fonts, motion]);
+  const html=useMemo(()=>renderDetailPage(page,{mode:'static',fonts,hideEmpty:true,readable:true}),[page,fonts]);
   const scale = width / PAGE_W;
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -999,32 +996,7 @@ function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage;
     const hint = doc.createElement('style');
     hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
     hint.textContent += '.cta-bar{display:none!important}section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
-    if (motion) {
-      hint.textContent += 'section[data-section]::after{display:none}.preview-motion{position:absolute;z-index:65;left:28px;top:28px;padding:13px 23px;background:#111827eb;color:white;border-radius:50px;border:2px solid #ffffffaa;font:750 32px/1.22 P,sans-serif;cursor:pointer}.preview-motion:before{content:"▶";color:#ff995a;margin-right:12px}';
-      const ids=motionSections(page);
-      for(const el of doc.querySelectorAll<HTMLElement>('section[data-section]')) {
-        const id=el.dataset.section?.replace(/^\d+-/,'');
-        if(!id || !ids.includes(id)) continue;
-        const button=doc.createElement('button');
-        button.type='button';
-        button.className='preview-motion';
-        const label=el.dataset.motion==='zoom'?' · 확대':el.dataset.motion==='demo'?' · 시연':'';
-        button.textContent='모션'+label;
-        const target=el.querySelector<HTMLElement>('.pr-move,.ed-cover figure,.folio-head+figure,.b-cover,.hero-shot,.stage,.demo') ?? el;
-        // Attach only to the preview document. Exports always render from page data.
-        if(target.matches('.pr-scene')) button.style.top='8%';
-        target.appendChild(button);
-      }
-    }
     doc.head.appendChild(hint);
-    // Keep the iframe script-free. The parent pauses offscreen sections.
-    observer.current?.disconnect();
-    if (motion) {
-      observer.current = new IntersectionObserver(es => {
-        for (const e of es) e.target.classList.toggle('run',e.isIntersecting);
-      });
-      for (const el of doc.querySelectorAll('.mo')) observer.current.observe(el);
-    }
     const measure = () => setHeight(doc.getElementById('page')?.offsetHeight || doc.body.scrollHeight);
     measure();
     void doc.fonts?.ready.then(measure);
@@ -1044,7 +1016,7 @@ function PagePreview({page, fonts, selected, motion, onPick}: {page: DetailPage;
 const plain = (v: string) => v.replace(/\[\[|\]\]|\*\*/g, '');
 
 /** 구역 하나 고치기: 글자 칸, 가격·배송(구매 안내), 상품 정보, 구역 빼기. */
-function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage; onVideo?: () => void; block: Block; onClose: () => void; onDone: (fn: (p: DetailPage) => DetailPage) => void}) {
+function SectionSheet({page, block, onClose, onDone}: {page: DetailPage; block: Block; onClose: () => void; onDone: (fn: (p: DetailPage) => DetailPage) => void}) {
   const boxes = pictureFields(block);
   const [images, setImages] = useState(boxes.map(f => f.image));
   const fields = textFields(block).map(f => ({...f, shown: plain(f.value)}));
@@ -1100,9 +1072,6 @@ function SectionSheet({page, block, onClose, onDone, onVideo}: {page: DetailPage
   return <div className="dcs-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="dcs-sheet" role="dialog" aria-label={`${block.id==='beauty-results'?'수치':blockLabel(block)} 고치기`}>
       <div className="dcs-sheet-head"><b>{blockLabel(block)} 고치기</b><button className="dcs-x" aria-label="닫기" onClick={onClose}><X size={20}/></button></div>
-      {onVideo && (videoMime()
-        ? <button className="dcs-motion-save" onClick={onVideo}>저장된 시안의 이 구역 영상 받기</button>
-        : <p>이 기기는 영상 저장을 지원하지 않아요.</p>)}
       {boxes.map((_,i)=>{
         const photo=page.images.find(im=>im.id===images[i] && !im.text);
         if(!photo?.src || guide)return null;
