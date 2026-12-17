@@ -68,6 +68,18 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   expect((orders[0] as unknown as {photos: unknown[]}).photos).toHaveLength(2);
   expect((orders[0] as unknown as {description: string}).description).toBe('카테고리: 텀블러\n옵션: 블랙 / 화이트');
 
+  // Play AI 콘텐츠 정책: 결과 화면에서 바로 섹션을 골라 신고할 수 있다(이미지는 보내지 않음).
+  const reports: {category: string; description: string}[] = [];
+  await page.route('**/api/membership/records/cases', r => { reports.push(r.request().postDataJSON()); return r.fulfill({json: {caseId: '20261218-0001'}}); });
+  const report = studio.locator('.ai-safety-report');
+  await report.locator('summary').click();
+  await report.getByLabel('신고 대상').selectOption({label: '섹션 2'});
+  await report.getByLabel(/신고할 결과와 내용|자세한 내용/).fill('부적절한 장면');
+  await report.getByRole('button', {name: '신고하기'}).click();
+  await expect(report.getByRole('status')).toContainText('20261218-0001');
+  expect(reports[0].category).toBe('complaint');
+  expect(reports[0].description).toMatch(/^\[AI 결과 신고\] · 상세페이지 · .* · 섹션 2 · 부적절한 내용 · 부적절한 장면$/);
+
   const second = studio.locator('.dst-section').nth(1);
   await second.getByRole('button', {name: '문구 수정'}).click();
   await second.getByLabel('제목 (줄바꿈 가능)').fill('24시간 보온');

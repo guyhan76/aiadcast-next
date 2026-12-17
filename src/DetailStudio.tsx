@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {AiContentReport} from './AiContentReport';
 import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
@@ -307,6 +308,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
           </section>;
         })}
       </div>}
+      {plan && done > 0 && <AiContentReport area="상세페이지" reference={project.id} count={plan.sections.length}/>}
       {plan && done > 0 && <div className="dst-bar">
         <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
           <Download size={18}/>{saving ? '저장하는 중' : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
