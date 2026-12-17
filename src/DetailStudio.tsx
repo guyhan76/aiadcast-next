@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, Download, ChevronDown, ChevronUp, ImagePlus, PencilLine, RefreshCw, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {storageNamespace} from './beta-session';
 import {
@@ -252,9 +252,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         <button type="button" className="dst-back" onClick={reset} aria-label="처음으로"><ArrowLeft size={20}/></button>
         <div>
           <h1>{plan ? (plan.brand ? plan.brand + ' ' : '') + plan.productName : project.input.productName || '새 상세페이지'}</h1>
-          {plan && <p className="dst-lead">{done}/{plan.sections.length} 섹션 완성{view === 'page'
-            ? (project.shots.some(x => x.motion) ? ` · 모션 ${project.shots.filter(x => x.motion).length}개` : '')
-            : ' · 눌러서 문구를 고치거나 다시 만들 수 있어요'}</p>}
+          {plan && <p className="dst-lead">{done}/{plan.sections.length} 섹션 완성{project.shots.some(x => x.motion) ? ` · 모션 ${project.shots.filter(x => x.motion).length}개` : ''}</p>}
         </div>
       </div>
       {phase && <div role="status" className="dst-progress"><span className="dst-spin"/>{phase}</div>}
@@ -315,65 +313,71 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   }
 
   // ───────────── 입력 화면 ─────────────
-  return <div className="dst">
-    <h1>상세페이지 만들기</h1>
-    <p className="dst-lead">사진과 상품명만 넣고 한 번 누르면 끝. AI가 사진과 캡처를 읽고 기획·디자인·문구·수치까지 섹션마다 완성 이미지로 만들어요.</p>
-    <ul className="dst-perks" aria-label="함께 되는 것">
-      <li>캡처 속 수치·성분 자동 반영</li><li>섹션별 문구 수정·되돌리기</li><li>섹션 영상</li><li>모션 상세페이지(GIF·웹) 내보내기</li>
-    </ul>
-    <div className={'dst-drop' + (photos.length ? ' has' : '')}>
-      {photos.length > 0 && <div className="dst-photos">
-        {photos.map((parts, i) => <div className="dst-thumb" key={i}>
-          <img src={parts[0]} alt={`사진 ${i + 1}`}/>
-          {parts.length > 1 && <span>긴 캡처 {parts.length}장</span>}
-          <button type="button" aria-label="사진 빼기" onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}><X size={14}/></button>
-        </div>)}
-      </div>}
-      {photos.length < MAX_FILES && <button type="button" className="dst-attach" onClick={() => file.current?.click()}><ImagePlus size={18}/>사진 추가</button>}
-      <p className="dst-hint">상품 사진, 모델 사진, 기존 상세페이지 캡처 모두 좋아요 (최대 {MAX_FILES}장). 캡처 속 수치와 성분도 AI가 읽어 넣어요.</p>
+  // 앱의 다른 만들기 화면(광고 이미지·캐러셀)과 같은 틀: 번호 단계 · 흰 선택 버튼 · 아래 검은 버튼 하나.
+  return <div className="dst dst-form">
+    <div className="dst-head">
+      <h1>상세페이지 만들기</h1>
+      <p>사진과 상품명만 있으면 돼요</p>
+    </div>
+    <section className="dst-step">
+      <h2><span>1</span>사진 첨부{photos.length > 0 && <small>{photos.length}/{MAX_FILES}</small>}</h2>
+      {photos.length === 0
+        ? <button type="button" className="dst-drop" onClick={() => file.current?.click()}>
+            <ImagePlus size={30} strokeWidth={1.6} aria-hidden="true"/>
+            <span className="dst-attach">사진 첨부</span>
+            <small>상품 · 모델 · 상세페이지 캡처</small>
+          </button>
+        : <div className="dst-photos">
+            {photos.map((parts, i) => <div className="dst-thumb" key={i}>
+              <img src={parts[0]} alt={`사진 ${i + 1}`}/>
+              <button type="button" aria-label="사진 빼기" onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}><X size={14}/></button>
+            </div>)}
+            {photos.length < MAX_FILES && <button type="button" className="dst-add" aria-label="사진 추가" onClick={() => file.current?.click()}><Plus size={22}/></button>}
+          </div>}
       <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles(e.target.files); e.target.value = ''; }}/>
-    </div>
-    <label className="dst-field">상품명 <em>필수</em></label>
-    <div className="dst-toggle" role="radiogroup">
-      <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
-      <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI로 짓기</button>
-    </div>
-    {nameMode === 'given'
-      ? <input className="dst-input dst-name" value={name} maxLength={160} placeholder="상품명을 입력해 주세요 (예: 제니피끄 세럼 50ml)" onChange={e => { setName(e.target.value); setError(''); }}/>
-      : <p className="dst-hint">사진 속 상품에 어울리는 새 브랜드와 상품명을 AI가 지어요.</p>}
-    <label className="dst-field">상세페이지 길이</label>
-    <div className="dst-length" role="radiogroup" aria-label="상세페이지 길이">
-      {LENGTHS.map(l => <button type="button" role="radio" key={l.sections} aria-checked={count === l.sections} onClick={() => setCount(l.sections)}>
-        <strong>{l.label}</strong><span>{l.sections}섹션 · {planCredits + l.sections * sectionCredits}크레딧</span>
-      </button>)}
-    </div>
-    <button type="button" className="dst-more" aria-expanded={more} onClick={() => setMore(m => !m)}>
-      추가 정보 <em>선택</em> {more ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
-    </button>
-    {!more && <p className="dst-hint">비워 두면 AI가 사진과 캡처를 읽고 카테고리·특징·수치·분위기를 알아서 채워요.</p>}
-    {more && <div className="dst-more-body">
-      <div className="dst-row">
-        <label className="dst-field">카테고리<input className="dst-input" value={category} maxLength={60} placeholder="예: 이어폰, 스킨케어" onChange={e => setCategory(e.target.value)}/></label>
-        <label className="dst-field">판매가<input className="dst-input" value={price} maxLength={60} placeholder="예: 7,980원" onChange={e => setPrice(e.target.value)}/></label>
+    </section>
+    <section className="dst-step">
+      <h2><span>2</span>상품명</h2>
+      <div className="dst-choice" role="group" aria-label="상품명 정하기">
+        <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
+        <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI가 짓기</button>
       </div>
-      <label className="dst-field">특징과 요청
-        <textarea rows={4} maxLength={5000} value={description} onChange={e => setDescription(e.target.value)}
-          placeholder={'강조할 장점, 성분, 수치, 시험 결과를 자유롭게 적어 주세요.\n예: 10mm 드라이버, 2주 사용 후 피부 치밀도 +32%'}/>
-      </label>
-      <div className="dst-row">
-        <label className="dst-field">옵션<input className="dst-input" value={options} maxLength={300} placeholder="예: 블랙 / 화이트, 50ml · 75ml" onChange={e => setOptions(e.target.value)}/></label>
-        <label className="dst-field">분위기<input className="dst-input" value={style} maxLength={600} placeholder="예: 블랙 & 레드, 고급스럽게" onChange={e => setStyle(e.target.value)}/></label>
+      {nameMode === 'given' && <input className="dst-input" aria-label="상품명" value={name} maxLength={160} placeholder="상품명을 입력해 주세요" onChange={e => { setName(e.target.value); setError(''); }}/>}
+    </section>
+    <section className="dst-step">
+      <h2><span>3</span>길이</h2>
+      <div className="dst-choice dst-length" role="radiogroup" aria-label="상세페이지 길이">
+        {LENGTHS.map(l => <button type="button" role="radio" key={l.sections} aria-checked={count === l.sections}
+          aria-label={`${l.label} ${l.sections}섹션 · ${planCredits + l.sections * sectionCredits}크레딧`} onClick={() => setCount(l.sections)}>
+          <strong>{l.label}</strong><span>{l.sections}섹션</span>
+        </button>)}
       </div>
-    </div>}
+    </section>
+    <section className="dst-step">
+      <button type="button" className="dst-more" aria-expanded={more} onClick={() => setMore(m => !m)}>
+        <span>4</span>추가 정보<small>선택</small>{more ? <Minus size={18}/> : <Plus size={18}/>}
+      </button>
+      {more && <div className="dst-more-body">
+        <div className="dst-row">
+          <label className="dst-field">카테고리<input className="dst-input" value={category} maxLength={60} placeholder="예: 스킨케어" onChange={e => setCategory(e.target.value)}/></label>
+          <label className="dst-field">판매가<input className="dst-input" value={price} maxLength={60} placeholder="예: 29,800원" onChange={e => setPrice(e.target.value)}/></label>
+        </div>
+        <label className="dst-field">특징과 요청
+          <textarea rows={4} maxLength={5000} value={description} onChange={e => setDescription(e.target.value)} placeholder="강조할 장점, 성분, 수치"/>
+        </label>
+        <div className="dst-row">
+          <label className="dst-field">옵션<input className="dst-input" value={options} maxLength={300} placeholder="예: 블랙 / 화이트" onChange={e => setOptions(e.target.value)}/></label>
+          <label className="dst-field">분위기<input className="dst-input" value={style} maxLength={600} placeholder="예: 밝고 고급스럽게" onChange={e => setStyle(e.target.value)}/></label>
+        </div>
+      </div>}
+    </section>
     {error && <p role="alert" className="dst-error">{error}</p>}
+    {quote?.reason === 'login' && <p className="dst-hint">로그인한 뒤 만들 수 있어요.</p>}
     <div className="dst-bar">
       <button type="button" className="dst-primary" onClick={() => void make()}>
         <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
       </button>
-      <p className="dst-hint">{quote?.reason === 'login' ? '로그인한 뒤 만들 수 있어요.' :
-        `보통 ${count > 10 ? '6~8' : '4~6'}분 걸려요. 실패한 섹션은 차감되지 않아요.${quote?.balance != null ? ' 보유 ' + quote.balance + '크레딧.' : ''}`}</p>
     </div>
-    <p className="dst-hint dst-saved-hint">만든 상세페이지는 자동으로 <a href="#projects?media=detail">내 프로젝트 → 상세페이지</a>에 저장돼요.</p>
   </div>;
 }
 
