@@ -15,3 +15,4 @@
 .home-detail .home-series-covers img{aspect-ratio:3/4;object-fit:cover;object-position:top}
 .home-detail-page{width:min(100%,540px);margin:0 auto}
 .home-detail-page img,.home-detail-page video{display:block;width:100%;height:auto;max-height:none!important;margin:0}
+.home-detail .home-series-covers small{grid-column:1/-1;white-space:normal}
