@@ -5,7 +5,8 @@ import gallery from './assets/home-detail-gallery.json';
 import './home-carousel-examples.css';
 
 // 홈 화면의 상세페이지 예시: 앱에서 실제로 만든 AI 완성형 상세페이지(섹션 이미지 + 섹션 모션 영상).
-type Example = {key: string; label: string[]; sections: number; motion: number[]};
+// sections: 이미지 파일 수, count: 실제 섹션 수(알 때만 표시), tag: 분야.
+type Example = {key: string; label: string[]; tag: string[]; sections: number; count?: number; motion: number[]};
 const examples: Example[] = gallery;
 const assets = import.meta.glob('./assets/home-detail/*/*.{webp,mp4}', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;
 const file = (key: string, name: string) => assets['./assets/home-detail/' + key + '/' + name];
@@ -22,7 +23,7 @@ export function HomeDetailExamples() {
       <button type="button" aria-haspopup="dialog" onClick={() => setSelected(e)}>
         <img src={file(e.key, '01.webp')} loading="lazy" decoding="async" alt=""/>
         <span>{label(e)}</span>
-        <small>{t(e.sections + '섹션' + (e.motion.length ? ' · 모션 ' + e.motion.length : ''), e.sections + ' sections' + (e.motion.length ? ' · ' + e.motion.length + ' motion' : ''))}</small>
+        <small>{[t(e.tag[0], e.tag[1]), e.count ? t(e.count + '섹션', e.count + ' sections') : '', e.motion.length ? t('모션 ' + e.motion.length, e.motion.length + ' motion') : ''].filter(Boolean).join(' · ')}</small>
       </button>
     </li>)}</ul>
     {selected && <ImageReview label={label(selected) + t(' 상세페이지', ' detail page')} onClose={() => setSelected(null)}>

@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import {mockSession, protectedScreen} from './helpers/authenticated-session';
 import examples from '../src/assets/home-detail-gallery.json' with {type: 'json'};
 
-// 홈 화면 상세페이지 예시: 앱에서 만든 AI 완성형 상세페이지를 섹션과 모션 영상까지 이어서 보여 준다.
+// 홈 화면 상세페이지 예시 10종: 앱에서 만든 AI 완성형 상세페이지를 섹션과 모션 영상까지 이어서 보여 준다.
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
   await protectedScreen(page, mockSession('home-detail-examples'));

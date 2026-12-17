@@ -1,4 +1,12 @@
 [
-  {"key": "earphone", "label": ["아이리버 유선 C타입 이어폰", "iriver wired USB-C earphones"], "sections": 8, "motion": [4, 5]},
-  {"key": "genifique", "label": ["랑콤 제니피끄 얼티미트 세럼", "Lancôme Génifique Ultimate serum"], "sections": 10, "motion": []}
+  {"key": "lancome", "label": ["랑콤 레네르지 콜라겐 리프트 크림", "Lancôme Rénergie collagen lift cream"], "tag": ["뷰티", "Beauty"], "sections": 10, "count": 10, "motion": []},
+  {"key": "veltaro", "label": ["VELTARO CORSA 01 러닝화", "VELTARO CORSA 01 running shoes"], "tag": ["스포츠", "Sports"], "sections": 8, "motion": []},
+  {"key": "valdessi", "label": ["VALDESSI NODO 위빙백", "VALDESSI NODO woven bag"], "tag": ["패션", "Fashion"], "sections": 8, "count": 8, "motion": []},
+  {"key": "maxmara", "label": ["막스마라 더블 브레스티드 벨트 코트", "Max Mara belted wool coat"], "tag": ["패션", "Fashion"], "sections": 8, "count": 8, "motion": []},
+  {"key": "gucci", "label": ["구찌 라운드 프레임 선글라스", "Gucci round-frame sunglasses"], "tag": ["패션", "Fashion"], "sections": 6, "count": 6, "motion": []},
+  {"key": "patek", "label": ["파텍 필립 곤돌로 여성 시계", "Patek Philippe Gondolo ladies' watch"], "tag": ["시계·주얼리", "Watches & jewelry"], "sections": 10, "count": 10, "motion": []},
+  {"key": "monitor", "label": ["49인치 퀀텀닷 커브드 모니터", "49-inch quantum-dot curved monitor"], "tag": ["디지털", "Electronics"], "sections": 10, "count": 10, "motion": []},
+  {"key": "earphone", "label": ["아이리버 유선 C타입 이어폰", "iriver wired USB-C earphones"], "tag": ["디지털", "Electronics"], "sections": 8, "count": 8, "motion": [4, 5]},
+  {"key": "stuart", "label": ["스튜어트 와이츠먼 스타시 뮬", "Stuart Weitzman Stassi mule"], "tag": ["패션", "Fashion"], "sections": 6, "count": 6, "motion": [1, 5]},
+  {"key": "strawberry", "label": ["설향 딸기 500g", "Seolhyang strawberries 500 g"], "tag": ["식품", "Food"], "sections": 6, "motion": []}
 ]
