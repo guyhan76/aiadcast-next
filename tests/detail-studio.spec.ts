@@ -195,3 +195,37 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   await page.getByRole('button', {name: 'THERMA 보온 텀블러 500ml 기기에서 지우기'}).click();
   await expect(page.locator('.detail-history li', {hasText: 'THERMA 보온 텀블러 500ml'})).toHaveCount(0);
 });
+
+test('누르는 즉시 버튼이 주문 중으로 바뀌고, 모든 섹션이 AI 서비스 한도로 실패하면 이유를 한 번 빨간 글씨로 알린다', async ({page}) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let statusCalls = 0;
+  const orders: {mode: string; requestId: string}[] = [];
+  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
+  await protectedScreen(page, mockSession('detail-studio-press'));
+  await page.route('**/api/membership/detail-pages', r => r.fulfill({json: {pages: []}}));
+  // 누를 때의 상태 확인이 늦게 와도 버튼은 바로 반응해야 한다.
+  await page.route('**/api/status', async r => { if (++statusCalls > 1) await gate; return r.fulfill({json: status}); });
+  await page.route('**/api/detail-pages/plans', r => {
+    const body = r.request().postDataJSON(); orders.push(body.request);
+    return r.fulfill({status: 202, json: {requestId: body.request.requestId, state: 'running'}});
+  });
+  await page.route('**/api/detail-pages/plans/*', r => {
+    const id = r.request().url().split('/').at(-1)!;
+    const o = orders.find(x => x.requestId === id)!;
+    if (o.mode === 'studio-plan') return r.fulfill({json: {requestId: id, state: 'completed', page: plan, charged: true, credits: 5}});
+    return r.fulfill({json: {requestId: id, state: 'failed', error: 'PROVIDER_QUOTA_EXHAUSTED'}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dst');
+  await expect(studio.getByRole('heading', {name: '상세페이지 만들기'})).toBeVisible();
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png')]);
+  await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
+  await studio.getByRole('button', {name: /상세페이지 만들기 · 55크레딧/}).click();
+  const busy = studio.getByRole('button', {name: '주문하고 있어요'});
+  await expect(busy).toBeVisible();
+  await expect(busy).toBeDisabled();
+  release();
+  await expect(studio.getByRole('alert')).toHaveText(/AI 서비스 사용량이 다 차서.*PROVIDER_QUOTA_EXHAUSTED/);
+  await expect(studio.getByText(/개 섹션을 만들지 못했어요/)).toHaveCount(0);
+});
