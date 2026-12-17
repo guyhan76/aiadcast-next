@@ -99,3 +99,9 @@
 .dst-form .dst-primary{height:54px;border-radius:12px;background:var(--ink);font-size:16px!important;font-weight:650}
 @media(max-width:760px){.dst-form .dst-bar{bottom:calc(79px + env(safe-area-inset-bottom))}}
 .dst-form .dst-bar{background:var(--brand-white,#fff);padding:10px 0}
+/* 누르는 즉시 눌린 느낌: 살짝 작아지고 어두워진다. 주문 중에는 흐려지지 않고 로딩만 보인다. */
+.dst-primary{transition:transform .08s ease,filter .08s ease;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.dst-primary:active:not(:disabled){transform:scale(.97);filter:brightness(.82)}
+.dst-form .dst-primary:disabled[aria-busy=true]{opacity:1;cursor:progress}
+.dst-choice button,.dst-drop,.dst-add,.dst-more{transition:transform .08s ease;-webkit-tap-highlight-color:transparent}
+.dst-choice button:active,.dst-drop:active,.dst-add:active{transform:scale(.97)}

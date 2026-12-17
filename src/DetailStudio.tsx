@@ -126,7 +126,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     if (phase) return;
     if (missing.length) {
       setError(missing.join('과 ') + '을 넣어 주세요.');
-      (missing[0] === '사진' ? document.querySelector<HTMLElement>('.dst-attach') : document.querySelector<HTMLElement>('.dst-name'))?.focus();
+      (missing[0] === '사진' ? document.querySelector<HTMLElement>('.dst-drop, .dst-add') : document.querySelector<HTMLElement>('.dst-name'))?.focus();
       return;
     }
     // 화면을 연 뒤 로그인·충전했을 수 있으니 누를 때 다시 확인한다. 서버가 판단하는 것은 주문 응답(오류 코드)으로 알려 준다.
@@ -174,8 +174,11 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       }
       setPhase('섹션 디자인을 만들고 있어요');
       await paintAll(p, signal);
-      const failed = live.current!.shots.filter(s => s.state === 'failed').length;
-      if (failed) setNotice(`${failed}개 섹션을 만들지 못했어요. 해당 섹션의 다시 만들기를 눌러 주세요. 실패한 섹션은 차감되지 않아요.`);
+      const failedShots = live.current!.shots.filter(s => s.state === 'failed'), failed = failedShots.length;
+      // 모두 같은 이유로 실패했으면(예: AI 서비스 한도) 그 이유를 한 번만 빨간 글씨로 알린다.
+      const codes = new Set(failedShots.map(s => s.error ?? 'STUDIO_FAILED'));
+      if (failed && failed === live.current!.shots.length && codes.size === 1) setError(studioErrorLine([...codes][0]));
+      else if (failed) setError(`${failed}개 섹션을 만들지 못했어요. 해당 섹션의 다시 만들기를 눌러 주세요. 실패한 섹션은 차감되지 않아요.`);
       else if (!signal.aborted) { setView('page'); setNotice('완성됐어요. 내 프로젝트 → 상세페이지에 저장돼 있어요.'); }
     } catch (e) {
       if (signal.aborted) return;
@@ -342,7 +345,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
         <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI가 짓기</button>
       </div>
-      {nameMode === 'given' && <input className="dst-input" aria-label="상품명" value={name} maxLength={160} placeholder="상품명을 입력해 주세요" onChange={e => { setName(e.target.value); setError(''); }}/>}
+      {nameMode === 'given' && <input className="dst-input dst-name" aria-label="상품명" value={name} maxLength={160} placeholder="상품명을 입력해 주세요" onChange={e => { setName(e.target.value); setError(''); }}/>}
     </section>
     <section className="dst-step">
       <h2><span>3</span>길이</h2>
@@ -374,8 +377,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     {error && <p role="alert" className="dst-error">{error}</p>}
     {quote?.reason === 'login' && <p className="dst-hint">로그인한 뒤 만들 수 있어요.</p>}
     <div className="dst-bar">
-      <button type="button" className="dst-primary" onClick={() => void make()}>
-        <Sparkles size={18}/>상세페이지 만들기 · {total}크레딧
+      <button type="button" className="dst-primary" aria-busy={!!phase} disabled={!!phase} onClick={() => void make()}>
+        {phase ? <><span className="dst-spin" aria-hidden="true"/>주문하고 있어요</> : <><Sparkles size={18}/>상세페이지 만들기 · {total}크레딧</>}
       </button>
     </div>
   </div>;
