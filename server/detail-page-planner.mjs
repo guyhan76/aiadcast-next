@@ -6,7 +6,7 @@ import {cleanDescription, detailIntent, isDetailCommand} from '../src/detail-pag
 import {composeProduct, productGroups, productMenu} from '../src/detail-page/product-campaign.ts';
 import {benefitLabel, formulaLabel, maxBeautyShots, skillMenu} from '../src/detail-page/beauty-campaign.ts';
 import {beautyGroup, beautyStyle, composeBeauty, directions, packLabel} from '../src/detail-page/beauty-direction.ts';
-import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, hasErrors, lineLimit, textUnits, validatePage} from '../src/detail-page/rules.ts';
+import {bannedPatterns, beautyFunctionalPatterns, findAdClaims, findInputClaims, hasErrors, lineLimit, textUnits, validatePage} from '../src/detail-page/rules.ts';
 import {photoMismatch} from '../src/detail-page/storyboard.ts';
 import {defaultThemeFor} from '../src/detail-page/themes.ts';
 import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
@@ -118,7 +118,7 @@ export function normalizeDetailPageRequest(body) {
   const claims = [];
   const seller = (value, field, max, where) => {
     const result = text(value, field, max);
-    for (const claim of findAdClaims(result, category)) claims.push({where, ...claim});
+    for (const claim of findInputClaims(result, category, where)) claims.push({where, ...claim});
     return result;
   };
   const sellerOrNull = (value, field, max, where) => (value == null || value === '' ? null : seller(value, field, max, where));
@@ -1042,8 +1042,10 @@ export async function runDetailPagePlan(request, {apiKey, fetchImpl = globalThis
       const early=request.campaign.studio && !request.referenceOnly && !request.suggestName
         ? referenceExtractPayload(request) : null;
       let read=await transcribe(early);
-      const direction=await planDirection(read ? mergeReference(request,read) : request,call);
-      if (!direction) throw new DetailPagePlanFailure('DETAIL_DIRECTION_FAILED',{costMicros:state.costMicros});
+      let directionIssue;
+      const direction=await planDirection(read ? mergeReference(request,read) : request,call,issue=>{directionIssue=issue;});
+      if (!direction) throw new DetailPagePlanFailure('DETAIL_DIRECTION_FAILED',{costMicros:state.costMicros,
+        check:{claims:[],reference:null,directionIssue}});
       const {specs=[],...published}=direction;
       const typed={...request, category:direction.category};
       if(direction.referenceOnly)read=undefined;

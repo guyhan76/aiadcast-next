@@ -159,3 +159,26 @@ test('image launch uses the unchanged batch endpoint, exact quote and verified i
  expect(posts).toBe(1);
  expect(accepts).toBe(1);
 });
+
+test('Play package keeps only image and carousel creation even with a shared web update',async({page})=>{
+ await protectedScreen(page,mockSession('store-launch'));
+ await page.addInitScript(()=>{
+  localStorage.setItem('aiadcast.ui-language','ko');
+  Object.assign(window,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.128',versionCode:130,packageName:'com.selluplabs.aiadcast.next'}});
+ });
+ const posts:string[]=[];
+ page.on('request',r=>{if(r.method()==='POST'&&/\/api\/(?:detail-pages|generations)/.test(r.url()))posts.push(r.url());});
+ await page.goto('/#detail-page');
+ const choices=page.locator('.creation-choices');
+ await expect(choices.getByRole('link')).toHaveCount(2);
+ await expect(page.locator('.dcs,#home-detail-title')).toHaveCount(0);
+ await choices.locator('a[href="#carousel"]').click();
+ await expect(page.getByRole('heading',{name:'캐러셀 이미지 만들기'})).toBeVisible();
+ await page.goto('/#projects?media=detail');
+ await expect(page.locator('.projects-heading')).toBeVisible();
+ await expect(page.locator('.project-media-switch').getByRole('button',{name:'상세페이지'})).toHaveCount(0);
+ await page.goto('/#home');
+ await choices.locator('#home-image-title').click();
+ await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
+ expect(posts).toEqual([]);
+});
