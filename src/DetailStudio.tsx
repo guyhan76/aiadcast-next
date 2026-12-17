@@ -18,7 +18,7 @@ import './detail-studio.css';
 // 길이는 세 가지만. 우리 섹션 1장은 제목·사진·수치가 다 들어간 완성 화면이라 다른 앱의 2~3섹션 분량이다.
 const LENGTHS = [{label: '짧게', sections: 6}, {label: '기본', sections: 10}, {label: '길게', sections: 14}];
 const PARALLEL = 3;
-const MAX_FILES = 8;
+const MAX_FILES = 12; // 서버 한도(STUDIO_MAX_PHOTOS)와 같게
 
 /** openId: 내 프로젝트에서 연 상세페이지. onBack: 그 화면으로 돌아가기. */
 export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => void} = {}) {
