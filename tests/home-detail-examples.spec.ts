@@ -12,6 +12,8 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
   await page.goto('/#home');
   const region = page.getByRole('region', {name: '상세페이지 예시', exact: true});
   await expect(region.getByRole('button')).toHaveCount(examples.length);
+  // 모든 카드에 분야와 섹션 수가 표시된다.
+  for (const e of examples) await expect(region.getByRole('button', {name: new RegExp(e.label[0])})).toContainText(e.tag[0] + ' · ' + e.count + '섹션');
   await expect(page.locator('.home-series[aria-label="캐러셀 광고 예시"] + .home-detail')).toHaveCount(1);
   const earphone = examples.find(e => e.key === 'earphone')!;
   await region.getByRole('button', {name: /아이리버 유선 C타입 이어폰/}).click();
