@@ -105,3 +105,11 @@
 .dst-form .dst-primary:disabled[aria-busy=true]{opacity:1;cursor:progress}
 .dst-choice button,.dst-drop,.dst-add,.dst-more{transition:transform .08s ease;-webkit-tap-highlight-color:transparent}
 .dst-choice button:active,.dst-drop:active,.dst-add:active{transform:scale(.97)}
+
+/* 섹션 도구: 제목은 위 한 줄, 수정하기·다시 만들기·영상으로는 줄바꿈 없이 한 줄 */
+.dst-tools>span{flex-basis:100%;margin-right:0}
+.dst-tools>button{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;padding:0 6px}
+/* 고치기 창 아래 버튼: 닫기는 한 단어로, 다시 만들기는 '이 섹션 다시 만들기' / 'N크레딧' 두 줄 */
+.dst-editor-actions button:first-child{flex:0 0 auto;white-space:nowrap}
+.dst-redo{flex:1;flex-direction:column;gap:2px;line-height:1.2}
+.dst-redo small{font-size:13px;font-weight:600;opacity:.8}
