@@ -6,6 +6,8 @@
 // updates beta-server, generation-service and their generated cloud variants (cloud/beta, generation-base, http-base).
 // Owner-approved 2026-12-13 (CEO decision card): detail-page ad-claim check only (consent error code, check result on
 // the uncharged failed plan row); updates generation-service and its generated cloud variant generation-base.
+// Owner-approved 2026-12-18 (CEO, project chat): detail-page reservation only — log the real failure reason and retry the
+// atomic reservation once on a non-API error; prices and capture/refund unchanged. Updates generation-service and generation-base.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -17,7 +19,7 @@ export const approvedFiles=Object.freeze({
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "59273a7ba819b0ebc39f14a4bab9de0311c14542",
   "server/cloud/beta.mjs": "8466baa6d4a08515d13d94a2571d3fc6455ce7d0",
-  "server/cloud/generation-base.mjs": "27784dfd34856c9c1777303f6c89e5ba026e3740",
+  "server/cloud/generation-base.mjs": "d307927ab29070ba08b88e3686fe85450d8ba629",
   "server/cloud/http-base.mjs": "1a5e4fc72e08c53404386e6c85d628e8b17936bd",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -27,7 +29,7 @@ export const approvedFiles=Object.freeze({
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "8f68677cc0a2e4ea8344a2b35544f1e653c733b9",
-  "server/generation-service.mjs": "2f1e163bee1e6f725ce55b38bf03d0dfbf836bca",
+  "server/generation-service.mjs": "1076e97303b488a3629b1fc98e2f5fedffd58e2b",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
