@@ -117,7 +117,7 @@ async function activateMemberFunding(s,enableCustomers=false){
  await s.call('/api/status',{token:owner.token});
  await s.app.store.setRole(owner.user.id,'admin');
  const ownerService=s.app.store.membership.jobs.get(owner.user.id);
- await ownerService.db.prepare("INSERT INTO supplier_budget_policy VALUES(1,?,100000000,'all-history',0,1)").run(owner.user.id);
+ await ownerService.db.prepare("INSERT INTO supplier_budget_policy VALUES(1,?,300000000,'all-history',0,1)").run(owner.user.id);
  await s.app.store.db.exec('CREATE TABLE dimension_analysis_calls(id TEXT PRIMARY KEY,actor_id TEXT,state TEXT,hold BIGINT,actual BIGINT)');
  await s.app.store.sharedGenerationBudget.initialize(owner.user.id);
  // No environment opt-in on restart: a durable policy must never silently fall back.
@@ -243,7 +243,7 @@ test('commercial customers can use verified paid credits when the test budget is
  const ledger=s.app.store.membership.jobs.get(owner).ledger,jobId=randomUUID(),attemptId=randomUUID();
  await ledger.reserve({jobId,userId:'aiadcast-next-local-developer',credits:1,creditExempt:true,requestHash:'budget-fixture',modelRevision:'fixture',expiresAt:Date.now()+60000});
  await ledger.beginAttempt({jobId,attemptId,period:new Date().toISOString().slice(0,7),maximumMicros:500000,limitMicros:100000000,periodScoped:true});
- await ledger.settleAttempt(attemptId,100000000,'failed');await ledger.release(jobId,'aiadcast-next-local-developer','system_error');
+ await ledger.settleAttempt(attemptId,300000000,'failed');await ledger.release(jobId,'aiadcast-next-local-developer','system_error');
  assert.equal((await s.call('/api/status',{token:admin.token})).data.generation.reason,'BUDGET_NOT_AVAILABLE');
  const {token,user}=await emailCustomer(s,mails,'customer-budget@example.com');buyer=user.id;
  const before=(await s.call('/api/status',{token})).data;
@@ -270,7 +270,7 @@ test('commercial customers can use verified paid credits when the test budget is
  await s.restart();
  assert.equal((await s.call('/api/status',{token})).data.wallet.credits.available,20);
  const result=await s.call('/api/admin/overview',{token:admin.token});assert.equal(result.status,200,JSON.stringify(result.data));
- const report=result.data;assert.equal(report.budget.spentMicros,100000000);assert.equal(report.budget.heldMicros,0);
+ const report=result.data;assert.equal(report.budget.spentMicros,300000000);assert.equal(report.budget.heldMicros,0);
  const member=report.users.find(u=>u.id===user.id);assert.equal(member.customerFunded,true);assert.equal(member.generation.enabled,true);assert.equal(member.wallet.credits.available,20);assert.equal(member.supplierBudget,undefined);
  assert.equal(report.operatingCosts.soldAds,3);assert.equal(report.operatingCosts.attempts,2);assert.equal(report.operatingCosts.duplicateRequests,1);
  assert.equal(report.operatingCosts.spentMicros,2*imageUsageCost(usage).microUsd);assert.equal(report.operatingCosts.heldMicros,0);assert.equal(s.calls(),2);
@@ -411,7 +411,7 @@ test('shared member budget blocks unfunded signup, accepts verified Play purchas
  const invite=await s.app.store.issueInvite(ownerId),ownerLogin=await s.call('/api/auth/login',{body:{invite:invite.invite}});
  const overview=await s.call('/api/admin/overview',{token:ownerLogin.data.token});
  assert.equal(overview.status,200,JSON.stringify(overview.data));assert.equal(overview.data.budget.shared,true);
- assert.equal(overview.data.budget.spentMicros,cost);assert.equal(overview.data.budget.limitMicros,100000000);
+ assert.equal(overview.data.budget.spentMicros,cost);assert.equal(overview.data.budget.limitMicros,300000000);
  assert.equal(overview.data.users.find(u=>u.id===user.id).generation.enabled,true);
  await s.restart();const after=(await s.call('/api/status',{token})).data;
  assert.equal(after.generation.enabled,true);assert.equal(after.wallet.credits.available,20);assert.equal(after.budget.spentMicros,cost);assert.equal(s.calls(),2);

@@ -9,11 +9,11 @@ async function setup(t,{legacyActor}={}){
  const services=[];for(const p of [pool,other]){const s=await new CloudGenerationService().initialize({db:new PostgresDatabase(p,schema),enabled:true,providerConfigured:true,budgetMicros:1000000,adapter:{generate(){throw Error('no paid dispatch');}}});s.cloudUser=owner;s.adminTestUnlimited=true;services.push(s);}
  if(legacyActor!==undefined)await pool.query("INSERT INTO aiadcast_accounts.dimension_analysis_calls VALUES($1,$2,'settled',30000,20000)",['legacy-'+owner,legacyActor]);
  await pool.query(readFileSync(new URL('../server/cumulative-budget-guard.sql',import.meta.url),'utf8').replaceAll('__SCHEMA__',schema));
- await pool.query(`INSERT INTO "${schema}".supplier_budget_policy VALUES(1,$1,100000000,'all-history',0,1)`,[owner]);
+ await pool.query(`INSERT INTO "${schema}".supplier_budget_policy VALUES(1,$1,300000000,'all-history',0,1)`,[owner]);
  return {pool,other,owner,schema,services};
 }
 test('real PostgreSQL cumulative policy: independent pools reserve last slot once, keep late costs and fresh status',{skip:!socket},async t=>{
- const {services:[a,b],pool,owner,schema}=await setup(t);await a.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run('2020-01',100000000,99470000,0);
+ const {services:[a,b],pool,owner,schema}=await setup(t);await a.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run('2020-01',100000000,299470000,0);
  // Historical external hold already in flight, inserted before policy for the fixture.
  await pool.query(`ALTER TABLE aiadcast_accounts.dimension_analysis_calls DISABLE TRIGGER ${schema}_analysis_guard`);await pool.query("INSERT INTO aiadcast_accounts.dimension_analysis_calls VALUES($1,$2,'uncertain',30000,NULL)",['ext-'+owner,owner]);await pool.query(`ALTER TABLE aiadcast_accounts.dimension_analysis_calls ENABLE TRIGGER ${schema}_analysis_guard`);
  assert.equal((await a.status()).budget.availableMicros,500000);
@@ -26,7 +26,7 @@ test('real PostgreSQL cumulative policy: independent pools reserve last slot onc
 });
 test('real PostgreSQL rollback guards: concurrent old monthly SQL, future/demoted policy and trial writes fail closed',{skip:!socket},async t=>{
  const {pool,other,owner,schema,services:[s]}=await setup(t);
- await s.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run('2020-01',100000000,99500000,0);for(const p of ['2026-11','2026-12'])await s.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run(p,100000000,0,0);
+ await s.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run('2020-01',100000000,299500000,0);for(const p of ['2026-11','2026-12'])await s.db.prepare('INSERT INTO budgets VALUES(?,?,?,?)').run(p,100000000,0,0);
  const raced=await Promise.allSettled([pool.query(`UPDATE "${schema}".budgets SET held_micros=500000 WHERE period='2026-11'`),other.query(`UPDATE "${schema}".budgets SET held_micros=500000 WHERE period='2026-12'`)]);assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);
  await assert.rejects(pool.query("INSERT INTO aiadcast_accounts.dimension_analysis_calls VALUES($1,$2,'reserved',30000,NULL)",['trial-'+owner,owner]),/CUMULATIVE_BUDGET_TRIAL_DISABLED/);
  await pool.query(`UPDATE "${schema}".supplier_budget_policy SET activated_at=$1`,[Date.now()+3600000]);await assert.rejects(pool.query(`UPDATE "${schema}".budgets SET held_micros=held_micros+1 WHERE period='2026-11'`),/POLICY_INVALID/);

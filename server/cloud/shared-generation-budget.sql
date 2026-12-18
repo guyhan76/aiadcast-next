@@ -2,7 +2,7 @@
 -- Empty policy = no change. Activation reuses a verified lifetime owner policy.
 CREATE TABLE IF NOT EXISTS aiadcast_accounts.shared_generation_budget_policy (
  id BIGINT PRIMARY KEY CHECK(id=1), owner_id TEXT NOT NULL,
- limit_micros BIGINT NOT NULL CHECK(limit_micros=100000000),
+ limit_micros BIGINT NOT NULL CHECK(limit_micros=300000000),
  activated_at BIGINT NOT NULL CHECK(activated_at>0)
 );
 -- No email, account ID, image or purchase details survive in this cost archive.
@@ -19,13 +19,13 @@ BEGIN
  SELECT * INTO p FROM aiadcast_accounts.shared_generation_budget_policy WHERE id=1;
  IF NOT FOUND THEN RETURN; END IF;
  IF p.owner_id !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
- OR p.limit_micros<>100000000 OR p.activated_at<=0 OR p.activated_at>extract(epoch FROM clock_timestamp())*1000
+ OR p.limit_micros<>300000000 OR p.activated_at<=0 OR p.activated_at>extract(epoch FROM clock_timestamp())*1000
  OR NOT EXISTS(SELECT 1 FROM aiadcast_accounts.users WHERE id=p.owner_id AND role='admin' AND disabled=0)
  THEN RAISE EXCEPTION 'SHARED_BUDGET_POLICY_INVALID'; END IF;
  owner_schema:='aiadcast_user_'||replace(p.owner_id,'-','');
  IF to_regclass(format('%I.supplier_budget_policy',owner_schema)) IS NULL THEN RAISE EXCEPTION 'SHARED_BUDGET_POLICY_INVALID'; END IF;
  EXECUTE format('SELECT * FROM %I.supplier_budget_policy WHERE id=1',owner_schema) INTO owner_policy;
- IF owner_policy.id IS NULL OR owner_policy.owner_id<>p.owner_id OR owner_policy.limit_micros<>100000000
+ IF owner_policy.id IS NULL OR owner_policy.owner_id<>p.owner_id OR owner_policy.limit_micros<>300000000
  OR owner_policy.history_mode<>'all-history' OR owner_policy.excluded_spent_micros<>0
  OR owner_policy.activated_at<=0 OR owner_policy.activated_at>p.activated_at
  THEN RAISE EXCEPTION 'SHARED_BUDGET_POLICY_INVALID'; END IF;
