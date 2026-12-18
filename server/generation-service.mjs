@@ -860,15 +860,24 @@ export class GenerationService {
     const prior=this.db.prepare('SELECT * FROM detail_page_plans WHERE request_id=?').get(request.requestId);
     if(prior){if(prior.fingerprint!==fingerprint)fail('IDEMPOTENCY_CONFLICT',409);return this.detailPagePlanStatus(request.requestId);}
     const admin=this.adminTestUnlimited,customer=this.customerImagesEnabled&&!admin;
-    try{
-      this.ledger.transaction(()=>{
-        if(!admin&&this.wallet().credits.available<planner.credits)fail('NO_TEST_CREDITS',409);
-        this.ledger.reserve({jobId:id,userId:LOCAL_USER,kind:'image',unit:'credit-v2',credits:planner.credits,creditExempt:admin,customerFunded:customer,requestHash:fingerprint,modelRevision:'detail-page-'+planner.model,expiresAt:this.now()+60*60*1000});
-        this.db.prepare("INSERT INTO detail_page_plans(id,request_id,fingerprint,state,created_at) VALUES (?,?,?,'running',?)").run(id,request.requestId,fingerprint,this.now());
-        const period=this.period();
-        this.ledger.beginAttempt({jobId:id,attemptId,period,maximumMicros:planner.maxHoldMicros,limitMicros:customer?0:this.budgetLimit(period),periodScoped:Boolean(this.budgetForPeriod)});
-      });
-    }catch(error){if(error instanceof ApiFailure)throw error;fail('CREDIT_RESERVATION_FAILED',409);}
+    // 예약은 한 트랜잭션이라 실패하면 통째로 되돌려진다. 일시적인 DB 오류면 한 번만 다시 시도하고,
+    // 진짜 이유(오류 메시지)는 서버 기록에 남긴다. 요금·차감 규칙은 그대로다(대표 승인 2026-12-18).
+    for(let tries=0;;tries++){
+      try{
+        this.ledger.transaction(()=>{
+          if(!admin&&this.wallet().credits.available<planner.credits)fail('NO_TEST_CREDITS',409);
+          this.ledger.reserve({jobId:id,userId:LOCAL_USER,kind:'image',unit:'credit-v2',credits:planner.credits,creditExempt:admin,customerFunded:customer,requestHash:fingerprint,modelRevision:'detail-page-'+planner.model,expiresAt:this.now()+60*60*1000});
+          this.db.prepare("INSERT INTO detail_page_plans(id,request_id,fingerprint,state,created_at) VALUES (?,?,?,'running',?)").run(id,request.requestId,fingerprint,this.now());
+          const period=this.period();
+          this.ledger.beginAttempt({jobId:id,attemptId,period,maximumMicros:planner.maxHoldMicros,limitMicros:customer?0:this.budgetLimit(period),periodScoped:Boolean(this.budgetForPeriod)});
+        });
+        break;
+      }catch(error){
+        if(error instanceof ApiFailure)throw error;
+        console.error(JSON.stringify({event:'detail_page_reservation_failed',attempt:tries+1,mode:request.mode??'plan',reason:String(error?.message??error).slice(0,200)}));
+        if(tries>=1)fail('CREDIT_RESERVATION_FAILED',409);
+      }
+    }
     const work=(async()=>{
       let result;
       try{result=await planner.plan(request);}

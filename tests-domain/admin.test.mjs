@@ -60,3 +60,15 @@ test('generation page HTTP route authenticates before reader and never initializ
  for(const [token,status] of [[null,401],[member.token,403],[session.token,200]]){const r=await fetch(url,{headers:{Origin:origin,...(token?{Authorization:'Bearer '+token}:{})}});assert.equal(r.status,status);if(status===200)assert.deepEqual(await r.json(),expected);}
  assert.equal(reads,1);
 });
+test('Play reviewer credits go once to password-login reviewer accounts only, as credit-v2',t=>{
+ const {store,admin,actor,service}=setup(t);
+ const reviewer=store.provision({label:'Google Play Review',credits:0}).userId,member=store.provision({label:'Member',credits:0}).userId;
+ store.db.exec('CREATE TABLE IF NOT EXISTS test_passwords(user_id TEXT PRIMARY KEY,salt TEXT NOT NULL,password_hash TEXT NOT NULL)');
+ store.db.prepare('INSERT INTO test_passwords VALUES(?,?,?)').run(reviewer,'s','h');
+ assert.equal(admin.grant(actor,{userId:reviewer,review:true}).wallet.credits.available,200);
+ assert.equal(admin.grant(actor,{userId:reviewer,review:true}).wallet.credits.available,200);
+ assert.equal(service(admin.user(reviewer)).wallet().credits.available,200);
+ assert.throws(()=>admin.grant(actor,{userId:member,review:true}),/REVIEW_ACCOUNT_REQUIRED/);
+ assert.throws(()=>admin.grant(actor,{userId:actor.id,review:true}),/REVIEW_ACCOUNT_REQUIRED/);
+ assert.equal(store.db.prepare("SELECT COUNT(*) n FROM admin_audit WHERE action='review-credit-grant'").get().n,1);
+});

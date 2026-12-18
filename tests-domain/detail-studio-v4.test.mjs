@@ -119,3 +119,23 @@ test('OpenAI 429: 크레딧 소진은 한도 안내로, 일시적 한도는 자�
   await assert.rejects(retryLimited(async () => { calls++; throw limitFailure({error: {type: 'insufficient_quota'}}, state); }, [5], async () => {}), {code: 'PROVIDER_QUOTA_EXHAUSTED'});
   assert.equal(calls, 1);
 });
+
+test('a passing database error during the detail reservation is retried once and logged; a second failure is reported', async t => {
+  const {GenerationService} = await import('../server/generation-service.mjs');
+  const {createDetailPagePlanner} = await import('../server/detail-page-planner.mjs');
+  const s = new GenerationService({budgetMicros: 5_000_000, enabled: true}); t.after(() => s.close());
+  s.adminTestUnlimited = true;
+  s.detailPagePlanner = createDetailPagePlanner('k', {fetchImpl: async () => new Promise(() => {}), verify: false});
+  const logs = [], log = console.error; console.error = line => logs.push(String(line)); t.after(() => { console.error = log; });
+  const original = s.ledger.transaction.bind(s.ledger);
+  let failures = 1;
+  s.ledger.transaction = fn => { if (failures > 0) { failures--; throw Error('could not serialize access'); } return original(fn); };
+  const src = await tiny();
+  const accepted = await s.planDetailPage({request: {mode: 'studio-section', requestId: 'dss' + 'a'.repeat(32), section, refs: [{id: 'p1', src}]}, expectedCredits: 5});
+  assert.equal(accepted.state, 'running');
+  assert.equal(logs.length, 1); assert.match(logs[0], /detail_page_reservation_failed.*could not serialize access/);
+  failures = 2;
+  assert.throws(() => s.planDetailPage({request: {mode: 'studio-section', requestId: 'dss' + 'b'.repeat(32), section}, expectedCredits: 5}), /CREDIT_RESERVATION_FAILED/);
+  assert.equal(logs.length, 3);
+  s.tasks.clear();
+});
