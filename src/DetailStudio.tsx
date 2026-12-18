@@ -19,6 +19,7 @@ import './detail-studio.css';
 // 길이는 세 가지만. 우리 섹션 1장은 제목·사진·수치가 다 들어간 완성 화면이라 다른 앱의 2~3섹션 분량이다.
 const LENGTHS = [{label: '짧게', sections: 6}, {label: '기본', sections: 10}, {label: '길게', sections: 14}];
 const PARALLEL = 3;
+const NATIVE_NAME = /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/;
 const MAX_FILES = 12; // 서버 한도(STUDIO_MAX_PHOTOS)와 같게
 
 /** openId: 내 프로젝트에서 연 상세페이지. onBack: 그 화면으로 돌아가기. */
@@ -223,12 +224,15 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     try {
       const native = hasNativeExport();
       const {files, motions, sections} = await motionPageFiles(p.plan?.productName ?? p.input.productName, parts, {
-        batch: Math.random().toString(16).slice(2, 10), html: !native, signal: ctl.signal,
+        batch: crypto.randomUUID().replace(/-/g, '').slice(0, 8), html: !native, signal: ctl.signal,
         onProgress: (d, t) => setPhase(`움직이는 이미지(GIF)로 바꾸는 중 ${d}/${t}`)});
       setPhase('');
       if (native) {
         // 앱 사진첩 저장은 한 번에 영상 1개까지라 영상은 따로 저장한다.
-        const still = files.filter(f => !f.type.startsWith('video/')), videos = files.filter(f => f.type.startsWith('video/'));
+        // 앱(사진첩) 저장은 이름이 aiadcast-<8자리>-<두 자리>.jpg 꼴인 사진·영상만 받는다. GIF는 저장하지 않고(영상이 대신 저장됨), 긴 이미지는 00번으로 저장한다.
+        const nativeFiles = files.map(f => f.name.endsWith('-00-full.jpg') ? new File([f], f.name.replace('-00-full.jpg', '-00.jpg'), {type: f.type}) : f)
+          .filter(f => NATIVE_NAME.test(f.name));
+        const still = nativeFiles.filter(f => !f.type.startsWith('video/')), videos = nativeFiles.filter(f => f.type.startsWith('video/'));
         for (let k = 0; k < still.length; k += 10) await exportBatch(still.slice(k, k + 10), 'save', ctl.signal);
         for (const v of videos) await exportBatch([v], 'save', ctl.signal);
       } else await exportBatch(files, 'save', ctl.signal, true);
@@ -294,7 +298,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
             {shot.textCheck === 'review' && shot.state === 'done' && <p className="dst-warn">글자가 지정 문구와 다를 수 있어요. 확인 후 필요하면 다시 만들어 주세요.</p>}
             <div className="dst-tools">
               <span>{i + 1}. {s.title}</span>
-              <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>문구 수정</button>
+              <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>수정하기</button>
               <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
               {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName}
                 motion={shot.motion} onVideo={video => setShot(i, {motion: video})} onRemove={() => setShot(i, {motion: undefined})}/>}
@@ -415,7 +419,7 @@ function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; cre
     </label>
     <div className="dst-editor-actions">
       <button type="button" onClick={onCancel}>닫기</button>
-      <button type="button" className="dst-primary" onClick={() => onSave(c, fix)}>이 섹션 다시 만들기 · {credits}크레딧</button>
+      <button type="button" className="dst-primary dst-redo" aria-label={`이 섹션 다시 만들기 · ${credits}크레딧`} onClick={() => onSave(c, fix)}><span>이 섹션 다시 만들기</span><small>{credits}크레딧</small></button>
     </div>
   </div>;
 }

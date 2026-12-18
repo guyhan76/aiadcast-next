@@ -81,7 +81,7 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   expect(reports[0].description).toMatch(/^\[AI 결과 신고\] · 상세페이지 · .* · 섹션 2 · 부적절한 내용 · 부적절한 장면$/);
 
   const second = studio.locator('.dst-section').nth(1);
-  await second.getByRole('button', {name: '문구 수정'}).click();
+  await second.getByRole('button', {name: '수정하기'}).click();
   await second.getByLabel('제목 (줄바꿈 가능)').fill('24시간 보온');
   await second.getByRole('button', {name: '이 섹션 다시 만들기 · 5크레딧'}).click();
   await expect(second.locator('.dst-history button')).toHaveCount(1);
@@ -93,6 +93,69 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   await expect(studio.getByText(/긴 이미지 1장과 섹션 2장/)).toBeVisible();
   await page.screenshot({path: test.info().outputPath('studio.png'), fullPage: true});
+});
+
+test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴 이미지와 섹션을 보낸다', async ({page}) => {
+  const tile = async (color: string) => 'data:image/jpeg;base64,' + (await sharp({create: {width: 1024, height: 1024, channels: 3, background: color}}).jpeg().toBuffer()).toString('base64');
+  const images = [await tile('#203040'), await tile('#e0e0e0'), await tile('#a03030')];
+  const orders: {mode: string; requestId: string; section?: {copy: {headline: string}}}[] = [];
+  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
+  await protectedScreen(page, mockSession('detail-studio'));
+  await page.route('**/api/membership/detail-pages', r => r.fulfill({json: {pages: []}}));
+  await page.route('**/api/status', r => r.fulfill({json: status}));
+  await page.route('**/api/detail-pages/plans', r => {
+    const body = r.request().postDataJSON();
+    expect(body.expectedCredits).toBe(5);
+    orders.push(body.request);
+    return r.fulfill({status: 202, json: {requestId: body.request.requestId, state: 'running'}});
+  });
+  await page.route('**/api/detail-pages/plans/*', r => {
+    const id = r.request().url().split('/').at(-1)!;
+    const o = orders.find(x => x.requestId === id)!;
+    if (o.mode === 'studio-plan') return r.fulfill({json: {requestId: id, state: 'completed', page: plan, charged: true, credits: 5}});
+    const n = orders.filter(x => x.mode === 'studio-section').indexOf(o);
+    return r.fulfill({json: {requestId: id, state: 'completed', charged: true, credits: 5,
+      page: {image: images[Math.min(n, 2)], width: 1024, height: 1024, textCheck: 'ok', problems: []}}});
+  });
+  await page.goto('/#detail-page');
+  const studio = page.locator('.dst');
+  await expect(studio.getByRole('heading', {name: '상세페이지 만들기'})).toBeVisible();
+  await expect(studio.getByText('기존 방식으로 만들기')).toHaveCount(0);
+  // 빈 입력으로 눌러도 버튼은 살아 있고, 무엇이 빠졌는지 알려 준다(주문하지 않음).
+  await studio.getByRole('button', {name: /상세페이지 만들기 · 55크레딧/}).click();
+  await expect(studio.getByRole('alert')).toHaveText('사진과 상품명을 넣어 주세요.');
+  expect(orders).toHaveLength(0);
+  await studio.locator('input[type=file]').setInputFiles([png('tumbler-front.png'), png('tumbler-lid.png')]);
+  await expect(studio.locator('.dst-thumb')).toHaveCount(2);
+  await studio.getByPlaceholder(/상품명을 입력해 주세요/).fill('보온 텀블러 500ml');
+  // 선택 항목은 접혀 있고, 펼치면 카테고리·옵션도 넣을 수 있다.
+  await expect(studio.getByLabel('카테고리')).toHaveCount(0);
+  await studio.getByRole('button', {name: /추가 정보/}).click();
+  await studio.getByLabel('카테고리').fill('텀블러');
+  await studio.getByLabel('옵션').fill('블랙 / 화이트');
+  await expect(studio.getByRole('radio', {name: /길게.*14섹션 · 75크레딧/})).toBeVisible();
+  await studio.getByRole('radio', {name: /짧게/}).click();
+  await studio.getByRole('button', {name: /상세페이지 만들기 · 35크레딧/}).click();
+  // 다 만들어지면 완성본(섹션을 이어 붙인 한 페이지)을 먼저 보여 준다.
+  await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
+  await expect(studio.getByText('완성됐어요. 내 프로젝트 → 상세페이지에 저장돼 있어요.')).toBeVisible();
+  // 안드로이드 앱 저장 통로: aiadcast-<8자리>-<두 자리>.jpg 이름만 받고, 한 번에 10장까지.
+  await page.evaluate(() => {
+    const w = window as unknown as {saved: string[]; AiadcastNative: unknown};
+    w.saved = [];
+    w.AiadcastNative = {postMessage(raw: string) {
+      const m = JSON.parse(raw);
+      const ok = m.op !== 'file' || /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);
+      if (m.op === 'file' && ok) w.saved.push(m.name);
+      if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
+    }};
+  });
+  await studio.getByRole('button', {name: '섹션 고치기'}).click();
+  await studio.getByRole('button', {name: '사진첩에 저장하기'}).click();
+  await expect(studio.getByText(/사진첩에 저장했어요/)).toBeVisible();
+  await expect(studio.getByRole('alert')).toHaveCount(0);
+  const saved = await page.evaluate(() => (window as unknown as {saved: string[]}).saved);
+  expect(saved.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg']);
 });
 
 test('상태 확인이 "꺼짐"이거나 실패해도 버튼은 주문을 보내고, 서버가 거절하면 이유와 코드를 보여 준다', async ({page}) => {
