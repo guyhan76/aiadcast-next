@@ -1,4 +1,5 @@
 import {externalSupplierTotals} from './external-supplier-budget.mjs';
+import {LIFETIME_BUDGET_MICROS} from './cumulative-budget.mjs';
 // Explicit, read-only preactivation audit. Callers must provide complete snapshots,
 // not paginated history results. Never turns the policy on or repairs discrepancies.
 export function auditSupplierHistory({budgets,attempts,assistants,recommendations,externalLedgersVerifiedEmpty=false,externalRows,ownerId}){
@@ -14,5 +15,5 @@ export function auditSupplierHistory({budgets,attempts,assistants,recommendation
  for(const a of recommendations){if(ownerId&&a.owner_id!==ownerId)throw Error('SUPPLIER_HISTORY_OWNER_MISMATCH');if(a.category!=='recommendation'||!['held','settled'].includes(a.state))throw Error('UNKNOWN_SUPPLIER_STATE');if(a.state==='held'&&a.actual_micros!=null)throw Error('CONFLICTING_SUPPLIER_COST');if(a.state==='settled'&&a.held_micros!==0)throw Error('CONFLICTING_SUPPLIER_COST');add(a.period,a.state==='settled'?amount(a.actual_micros):0,a.held_micros);}
  let spent=0,held=0;for(const b of sums.values()){if(b.spent!==b.expectedSpent||b.held!==b.expectedHeld)throw Error('SUPPLIER_HISTORY_MISMATCH');spent+=b.spent;held+=b.held;}
  spent+=external?.spent??0;held+=external?.held??0;
- amount(spent);amount(held);amount(spent+held);return {periods:sums.size,spentMicros:spent,heldMicros:held,limitMicros:100000000,availableMicros:Math.max(0,100000000-spent-held)};
+ amount(spent);amount(held);amount(spent+held);return {periods:sums.size,spentMicros:spent,heldMicros:held,limitMicros:LIFETIME_BUDGET_MICROS,availableMicros:Math.max(0,LIFETIME_BUDGET_MICROS-spent-held)};
 }

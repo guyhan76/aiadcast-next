@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS customer_ad_jobs(job_id TEXT PRIMARY KEY REFERENCES j
 CREATE TABLE IF NOT EXISTS supplier_budget_policy (
  id INTEGER PRIMARY KEY CHECK(id=1),
  owner_id TEXT NOT NULL,
- limit_micros INTEGER NOT NULL CHECK(limit_micros=100000000),
+ limit_micros INTEGER NOT NULL CHECK(limit_micros=300000000),
  history_mode TEXT NOT NULL CHECK(history_mode='all-history'),
  excluded_spent_micros INTEGER NOT NULL CHECK(excluded_spent_micros=0),
  activated_at INTEGER NOT NULL CHECK(activated_at>0),

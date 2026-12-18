@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {cloudSchema} from './postgres.mjs';
-import {cumulativeBudgetView} from '../cumulative-budget.mjs';
+import {cumulativeBudgetView,LIFETIME_BUDGET_MICROS,PREVIOUS_LIFETIME_BUDGET_MICROS} from '../cumulative-budget.mjs';
 import {auditSupplierHistory} from '../cumulative-budget-audit.mjs';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -18,6 +18,7 @@ export class SharedGenerationBudget {
   let active=false;
   await this.db.transaction(async()=>{
    await this.db.exec(readFileSync(new URL('./shared-generation-budget.sql',import.meta.url),'utf8'));
+   await this.raiseLifetimeLimit();
    let policy=await this.db.prepare('SELECT * FROM shared_generation_budget_policy WHERE id=1').get();
    if(policy&&ownerId&&policy.owner_id!==ownerId)throw Error('SHARED_BUDGET_OWNER_CHANGED');
    if(!policy&&ownerId){
@@ -29,7 +30,7 @@ export class SharedGenerationBudget {
     if(!prior)throw Error('SHARED_BUDGET_OWNER_POLICY_REQUIRED');
     // Reconcile every existing ledger before enabling any zero-allocation member.
     await this.audit();
-    await this.db.prepare('INSERT INTO shared_generation_budget_policy VALUES(1,?,100000000,?)').run(ownerId,Date.now());
+    await this.db.prepare('INSERT INTO shared_generation_budget_policy VALUES(1,?,?,?)').run(ownerId,LIFETIME_BUDGET_MICROS,Date.now());
     policy=await this.db.prepare('SELECT * FROM shared_generation_budget_policy WHERE id=1').get();
    }
    active=Boolean(policy);
@@ -41,6 +42,25 @@ export class SharedGenerationBudget {
   });
   this.active=active;
   return this;
+ }
+ // Owner-approved 2026-12-18: move existing $100 lifetime policies to $300. Idempotent; runs
+ // inside the initialize transaction, so a failure leaves every policy unchanged.
+ async raiseLifetimeLimit(){
+  const from=PREVIOUS_LIFETIME_BUDGET_MICROS,to=LIFETIME_BUDGET_MICROS;
+  const tables=[{schema:'aiadcast_accounts',table:'shared_generation_budget_policy'}];
+  for(const {schema} of await this.tenants())if(await this.exists(schema,'supplier_budget_policy'))tables.push({schema,table:'supplier_budget_policy'});
+  for(const {schema,table} of tables){
+   const checks=await this.db.prepare(`SELECT c.conname FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+    WHERE n.nspname=? AND t.relname=? AND c.contype='c' AND pg_get_constraintdef(c.oid) LIKE '%limit_micros%' AND pg_get_constraintdef(c.oid) NOT LIKE ?`).all(schema,table,`%${to}%`);
+   if(!checks.length)continue;
+   for(const {conname} of checks)await this.db.exec(`ALTER TABLE "${schema}".${table} DROP CONSTRAINT "${conname.replace(/"/g,'')}"`);
+   await this.db.prepare(`UPDATE "${schema}".${table} SET limit_micros=? WHERE limit_micros=?`).run(to,from);
+   await this.db.exec(`ALTER TABLE "${schema}".${table} ADD CONSTRAINT ${table}_limit_micros_check CHECK(limit_micros=${to})`);
+  }
+  // Optional per-owner guard installed from cumulative-budget-guard.sql: same check, new amount.
+  const guards=await this.db.prepare(`SELECT n.nspname AS schema,pg_get_functiondef(f.oid) AS def FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace
+   WHERE f.proname='guard_supplier_budget_reservation' AND n.nspname ~ '^aiadcast_user_[a-f0-9]{32}$'`).all();
+  for(const {def} of guards)if(def.includes(`p.limit_micros<>${from}`))await this.db.exec(def.replaceAll(`p.limit_micros<>${from}`,`p.limit_micros<>${to}`));
  }
  async audit(){
   if(!await this.exists('aiadcast_accounts','dimension_analysis_calls'))throw Error('EXTERNAL_SUPPLIER_HISTORY_UNVERIFIED');

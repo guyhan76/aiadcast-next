@@ -16,7 +16,7 @@ BEGIN
  EXECUTE format('SELECT * FROM %I.supplier_budget_policy WHERE id=1',TG_TABLE_SCHEMA) INTO p;
  IF p.id IS NULL THEN RETURN NEW; END IF;
  IF NOT EXISTS(SELECT 1 FROM aiadcast_accounts.users WHERE id=p.owner_id AND role='admin' AND disabled=0) OR p.activated_at<=0 OR p.activated_at>extract(epoch from clock_timestamp())*1000 THEN RAISE EXCEPTION 'CUMULATIVE_BUDGET_POLICY_INVALID'; END IF;
- IF p.limit_micros<>100000000 OR p.history_mode<>'all-history' OR p.excluded_spent_micros<>0
+ IF p.limit_micros<>300000000 OR p.history_mode<>'all-history' OR p.excluded_spent_micros<>0
  OR 'aiadcast_user_'||replace(p.owner_id,'-','')<>TG_TABLE_SCHEMA THEN
    RAISE EXCEPTION 'CUMULATIVE_BUDGET_POLICY_INVALID';
  END IF;
