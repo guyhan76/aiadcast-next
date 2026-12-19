@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {Clapperboard, Download} from 'lucide-react';
 import {apiRequest} from './generation-client';
 import {exportBatch, hasNativeExport} from './batch-export';
+import {canExportVideo} from './native-video-export';
 import {storageNamespace} from './beta-session';
 import {videoDraft} from './VideoDurationEditor';
 import {promptBrief} from './video-prompt';
@@ -76,7 +77,9 @@ export function DetailStudioMotion({image, section, productName, motion, onVideo
   if (video) return <div className="dst-motion">
     <video src={video} autoPlay loop muted playsInline controls aria-label={section.title + ' 모션'}/>
     <p className="dst-motion-note">이 영상은 상세페이지에서 이 섹션 바로 아래에 들어가요.</p>
-    <button type="button" onClick={() => void save()}><Download size={16}/>{hasNativeExport() ? '영상만 저장' : '영상만 받기'}</button>
+    {canExportVideo()
+      ? <button type="button" onClick={() => void save()}><Download size={16}/>{hasNativeExport() ? '영상만 저장' : '영상만 받기'}</button>
+      : <p className="dst-motion-note">이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 저장할 수 있어요.</p>}
     <button type="button" onClick={onRemove}>상세페이지에서 빼기</button>
   </div>;
   return <>

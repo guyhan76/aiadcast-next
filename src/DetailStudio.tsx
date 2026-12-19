@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {AiContentReport} from './AiContentReport';
 import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
+import {canExportVideo} from './native-video-export';
 import {storageNamespace} from './beta-session';
 import {
   deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
@@ -225,7 +226,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     if (!parts.length) return;
     setSaving(true); setNotice(''); setSaveResult(undefined); setSaveProgress(undefined);
     const ctl = new AbortController();
-    const native = hasNativeExport();
+    const native = hasNativeExport(), videoOk = canExportVideo();
     let saved = 0;
     try {
       const {files, motions, sections} = await motionPageFiles(p.plan?.productName ?? p.input.productName, parts, {
@@ -236,7 +237,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         // 앱 사진첩 저장은 한 번에 영상 1개까지라 영상은 따로 저장한다.
         // 앱(사진첩) 저장은 이름이 aiadcast-<8자리>-<두 자리>.jpg 꼴인 사진·영상만 받는다. GIF는 저장하지 않고(영상이 대신 저장됨), 긴 이미지는 00번으로 저장한다.
         const nativeFiles = files.map(f => f.name.endsWith('-00-full.jpg') ? new File([f], f.name.replace('-00-full.jpg', '-00.jpg'), {type: f.type}) : f)
-          .filter(f => NATIVE_NAME.test(f.name));
+          // 영상(-NN-motion.mp4)은 저장 통로가 aiadcast-<8자리>-01.mp4로 이름을 바꿔 한 개씩 보낸다.
+          // 영상 저장을 못 하는 옛 앱(빌드 124 이하)에는 사진만 보낸다.
+          .filter(f => f.type.startsWith('video/') ? videoOk : NATIVE_NAME.test(f.name));
         const still = nativeFiles.filter(f => !f.type.startsWith('video/')), videos = nativeFiles.filter(f => f.type.startsWith('video/'));
         const total = nativeFiles.length;
         setSaveProgress({done: 0, total});
@@ -255,7 +258,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         } finally { window.removeEventListener('aiadcast-batch-export', counted); }
       } else await exportBatch(files, 'save', ctl.signal, true);
       const text = motions
-        ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? ' + 영상' : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`
+        ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? (videoOk ? ' + 영상' : ' (이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 영상도 저장돼요)') : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`
         : `쇼핑몰용 긴 이미지 1장과 섹션 ${sections}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`;
       setSaveResult({ok: true, text: native ? text + ' 갤러리의 aiadcast 앨범에서 볼 수 있어요.' : text});
     } catch (e) {
