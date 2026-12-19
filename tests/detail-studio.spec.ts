@@ -279,6 +279,35 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   expect(text).toMatch(/<img src="aiadcast-[0-9a-f]+-02\.jpg"[^>]*>\n<video src="aiadcast-[0-9a-f]+-02-motion\.mp4"[^>]*autoplay muted loop playsinline/);
   await expect(studio.getByText(/움직이는 이미지\(GIF\) 1개/)).toBeVisible();
 
+  // 앱 저장: 빌드 124(사진만 저장 가능)에는 영상을 보내지 않고, 그 뒤 빌드에는 영상을 따로 보낸다.
+  const nativeSave = async (versionCode: number) => {
+    await page.evaluate(code => {
+      const w = window as unknown as {saved: string[]; AiadcastNative: unknown; __AIADCAST_NATIVE_VERSION__: unknown};
+      w.saved = [];
+      w.__AIADCAST_NATIVE_VERSION__ = {versionName: '0.2.122', versionCode: code, packageName: 'com.selluplabs.aiadcast.next'};
+      w.AiadcastNative = {postMessage(raw: string) {
+        const m = JSON.parse(raw);
+        if (m.type !== 'batch-export') return;
+        const video = m.op === 'file' && /\.(mp4|webm)$/.test(m.name);
+        const ok = m.op !== 'file' || (code > 124 || !video) && /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);
+        if (m.op === 'file' && ok) w.saved.push(m.name);
+        if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
+      }};
+    }, versionCode);
+    await studio.getByRole('button', {name: /사진첩에 저장하기|모션 상세페이지 받기/}).click();
+    await expect(studio.locator('.dst-bar').getByRole('status')).toContainText('사진첩에 저장했어요');
+    await expect(studio.getByRole('alert')).toHaveCount(0);
+    return page.evaluate(() => (window as unknown as {saved: string[]}).saved);
+  };
+  const legacy = await nativeSave(124);
+  expect(legacy.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg']);
+  await expect(studio.locator('.dst-bar').getByRole('status')).toContainText('이 앱 버전은 영상을 사진첩에 저장하지 못해요');
+  await expect(studio.getByRole('button', {name: '영상만 저장'})).toHaveCount(0);
+  await expect(studio.getByText('이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 저장할 수 있어요.')).toBeVisible();
+  const current = await nativeSave(130);
+  expect(current.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg', '01.mp4']);
+  await page.evaluate(() => { const w = window as unknown as Record<string, unknown>; delete w.AiadcastNative; delete w.__AIADCAST_NATIVE_VERSION__; });
+
   await studio.getByRole('button', {name: '상세페이지에서 빼기'}).click();
   await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
   await studio.getByRole('button', {name: '완성본 보기'}).click();

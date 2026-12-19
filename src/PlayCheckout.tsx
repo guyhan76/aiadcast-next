@@ -9,6 +9,8 @@ import {CreditOffers,CreditRates} from './CreditOffers';
 import {pricingCatalog} from './pricing';
 
 export const playPackage = 'com.selluplabs.aiadcast.next';
+// 서버(play-billing.mjs)는 이 상품 영수증에 100크레딧을 지급한다.
+const LEGACY_PLAY_PRODUCT = 'credits_100';
 const defaultTopup = pricingCatalog.packs.find(pack=>pack.credits===100) ?? pricingCatalog.packs[0];
 type Account = {enabled:boolean;accountId:string;policyAccountId?:string};
 type Product = {id:string;price:string};
@@ -110,7 +112,9 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   const [agreed,setAgreed]=useState(false),[policyReceipt,setPolicyReceipt]=useState<PurchaseTerms>();
   const [offer,setOffer]=useState<string>(defaultTopup.id);
   const topup=pricingCatalog.packs.find(p=>p.id===offer)??defaultTopup;
-  const playPrice=(credits:number)=>products?.find(p=>p.id==='topup_'+credits)?.price;
+  // 앱 124(0.2.122)는 예전 상품(credits_100)만 판다. 앱이 알려 준 상품 목록으로 판단한다.
+  const playProduct=(credits:number)=>products?.find(p=>p.id==='topup_'+credits)??(credits===100?products?.find(p=>p.id===LEGACY_PLAY_PRODUCT):undefined);
+  const playPrice=(credits:number)=>playProduct(credits)?.price;
   const price=playPrice(topup.credits);
   const [busy,setBusy]=useState(false),[status,setStatus]=useState<Status>(),[balance,setBalance]=useState<number>();
   useEffect(()=>{
@@ -130,7 +134,7 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
       if(!current())return;
       const detail=(event as CustomEvent<NativeEvent>).detail;
       if(detail?.type==='restore-result'&&detail.requestId===requestId)finishCheck(detail.ok?'empty':'lookupFailed');
-      if(detail?.type==='catalog'){const available=detail.products.filter(p=>pricingCatalog.packs.some(pack=>'topup_'+pack.credits===p.id));setProducts(available);}
+      if(detail?.type==='catalog'){const available=detail.products.filter(p=>p.id===LEGACY_PLAY_PRODUCT||pricingCatalog.packs.some(pack=>'topup_'+pack.credits===p.id));setProducts(available);}
       if(!awaiting&&(detail?.type==='cancelled'||detail?.type==='error')){setBusy(false);setStatus(detail.type);}
     }
     function update(event:Event){
@@ -153,7 +157,8 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
     if(!session){await preserve();rememberLoginDestination('checkout');location.hash='login';return;}
     if(busy||!agreed||!account?.policyAccountId||!account.enabled||!price)return;
     setAgreed(false);setBusy(true);setStatus(undefined);
-    if(!native('play-buy',{product:'topup_'+topup.credits,account:account.policyAccountId})){setStatus('error');setBusy(false);}
+    const product=playProduct(topup.credits);
+    if(!product||!native('play-buy',{product:product.id,account:account.policyAccountId})){setStatus('error');setBusy(false);}
   }
   const messages:Record<Status,string>={
     checking:t('Google Play 구매 내역을 확인하고 있습니다.','Checking your Google Play purchases.'),

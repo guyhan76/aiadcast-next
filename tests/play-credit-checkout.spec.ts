@@ -271,3 +271,27 @@ test('a silent native restore releases the retry button without claiming an empt
   await restoreReply(page, requestId, true);
   await expect(status).toContainText('구매 내역을 확인하지 못했습니다');
 });
+
+test('build 124 sells only its catalog product credits_100 and buys it by that id',async({page})=>{
+  await protectedScreen(page,mockSession('play-legacy-member'));
+  const policyAccount='b'.repeat(64);
+  await page.route('**/api/checkout/play/account',route=>route.fulfill({json:{enabled:true,accountId:'a'.repeat(64),policyAccountId:policyAccount}}));
+  await page.addInitScript(id=>{
+    localStorage.setItem('aiadcast.ui-language','ko');
+    Object.assign(window,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode:124,packageName:'com.selluplabs.aiadcast.next'},
+      AiadcastNative:{postMessage:(message:string)=>{
+        const req=JSON.parse(message);
+        const emit=(detail:object)=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail}));
+        if(req.type==='play-catalog')emit({type:'catalog',products:[{id:'credits_30',price:'₩9,900'},{id:'credits_100',price:'₩29,000'}]});
+        if(req.type==='play-buy'){document.documentElement.dataset.bought=req.product+'|'+(req.account===id);emit({type:'pending',account:id});}
+      }}});
+  },policyAccount);
+  await page.goto('/#checkout');
+  const packs=page.locator('.checkout-packs');
+  await expect(packs.locator('label').filter({hasText:'100크레딧'})).toContainText('₩29,000');
+  await expect(packs.locator('label').filter({has:page.locator('input[value="credits-v3-50"]')})).toContainText('준비 중');
+  await expect(packs.locator('input[value="credits-v3-250"]')).toBeDisabled();
+  await page.getByLabel('수량·금액·환불 조건 확인').check();
+  await page.getByRole('button',{name:'₩29,000 · Google Play 결제'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-bought','credits_100|true');
+});
