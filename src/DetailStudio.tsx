@@ -1,3 +1,4 @@
+import {readNativeVersion} from './app-version';
 import {useEffect, useRef, useState} from 'react';
 import {AiContentReport} from './AiContentReport';
 import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
@@ -260,7 +261,10 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     } catch (e) {
       setPhase('');
       const code = e instanceof Error && /^[A-Z_]+$/.test(e.message) ? e.message : 'SAVE_FAILED';
-      const text = (saved ? `먼저 ${saved}장은 사진첩에 저장했어요. 나머지를 저장하지 못했어요.` : '저장하지 못했어요.') + ` 다시 눌러 주세요. (코드: ${code})`;
+      // 원인 확인용: 앱이 응답하지 않음(EXPORT_TIMEOUT)/거절(EXPORT_FAILED), 앱 연결 스크립트 유무, 앱 버전.
+      const w = window as Window & {__aiadcastNativeDownloads?: boolean};
+      const app = native ? ` · 앱 ${readNativeVersion()?.versionName ?? '버전 없음'} · 연결 ${w.__aiadcastNativeDownloads ? '있음' : '없음'}` : '';
+      const text = (saved ? `먼저 ${saved}장은 사진첩에 저장했어요. 나머지를 저장하지 못했어요.` : '저장하지 못했어요.') + ` 다시 눌러 주세요. (코드: ${code}${app})`;
       setSaveResult({ok: false, text});
     }
     finally { setSaving(false); setSaveProgress(undefined); }
@@ -337,10 +341,10 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       </div>}
       {plan && done > 0 && <AiContentReport area="상세페이지" reference={project.id} count={plan.sections.length}/>}
       {plan && done > 0 && <div className="dst-bar">
-        {saveResult && !saving && <p role={saveResult.ok ? 'status' : 'alert'} className={saveResult.ok ? 'dst-save-ok' : 'dst-save-fail'}>{saveResult.text}</p>}
         <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
           <Download size={18}/>{saving ? (saveProgress ? `사진첩에 저장하는 중 ${saveProgress.done}/${saveProgress.total}` : '저장 준비 중') : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
         </button>
+        {saveResult && !saving && <p role={saveResult.ok ? 'status' : 'alert'} className={saveResult.ok ? 'dst-save-ok' : 'dst-save-fail'}>{saveResult.text}</p>}
       </div>}
     </div>;
   }
