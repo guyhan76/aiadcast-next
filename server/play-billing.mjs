@@ -19,7 +19,8 @@ export const playAccountId = id => digest(packageName + '/' + id);
 export const playPolicyAccountId=id=>digest(packageName+'/'+id+'/'+refundPolicyVersion);
 export function googlePlayProvider(env, fetchImpl = fetch, now = Date.now) {
   if (env.AIADCAST_PLAY_BILLING_ENABLED !== 'true') return undefined;
-  const credentials = JSON.parse(readFileSync(env.AIADCAST_PLAY_SERVICE_ACCOUNT_FILE, 'utf8'));
+  // Render 비밀 파일은 비루트 사용자로 도는 Docker에서 못 읽을 수 있어, 키 JSON을 환경변수로도 받는다.
+  const credentials = JSON.parse(env.AIADCAST_PLAY_SERVICE_ACCOUNT_JSON || readFileSync(env.AIADCAST_PLAY_SERVICE_ACCOUNT_FILE, 'utf8'));
   if (credentials.type !== 'service_account' || !credentials.client_email) throw Error('Invalid Play service account');
   const key = createPrivateKey(credentials.private_key);
   let access, expires = 0, refreshing;
