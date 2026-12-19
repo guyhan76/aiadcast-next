@@ -43,6 +43,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<number>();
   const [saving, setSaving] = useState(false);
+  // 저장 진행·결과는 저장 버튼 바로 위에 보여 준다(화면 맨 위 알림은 버튼을 누른 위치에서 보이지 않는다).
+  const [saveProgress, setSaveProgress] = useState<{done: number; total: number}>();
+  const [saveResult, setSaveResult] = useState<{ok: boolean; text: string}>();
   const abort = useRef<AbortController>(undefined);
   const live = useRef<StudioProject>(undefined);
   const file = useRef<HTMLInputElement>(null);
@@ -198,7 +201,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
 
   async function redo(i: number, fix: string) {
     const ctl = new AbortController(); abort.current = ctl;
-    setEditing(undefined); setError('');
+    setEditing(undefined); setError(''); setSaveResult(undefined);
     await paint(i, ctl.signal, fix);
   }
 
@@ -219,10 +222,11 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       return shot?.state === 'done' && shot.image ? [{title: sec.title, image: shot.image, motion: shot.motion}] : [];
     });
     if (!parts.length) return;
-    setSaving(true); setError(''); setNotice('');
+    setSaving(true); setNotice(''); setSaveResult(undefined); setSaveProgress(undefined);
     const ctl = new AbortController();
+    const native = hasNativeExport();
+    let saved = 0;
     try {
-      const native = hasNativeExport();
       const {files, motions, sections} = await motionPageFiles(p.plan?.productName ?? p.input.productName, parts, {
         batch: crypto.randomUUID().replace(/-/g, '').slice(0, 8), html: !native, signal: ctl.signal,
         onProgress: (d, t) => setPhase(`움직이는 이미지(GIF)로 바꾸는 중 ${d}/${t}`)});
@@ -233,20 +237,32 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         const nativeFiles = files.map(f => f.name.endsWith('-00-full.jpg') ? new File([f], f.name.replace('-00-full.jpg', '-00.jpg'), {type: f.type}) : f)
           .filter(f => NATIVE_NAME.test(f.name));
         const still = nativeFiles.filter(f => !f.type.startsWith('video/')), videos = nativeFiles.filter(f => f.type.startsWith('video/'));
-        for (let k = 0; k < still.length; k += 10) await exportBatch(still.slice(k, k + 10), 'save', ctl.signal);
-        for (const v of videos) await exportBatch([v], 'save', ctl.signal);
+        const total = nativeFiles.length;
+        setSaveProgress({done: 0, total});
+        // 10장 묶음마다 앱이 사진첩에 넣는다. 화면의 숫자는 앱에 넘긴 파일 수다.
+        const batches = [...Array.from({length: Math.ceil(still.length / 10)}, (_, k) => still.slice(k * 10, k * 10 + 10)), ...videos.map(v => [v])];
+        for (const group of batches) {
+          await exportBatch(group, 'save', ctl.signal, false, n => setSaveProgress({done: saved + n, total}));
+          saved += group.length;
+        }
       } else await exportBatch(files, 'save', ctl.signal, true);
-      setNotice(motions
+      const text = motions
         ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? ' + 영상' : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`
-        : `쇼핑몰용 긴 이미지 1장과 섹션 ${sections}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`);
-    } catch { setPhase(''); setError('저장하지 못했어요. 다시 눌러 주세요.'); }
-    finally { setSaving(false); }
+        : `쇼핑몰용 긴 이미지 1장과 섹션 ${sections}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`;
+      setSaveResult({ok: true, text: native ? text + ' 갤러리의 aiadcast 앨범에서 볼 수 있어요.' : text});
+    } catch (e) {
+      setPhase('');
+      const code = e instanceof Error && /^[A-Z_]+$/.test(e.message) ? e.message : 'SAVE_FAILED';
+      const text = (saved ? `먼저 ${saved}장은 사진첩에 저장했어요. 나머지를 저장하지 못했어요.` : '저장하지 못했어요.') + ` 다시 눌러 주세요. (코드: ${code})`;
+      setSaveResult({ok: false, text});
+    }
+    finally { setSaving(false); setSaveProgress(undefined); }
   }
 
   function reset() {
     abort.current?.abort();
     setProject(undefined); live.current = undefined; setEditing(undefined);
-    setError(''); setNotice(''); setPhase(''); setView('edit');
+    setError(''); setNotice(''); setPhase(''); setView('edit'); setSaveResult(undefined);
     onBack?.();
   }
 
@@ -314,8 +330,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       </div>}
       {plan && done > 0 && <AiContentReport area="상세페이지" reference={project.id} count={plan.sections.length}/>}
       {plan && done > 0 && <div className="dst-bar">
+        {saveResult && !saving && <p role={saveResult.ok ? 'status' : 'alert'} className={saveResult.ok ? 'dst-save-ok' : 'dst-save-fail'}>{saveResult.text}</p>}
         <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
-          <Download size={18}/>{saving ? '저장하는 중' : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
+          <Download size={18}/>{saving ? (saveProgress ? `사진첩에 저장하는 중 ${saveProgress.done}/${saveProgress.total}` : '저장 준비 중') : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
         </button>
       </div>}
     </div>;

@@ -23,7 +23,7 @@ export async function pngArchive(files:File[]){
  e.setUint32(12,directory.reduce((n,x)=>n+x.length,0),true);e.setUint32(16,offset,true);
  return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
-async function nativeExport(bridge:NativeBridge,files:File[],mode:'save'|'share',signal:AbortSignal){
+async function nativeExport(bridge:NativeBridge,files:File[],mode:'save'|'share',signal:AbortSignal,onFile?:(sent:number)=>void){
  const id=crypto.randomUUID(),owner=storageNamespace();
  const send=(data:object)=>new Promise<void>((resolve,reject)=>{
   const clean=()=>{clearTimeout(timer);window.removeEventListener('aiadcast-batch-export',reply);signal.removeEventListener('abort',abort);};
@@ -41,13 +41,15 @@ async function nativeExport(bridge:NativeBridge,files:File[],mode:'save'|'share'
    const videoExtension=file.type==='video/mp4'?'mp4':file.type==='video/webm'?'webm':undefined;
    const name=videoExtension?'aiadcast-'+id.slice(0,8)+'-01.'+videoExtension:file.name;
    await send({op:'file',index,name,base64:encoded});
+   onFile?.(index+1);
   }
   await send({op:'finish'});
  }catch(e){bridge.postMessage(JSON.stringify({type:'batch-export',id,owner,op:'cancel'}));throw e;}
 }
 let nativeQueue:Promise<void>=Promise.resolve();
 export function hasNativeExport(){return !!(window as NativeWindow).AiadcastNative;}
-export async function exportBatch(files:File[],mode:'save'|'share',signal:AbortSignal,archive=false){
+// onFile: in the app, called after Android has received each file (for an on-screen count).
+export async function exportBatch(files:File[],mode:'save'|'share',signal:AbortSignal,archive=false,onFile?:(sent:number)=>void){
  signal.throwIfAborted();
  const native=(window as NativeWindow).AiadcastNative;
  if(native){
@@ -56,7 +58,7 @@ export async function exportBatch(files:File[],mode:'save'|'share',signal:AbortS
    signal.throwIfAborted();
    if(owner!==storageNamespace())throw Error('SESSION_CHANGED');
    window.dispatchEvent(new Event('aiadcast-export-context-needed'));
-   await nativeExport(native,files,mode,signal);
+   await nativeExport(native,files,mode,signal,onFile);
   });
   nativeQueue=transaction.catch(()=>{});
   return transaction;
