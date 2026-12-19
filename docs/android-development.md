@@ -42,7 +42,18 @@ bash native/android-build.sh
 
 클라우드 도구 준비는 Linux x64 기준이다. Android SDK 원본은 공식 repository2-3.xml의 체크섬으로 최초 검증한 뒤 이 스크립트에 SHA-256을 고정했다. JDK는 Eclipse Temurin 21.0.8+9이며 공식 GitHub 릴리스의 SHA-256을 검증한다. APK 안에는 포함되지 않는다. 개발 서명키는 Git 제외 경로 `release/android-signing`에 유지한다. 임시 도구 폴더를 다시 설치해도 개발 서명이 바뀌지 않도록 한다. Android Gradle의 사용 통계 초기화가 읽기 전용 사용자 홈 때문에 경고를 낼 수 있지만, 빌드용 사용자 데이터와 개발 서명은 지정한 `ANDROID_USER_HOME`에서 관리한다.
 
-`release` 빌드에는 서명을 자동 설정하지 않는다. 회사가 직접 보유한 업로드 키·Play App Signing·신규 Play 앱 등록 후 별도 안전한 빌드 환경에서 AAB를 서명한다. 키와 비밀번호를 Git 또는 채팅에 넣지 않는다. `app-debug.apk`는 개발 키로 서명한 시험 파일이므로 Play 상용 출시 파일로 사용하지 않는다.
+`release` 빌드에는 서명을 자동 설정하지 않는다. 회사가 직접 보유한 업로드 키·Play App Signing·신규 Play 앱 등록 후 별도 안전한 빌드 환경에서 AAB를 서명한다. 키와 비밀번호를 Git 또는 채팅에 넣지 않는다.
+
+Play 제출용 AAB는 회사 업로드 키가 있는 빌드 컴퓨터에서 환경 변수로만 키를 지정해 만든다. 키가 없으면 빌드를 중단한다.
+
+```bash
+export AIADCAST_UPLOAD_KEYSTORE=/안전한/경로/aiadcast-upload.jks
+export AIADCAST_UPLOAD_KEY_ALIAS=aiadcast-upload
+read -s AIADCAST_UPLOAD_STORE_PASSWORD && export AIADCAST_UPLOAD_STORE_PASSWORD
+bash native/android-build.sh release   # android/app/build/outputs/bundle/release/app-release.aab
+```
+
+업로드 키는 `keytool -genkeypair -v -keystore aiadcast-upload.jks -alias aiadcast-upload -keyalg RSA -keysize 2048 -validity 10000`로 한 번 만들고 Git 밖에 백업한다. Play Console에서는 Play App Signing을 사용한다. 다음 업로드마다 `AIADCAST_BUILD_VERSION_CODE`를 이전보다 크게 지정한다. `app-debug.apk`는 개발 키로 서명한 시험 파일이므로 Play 상용 출시 파일로 사용하지 않는다.
 
 ## 현재 연결한 기능
 
