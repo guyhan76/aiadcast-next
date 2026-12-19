@@ -241,10 +241,17 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         setSaveProgress({done: 0, total});
         // 10장 묶음마다 앱이 사진첩에 넣는다. 화면의 숫자는 앱에 넘긴 파일 수다.
         const batches = [...Array.from({length: Math.ceil(still.length / 10)}, (_, k) => still.slice(k * 10, k * 10 + 10)), ...videos.map(v => [v])];
-        for (const group of batches) {
-          await exportBatch(group, 'save', ctl.signal, false, n => setSaveProgress({done: saved + n, total}));
-          saved += group.length;
-        }
+        // 앱은 시작·파일마다·마무리 때 한 번씩 응답한다. 응답 수로 앱이 받은 파일 수를 센다(저장 통로 코드는 보호 파일이라 건드리지 않음).
+        let replies = 0, batchSize = 0;
+        const counted = (e: Event) => { if ((e as CustomEvent).detail?.ok) setSaveProgress({done: saved + Math.max(0, Math.min(batchSize, ++replies - 1)), total}); };
+        window.addEventListener('aiadcast-batch-export', counted);
+        try {
+          for (const group of batches) {
+            replies = 0; batchSize = group.length;
+            await exportBatch(group, 'save', ctl.signal);
+            saved += group.length;
+          }
+        } finally { window.removeEventListener('aiadcast-batch-export', counted); }
       } else await exportBatch(files, 'save', ctl.signal, true);
       const text = motions
         ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? ' + 영상' : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`

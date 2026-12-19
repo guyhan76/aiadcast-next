@@ -220,6 +220,10 @@ export async function deleteProject(p: StudioProject) {
 // ───────────── 내보내기 ─────────────
 export async function stitch(images: string[], width = 860): Promise<Blob> {
   const loaded = await Promise.all(images.map(load));
+  // 휴대폰(안드로이드 WebView) 그림판 한도 안에서 만든다. 기존 상세페이지 저장(LONG_MAX_HEIGHT)과 같은 기준:
+  // 높이 15000px·면적 1600만 화소를 넘으면 폭을 줄여 맞춘다. 섹션 파일은 원본 크기 그대로 따로 저장된다.
+  const ratio = loaded.reduce((a, img) => a + img.naturalHeight / img.naturalWidth, 0);
+  width = Math.max(1, Math.min(width, Math.floor(15000 / ratio), Math.floor(Math.sqrt(16_000_000 / ratio))));
   const heights = loaded.map(img => Math.round(img.naturalHeight * width / img.naturalWidth));
   const total = heights.reduce((a, b) => a + b, 0);
   const c = document.createElement('canvas');
