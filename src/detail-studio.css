@@ -113,3 +113,6 @@
 .dst-editor-actions button:first-child{flex:0 0 auto;white-space:nowrap}
 .dst-redo{flex:1;flex-direction:column;gap:2px;line-height:1.2}
 .dst-redo small{font-size:13px;font-weight:600;opacity:.8}
+.dst-save-ok,.dst-save-fail{margin:8px 0 0;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.5;font-weight:600}
+.dst-save-ok{color:#065f46;background:#ecfdf5}
+.dst-save-fail{color:#b91c1c;background:#fef2f2}

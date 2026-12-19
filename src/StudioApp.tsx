@@ -92,7 +92,12 @@ function WorkspaceLoader(){
 }
 function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  const [workspaceScope]=useState(storageNamespace);
- useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));publish();window.addEventListener('aiadcast-export-context-needed',publish);return()=>window.removeEventListener('aiadcast-export-context-needed',publish);},[workspaceScope]);
+ useEffect(()=>{const publish=()=>window.dispatchEvent(new CustomEvent('aiadcast-export-context',{detail:{owner:storageNamespace()}}));
+  // 저장 직전(앱 저장 통로가 계정 확인을 요청할 때): 계정 확인은 보통 앱이 넣는 연결 스크립트가 전한다.
+  // 그 스크립트가 없으면 앱이 저장 요청을 응답 없이 버리므로, 그때만 직접 전한다.
+  const beforeExport=()=>{publish();const w=window as Window&{AiadcastNative?:{postMessage:(json:string)=>void};__aiadcastNativeDownloads?:boolean};
+   if(w.AiadcastNative&&!w.__aiadcastNativeDownloads)w.AiadcastNative.postMessage(JSON.stringify({type:'export-context',owner:storageNamespace()}));};
+  publish();window.addEventListener('aiadcast-export-context-needed',beforeExport);return()=>window.removeEventListener('aiadcast-export-context-needed',beforeExport);},[workspaceScope]);
  const {language,text,t}=useUiLanguage();
  const priorPage=useRef<Page>(currentPage()),creditsBack=useRef<Page>('home'),videoCheckout=useRef(false);
  const [page,setPage]=useState<Page>(currentPage),[seed,setSeed]=useState<Project>(()=>restored?.editor??({...newProject(),locale:language})),[current,setCurrent]=useState<Project>(seed),[editorKey,setEditorKey]=useState(0);

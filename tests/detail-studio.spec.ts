@@ -145,6 +145,7 @@ test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴
     w.saved = [];
     w.AiadcastNative = {postMessage(raw: string) {
       const m = JSON.parse(raw);
+      if (m.type !== 'batch-export') return; // 앱은 계정 확인(export-context)에는 응답하지 않는다.
       const ok = m.op !== 'file' || /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);
       if (m.op === 'file' && ok) w.saved.push(m.name);
       if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
@@ -152,10 +153,30 @@ test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴
   });
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
   await studio.getByRole('button', {name: '사진첩에 저장하기'}).click();
-  await expect(studio.getByText(/사진첩에 저장했어요/)).toBeVisible();
+  // 결과는 저장 버튼 바로 위(아래 고정 막대)에 보여 준다. 버튼을 누른 자리에서 바로 보이도록.
+  const bar = studio.locator('.dst-bar');
+  await expect(bar.getByRole('status')).toContainText('사진첩에 저장했어요');
+  await expect(bar.getByRole('status')).toContainText('aiadcast 앨범');
   await expect(studio.getByRole('alert')).toHaveCount(0);
   const saved = await page.evaluate(() => (window as unknown as {saved: string[]}).saved);
   expect(saved.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg']);
+
+  // 앱이 파일을 받을 때마다 버튼에 진행 숫자가 오르고, 앱이 거절하면 이유 코드가 버튼 바로 위에 남는다.
+  await page.evaluate(() => {
+    const w = window as unknown as {AiadcastNative: unknown; hold?: () => void};
+    w.AiadcastNative = {postMessage(raw: string) {
+      const m = JSON.parse(raw);
+      if (m.type !== 'batch-export') return; // 앱은 계정 확인(export-context)에는 응답하지 않는다.
+      if (m.op === 'cancel') return;
+      const answer = () => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok: !(m.op === 'file' && m.index === 2)}}));
+      if (m.op === 'file' && m.index === 1) w.hold = answer; else setTimeout(answer, 0);
+    }};
+  });
+  await studio.getByRole('button', {name: '사진첩에 저장하기'}).click();
+  await expect(studio.getByRole('button', {name: '사진첩에 저장하는 중 1/3'})).toBeDisabled();
+  await page.evaluate(() => (window as unknown as {hold: () => void}).hold());
+  await expect(bar.getByRole('alert')).toHaveText('저장하지 못했어요. 다시 눌러 주세요. (코드: EXPORT_FAILED · 앱 버전 없음 · 연결 없음)');
+  await expect(studio.getByRole('button', {name: '사진첩에 저장하기'})).toBeEnabled();
 });
 
 test('상태 확인이 "꺼짐"이거나 실패해도 버튼은 주문을 보내고, 서버가 거절하면 이유와 코드를 보여 준다', async ({page}) => {
