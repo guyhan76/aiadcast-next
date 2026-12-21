@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import {mockSession, protectedScreen} from './helpers/authenticated-session';
 import examples from '../src/assets/home-detail-gallery.json' with {type: 'json'};
 
-// 홈 화면 상세페이지 예시 10종: 앱에서 만든 AI 완성형 상세페이지를 섹션과 모션 영상까지 이어서 보여 준다.
+// 홈 화면 상세페이지 예시 20종: 앱에서 만든 AI 완성형 상세페이지를 섹션과 모션 영상까지 이어서 보여 준다.
 test.beforeEach(async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language', 'ko'));
   await protectedScreen(page, mockSession('home-detail-examples'));
@@ -27,4 +27,12 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
   await page.screenshot({path: test.info().outputPath('home-detail.png')});
   await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
   await expect(dialog).toHaveCount(0);
+  // 11~20번 사례는 글자가 선명하도록 860px 원본 폭으로 보여 준다.
+  await region.getByRole('button', {name: /네스퀵 초콜릿 파우더/}).click();
+  const nesquik = page.getByRole('dialog', {name: '네스퀵 초콜릿 파우더 상세페이지'});
+  await expect(nesquik.locator('.home-detail-page img')).toHaveCount(10);
+  for (const img of await nesquik.locator('.home-detail-page img').all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate(e => (e as HTMLImageElement).naturalWidth)).toBe(860);
+  }
 });
