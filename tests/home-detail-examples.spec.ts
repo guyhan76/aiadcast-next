@@ -36,3 +36,26 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
     await expect.poll(() => img.evaluate(e => (e as HTMLImageElement).naturalWidth)).toBe(860);
   }
 });
+
+test('모션을 더한 텐트·드라이어·네스퀵 사례는 해당 섹션 바로 아래에서 영상이 재생된다', async ({page}) => {
+  await page.goto('/#home');
+  const region = page.getByRole('region', {name: '상세페이지 예시', exact: true});
+  for (const [key, motion] of [['pineroam', [5, 8]], ['xiaomi', [1, 3]], ['nesquik', [5, 6]]] as const) {
+    const example = examples.find(e => e.key === key)!;
+    expect(example.motion).toEqual(motion);
+    const card = region.getByRole('button', {name: new RegExp(example.label[0])});
+    await expect(card).toContainText('모션 2');
+    await card.click();
+    const dialog = page.getByRole('dialog', {name: example.label[0] + ' 상세페이지'});
+    const order = await dialog.locator('.home-detail-page > *').evaluateAll(els => els.map(e => e.tagName.toLowerCase()));
+    expect(order).toEqual(Array.from({length: example.sections}, (_, i) => i + 1).flatMap(n => (motion as readonly number[]).includes(n) ? ['img', 'video'] : ['img']));
+    for (const video of await dialog.locator('video').all()) {
+      await video.scrollIntoViewIfNeeded();
+      await expect.poll(() => video.evaluate(e => (e as HTMLVideoElement).error?.code ?? (e as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+      expect(await video.evaluate(e => (e as HTMLVideoElement).error)).toBeNull();
+    }
+    await page.screenshot({path: test.info().outputPath(key + '.png')});
+    await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
