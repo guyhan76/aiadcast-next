@@ -24,7 +24,7 @@ export function postgresConfiguration(connectionString,projectUrl,env=process.en
  if([...u.searchParams.keys()].some(k=>k!=='sslmode'))throw Error('INVALID_DATABASE_URL_OPTIONS');
  u.search='';
  const ca=env.AIADCAST_SUPABASE_DB_CA??(env.PGSSLROOTCERT?readFileSync(env.PGSSLROOTCERT,'utf8'):undefined);
- return {connectionString:u.toString(),max:4,connectionTimeoutMillis:15000,idleTimeoutMillis:30000,keepAlive:true,keepAliveInitialDelayMillis:30000,query_timeout:30000,ssl:{rejectUnauthorized:true,...(ca?{ca}:{})}};
+ return {connectionString:u.toString(),max:4,connectionTimeoutMillis:15000,idleTimeoutMillis:30000,keepAlive:true,keepAliveInitialDelayMillis:30000,ssl:{rejectUnauthorized:true,...(ca?{ca}:{})}};
 }
 export function cloudSchema(userId){if(!/^[a-f0-9-]{36}$/.test(userId))throw Error('INVALID_CLOUD_USER');return 'aiadcast_user_'+userId.replaceAll('-','');}
 function sqlDialect(text){

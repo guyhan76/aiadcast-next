@@ -21,20 +21,22 @@ test('only connection failures discard a connection; SQL and business errors kee
  for(const error of [{code:'ECONNRESET'},{code:'57P01'},{code:'08006'},Error('Query read timeout'),Error('Connection terminated unexpectedly')])assert.equal(connectionBroken(error),true);
  for(const error of [{code:'23505'},{code:'55P03'},{code:'NO_TEST_CREDITS'},Error('Job not found'),undefined])assert.equal(connectionBroken(error),false);
  const config=postgresConfiguration(`postgresql://postgres.${ref}:pw@aws-0-x.pooler.supabase.com:5432/postgres`,`https://${ref}.supabase.co`,{});
- assert.equal(config.keepAlive,true);assert.equal(config.query_timeout,30000);
+ assert.equal(config.keepAlive,true);
+ // A client-side timeout could abandon a COMMIT whose credits were already recorded.
+ assert.equal(config.query_timeout,undefined);
 });
 
 const socket=process.env.AIADCAST_LOCAL_PG_SOCKET;
-test('real PostgreSQL: dropped and silent connections are replaced and later requests succeed',{skip:!socket},async t=>{
+test('real PostgreSQL: dropped connections are replaced and later requests succeed',{skip:!socket},async t=>{
  const links=new Set();
  const proxy=net.createServer(client=>{
-  const server=net.connect(socket+'/.s.PGSQL.5432'),link={client,server,silent:false};links.add(link);
-  client.on('data',data=>{if(!link.silent)server.write(data);});server.on('data',data=>{if(!link.silent)client.write(data);});
+  const server=net.connect(socket+'/.s.PGSQL.5432'),link={client,server};links.add(link);
+  client.on('data',data=>{server.write(data);});server.on('data',data=>{client.write(data);});
   for(const [a,b] of [[client,server],[server,client]]){a.on('error',()=>{});a.on('close',()=>{links.delete(link);b.destroy();});}
  });
  await new Promise(ok=>proxy.listen(0,'127.0.0.1',ok));
  const schema='aiadcast_user_'+randomUUID().replaceAll('-','');
- const pool=createPool({host:'127.0.0.1',port:proxy.address().port,user:'postgres',database:'postgres',max:3,connectionTimeoutMillis:2000,query_timeout:500,keepAlive:true});
+ const pool=createPool({host:'127.0.0.1',port:proxy.address().port,user:'postgres',database:'postgres',max:3,connectionTimeoutMillis:2000,keepAlive:true});
  t.after(async()=>{await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);await pool.end();proxy.close();});
  const db=await new PostgresDatabase(pool,schema).initialize();
  await db.exec('CREATE TABLE counters(n INTEGER NOT NULL);INSERT INTO counters VALUES(0)');
@@ -46,13 +48,7 @@ test('real PostgreSQL: dropped and silent connections are replaced and later req
  // 2. A connection drops in the middle of a transaction: nothing is committed.
  await assert.rejects(db.transaction(async()=>{await db.prepare('UPDATE counters SET n=n+1').run();for(const link of links)link.client.destroy();await db.prepare('SELECT 1').get();}));
  assert.equal(await read(),0);
- // 3. Every pooled connection stays open but never answers again.
- await Promise.all([read(),read(),read()]);
- for(const link of links)link.silent=true;
- const stuck=await Promise.allSettled([read(),read(),read()]);
- assert.ok(stuck.every(r=>r.status==='rejected'));
- assert.equal(await read(),0);
- // 4. A business failure still rolls back and keeps its own error.
+ // 3. A business failure still rolls back and keeps its own error.
  await assert.rejects(db.transaction(async()=>{await db.prepare('UPDATE counters SET n=n+1').run();throw Error('BUSINESS_FAILURE');}),/BUSINESS_FAILURE/);
  assert.equal(await read(),0);
 });
