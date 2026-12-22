@@ -6,7 +6,7 @@ import {exportBatch, hasNativeExport} from './batch-export';
 import {canExportVideo} from './native-video-export';
 import {storageNamespace} from './beta-session';
 import {
-  deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  deleteProject, listSummaries, readProject, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
@@ -54,16 +54,20 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
 
   useEffect(() => {
     void studioAvailability().then(setQuote);
-    void listProjects(scope).then(list => {
+    const load = new AbortController();
+    void (async () => {
       if (openId) {
-        const found = list.find(p => p.id === openId);
+        const found = await readProject(scope, openId);
+        if (load.signal.aborted) return;
         if (found) open(found); else setError('이 상세페이지를 찾지 못했어요. 다른 기기나 브라우저에서 만든 것일 수 있어요.');
         return;
       }
-      const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
-      if (unfinished) void resume(unfinished);
-    }).catch(() => undefined);
-    return () => abort.current?.abort();
+      const pending = (await listSummaries(scope, undefined, load.signal)).find(p => p.unfinished);
+      const unfinished = pending && await readProject(scope, pending.id);
+      // 목록을 읽는 사이 새로 만들기를 시작했으면 그 작업을 덮지 않는다.
+      if (unfinished && !load.signal.aborted && !live.current) void resume(unfinished);
+    })().catch(() => undefined);
+    return () => { load.abort(); abort.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
