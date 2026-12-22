@@ -10,6 +10,12 @@ pg.types.setTypeParser(20,integer);
 // additions must remain numeric rather than concatenating database strings.
 pg.types.setTypeParser(1700,integer);
 const context=new AsyncLocalStorage();
+// A dropped or silent connection must never return to the pool. Ordinary SQL and
+// business errors leave the connection usable after ROLLBACK.
+const brokenCodes=new Set(['ECONNRESET','ECONNREFUSED','EPIPE','ETIMEDOUT','57P01','57P02','57P03','25P03']);
+export function connectionBroken(error){
+ return brokenCodes.has(error?.code)||/^08/.test(error?.code??'')||/^(?:Query read timeout|Connection terminated|Client has encountered a connection error)/.test(error?.message??'');
+}
 export function postgresConfiguration(connectionString,projectUrl,env=process.env){
  let u,p;try{u=new URL(connectionString);p=new URL(projectUrl);}catch{throw Error('DATABASE_URL_REQUIRED');}
  const ref=p.hostname.split('.')[0];
@@ -18,7 +24,7 @@ export function postgresConfiguration(connectionString,projectUrl,env=process.en
  if([...u.searchParams.keys()].some(k=>k!=='sslmode'))throw Error('INVALID_DATABASE_URL_OPTIONS');
  u.search='';
  const ca=env.AIADCAST_SUPABASE_DB_CA??(env.PGSSLROOTCERT?readFileSync(env.PGSSLROOTCERT,'utf8'):undefined);
- return {connectionString:u.toString(),max:4,connectionTimeoutMillis:15000,idleTimeoutMillis:30000,ssl:{rejectUnauthorized:true,...(ca?{ca}:{})}};
+ return {connectionString:u.toString(),max:4,connectionTimeoutMillis:15000,idleTimeoutMillis:30000,keepAlive:true,keepAliveInitialDelayMillis:30000,query_timeout:30000,ssl:{rejectUnauthorized:true,...(ca?{ca}:{})}};
 }
 export function cloudSchema(userId){if(!/^[a-f0-9-]{36}$/.test(userId))throw Error('INVALID_CLOUD_USER');return 'aiadcast_user_'+userId.replaceAll('-','');}
 function sqlDialect(text){
@@ -44,7 +50,9 @@ export class PostgresDatabase {
    const run=current.tail.then(async()=>{this.guard();await current.client.query(`SET LOCAL search_path TO "${this.schema}", pg_catalog`);return fn(current.client);});
    current.tail=run.catch(error=>{current.failed??=error;});return run;
   }
-  const c=await readinessMeasure('pool_wait',()=>this.pool.connect());try{this.guard();await c.query(`SET search_path TO "${this.schema}", pg_catalog`);return await fn(c);}finally{c.release();}
+  const c=await readinessMeasure('pool_wait',()=>this.pool.connect());let broken=false;
+  try{this.guard();await c.query(`SET search_path TO "${this.schema}", pg_catalog`);return await fn(c);}
+  catch(error){broken=connectionBroken(error)||error?.rollbackFailed===true;throw error;}finally{c.release(broken);}
  }
  async query(text,values=[]){return this.using(async c=>{
   if(text.startsWith('PRAGMA table_info(')){const name=/PRAGMA table_info\((\w+)\)/.exec(text)?.[1];return c.query('SELECT column_name AS name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2',[this.schema,name]);}
@@ -60,7 +68,12 @@ export class PostgresDatabase {
     await readinessMeasure('lock_wait',()=>client.query("SELECT pg_advisory_xact_lock(hashtext('aiadcast-next-budget-transactions-v1'))"));
     const result=await context.run(scope,fn);await scope.tail;if(scope.failed)throw scope.failed;
     this.guard();await client.query('COMMIT');return result;
-   }catch(error){await scope.tail;await client.query('ROLLBACK');throw error;}
+   }catch(error){
+    await scope.tail;
+    // Keep the original failure. If ROLLBACK cannot be confirmed, using() discards this connection.
+    if(!connectionBroken(error))try{await client.query('ROLLBACK');}catch{if(error&&typeof error==='object')Object.defineProperty(error,'rollbackFailed',{value:true});}
+    throw error;
+   }
   });
  }
  async protectTables(){const generationSchema=await this.using(async c=>{
@@ -93,4 +106,13 @@ export async function acquireInstanceLock(pool,onLost,{onStandby,waitMs=300000,r
  }catch(e){client.release();throw e;}
  return {assert(){if(!healthy)throw Error('CLOUD_INSTANCE_LOCK_LOST');},async close(){healthy=false;try{await client.query("SELECT pg_advisory_unlock(hashtext('aiadcast-next-beta-v1'))");}finally{client.release();}}};
 }
-export const createPool=config=>new pg.Pool(config);
+// node-postgres reports a dropped connection as an 'error' event, both on the pool
+// (idle) and on the client (in use). Without a listener Node exits the whole server.
+// Queries on that connection still reject; the pool opens a new one on demand.
+export function createPool(config){
+ const pool=new pg.Pool(config);
+ const report=error=>console.warn('Database connection dropped:',/^[A-Z0-9_]{3,20}$/.test(error?.code??'')?error.code:'UNKNOWN');
+ pool.on('error',report);
+ pool.on('connect',client=>client.on('error',report));
+ return pool;
+}

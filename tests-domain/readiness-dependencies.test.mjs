@@ -7,11 +7,12 @@ import {BillingLedger} from '../server/cloud/billing-base.mjs';
 import {GenerationService} from '../server/cloud/generation-base.mjs';
 
 // Exercise the real status -> expiry -> PostgreSQL transaction dependency with
-// a controlled client. No database connection, credentials or provider calls.
+// a controlled client that reports due work (without it, status takes no lock).
+// No database connection, credentials or provider calls.
 for (const rejected of [false,true]) test(`readiness waits for expiry transaction lock; rejected=${rejected}`,async()=>{
  let unlock,fail,entered;const reached=new Promise(resolve=>entered=resolve);
  const gate=new Promise((resolve,reject)=>{unlock=resolve;fail=reject;});
- const queries=[];const client={release(){},async query(sql){queries.push(sql);if(sql.includes('pg_advisory_xact_lock')){entered();await gate;}return {rows:[],rowCount:0};}};
+ const queries=[];const client={release(){},async query(sql){queries.push(sql);if(sql.includes('pg_advisory_xact_lock')){entered();await gate;}return sql.endsWith(' LIMIT 1')?{rows:[{id:'due'}],rowCount:1}:{rows:[],rowCount:0};}};
  const db=new PostgresDatabase({connect:async()=>client},'aiadcast_accounts');
  const ledger=new BillingLedger();ledger.db=db;ledger.now=()=>0;
  const service=new GenerationService();service.ledger=ledger;service.period=()=> '2026-10';service.budgetLimit=async()=>100000000;

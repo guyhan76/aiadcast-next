@@ -185,9 +185,16 @@ export class BillingLedger {
             return await this.job(jobId);
         });
     }
+    // Runs on every status read. Delivered (captured) jobs stay 'ready' for good and never
+    // expire; reading each of them again under the shared transaction lock made every
+    // request slower with each finished section. Take the lock only when work is due.
     async expire() {
+        const due = `SELECT * FROM jobs WHERE expires_at<=? AND status IN ('reserved','running','uncertain','ready')
+      AND NOT EXISTS (SELECT 1 FROM job_policies p WHERE p.job_id=jobs.id AND p.captured=1)`;
+        if (!await this.db.prepare(due + ' LIMIT 1').get(this.now()))
+            return [];
         return await this.transaction(async () => {
-            const jobs = await this.db.prepare("SELECT * FROM jobs WHERE expires_at<=? AND status IN ('reserved','running','uncertain','ready')").all(this.now());
+            const jobs = await this.db.prepare(due).all(this.now());
             return await Promise.all(jobs.map(async (job) => { const current = await this.job(job.id); return current.captured ? current : await this.releaseInside(current, 'preview_expired'); }));
         });
     }
