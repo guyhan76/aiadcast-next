@@ -250,7 +250,9 @@ async function summaryStore<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore
 const edits = new Map<string, number>();
 const forgetSummary = (p: {scope: string; id: string}) => {
   edits.set(p.id, (edits.get(p.id) ?? 0) + 1);
-  return summaryStore('readwrite', s => s.delete([p.scope, p.id])).catch(() => undefined);
+  return summaryStore('readwrite', s => s.delete([p.scope, p.id]))
+    // 하나를 못 지웠으면 옛 요약이 남지 않게 요약 전체를 비운다. 원본에서 다시 만든다.
+    .catch(() => { indexedDB.deleteDatabase('aiadcast-detail-studio-summaries'); });
 };
 
 async function smallCover(src: string): Promise<string | undefined> {
