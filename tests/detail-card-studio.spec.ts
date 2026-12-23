@@ -738,7 +738,7 @@ test('화보 기획에 실패해도 사진과 입력을 유지하고 선명도 �
     expect(r.campaign.count).toBe(4);
     expect(r.photos).toHaveLength(2);
     checks++;
-    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_DIRECTION_FAILED',charged:false}});
+    return route.fulfill({json:{requestId:r.requestId,state:'failed',error:'DETAIL_DIRECTION_FAILED',charged:false,...(checks===2?{check:{claims:[],reference:null,directionIssue:'repeat'}}:{})}});
   });
   await page.route('**/api/generations**',route=>{shots++;return route.abort();});
   await page.goto('/#detail-page');
@@ -749,13 +749,19 @@ test('화보 기획에 실패해도 사진과 입력을 유지하고 선명도 �
   await studio.locator('[data-field="추가요청"]').fill('아침 햇살');
   const start=studio.getByRole('button',{name:'AI로 완성하기 · 0크레딧'});
   await start.click();
-  await expect(studio).toContainText('화보 구성을 완성하지 못했어요. 같은 사진으로 다시 시도해 주세요.');
+  await expect(studio).toContainText('사진과 입력은 그대로 두었어요. AI 기획 검수를 통과하지 못해 제작을 멈췄어요.');
   await expect(studio).not.toContainText('더 선명한 사진');
   await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
   await expect(studio.getByLabel('상품/서비스명')).toHaveValue('뚜껑이 있는 텀블러');
   await expect(studio.locator('[data-field="추가요청"]')).toHaveValue('아침 햇살');
   await expect(start).toBeEnabled();
   expect([checks,shots]).toEqual([1,0]);
+  await studio.locator('[data-field="추가요청"]').fill('음악을 즐기는 즐거움을 표현해주세요.\n최고의 이미지스킬을 적용해서 만들어줘.');
+  await start.click();
+  await expect(studio).toContainText('AI가 비슷한 장면을 반복해 제작을 멈췄어요.');
+  await expect(studio).toContainText('기획 비용은 차감하지 않았어요.');
+  await expect(studio.locator('.dcs-thumb')).toHaveCount(2);
+  expect([checks,shots]).toEqual([2,0]);
 });
 
 test('화보 v3 · 이름 입력 방식 전환은 작성 중인 이름을 보존하고 제작을 요청하지 않는다',async({page,isMobile})=>{

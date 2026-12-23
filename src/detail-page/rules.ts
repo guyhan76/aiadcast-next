@@ -36,6 +36,16 @@ export function findAdClaims(text: string, category?: string): AdClaim[] {
   return out;
 }
 
+// Only a complete production instruction in the seller's notes may be
+// skipped. Quoted copy, catalogue fields and generated text still use the
+// normal advertising review. Never mutate the instructions sent to the AI.
+export function findInputClaims(text:string,category:string,where:string) {
+  if(where!=='추가요청')return findAdClaims(text,category);
+  const copy=text.split(/[\r\n\t]+|(?<=[.!?。])\s+/u).filter(part=>
+    !/^(?:최고|최상)의?\s*이미지\s*스킬을?\s*(?:적용|활용|사용)(?:해(?:서)?\s*(?:만들어|제작해))?\s*(?:해\s*)?(?:줘|주세요|주십시오)[.!?。]*$/u.test(part.trim()));
+  return findAdClaims(copy.join('\n'),category);
+}
+
 /** 화면 폭 기준 글자 폭. 한글 1, 숫자·대문자 0.62, 소문자 0.55, 공백 0.3 */
 export function textUnits(t: RichText): number {
   let u = 0;
