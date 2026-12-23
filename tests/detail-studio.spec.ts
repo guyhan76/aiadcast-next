@@ -245,6 +245,43 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
   await expect(studio.getByRole('button', {name: '이미지로 받기'})).toBeVisible();
 
+  // 가격과 잔액을 보여 준 뒤에만 주문하고, 잔액이 모자라면 충전으로 안내한다.
+  const videos: {expectedCredits: number; ratio: string; shots: string[]; references: string[]}[] = [];
+  const clip = readFileSync(new URL('./fixtures/detail-page/motion-sample.webm', import.meta.url));
+  await page.route('**/api/videos', r => {
+    if (r.request().method() !== 'POST') return r.fulfill({json: {videos: []}});
+    const body = r.request().postDataJSON(); videos.push(body);
+    return r.fulfill({json: {id: body.requestId}});
+  });
+  await page.route('**/api/videos/*', r => r.fulfill({json: {state: 'ready'}}));
+  await page.route('**/api/videos/*/file', r => r.fulfill({contentType: 'video/mp4', body: clip}));
+  let balance = 10;
+  await page.route('**/api/status', r => r.fulfill({json: {...status, feedMotionVideo: {available: true, credits: 16}, wallet: {...status.wallet, credits: {available: balance, reserved: 0}}}}));
+  await studio.getByRole('button', {name: '섹션 고치기'}).click();
+  const first = studio.locator('.dst-section').first();
+  await expect(first.getByText(/모션 추천/)).toBeVisible();
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
+  const ask = first.getByRole('group', {name: /영상 만들기 확인/});
+  await expect(ask).toContainText('16크레딧');
+  await expect(ask.getByRole('link', {name: '충전하기'})).toHaveAttribute('href', '#checkout');
+  await expect(ask.getByRole('button', {name: '영상 만들기'})).toBeDisabled();
+  await ask.getByRole('button', {name: '취소'}).click();
+  balance = 100;
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
+  await expect(ask).toContainText('지금 100크레딧');
+  await page.screenshot({path: test.info().outputPath('motion-ask.png')});
+  expect(videos).toHaveLength(0);
+  await ask.getByRole('combobox').selectOption('steam-rise');
+  await ask.getByRole('button', {name: '영상 만들기'}).click();
+  await expect(first.locator('video')).toHaveCount(1);
+  expect(videos).toHaveLength(1);
+  expect(videos[0]).toMatchObject({expectedCredits: 16, ratio: '9:16', purpose: 'feed-motion', seconds: 8});
+  expect(videos[0].references).toHaveLength(2); // 섹션 그림과 실제 상품 사진
+  expect(videos[0].shots.join(' ')).toMatch(/steam/i);
+  await expect(first.getByRole('button', {name: '새 영상 받기'})).toHaveCount(0);
+  await first.getByRole('button', {name: '상세페이지에서 빼기'}).click();
+  await expect(first.locator('video')).toHaveCount(0);
+
   // 두 번째 섹션에 모션 영상이 만들어진 상태(영상 주문 경로는 기존 원페이지 모션 테스트가 다룬다).
   const video = readFileSync(new URL('./fixtures/detail-page/motion-sample.webm', import.meta.url)).toString('base64');
   await page.evaluate(async b64 => {

@@ -1,5 +1,5 @@
 import {shortformFrameCounts,shortformFps} from './shortform-timing.ts';
-export const shortformLayouts = ['sequence','poster','editorial','immersive','feed-center-light','feed-center-dark','feed-side-light','feed-side-dark'] as const;
+export const shortformLayouts = ['sequence','poster','editorial','immersive','feed-center-light','feed-center-dark','feed-side-light','feed-side-dark','feed-full'] as const;
 export type ShortformLayout = typeof shortformLayouts[number];
 export const shortformFormats = ['9:16','4:5','1:1'] as const;
 export type ShortformFormat = typeof shortformFormats[number];
@@ -20,7 +20,12 @@ export function shortformOutputSize(format:ShortformFormat='9:16') {
   if(!shortformFormats.includes(format))throw Error('SHORTFORM_INVALID');
   return {width:720,height:format==='1:1'?720:format==='4:5'?900:1280,fps:24};
 }
+/** 전체 화면 모션 광고(feed-full)는 9:16과 4:5, 예전 고정 페이지는 4:5만 쓴다. */
+export function feedLayoutFormat(layout:string,format:unknown) {
+  return format==='4:5'||layout==='feed-full'&&format==='9:16';
+}
 export function shortformBackground(layout:ShortformLayout,showText=true) {
+  if(layout==='feed-full')return '#000000';
   return showText&&layout.startsWith('feed-')?(layout.endsWith('-dark')?'#11151d':'#faf8f4'):showText&&layout==='immersive'?'#111318':'#ffffff';
 }
 export function createShortformDraft(format?:ShortformFormat):ShortformDraft {
@@ -50,7 +55,7 @@ export function shortformSceneHighlights(draft:ShortformDraft,index:number) {
 export function shortformMediaRect(layout:ShortformLayout,format:ShortformFormat='9:16',showText=true) {
   if(!shortformLayouts.includes(layout))throw Error('SHORTFORM_INVALID');
   const {width,height}=shortformOutputSize(format);
-  if(!showText||layout==='immersive')return {x:0,y:0,width,height};
+  if(!showText||layout==='immersive'||layout==='feed-full')return {x:0,y:0,width,height};
   if(layout.startsWith('feed-')){
     if(format!=='4:5')throw Error('SHORTFORM_INVALID');
     return layout.startsWith('feed-side-')?{x:288,y:82,width:400,height:736}:{x:32,y:230,width:656,height:492};
@@ -66,7 +71,7 @@ export function shortformIssue(draft:ShortformDraft):string|undefined {
   if(draft.highlights.length>240||shortformHighlightLines(draft).length>3)return '강조할 내용은 240자 이내, 최대 세 줄로 입력해 주세요.';
   if(!shortformLayouts.includes(draft.layout)||!['still','zoom','pan'].includes(draft.motion)||
     (draft.format!==undefined&&!shortformFormats.includes(draft.format))||(draft.showText!==undefined&&typeof draft.showText!=='boolean'))return '영상 구성과 움직임을 선택해 주세요.';
-  if(draft.layout.startsWith('feed-')&&(draft.format!=='4:5'||draft.motion!=='still'||draft.showText===false||draft.sources.some(s=>s.kind!=='video')||draft.cta.length))return '영상 구성과 움직임을 선택해 주세요.';
+  if(draft.layout.startsWith('feed-')&&(!feedLayoutFormat(draft.layout,draft.format)||draft.motion!=='still'||draft.showText===false||draft.sources.some(s=>s.kind!=='video')||draft.cta.length))return '영상 구성과 움직임을 선택해 주세요.';
   if(draft.sources.some(s=>!Number.isFinite(s.duration)||s.duration<1||s.duration>30||!Number.isFinite(s.start)||s.start<0))return '장면 길이는 1~30초, 시작 시간은 0초 이상으로 입력해 주세요.';
   if(draft.sources.some(s=>s.kind==='video'&&(!Number.isFinite(s.mediaDuration)||s.mediaDuration!>=60||s.mediaDuration!<1||s.start+s.duration>s.mediaDuration!+.05)))return '1초 이상, 1분 미만 영상에서 재생할 구간을 선택해 주세요.';
   if(draft.sources.some(s=>s.kind==='image'&&s.start!==0))return '사진의 시작 시간은 0초로 설정해 주세요.';

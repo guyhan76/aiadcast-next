@@ -1,5 +1,5 @@
 import {AiContentReport} from './AiContentReport';
-import {detailPageEnabled,imageFirstRelease,releaseRoute} from './release-channel';
+import {detailPageEnabled,feedMotionEnabled,imageFirstRelease,releaseRoute} from './release-channel';
 import {VideoAdPage} from './VideoAdPage';
 import {ShortformPage} from './ShortformPage';
 import {FeedMotionPage} from './FeedMotionPage';
@@ -299,6 +299,14 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
        <Clapperboard className="creation-choice-icon" size={22} aria-hidden="true"/>
        <strong id="home-video-title">{t('릴스·숏츠 광고 만들기','Create Reels & Shorts ads')}</strong>
        <span id="home-video-detail">{t('원페이지 · 장면 전환','One-page · Scene sequence')}</span>
+      </div>
+      <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
+     </a>}
+     {imageFirstRelease&&feedMotionEnabled&&<a href="#feed-motion" aria-labelledby="home-motion-title" aria-describedby="home-motion-detail">
+      <div className="creation-choice-copy">
+       <Clapperboard className="creation-choice-icon" size={22} aria-hidden="true"/>
+       <strong id="home-motion-title">{language === 'ko' ? <>원페이지<br/>모션 광고 만들기</> : 'Create a one-page motion ad'}</strong>
+       <span id="home-motion-detail">{t('사진 한 장으로 만드는 8초 영상','An 8-second video from one photo')}</span>
       </div>
       <div className="creation-choice-cover"><img src={homeVideoCover} alt=""/></div>
      </a>}
