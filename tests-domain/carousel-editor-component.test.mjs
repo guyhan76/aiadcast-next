@@ -11,7 +11,9 @@ import {carouselRecipeIds,validStoryPlan,validStoryReferences} from '../src/stor
 const require=createRequire(import.meta.url);
 let source=await readFile(new URL('../src/CarouselEditor.tsx',import.meta.url),'utf8');
 source=source.replace("import {useUiLanguage} from './ui-language';",'const useUiLanguage=()=>({t:ko=>ko});').replace("import './carousel-editor.css';",'');
-for(const name of ['model','product','carousel-evidence-layout','story-carousel'])source=source.replace(`from './${name}'`,`from ${JSON.stringify(new URL('../src/'+name+'.ts',import.meta.url).href)}`);
+// Quick edits call the network; the component contract here only needs their pure helpers.
+source=source.replace(/import \{[^}]*\} from '\.\/carousel-rewrite';/,'const requestRewrite=async()=>null,rewriteLimitPerPlan=20,applyShorten=plan=>({plan,changed:0}),applyHook=plan=>plan,applyClosing=plan=>plan;');
+for(const name of ['model','product','carousel-evidence-layout','story-carousel','carousel-action-presets'])source=source.replace(`from './${name}'`,`from ${JSON.stringify(new URL('../src/'+name+'.ts',import.meta.url).href)}`);
 const code=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace(/from ["'](react(?:\/jsx-runtime)?)["']/g,(_,name)=>`from ${JSON.stringify(pathToFileURL(require.resolve(name)).href)}`);
 const {CarouselEditor}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -26,7 +28,8 @@ async function render(initial=plan(),p=project){
   function Harness(){const [value,setValue]=useState(initial),[busy,setBusy]=useState(false);state.plan=value;state.setBusy=setBusy;return React.createElement(CarouselEditor,{plan:value,project:p,busy,onChange:setValue});}
   await act(()=>{state.renderer=create(React.createElement(Harness));});return state;
 }
-const labelled=(node,text,type)=>node.findAllByType('label').find(label=>label.children.includes(text)).findByType(type);
+// Copy fields are named by aria-label; other fields by their visible label text.
+const labelled=(node,text,type)=>node.findAllByType('label').find(label=>label.children.includes(text))?.findByType(type)??node.findAll(item=>item.type===type&&item.props['aria-label']===text)[0];
 
 test('original review binds by source hash and crop edits keep immutable originals and valid boundaries',async()=>{
   const original=structuredClone(project),state=await render(),root=state.renderer.root;
@@ -83,7 +86,7 @@ test('legacy cards keep their exact fields and v3 warnings do not invent preserv
     const root=state.renderer.root,visible=JSON.stringify(state.renderer.toJSON());
     assert.ok(visible.includes('비슷한 구성이 반복됩니다. 장면을 조정할 수 있어요.'));
     assert.ok(visible.includes('이 구성에 연결된 원본 사진을 찾을 수 없어요. 사진을 다시 첨부해 주세요.'));
-    assert.equal(root.findByProps({'aria-label':'2번 카드 구성'}).findAllByType('svg').length,0);
+    assert.equal(root.findByProps({'aria-label':'2번 카드 구성'}).findAllByType('svg').filter(svg=>svg.props.role==='img').length,0,'only the decorative pencil remains');
     assert.equal(root.findByType('fieldset').props.disabled,false);
   }finally{await act(()=>state.renderer.unmount());}
 });

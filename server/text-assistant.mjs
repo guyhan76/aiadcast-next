@@ -6,6 +6,7 @@ import {normalizeVideoPromptRequest,videoPromptMessages,videoResponseSchema,phot
 import {normalizeAxisAuditRequest,axisAuditPayload,validAxisAudit} from './dimension-axis-audit.mjs';
 import {normalizeLandmarkRequest,landmarkPayload,normalizeLandmarkProposal} from './dimension-landmark-assistant.mjs';
 import { ProviderFailure } from './openai-image-adapter.mjs';
+import {normalizeCarouselRewrite,carouselRewritePayload,reviewCarouselRewrite} from './carousel-rewrite.mjs';
 
 // Server-owned, pinned configuration; callers cannot choose a model or a price.
 export const TEXT_MODEL = 'gpt-5.4-mini';
@@ -32,6 +33,7 @@ export function normalizeAssistantRequest(body) {
   if(body.kind==='dimension-axis-audit')return normalizeAxisAuditRequest(body);
   if(body.kind==='dimension-landmarks')return normalizeLandmarkRequest(body);
   if(body.kind==='carousel-plan')return normalizeCarouselPlanning(body);
+  if(body.kind==='carousel-rewrite')return normalizeCarouselRewrite(body);
   if(body.kind==='video-prompt')return normalizeVideoPromptRequest(body);
   const string = (value, maximum, optional = false) => {
     if (optional && value === undefined) return '';
@@ -112,6 +114,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
     payload.response_format.json_schema={name:'video_review',strict:true,schema:{type:'object',additionalProperties:false,required:['issues'],properties:{issues:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,required:['time','note'],properties:{time:{type:'number',enum:request.frames.map(f=>f.time)},note:{type:'string',maxLength:220}}}}}}};
   }
   if(request.kind==='carousel-plan')Object.assign(payload,carouselPlanningPayload(request));
+  if(request.kind==='carousel-rewrite')Object.assign(payload,carouselRewritePayload(request));
   if(request.kind==='dimension-axis-audit')Object.assign(payload,axisAuditPayload(request));
   if(request.kind==='dimension-landmarks')Object.assign(payload,landmarkPayload(request));
   let response;
@@ -145,6 +148,11 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   if(request.kind==='video-review'){
     if(!Array.isArray(proposal?.issues)||proposal.issues.length>4||proposal.issues.some(issue=>!request.frames.some(f=>f.time===issue?.time)||typeof issue.note!=='string'||!issue.note.trim()||issue.note.length>220))throw new ProviderFailure('PROVIDER_INVALID_RESPONSE');
     return {kind:request.kind,requestId:request.requestId,issues:proposal.issues,usage,cost:textUsageCost(usage),model};
+  }
+  if(request.kind==='carousel-rewrite'){
+    const result=reviewCarouselRewrite(request,proposal);
+    if(!result){const cost=textUsageCost(usage);throw new ProviderFailure('PROVIDER_INVALID_RESPONSE',{uncertain:!cost,knownCostMicros:cost?.microUsd});}
+    return {kind:request.kind,requestId:request.requestId,action:request.action,result,usage,cost:textUsageCost(usage),model};
   }
   if(request.kind==='carousel-plan'){
     const expectedVersion=request.planVersion===3?3:request.style===undefined?undefined:2;
