@@ -113,20 +113,25 @@ function closeGaps(alpha:Float32Array,w:number,h:number,reach:number){
 const backed=(alpha:Float32Array,w:number,h:number,box:number[])=>{const [l,t,r,b]=[Math.max(0,box[0]),Math.max(0,box[1]),Math.min(w,box[2]),Math.min(h,box[3])].map(Math.round);let n=0;for(let y=t;y<b;y++)for(let x=l;x<r;x++)if(alpha[y*w+x]>.9)n++;return n>.45*(r-l)*(b-t);};
 /** 읽은 상자가 조금 어긋나면 옆 도형의 끝이 이 글자에 딸려 온다. 이어진 획이 대부분 한쪽 것이면 통째로 그쪽에 준다(1 내 것, 2 옆 것, 0 자리로 정함). */
 function pieces(alpha:Float32Array,w:number,h:number,other:(i:number)=>boolean){
- const out=new Uint8Array(w*h),seen=new Uint8Array(w*h);
+ const out=new Uint8Array(w*h);
+ for(const q of islands(alpha,w,h)){const share=q.filter(other).length/q.length,mark=share===0||share===1?0:share<.35?1:share>.5?2:0;if(mark)for(const i of q)out[i]=mark;}
+ return out;
+}
+/** 서로 이어진 획의 묶음. */
+function* islands(alpha:Float32Array,w:number,h:number){
+ const seen=new Uint8Array(w*h);
  for(let s=0;s<seen.length;s++){
   if(seen[s]||alpha[s]<=.3)continue;
-  const q=[s];seen[s]=1;let theirs=0;
-  for(let n=0;n<q.length;n++){const i=q[n],x=i%w;if(other(i))theirs++;for(const j of [x?i-1:-1,x<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<seen.length&&!seen[j]&&alpha[j]>.3){seen[j]=1;q.push(j);}}
-  const share=theirs/q.length,mark=share===0||share===1?0:share<.35?1:share>.5?2:0;if(mark)for(const i of q)out[i]=mark;
+  const q=[s];seen[s]=1;
+  for(let n=0;n<q.length;n++){const i=q[n],x=i%w;for(const j of [x?i-1:-1,x<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<seen.length&&!seen[j]&&alpha[j]>.3){seen[j]=1;q.push(j);}}
+  yield q;
  }
- return out;
 }
 const away=(r:number[],x:number,y:number)=>Math.max(r[0]-x,x-r[2],0)+Math.max(r[1]-y,y-r[3],0);
 export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,blocks:PosterBlock[],/** 원본 위에서 고칠 때만 배경 조각을 만든다. */cover=false):PosterLayer[]{
  const W=poster.naturalWidth,H=poster.naturalHeight,a=pixels(poster,W,H),b=pixels(plate,W,H),count=new Map<PosterRole,number>();
  // 이웃한 글자가 두 층에 겹쳐 들어가지 않게, 겹친 곳은 먼저 나온 층만 가진다.
- const taken=new Uint8Array(W*H);
+ const taken=new Uint8Array(W*H),joined=new Set<number>();
  const grown=blocks.map(q=>{const px=q.role==='headline'?.02:.014,py=q.role==='headline'?.008:.006;const x=Math.max(0,Math.floor((q.x-px)*W)),y=Math.max(0,Math.floor((q.y-py)*H));return {q,x,y,w:Math.min(W,Math.ceil((q.x+q.w+px)*W))-x,h:Math.min(H,Math.ceil((q.y+q.h+py)*H))-y};});
  const inner=grown.map(({q})=>[q.x*W,q.y*H,(q.x+q.w)*W,(q.y+q.h)*H]);
  return grown.flatMap(({q,x,y,w,h},at)=>{
@@ -143,6 +148,21 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   if(q.text!==undefined&&!cover&&['price','badge','cta','benefit'].includes(q.role))trimScraps(ink.data,alpha,w,h,{left:x>0,top:y>0,right:x+w<W,bottom:y+h<H});
   const wipe=cover?groundPatch(ink,b.getImageData(x,y,w,h),alpha,(px,py)=>{const own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);},x,y):undefined;
   const whose=cover?undefined:pieces(alpha,w,h,i=>{const px=x+i%w,py=y+Math.floor(i/w),own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);});
+  // 스티커 끝이 제목 상자 안까지 들어오면 제목 조각처럼 먼저 보인다. 떨어져 있으면 스티커에 주고, 제목과 붙어 있으면 자르지 않고 함께 나오게 한다.
+  if(whose&&q.role==='headline'&&grown.some((g,j)=>j!==at&&g.q.role!=='headline'&&g.x<x+w&&x<g.x+g.w&&g.y<y+h&&y<g.y+g.h)){
+   const m=Math.round(W*.15),X=Math.max(0,x-m),Y=Math.max(0,y-m),w2=Math.min(W,x+w+m)-X,h2=Math.min(H,y+h+m)-Y,wide=a.getImageData(X,Y,w2,h2),under=b.getImageData(X,Y,w2,h2);matchGround(wide.data,under.data,w2,h2);
+   for(const piece of islands(inkAlpha(wide.data,under.data,w2,h2,false),w2,h2)){
+    const theirs=new Map<number,number>();let mine=0,here=false;
+    for(const i of piece){
+     const px=X+i%w2,py=Y+Math.floor(i/w2);if(px>=x&&px<x+w&&py>=y&&py<y+h)here=true;
+     const d=inner.map(r=>away(r,px,py)),least=Math.min(...d),close=d.flatMap((v,j)=>v===least?[j]:[]),title=close.some(j=>grown[j].q.role==='headline');
+     if(title&&close.every(j=>grown[j].q.role==='headline'))mine++;else if(!title)theirs.set(close[0],(theirs.get(close[0])??0)+1);
+    }
+    const [owner,size]=[...theirs].sort((p,r)=>r[1]-p[1])[0]??[-1,0];if(!here||size<piece.length*.3)continue;
+    if(mine>piece.length*.02)joined.add(owner);
+    else for(const i of piece){const px=X+i%w2-x,py=Y+Math.floor(i/w2)-y;if(px>=0&&px<w&&py>=0&&py<h)whose[py*w+px]=2;}
+   }
+  }
   let seen=0,full=0;
   for(let i=0,p=0;i<alpha.length;i++,p+=4){
    const px=x+i%w,py=y+Math.floor(i/w),k=py*W+px;
@@ -154,7 +174,7 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   }
   if(seen<20)return [];
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d')!.putImageData(ink,0,0);
-  const early=q.role!=='headline'&&blocks.some(b=>b.role==='headline'&&Math.max(0,Math.min(q.x+q.w,b.x+b.w)-Math.max(q.x,b.x))*Math.max(0,Math.min(q.y+q.h,b.y+b.h)-Math.max(q.y,b.y))>.06*q.w*q.h);
+  const early=q.role!=='headline'&&(joined.has(at)||blocks.some(b=>b.role==='headline'&&Math.max(0,Math.min(q.x+q.w,b.x+b.w)-Math.max(q.x,b.x))*Math.max(0,Math.min(q.y+q.h,b.y+b.h)-Math.max(q.y,b.y))>.06*q.w*q.h));
   return [{role:q.role,index,block:at,...(early?{early}:{}),...(q.text!==undefined&&!cover&&q.role!=='headline'&&full>.45*w*h?{solid:true}:{}),...(wipe?{ground:wipe}:{}),canvas,x:x/W,y:y/H,w:w/W,h:h/H}];
  });
 }

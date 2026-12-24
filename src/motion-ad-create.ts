@@ -76,7 +76,7 @@ export function startCopy(p:MotionProposal,f:MotionFacts,language:'ko'|'en'):Mot
  const asked=requestedCallToAction([f.mood,f.points,f.offer].join('\n'));
  // 혜택을 크게 넣었으면 같은 말을 특징 칸에 되풀이하지 않는다.
  const points=p.points.filter(q=>!(q.value&&!selling&&plain(price).includes(plain(q.value))));
- return {eyebrow:p.eyebrow,title:[...p.title],sub:p.sub,points:(points.length>=2?points:p.points).map(q=>({...q})),price,badge:!selling&&p.badge&&plain(price).includes(plain(p.badge))?'':p.badge,cta:!asked?'':asked==='requested'?ctaLabel(p.cta,false,language):asked};
+ return {eyebrow:p.eyebrow,title:[...p.title],sub:p.sub,points:(points.length>=2?points:p.points).map(q=>({...q})),price,badge:p.badge&&plain(price).includes(plain(p.badge))?'':p.badge,cta:!asked?'':asked==='requested'?ctaLabel(p.cta,false,language):asked};
 }
 export const startParts=(p:MotionProposal):MotionPartChoice[]|undefined=>usesParts(p.direction)?p.parts.map(q=>({name:q.name,text:q.text,on:q.given})):undefined;
 export const chosenParts=(d:MotionDraft)=>(d.parts??[]).filter(p=>p.on&&p.name.trim()).slice(0,motionLimits.parts);
