@@ -218,7 +218,7 @@ export const geminiFeedVideo={
       return {type:'image',mime_type:match[1],data:match[2]};
     });
     if(!images.length)throw Error('INVALID_VIDEO_REFERENCE');
-    const text=direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
+    const text=direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. References may have a different shape from the video: rebuild the real set around the subject so the picture is one seamless scene from edge to edge. Never show blurred, flat, mirrored or darker bands, bars, borders or letterboxing at the top, bottom or sides, and no visible seams. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
     return {model,background:true,store:true,input:[...images,{type:'text',text}],
       response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
   },

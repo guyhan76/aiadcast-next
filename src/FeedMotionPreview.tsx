@@ -35,8 +35,9 @@ export function FeedMotionPreview({draft,language,message}:{draft:FeedDraft;lang
  },[key,source,draft.logo]);
  return <section className="fm-preview" aria-label={t('화면 미리보기','Screen preview')}>
   <h2>{t('화면 미리보기','Screen preview')}</h2>
+  {!draft.motionFile&&draft.sources.some(s=>s.kind==='image')&&<p className="fm-preview-note">{t('사진에 있던 글자는 영상에서 빠져요. 상품과 분위기는 그대로 살려요.','Lettering in your photo is left out of the clip. Your product and its mood stay.')}</p>}
   <canvas ref={canvas} role="img" aria-label={[copy.hook,...copy.benefits,copy.price,copy.cta].filter(Boolean).join(', ')}/>
   {error&&<p className="fm-error" role="alert">{error}</p>}
-  <p className="fm-hint">{draft.motionFile?t('글자는 영상이 시작된 뒤 차례로 나타나요.','Copy appears in sequence as the clip plays.'):t('글자 위치를 확인하는 화면이에요. 배경은 AI가 사진 속 상품으로 새로 만든 8초 영상으로 바뀌어요.','This shows where the copy goes. The background becomes a new 8-second clip of your product.')}</p>
+  <p className="fm-hint">{draft.motionFile?t('글자는 영상이 시작된 뒤 차례로 나타나요.','Copy appears in sequence as the clip plays.'):t('글자 위치만 확인하는 화면이에요. 실제 영상은 8초예요.','This only shows where the copy goes. The finished clip is 8 seconds long.')}</p>
  </section>;
 }

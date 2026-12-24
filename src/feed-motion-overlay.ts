@@ -50,7 +50,7 @@ function balance(ctx:Ctx,text:string,lines:string[],width:number){
  for(let w=width-10;w>width*.4;w-=10){const next=wrap(ctx,text,w);if(next.length!==lines.length)break;best=next;}
  return best;
 }
-function shadow(ctx:Ctx,on:boolean){ctx.shadowColor=on?'rgba(0,0,0,.55)':'transparent';ctx.shadowBlur=on?14:0;ctx.shadowOffsetY=on?2:0;}
+function shadow(ctx:Ctx,on:boolean){ctx.shadowColor=on?'rgba(0,0,0,.65)':'transparent';ctx.shadowBlur=on?14:0;ctx.shadowOffsetY=on?2:0;}
 
 /** 릴스·숏츠·틱톡의 버튼이 가리는 위 9%, 아래 20%, 오른쪽 11%에는 글자를 두지 않는다. */
 export async function createFeedMotionOverlay({copy,group,format,logo,signal}:{copy:FeedCopy;group:MotionGroup;format:FeedFormat;logo?:File;signal:AbortSignal}):Promise<FeedOverlay>{
@@ -64,9 +64,9 @@ export async function createFeedMotionOverlay({copy,group,format,logo,signal}:{c
  const base=sheet(),ctx=base.ctx;
  // 어떤 영상 위에서도 읽히도록 위아래만 어둡게 한다.
  const shade=(y0:number,y1:number,strength:number)=>{const g=ctx.createLinearGradient(0,y0,0,y1);g.addColorStop(0,`rgba(0,0,0,${strength})`);g.addColorStop(.55,`rgba(0,0,0,${strength*.62})`);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,Math.min(y0,y1),W,Math.abs(y1-y0));};
- shade(0,tall?500:340,.72);
+ shade(0,tall?500:340,.58);
  const hasFooter=copy.benefits.length>0||!!copy.price||!!copy.cta;
- if(hasFooter)shade(H,tall?590:390,.8);
+ if(hasFooter)shade(H,tall?590:390,.5);
  let y=top,resource:Awaited<ReturnType<typeof loadVideoScene>>|undefined;
  try{
   if(logo){

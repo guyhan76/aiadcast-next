@@ -48,3 +48,4 @@
 .fm-cost{margin:8px 0 12px;font-size:14px;line-height:1.55;color:#333;text-align:center;word-break:keep-all}
 .feed-motion .fm-again{width:100%;margin:4px 0 12px}
 @media(max-width:360px){.fm-pair{grid-template-columns:1fr}}
+.fm-preview-note{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fff4d6;color:#4a3400;font-size:15px;line-height:1.5}

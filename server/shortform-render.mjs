@@ -215,7 +215,8 @@ async function prepareSources(plan,directory,context){
 }
 
 const inputGuards=['-protocol_whitelist','file,pipe','-threads','2'];
-const encodingArgs=['-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','2500k','-bufsize','5000k','-pix_fmt','yuv420p','-r',String(FPS),'-threads','2','-c:a','aac','-b:a','128k','-ar',String(SAMPLE_RATE),'-ac','2','-map_metadata','-1','-map_chapters','-1','-movflags','+faststart'];
+// 한 화면 전체 영상은 어두운 그라데이션과 작은 글자가 뭉개지지 않게 화질을 높인다. 60초여도 32MB 안에 든다.
+const encodingArgs=plan=>['-c:v','libx264','-preset','veryfast',...(plan.layout==='feed-full'?['-crf','17','-maxrate','4000k','-bufsize','8000k']:['-crf','21','-maxrate','2500k','-bufsize','5000k']),'-pix_fmt','yuv420p','-r',String(FPS),'-threads','2','-c:a','aac','-b:a','128k','-ar',String(SAMPLE_RATE),'-ac','2','-map_metadata','-1','-map_chapters','-1','-movflags','+faststart'];
 
 // Full-page motion ads fill the frame. A clip whose shape is far from the page is shown whole over a
 // blurred copy of itself, so an uploaded wide video never loses the product at its edges.
@@ -279,13 +280,13 @@ async function renderSegment(source,plan,destination,context){
   }
   args.push(...inputGuards,'-loop','1','-framerate',String(FPS),'-f','image2','-pattern_type','none','-i',source.overlayPath);
   for(const cue of source.cues)args.push(...inputGuards,'-loop','1','-framerate',String(FPS),'-f','image2','-pattern_type','none','-i',cue.path);
-  args.push('-filter_complex',segmentGraph(source,plan),'-map','[video]','-map','[audio]',...encodingArgs,'-frames:v',String(source.frames),'-t',String(source.frames/FPS),'-fs',String(MAX_OUTPUT),destination);
+  args.push('-filter_complex',segmentGraph(source,plan),'-map','[video]','-map','[audio]',...encodingArgs(plan),'-frames:v',String(source.frames),'-t',String(source.frames/FPS),'-fs',String(MAX_OUTPUT),destination);
   await encode(args,context);
   const metadata=await probe(destination,context,'mov'),video=metadata.streams?.find(stream=>stream.codec_type==='video');
   if(Number(video?.nb_frames)!==source.frames)mediaInvalid();
 }
 
-async function joinSegments(paths,sources,destination,context){
+async function joinSegments(paths,sources,destination,context,plan){
   const args=[],graph=[],inputs=[];
   for(let i=0;i<paths.length;i++){
     args.push(...inputGuards,'-f','mov','-enable_drefs','0','-use_absolute_path','0','-i',paths[i]);
@@ -295,7 +296,7 @@ async function joinSegments(paths,sources,destination,context){
   }
   graph.push(`${inputs.join('')}concat=n=${paths.length}:v=1:a=1[video][audio]`);
   const totalFrames=sources.reduce((sum,source)=>sum+source.frames,0);
-  args.push('-filter_complex',graph.join(';'),'-map','[video]','-map','[audio]',...encodingArgs,'-frames:v',String(totalFrames),'-t',String(totalFrames/FPS),'-fs',String(MAX_OUTPUT),destination);
+  args.push('-filter_complex',graph.join(';'),'-map','[video]','-map','[audio]',...encodingArgs(plan),'-frames:v',String(totalFrames),'-t',String(totalFrames/FPS),'-fs',String(MAX_OUTPUT),destination);
   await encode(args,context);
 }
 
@@ -313,7 +314,7 @@ async function render(body,{signal,timeoutMs=DEFAULT_TIMEOUT,tempRoot=tmpdir()}=
       await renderSegment(sources[index],plan,destination,context);paths.push(destination);
     }
     const output=paths.length===1?paths[0]:join(directory,'output.mp4');
-    if(paths.length>1)await joinSegments(paths,sources,output,context);
+    if(paths.length>1)await joinSegments(paths,sources,output,context,plan);
     const byteSize=(await stat(output)).size;
     if(byteSize>MAX_OUTPUT)fail('SHORTFORM_TOO_LARGE',413);
     const metadata=await probe(output,context,'mov'),video=metadata.streams?.find(stream=>stream.codec_type==='video'),audio=metadata.streams?.find(stream=>stream.codec_type==='audio');

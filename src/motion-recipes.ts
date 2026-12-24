@@ -114,7 +114,7 @@ export function matchMotionRecipe(...texts:string[]):MotionRecipe|undefined{
 /** 상품 변형을 막는 공통 지시. AI가 장면을 짤 때도 함께 보낸다(강조 칸 600자 제한 안). */
 export const motionSteady='One continuous take, no cuts. Camera nearly locked with a very slow push-in. The advertised subject is rigid: same shape, proportions, colour, printed label and count as the references in every frame. Only the surroundings move.';
 const clear='Remove any advertising lettering, prices, badges, icons, borders, buttons or phone interface seen in the references; keep only marks physically printed on the real product. Add no text.';
-const room='Fill the whole vertical frame with one photographic scene. Keep the subject in the middle third; keep the top quarter and the bottom third simple and slightly darker for copy.';
+const room='One tall 9:16 photograph of a real set: the same wall, table, floor or scenery continues in sharp, natural detail to all four edges of the frame. Film from slightly further back so the subject sits in the middle of the frame with real, uncluttered background above and below it.';
 const loop='The last frame closely matches the first so the clip can repeat.';
 /** 레시피를 영상 주문의 3개 장면(각 900자 이내)으로 바꾼다. */
 export function recipeShots(recipe:MotionRecipe,extra=''):VideoShots{
