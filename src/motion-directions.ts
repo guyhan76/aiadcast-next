@@ -51,7 +51,7 @@ export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,fix:300,wi
 
 const all=(f:MotionFacts)=>[f.name,f.points,f.offer].join('\n');
 const restricted=/병원|의원|치과|피부과|성형|시술|한의원|다이어트|체중\s*감량|주름|여드름|탈모|화장품|세럼|앰플|크림|건강기능|영양제|clinic|dermat|surgery|weight\s*loss|skincare|serum/i;
-const offerWords=/할인|세일|특가|쿠폰|증정|증정품|사은품|1\s*\+\s*1|무료|까지|마감|\d\s*(?:만\s*)?원|%|sale|\boff\b|free|coupon|[$₩]\s*\d/i;
+const offerWords=/할인|세일|특가|쿠폰|증정|사은품|1\s*\+\s*1|무료|까지|마감|\d\s*(?:만\s*)?원|%|sale|\boff\b|free|coupon|[$₩]\s*\d/i;
 const reviewWords=/후기|리뷰|평점|고객님?\s*말씀|review|[“"「].{6,}[”"」]/i;
 const foodWords=/식품|음식|국밥|탕|찌개|고기|갈비|과일|커피|원두|빵|떡|김치|반찬|음료|주스|요리|밀키트|food|drink|coffee|fruit|meat|soup/i;
 /** 자료가 없거나 법으로 조심해야 하는 연출은 AI가 골라도 쓰지 않는다. */
@@ -93,6 +93,18 @@ export function supportedClaims(copy:string,f:MotionFacts){
 const backed=(copy:string,f:MotionFacts)=>supportedNumbers(copy,f)&&supportedClaims(copy,f);
 const squash=(s:string)=>s.toLowerCase().replace(/[\s·\-_/]/g,'');
 export const givenPart=(name:string,f:MotionFacts)=>name.length>1&&squash(all(f)).includes(squash(name));
+
+const money=/\d[\d,.]*\s*(?:만\s*)?원|[₩$€]\s*\d[\d,.]*/g;
+/** 판매 가격만 고른다. 깎아 주는 금액, 배송비, 조건 금액을 가격처럼 크게 보여 주면 손님을 속이는 광고가 된다. */
+export function sellingPrice(f:MotionFacts){
+ const found=[f.offer,f.points].flatMap(text=>text.split(/\n+/)).flatMap(line=>[...line.matchAll(money)].map(m=>({value:m[0].trim(),before:line.slice(0,m.index).trimEnd(),after:line.slice(m.index!+m[0].length)})));
+ const real=found.filter(m=>!/^\s*(?:을|를|씩|어치)?\s*(?:즉시|추가|더)?\s*(?:할인(?!가|된\s*가격)|적립|쿠폰|환급|캐시백|이상|이하|상당|지원|절약|빼|깎|저렴|싸|덜|부터\s*무료|off\b|discount|cash\s*back|or\s+more)/i.test(m.after)&&
+  !(/(?:할인|적립금?|쿠폰|배송비|배송료|택배비|캐시백|보증금|시중가|타사|경쟁사|discount|coupon|shipping|save|off)\s*(?:금액)?\s*[:：]?$/i.test(m.before)&&!/%\s*(?:즉시|특별|추가|한정)?\s*(?:할인|off|discount)\s*[:：]?$/i.test(m.before)));
+ const sale=real.filter(m=>/(?:할인가|행사가|판매가|특가|이벤트가|지금|sale|now)\s*[:：]?$/i.test(m.before)),listed=/(?:정가|원가|소비자가|기존가?|was|list\s*price)\s*[:：]?$/i;
+ return (sale[0]??real.find(m=>!listed.test(m.before))??real[0])?.value??'';
+}
+/** 가격 없이 할인만 적었을 때 가격 자리에 넣을 말. 금액만 떼지 않고 무엇이 할인인지까지 그대로 보여 준다. */
+export const dealLine=(f:MotionFacts)=>[f.offer,f.points].flatMap(t=>t.split(/\n+/)).map(s=>s.replace(/^[\s\-•·*✓✔]+/,'').trim()).find(s=>/\d/.test(s)&&/할인|적립|쿠폰|증정|무료|\boff\b|discount/i.test(s)&&s.length<=16)??'';
 
 /** 가격은 가격 자리에만 크게 넣는다. */
 const priced=(s:string)=>/\d\s*(?:만\s*)?원|[$₩]\s*\d/.test(s)?'':s;

@@ -7,7 +7,7 @@ PLAN GIVEN TO THE FILM MAKER: ${JSON.stringify(plan.slice(0, 2400))}
 Watch the whole film. Report only faults an ordinary viewer would notice on a phone:
 - product: the product changes shape, colour, printed label, parts or count, or passes through something.
 - body: a face, hand or finger melts, multiplies or bends wrongly.
-- physics: liquid, steam, cloth, wind or tool moves in a way that cannot happen, or a tool works the wrong way round.
+- physics: liquid, steam, cloth, wind or tool moves in a way that cannot happen, or a tool works the wrong way round. Look closely at containers: drops, bubbles or foam that appear on the outside of a closed bottle, or on its printed label, while the liquid should be inside, are a physics fault, and so are things that float with nothing holding them.
 - added: new lettering, logos, graphics, objects or people appear that the pictures and the plan do not contain.
 - still: almost nothing moves for most of the film, or a dirty-to-clean or before-to-after change that the plan demands is not visible at the end. A film that moves naturally but differently from the plan is fine.
 - cut: the picture jumps, flashes or changes scene without the plan asking for it.

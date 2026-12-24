@@ -143,12 +143,12 @@ test('motion ad: copy layers land exactly where the approved ad has them',async(
   const path='/src/motion-poster.ts',m=await import(path),load=async(src:string)=>{const i=new Image();i.src=src;await i.decode();return i;},[poster,plate]=await Promise.all(files.map(load));
   const layers=m.splitPoster(poster,plate,blocks),c=document.createElement('canvas');c.width=576;c.height=1024;const g=c.getContext('2d')!;
   const at=(t:number,x:number,y:number)=>{m.drawPoster(g,plate,576,1024,layers,t);return g.getImageData(x,y,1,1).data[0];};
-  const moved=document.createElement('canvas');moved.width=576;moved.height=1024;const h=moved.getContext('2d')!;h.drawImage(plate,0,0);h.fillStyle='#fff';h.fillRect(60,790,300,60);
-  return {count:layers.length,first:at(0,200,130),priceEarly:at(1,150,820),priceEnd:at(8,150,820),ground:at(8,30,500),plain:m.crowded(plate,plate,layers),busy:m.crowded(moved,plate,layers)};
+  const moved=document.createElement('canvas');moved.width=576;moved.height=1024;const h=moved.getContext('2d')!;const pass=(tone:string)=>{h.drawImage(plate,0,0);h.fillStyle=tone;h.fillRect(60,790,300,60);return m.crowded(moved,plate,layers);};
+  return {count:layers.length,first:at(0,200,130),priceEarly:at(1,150,820),priceEnd:at(8,150,820),ground:at(8,30,500),plain:m.crowded(plate,plate,layers),light:pass('#fff'),dark:pass('#181818')};
  },{files,blocks});
- // 제목은 첫 장면부터, 가격은 뒤에 나온다. 물체가 가격 자리에 들어오면 알아챈다.
+ // 제목은 첫 장면부터, 가격은 뒤에 나온다. 검은 가격 뒤로 밝은 물체가 지나가면 그대로 읽히지만, 어두운 물체가 들어와 글자가 묻히면 알아챈다.
  expect(seen.count).toBe(4);expect(seen.first).toBeLessThan(40);expect(seen.priceEarly).toBeGreaterThan(150);expect(seen.priceEnd).toBeLessThan(40);expect(seen.ground).toBeGreaterThan(150);
- expect(seen.plain).toBe(false);expect(seen.busy).toBe(true);
+ expect(seen.plain).toBe(false);expect(seen.light).toBe(false);expect(seen.dark).toBe(true);
 });
 
 test('motion ad: exploded views need chosen parts, failed images can be retried, offline proposals still work',async({page})=>{

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {CloudGenerationService} from '../server/cloud/beta.mjs';
 import {PostgresDatabase} from '../server/cloud/postgres.mjs';
-import {matchTone, normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, revisePrompt} from '../server/motion-ad.mjs';
+import {matchTone, normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, proposeMotion, revisePrompt} from '../server/motion-ad.mjs';
 import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
 import {seedancePayload} from '../server/seedance-video.mjs';
 import sharp from 'sharp';
-import {directionAllowed, directionFits, localProposal, motionDirections, posterFilm, readProposal} from '../src/motion-directions.ts';
+import {dealLine, directionAllowed, directionFits, localProposal, motionDirections, posterFilm, readProposal, sellingPrice} from '../src/motion-directions.ts';
 import {pgPool} from './helpers/recommendation-pg-pool.mjs';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
@@ -15,6 +15,37 @@ const hex = n => String(n).padStart(32, '0');
 const facts = {name: '소가죽 토트백', points: '부드러운 소가죽\n금색 버클\n13인치 수납', offer: '', mood: ''};
 const raw = {direction: 'zoom', reason: '결이 매력', title: ['매일 드는', '소가죽'], points: [{label: '소가죽', value: '', text: ''}, {label: '13인치 수납', value: '', text: ''}],
   scenes: ['전체', '결', '버튼'], ask: {kind: 'none', question: ''}, cta: 'buy', art: {idea: 'bag', scene: '', layout: '', type: '', palette: '', film: ''}, parts: []};
+
+test('only a selling price takes the price place, never a discount, fee or threshold', () => {
+  const price = (offer, points = '') => sellingPrice({...facts, offer, points});
+  for (const text of ['포장 할인 3,000원', '3,000원 할인', '3,000원 할인 쿠폰', '배송비 3,000원', '30,000원 이상 무료배송', '리뷰 쓰면 1,000원 적립', '$5 off', '신규 가입 쿠폰: 5,000원', '2,000원 추가 할인']) assert.equal(price(text), '', text);
+  for (const [text, want] of [['19,900원', '19,900원'], ['정가 30,000원, 할인가 19,900원', '19,900원'], ['30% 할인 14,000원', '14,000원'], ['정가 30,000원', '30,000원'], ['포장 할인 3,000원\n한 판 18,000원', '18,000원'],
+    ['2개 구매 시 29,000원', '29,000원'], ['19,900원 할인가', '19,900원'], ['was $40, now $29', '$29'], ['3만원', '3만원']]) assert.equal(price(text), want, text);
+  assert.equal(price('', '무료배송\n12,000원'), '12,000원');
+  assert.equal(dealLine({...facts, offer: '- 포장 할인 3,000원'}), '포장 할인 3,000원');
+  assert.equal(dealLine({...facts, offer: '오늘만'}), '');
+});
+
+test('a proposal drops lines the owner never supplied, before anything is paid for', async () => {
+  const request = normalizeProposalRequest({requestId: 'mpr' + hex(7), language: 'ko', facts, photos: [JPEG]});
+  const run = async (found, broken) => {
+    let written = 0;
+    const fetchImpl = async (url, init) => {
+      if (String(url).includes('openai')) { written++; return Response.json({usage: {prompt_tokens: 10, completion_tokens: 10}, choices: [{message: {content: JSON.stringify({...raw, hooks: [['손에 닿는', '부드러운 소가죽']], sub: '금색 버클', points: [...raw.points, {label: '금색 버클', value: '', text: ''}]})}}]}); }
+      const check = String(init.body).includes('false advertising');
+      if (check && broken) return new Response('no', {status: 500});
+      return Response.json({usageMetadata: {promptTokenCount: 10, candidatesTokenCount: 10}, candidates: [{finishReason: 'STOP', content: {parts: [{text: JSON.stringify(check ? {false: found.map(n => ({n}))} : {best: []})}]}}]});
+    };
+    const result = await proposeMotion(request, {apiKey: 'a', geminiKey: 'g', fetchImpl}).catch(e => e);
+    return {...result, written};
+  };
+  assert.deepEqual((await run([])).proposal.title, ['매일 드는', '소가죽']);
+  const fixed = await run([1, 3, 5]);
+  assert.deepEqual([fixed.proposal.title, fixed.proposal.hooks, fixed.proposal.sub, fixed.proposal.points.length, fixed.written], [['손에 닿는', '부드러운 소가죽'], [], '', 2, 1]);
+  const none = await run([1, 2]);
+  assert.deepEqual([none.code, none.written], ['MOTION_PROPOSAL_FAILED', 2]);
+  assert.deepEqual((await run([], true)).proposal.title, ['매일 드는', '소가죽']);
+});
 
 test('motion directions never use figures, offers or reviews the customer did not supply', () => {
   assert.equal(motionDirections.length, 13);

@@ -110,7 +110,18 @@ function closeGaps(alpha:Float32Array,w:number,h:number,reach:number){
  for(const [step,line,lines,jump] of [[1,w,h,w],[w,h,w,1]])for(let k=0;k<lines;k++){let last=-1;for(let n=0;n<line;n++)if(solid[k*jump+n*step]){if(last>=0&&n-last>1&&n-last<=reach)for(let m=last+1;m<n;m++)alpha[k*jump+m*step]=1;last=n;}}
 }
 /** 글자 밑에 자기 색판이나 붓 자국이 있는가. */
-const backed=(alpha:Float32Array)=>alpha.reduce((n,v)=>n+(v>.9?1:0),0)>.45*alpha.length;
+const backed=(alpha:Float32Array,w:number,h:number,box:number[])=>{const [l,t,r,b]=[Math.max(0,box[0]),Math.max(0,box[1]),Math.min(w,box[2]),Math.min(h,box[3])].map(Math.round);let n=0;for(let y=t;y<b;y++)for(let x=l;x<r;x++)if(alpha[y*w+x]>.9)n++;return n>.45*(r-l)*(b-t);};
+/** 읽은 상자가 조금 어긋나면 옆 도형의 끝이 이 글자에 딸려 온다. 이어진 획이 대부분 한쪽 것이면 통째로 그쪽에 준다(1 내 것, 2 옆 것, 0 자리로 정함). */
+function pieces(alpha:Float32Array,w:number,h:number,other:(i:number)=>boolean){
+ const out=new Uint8Array(w*h),seen=new Uint8Array(w*h);
+ for(let s=0;s<seen.length;s++){
+  if(seen[s]||alpha[s]<=.3)continue;
+  const q=[s];seen[s]=1;let theirs=0;
+  for(let n=0;n<q.length;n++){const i=q[n],x=i%w;if(other(i))theirs++;for(const j of [x?i-1:-1,x<w-1?i+1:-1,i-w,i+w])if(j>=0&&j<seen.length&&!seen[j]&&alpha[j]>.3){seen[j]=1;q.push(j);}}
+  const share=theirs/q.length,mark=share===0||share===1?0:share<.35?1:share>.5?2:0;if(mark)for(const i of q)out[i]=mark;
+ }
+ return out;
+}
 const away=(r:number[],x:number,y:number)=>Math.max(r[0]-x,x-r[2],0)+Math.max(r[1]-y,y-r[3],0);
 export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,blocks:PosterBlock[],/** 원본 위에서 고칠 때만 배경 조각을 만든다. */cover=false):PosterLayer[]{
  const W=poster.naturalWidth,H=poster.naturalHeight,a=pixels(poster,W,H),b=pixels(plate,W,H),count=new Map<PosterRole,number>();
@@ -123,19 +134,21 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   if(w<4||h<4)return [];
   const ink=a.getImageData(x,y,w,h),ground=b.getImageData(x,y,w,h);matchGround(ink.data,ground.data,w,h);
   const alpha=inkAlpha(ink.data,ground.data,w,h,q.role==='cta'||q.role==='badge');
-  if(q.text!==undefined&&!(!cover&&q.role!=='headline'&&solidPanel(ink.data,alpha,w,h,[inner[at][0]-x,inner[at][1]-y,inner[at][2]-x,inner[at][3]-y]))){
-   const own=!cover&&q.role!=='headline'&&backed(alpha);
+  const box=[inner[at][0]-x,inner[at][1]-y,inner[at][2]-x,inner[at][3]-y];
+  if(q.text!==undefined&&!(!cover&&q.role!=='headline'&&solidPanel(ink.data,alpha,w,h,box))){
+   const own=!cover&&q.role!=='headline'&&backed(alpha,w,h,box);
    if(own)closeGaps(alpha,w,h,Math.max(4,Math.round(W*.012)));
    if(own||q.role==='price')fillInside(alpha,w,h);
   }
   if(q.text!==undefined&&!cover&&['price','badge','cta','benefit'].includes(q.role))trimScraps(ink.data,alpha,w,h,{left:x>0,top:y>0,right:x+w<W,bottom:y+h<H});
   const wipe=cover?groundPatch(ink,b.getImageData(x,y,w,h),alpha,(px,py)=>{const own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);},x,y):undefined;
+  const whose=cover?undefined:pieces(alpha,w,h,i=>{const px=x+i%w,py=y+Math.floor(i/w),own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);});
   let seen=0,full=0;
   for(let i=0,p=0;i<alpha.length;i++,p+=4){
    const px=x+i%w,py=y+Math.floor(i/w),k=py*W+px;
    // 자기 상자 밖의 획은 가장 가까운 글자의 것이다. 한 줄만 고쳤을 때 옆줄에 옛 글자 조각이 남지 않는다.
    const own=away(inner[at],px,py),other=own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);
-   const v=taken[k]||other?0:alpha[i];
+   const v=taken[k]||(whose?.[i]?whose[i]===2:other)?0:alpha[i];
    if(v>.9)full++;if(v>.02){taken[k]=1;seen++;for(let c=0;c<3;c++)ink.data[p+c]=(ink.data[p+c]-(1-v)*ground.data[p+c])/v;}
    ink.data[p+3]=Math.round(v*255);
   }
@@ -193,13 +206,19 @@ function covered(image:CanvasImageSource,W:number,H:number){
  const {w,h}=size(image),k=Math.max(W/w,H/h),c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true})!;
  g.imageSmoothingQuality='high';g.drawImage(image,(W-w*k)/2,(H-h*k)/2,w*k,h*k);return g;
 }
-/** 영상 속 물체가 글자 자리로 들어왔는지 본다. 글자를 걷어 낸 사진과 달라진 넓이로 잰다. */
+/** 영상 속 물체가 글자 자리로 들어와 글자가 읽히지 않게 됐는지 본다. 연기나 빛이 지나가도 글자색과 뚜렷이 다르면 영상을 계속 보여 준다. */
 export function crowded(frame:CanvasImageSource,plate:CanvasImageSource,layers:PosterLayer[]){
- const W=180,H=Math.round(W*size(plate).h/size(plate).w),a=covered(frame,W,H).getImageData(0,0,W,H).data,b=covered(plate,W,H).getImageData(0,0,W,H).data;
+ const W=270,H=Math.round(W*size(plate).h/size(plate).w),a=covered(frame,W,H).getImageData(0,0,W,H).data,b=covered(plate,W,H).getImageData(0,0,W,H).data;
  return layers.some(l=>{
   if(l.solid)return false;// 자기 색판이 있는 글자는 뒤에서 무엇이 움직여도 읽힌다.
-  const x0=Math.floor(l.x*W),y0=Math.floor(l.y*H),x1=Math.min(W,Math.ceil((l.x+l.w)*W)),y1=Math.min(H,Math.ceil((l.y+l.h)*H));let moved=0,all=0;
-  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const p=(y*W+x)*4;all++;if(Math.abs(a[p]-b[p])+Math.abs(a[p+1]-b[p+1])+Math.abs(a[p+2]-b[p+2])>120)moved++;}
-  return all>0&&moved/all>.14;
+  const x0=Math.max(0,Math.floor(l.x*W)),y0=Math.max(0,Math.floor(l.y*H)),w=Math.min(W,Math.ceil((l.x+l.w)*W))-x0,h=Math.min(H,Math.ceil((l.y+l.h)*H))-y0;if(w<1||h<1)return false;
+  const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true})!;g.imageSmoothingQuality='high';g.drawImage(l.canvas,l.x*W-x0,l.y*H-y0,l.w*W,l.h*H);
+  const ink=g.getImageData(0,0,w,h).data;let lost=0,all=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const q=(y*w+x)*4;if(ink[q+3]<110)continue;all++;
+   const p=((y0+y)*W+x0+x)*4,moved=Math.abs(a[p]-b[p])+Math.abs(a[p+1]-b[p+1])+Math.abs(a[p+2]-b[p+2]),apart=(v:Uint8ClampedArray)=>Math.abs((ink[q]-v[p])*.299+(ink[q+1]-v[p+1])*.587+(ink[q+2]-v[p+2])*.114);
+   if(moved>60&&apart(a)<55&&apart(a)<apart(b)-20)lost++;
+  }
+  return all>0&&lost/all>.12;
  });
 }
