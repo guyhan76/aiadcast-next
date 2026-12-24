@@ -103,6 +103,12 @@ export function sellingPrice(f:MotionFacts){
  const sale=real.filter(m=>/(?:할인가|행사가|판매가|특가|이벤트가|지금|sale|now)\s*[:：]?$/i.test(m.before)),listed=/(?:정가|원가|소비자가|기존가?|was|list\s*price)\s*[:：]?$/i;
  return (sale[0]??real.find(m=>!listed.test(m.before))??real[0])?.value??'';
 }
+/** 가격 자리에 넣을 말. 기간·할인율·수량이 같은 줄에 짧게 있으면 가격과 함께 보여 준다. */
+export function priceLine(f:MotionFacts){
+ const value=sellingPrice(f);if(!value)return '';
+ const line=[f.offer,f.points].flatMap(t=>t.split(/\n+/)).find(s=>s.includes(value))!.replace(/^[\s\-•·*✓✔]+/,'').replace(/^(?:판매\s*)?가격\s*[:：]?\s*/,'').trim();
+ return line.length<=24?line:value;
+}
 /** 가격 없이 할인만 적었을 때 가격 자리에 넣을 말. 금액만 떼지 않고 무엇이 할인인지까지 그대로 보여 준다. */
 export const dealLine=(f:MotionFacts)=>[f.offer,f.points].flatMap(t=>t.split(/\n+/)).map(s=>s.replace(/^[\s\-•·*✓✔]+/,'').trim()).find(s=>/\d/.test(s)&&/할인|적립|쿠폰|증정|무료|\boff\b|discount/i.test(s)&&s.length<=16)??'';
 

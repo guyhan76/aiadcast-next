@@ -98,7 +98,7 @@ test('a recipe plan is a valid vertical 8 second order that carries the supplied
 });
 test('screen copy uses only what the owner wrote and never cuts a price condition',()=>{
  const copy=feedCopy({title:' 데일리 세럼 ',details:details+'\n- 무료 배송'});
- assert.deepEqual(copy,{hook:'데일리 세럼',benefits:['가볍고 촉촉한 수분 세럼','히알루론산 함유','끈적임 없는 산뜻한 사용감'],price:'30ml · 29,000원',cta:'지금 구매하기'});
+ assert.deepEqual(copy,{hook:'데일리 세럼',benefits:['가볍고 촉촉한 수분 세럼','히알루론산 함유','끈적임 없는 산뜻한 사용감'],price:'30ml · 29,000원',cta:''});
  assert.equal(feedCopy({title:'세럼',details,price:'2개 구매 시 39,800원'}).price,'2개 구매 시 39,800원');
  assert.deepEqual(splitPrice('2개 구매 시 39,800원'),{before:'2개 구매 시',main:'39,800원',after:''});
  assert.deepEqual(splitPrice('첫 방문 30% 할인 (12월까지)'),{before:'첫 방문',main:'30% 할인',after:'(12월까지)'});

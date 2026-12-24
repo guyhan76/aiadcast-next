@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {CloudGenerationService} from '../server/cloud/beta.mjs';
 import {PostgresDatabase} from '../server/cloud/postgres.mjs';
-import {matchTone, normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, proposeMotion, revisePrompt} from '../server/motion-ad.mjs';
+import {matchTone, normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, proposeMotion, revisePrompt, tradeOf} from '../server/motion-ad.mjs';
 import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
 import {seedancePayload} from '../server/seedance-video.mjs';
 import sharp from 'sharp';
-import {dealLine, directionAllowed, directionFits, localProposal, motionDirections, posterFilm, readProposal, sellingPrice} from '../src/motion-directions.ts';
+import {dealLine, directionAllowed, directionFits, localProposal, motionDirections, posterFilm, priceLine, readProposal, sellingPrice} from '../src/motion-directions.ts';
 import {pgPool} from './helpers/recommendation-pg-pool.mjs';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
@@ -22,6 +22,8 @@ test('only a selling price takes the price place, never a discount, fee or thres
   for (const [text, want] of [['19,900원', '19,900원'], ['정가 30,000원, 할인가 19,900원', '19,900원'], ['30% 할인 14,000원', '14,000원'], ['정가 30,000원', '30,000원'], ['포장 할인 3,000원\n한 판 18,000원', '18,000원'],
     ['2개 구매 시 29,000원', '29,000원'], ['19,900원 할인가', '19,900원'], ['was $40, now $29', '$29'], ['3만원', '3만원']]) assert.equal(price(text), want, text);
   assert.equal(price('', '무료배송\n12,000원'), '12,000원');
+  const line = offer => priceLine({...facts, offer});
+  assert.deepEqual(['가격 29,900원', '이번 주까지 30% 할인 13,900원', '포장 할인 3,000원', '오늘 주문하시는 모든 분께 정성껏 담아 19,900원에 드려요'].map(line), ['29,900원', '이번 주까지 30% 할인 13,900원', '', '19,900원']);
   assert.equal(dealLine({...facts, offer: '- 포장 할인 3,000원'}), '포장 할인 3,000원');
   assert.equal(dealLine({...facts, offer: '오늘만'}), '');
 });
@@ -40,7 +42,7 @@ test('a proposal drops lines the owner never supplied, before anything is paid f
     return {...result, written};
   };
   assert.deepEqual((await run([])).proposal.title, ['매일 드는', '소가죽']);
-  const fixed = await run([1, 3, 5]);
+  const fixed = await run([1, 3, 6]);
   assert.deepEqual([fixed.proposal.title, fixed.proposal.hooks, fixed.proposal.sub, fixed.proposal.points.length, fixed.written], [['손에 닿는', '부드러운 소가죽'], [], '', 2, 1]);
   const none = await run([1, 2]);
   assert.deepEqual([none.code, none.written], ['MOTION_PROPOSAL_FAILED', 2]);
@@ -88,7 +90,12 @@ const still = {mode: 'motion-still', requestId: 'mst' + hex(1), facts, direction
 
 test('the finished ad is only delivered when every word is printed correctly', async () => {
   const png = await sharp({create: {width: 90, height: 160, channels: 3, background: '#c9a27a'}}).png().toBuffer(), request = normalizeStillRequest(still);
-  assert.match(posterPrompt(request), /PRICE \(second largest element\): 89,000원/);
+  // 원페이지 광고와 같은 지시문을 쓰고, 고객이 요청한 버튼만 그린다.
+  const plain = posterPrompt({...request, copy: {...request.copy, cta: ''}});
+  assert.match(plain, /Create ONE FINISHED premium advertising image[\s\S]*1152x2048[\s\S]*Do not add a CTA, action button[\s\S]*AUTOMATIC IMAGE ART DIRECTION[\s\S]*own brush stroke or panel: 89,000원/);
+  assert.doesNotMatch(plain, /864x1536|\nbutton: /);
+  assert.match(posterPrompt({...request, copy: {...request.copy, cta: '예약하기'}}), /Use only the explicitly requested CTA[\s\S]*\nbutton: 예약하기/);
+  assert.deepEqual(['출장세차', '무선 청소기', '순살 갈비탕', 'spring blanket'].map(name => tradeOf({name})), ['services', 'electronics', 'food', 'other']);
   assert.match(posterPrompt({...request, logo: true}), /company logo is placed there later/);
   const run = async reads => {
     let drawn = 0; const prompts = [];

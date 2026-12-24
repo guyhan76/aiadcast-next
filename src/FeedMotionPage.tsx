@@ -193,7 +193,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
     <p className="fm-hint">{t('한 줄에 하나씩 적어 주세요. 24자 이내인 줄이 위에서부터 3개까지 화면에 나와요.','Write one point per line. The first three lines of up to 24 characters appear on screen.')}</p>
     <label className="fm-label">{t('가격·혜택','Price or offer')}<input maxLength={feedPriceLimit} value={draft.price??''} placeholder={t('예: 2개 구매 시 29,000원','Example: 2 for $29')} onChange={e=>editCopy({price:e.target.value})}/></label>
     <div className="fm-pair">
-     <label className="fm-label">{t('마지막 버튼','Closing button')}<select aria-label={t('마지막 버튼','Closing button')} value={draft.ctaChoice??'auto'} onChange={e=>editCopy({ctaChoice:e.target.value as FeedCta})}>{feedCtas.map(c=><option key={c} value={c}>{c==='auto'?t('자동 추천','Automatic'):c==='none'?t('넣지 않음','None'):ctaLabel(c,false,language)}</option>)}</select></label>
+     <label className="fm-label">{t('마지막 버튼','Closing button')}<select aria-label={t('마지막 버튼','Closing button')} value={draft.ctaChoice??'none'} onChange={e=>editCopy({ctaChoice:e.target.value as FeedCta})}>{feedCtas.map(c=><option key={c} value={c}>{c==='auto'?t('자동 추천','Automatic'):c==='none'?t('넣지 않음','None'):ctaLabel(c,false,language)}</option>)}</select></label>
      <label className="fm-label">{t('화면 비율','Format')}<select aria-label={t('화면 비율','Format')} value={feedFormat(draft)} onChange={e=>editCopy({format:e.target.value==='4:5'?'4:5':'9:16'})}><option value="9:16">{t('릴스·숏츠 9:16','Reels & Shorts 9:16')}</option><option value="4:5">{t('피드 4:5','Feed 4:5')}</option></select></label>
     </div>
    </section>

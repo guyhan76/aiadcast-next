@@ -329,7 +329,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   </div>}
   {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
    <div className="ma-actions">{changes}</div>
-   <p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>
+   {copy?.cta&&<p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>}
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}
   {notice&&<p role="status" className="fm-hint ma-notice">{notice}</p>}
 

@@ -81,7 +81,7 @@ test('motion ad: free proposal, designed 5-credit image, 16-credit film that is 
  await shot(page,'2-proposal');
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
  await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
- expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{mode:'motion-still',direction:'zoom',logo:false,copy:{eyebrow:'소가죽 토트백',title:['버클 하나로','출근 준비 끝'],price:'89,000원',cta:'지금 구매하기'},art:{scene:'studio'}}});
+ expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{mode:'motion-still',direction:'zoom',logo:false,copy:{eyebrow:'소가죽 토트백',title:['버클 하나로','출근 준비 끝'],price:'89,000원',cta:''},art:{scene:'studio'}}});
  await expect.poll(()=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(200,130,1,1).data[0]:255)).toBeLessThan(40);
  await shot(page,'3-still');
  await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();
@@ -103,6 +103,8 @@ test('motion ad: text and buttons are edited free before and after the film, pic
  const calls=await setup(page,'motion-edit');await page.goto('/#feed-motion');await fill(page);
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
+ // 버튼은 고객이 고를 때만 들어간다.
+ await page.getByText('화면에 나올 글자').click();const button=page.getByRole('combobox',{name:'마지막 버튼'});await expect(button).toHaveValue('');await button.selectOption('지금 구매하기');
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
  const pixel=(x:number,y:number)=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,[x,y])=>c.width===576?[...c.getContext('2d')!.getImageData(x,y,1,1).data].slice(0,3):[], [x,y]);
  await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
