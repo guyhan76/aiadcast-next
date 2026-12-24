@@ -282,6 +282,8 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
  await expect(page.locator('.fm-logo')).toContainText('red-product.png');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('손에 익는 볼펜');
  await page.getByRole('textbox',{name:'상세설명',exact:true}).fill(details);
+ // 버튼은 고객이 고를 때만 들어간다.
+ const closing=page.getByRole('combobox',{name:'마지막 버튼',exact:true});await expect(closing).toHaveValue('none');await closing.selectOption('buy');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles([photo,clip]);
  await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
