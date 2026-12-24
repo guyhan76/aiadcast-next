@@ -196,10 +196,12 @@ export function drawPoster(c:CanvasRenderingContext2D,scene:CanvasImageSource,sc
  c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingQuality='high';
  c.drawImage(scene,(W-sceneWidth*k)/2,(H-sceneHeight*k)/2,sceneWidth*k,sceneHeight*k);
  if(over){const z=Math.max(W/over.width,H/over.height);c.globalAlpha=over.alpha;c.drawImage(over.image,(W-over.width*z)/2,(H-over.height*z)/2,over.width*z,over.height*z);c.globalAlpha=1;}
+ // 제목과 붙은 글자가 있으면 제목만 커질 때 글자가 둘로 갈라져 보인다. 그때는 제목을 그대로 둔다.
+ const steady=layers.some(l=>l.early);
  for(const l of layers){
   const age=t-(l.early?-1:posterStart(l.role,l.index,benefits));if(age<=0)continue;
   const x=l.x*W,y=l.y*H,w=l.w*W,h=l.h*H;let v=clamp(age/.28),dx=0,dy=0,zoom=1;
-  if(l.role==='headline')zoom=1+.05*Math.sin(clamp((t-.1-l.index*.28)/.5)*Math.PI);
+  if(l.role==='headline')zoom=steady?1:1+.05*Math.sin(clamp((t-.1-l.index*.28)/.5)*Math.PI);
   else if(l.role==='benefit')dx=-W*.035*(1-ease(age/.4));
   else if(l.role==='price')zoom=1+.32*(1-ease(age/.34));
   else if(l.role==='badge')zoom=.6+.4*ease(age/.3)+.08*Math.sin(clamp(age/.4)*Math.PI);

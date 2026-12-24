@@ -9,7 +9,7 @@ import {ctaLabel} from './feed-motion-copy';
 import {requestedCallToAction} from './art-direction';
 import {freshFeed,generateFeedMotion} from './feed-motion-create';
 import {feedMotionSeconds,validFeedMotionPlan,type FeedMotionPlan} from './feed-motion-plan';
-import {dealLine,localProposal,motionLimits,posterFilm,readProposal,priceLine,sellingPrice,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
+import {dealLine,localProposal,motionLimits,posterFilm,readProposal,priceLine,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
 import {drawPoster,logoLayer,posterRoles,splitPoster,type PosterBlock,type PosterLayer} from './motion-poster';
 import {applyEdits,editedCopy,hasEdits,type PosterEdits} from './poster-edits';
 import {encodePoster} from './motion-ad-encode';
@@ -71,12 +71,13 @@ export async function proposeMotionAd(d:MotionDraft,language:'ko'|'en',signal:Ab
  return {proposal:localProposal(d.facts,direction),limited:false};
 }
 export function startCopy(p:MotionProposal,f:MotionFacts,language:'ko'|'en'):MotionCopy{
- const selling=sellingPrice(f),price=priceLine(f)||dealLine(p.direction==='offer'?f:{...f,points:''}),plain=(s:string)=>s.replace(/[^\p{L}\p{N}]/gu,'');
+ const price=priceLine(f)||dealLine(p.direction==='offer'?f:{...f,points:''}),plain=(s:string)=>s.replace(/[^\p{L}\p{N}]/gu,'');
  // 버튼은 고객이 적어서 요청했을 때만 넣는다.
  const asked=requestedCallToAction([f.mood,f.points,f.offer].join('\n'));
- // 혜택을 크게 넣었으면 같은 말을 특징 칸에 되풀이하지 않는다.
- const points=p.points.filter(q=>!(q.value&&!selling&&plain(price).includes(plain(q.value))));
- return {eyebrow:p.eyebrow,title:[...p.title],sub:p.sub,points:(points.length>=2?points:p.points).map(q=>({...q})),price,badge:p.badge&&plain(price).includes(plain(p.badge))?'':p.badge,cta:!asked?'':asked==='requested'?ctaLabel(p.cta,false,language):asked};
+ // 가격 자리에 이미 나온 할인·기간을 특징이나 스티커에서 되풀이하지 않는다.
+ const words=(v:string)=>v.toLowerCase().match(/[\p{L}\p{N}.,%]+/gu)??[],told=(v:string)=>!!price&&!!v&&words(v).every(w=>plain(price).includes(plain(w)));
+ const points=p.points.filter(q=>!told(q.value||[q.label,q.text].filter(Boolean).join(' ')));
+ return {eyebrow:p.eyebrow,title:[...p.title],sub:p.sub,points:(points.length>=2?points:p.points).map(q=>({...q})),price,badge:told(p.badge)?'':p.badge,cta:!asked?'':asked==='requested'?ctaLabel(p.cta,false,language):asked};
 }
 export const startParts=(p:MotionProposal):MotionPartChoice[]|undefined=>usesParts(p.direction)?p.parts.map(q=>({name:q.name,text:q.text,on:q.given})):undefined;
 export const chosenParts=(d:MotionDraft)=>(d.parts??[]).filter(p=>p.on&&p.name.trim()).slice(0,motionLimits.parts);

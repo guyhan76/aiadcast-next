@@ -93,6 +93,7 @@ test('the finished ad is only delivered when every word is printed correctly', a
   // 원페이지 광고와 같은 지시문을 쓰고, 고객이 요청한 버튼만 그린다.
   const plain = posterPrompt({...request, copy: {...request.copy, cta: ''}});
   assert.match(plain, /Create ONE FINISHED premium advertising image[\s\S]*1152x2048[\s\S]*Do not add a CTA, action button[\s\S]*AUTOMATIC IMAGE ART DIRECTION[\s\S]*own brush stroke or panel: 89,000원/);
+  assert.match(plain, /features form ONE horizontal row[\s\S]*not even on its rim/);
   assert.doesNotMatch(plain, /864x1536|\nbutton: /);
   assert.match(posterPrompt({...request, copy: {...request.copy, cta: '예약하기'}}), /Use only the explicitly requested CTA[\s\S]*\nbutton: 예약하기/);
   assert.deepEqual(['출장세차', '무선 청소기', '순살 갈비탕', 'spring blanket'].map(name => tradeOf({name})), ['services', 'electronics', 'food', 'other']);
