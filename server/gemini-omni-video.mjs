@@ -3,6 +3,7 @@ import {feedMotionSeconds,legacyFeedMotionSeconds} from '../src/video-duration.t
 import {videoCreditsPerSecond} from '../src/pricing.ts';
 import {readPosterFilm} from '../src/motion-directions.ts';
 import {validVideoShots} from '../src/video-prompt.ts';
+import {checkFilm} from './film-check.mjs';
 
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
 const model='gemini-omni-1.2-flash';
@@ -152,7 +153,7 @@ function movieSeconds(file,start=0,end=file.length,insideMoov=false){
   }
 }
 
-async function readVideo(key,id,download=false,expectedSeconds){
+async function readVideo(key,id,download=false,expectedSeconds,keepInput=false){
     const result=await interaction(key,'/'+encodeURIComponent(id));
     if(['in_progress','queued','processing'].includes(result.status))return {state:'running'};
     if(['failed','cancelled','requires_action','incomplete'].includes(result.status))return {state:'failed'};
@@ -168,7 +169,7 @@ async function readVideo(key,id,download=false,expectedSeconds){
       const duration=movieSeconds(file);
       if(!Number.isFinite(duration)||Math.abs(duration-expectedSeconds)>0.6)return {state:'failed',actualMicros};
     }
-    return {state:'ready',actualMicros,...(download?{file}:{})};
+    return {state:'ready',actualMicros,...(download?{file}:{}),...(keepInput?{input:result.steps.find(step=>step.type==='user_input')?.content}:{})};
 }
 
 
@@ -207,8 +208,9 @@ export const geminiFeedVideo={
       const code={401:'VIDEO_PROVIDER_AUTH',403:'VIDEO_PROVIDER_PERMISSION',404:'VIDEO_PROVIDER_MODEL',429:'VIDEO_PROVIDER_LIMIT'}[connection.httpStatus]??'VIDEO_QUOTE_UNAVAILABLE';
       throw Object.assign(Error('GEMINI_FEED_PREFLIGHT'),{videoPreflightCode:code});
     }
-    // Reserve the established Omni allowance of $0.10 per second including input overhead.
-    return parseInt(input.response_format.duration,10)*100000;
+    // Reserve the established Omni allowance of $0.10 per second including input overhead,
+    // twice: a film that fails the check is filmed once more at our cost, plus the two checks.
+    return 2*parseInt(input.response_format.duration,10)*100000+60000;
   },
   input(plan){
     if(plan.duration!==feedMotionSeconds||!['16:9','9:16'].includes(plan.ratio))throw Error('INVALID_VIDEO_DURATION');
@@ -224,9 +226,53 @@ export const geminiFeedVideo={
     return {model,background:true,store:true,input:[...images,{type:'text',text}],
       response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
   },
-  async submit(key,input){return feedIdPrefix+await submitInteraction(key,input);},
-  async poll(key,id,download=false){
-    if(typeof id!=='string'||!id.startsWith(feedIdPrefix)||!/^[A-Za-z0-9._~=-]{1,1024}$/.test(id.slice(feedIdPrefix.length)))throw Error('GEMINI_INVALID_FEED_ID');
-    return readVideo(key,id.slice(feedIdPrefix.length),download,feedMotionSeconds);
+  async submit(key,input){
+    const id=await submitInteraction(key,input),ratio=input.response_format.aspect_ratio;
+    return feedIdPrefix+JSON.stringify({id,ratio});
+  },
+  // 받은 영상을 검사해 눈에 띄는 결함이 있으면 추가 차감 없이 한 번만 다시 찍고, 둘 중 나은 것을 보낸다.
+  // 글자뿐인 예전 id는 검사 없이 그대로 받는다. 새 주문은 id 하나에 단계를 함께 적는다: 처음(id, ratio) → 검사 중(claimed) → 다시 찍는 중(first) → 끝(done).
+  async poll(key,saved,download=false,replace){
+    const bad=()=>Error('GEMINI_INVALID_FEED_ID'),valid=id=>typeof id==='string'&&/^[A-Za-z0-9._~=-]{1,1024}$/.test(id);
+    if(typeof saved!=='string'||!saved.startsWith(feedIdPrefix))throw bad();
+    const text=saved.slice(feedIdPrefix.length);
+    const job=text.startsWith('{')?JSON.parse(text):{id:text},pack=next=>feedIdPrefix+JSON.stringify(next);
+    if(!valid(job.id)||job.first&&!valid(job.first.id))throw bad();
+    if(job.claimed){
+      if(Date.now()-job.claimed<150000)return {state:'running'};
+      // 검사하던 서버가 멈췄다. 다시 주문됐는지 알 수 없으므로 이미 받은 영상을 보낸다.
+      const next=pack({id:job.id,cost:job.cost,done:true});
+      return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
+    }
+    if(job.done){
+      const ready=await readVideo(key,job.id,download,feedMotionSeconds);
+      return ready.state==='running'?ready:{...ready,actualMicros:job.cost,artifactId:'gemini-'+job.id.slice(0,120)};
+    }
+    const ready=await readVideo(key,job.id,true,feedMotionSeconds,true),{file,input,...plain}=ready;
+    if(!replace||!text.startsWith('{')||ready.state==='running')return download?{...plain,...(file?{file}:{})}:plain;
+    const spent=(job.cost??0)+(ready.actualMicros??(ready.state==='ready'?feedMotionSeconds*100000:0));
+    if(ready.state!=='ready'){
+      if(!job.first)return plain;
+      // 다시 찍은 영상이 실패하면 처음 영상을 보낸다.
+      const next=pack({id:job.first.id,cost:spent,done:true});
+      return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
+    }
+    const claim=pack({...job,cost:spent,claimed:Date.now()});
+    if(!await replace(saved,claim))return {state:'running'};
+    const pictures=(Array.isArray(input)?input:[]).filter(p=>p.type==='image'&&typeof p.data==='string'&&p.mime_type==='image/jpeg').map(p=>p.data),plan=(Array.isArray(input)?input:[]).find(p=>p.type==='text')?.text;
+    const check=plan?await checkFilm({film:file,pictures,plan},{geminiKey:key}):{severity:0,costMicros:0},cost=spent+check.costMicros;
+    let next={id:job.id,cost,done:true};
+    if(job.first){if(check.severity>job.first.severity)next={id:job.first.id,cost,done:true};}
+    else if(check.severity===2){
+      try{
+        const id=await submitInteraction(key,{model,background:true,store:true,input:[...input.filter(p=>p.type!=='text').map(({type,mime_type,data})=>({type,mime_type,data})),
+          {type:'text',text:plan+'\nA previous take was rejected for this fault: '+check.problem.slice(0,500)+'. Film it again without that fault; prefer a simpler, calmer version of the same action over a risky one.'}],
+          response_format:{type:'video',aspect_ratio:job.ratio??'9:16',resolution:'720p',duration:feedMotionSeconds+'s'}});
+        next={id,cost,first:{id:job.id,severity:check.severity}};
+      }catch{/* 다시 찍지 못하면 처음 영상을 보낸다. */}
+    }
+    const stored=pack(next);
+    if(!await replace(claim,stored)||next.first)return {state:'running'};
+    return this.poll(key,stored,download,replace);
   }
 };

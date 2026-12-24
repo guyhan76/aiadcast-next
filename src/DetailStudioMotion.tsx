@@ -8,7 +8,8 @@ import {videoDraft} from './VideoDurationEditor';
 import {promptBrief} from './video-prompt';
 import {requestAiVideo} from './video-ai-client';
 import {feedMotionSeconds} from './video-duration';
-import {matchMotionRecipe, motionGroups, motionRecipe, motionRecipes, recipeShots, type MotionRecipe} from './motion-recipes';
+import {photoJpeg} from './motion-ad-create';
+import {filmShots, type SectionFilm, matchMotionRecipe, motionGroups, motionRecipe, motionRecipes, recipeShots, type MotionRecipe} from './motion-recipes';
 import type {StudioSection} from './detail-studio/client';
 
 // 섹션 장면을 8초 세로 영상(9:16)으로 만든다. 기존 원페이지 모션과 같은 영상 주문·과금 경로를 쓴다.
@@ -30,6 +31,16 @@ export function sectionRecipe(section: StudioSection, productName: string): Moti
 export function motionShots(section: StudioSection, recipe: MotionRecipe): [string, string, string] {
   return recipeShots(recipe, `Keep the setting, light and mood of the first reference (the ${section.kind} scene of a product page). Later references show the real product.`);
 }
+/** 이 섹션에 어울리는 장면을 AI가 정한다. 무료이며, 정하지 못하면 상품에 맞는 기본 움직임을 쓴다. */
+async function planFilm(image: string, photos: string[], section: StudioSection, product: string, signal: AbortSignal): Promise<SectionFilm | undefined> {
+  try {
+    const requestId = 'mpr' + crypto.randomUUID().replaceAll('-', '');
+    const {proposal: p} = await apiRequest<{proposal?: Partial<SectionFilm>}>('/api/motion-ads/proposals', {mode: 'section-film', requestId, language: 'ko', product: productTitle(product), headline: section.copy.headline.replace(/\s+/g, ' ').slice(0, 200),
+      image: await photoJpeg(image, 1024, 880_000), photos: await Promise.all(photos.slice(0, 2).map(src => photoJpeg(src, 768, 390_000)))}, AbortSignal.any([signal, AbortSignal.timeout(70_000)]));
+    return p?.film && p.summary && p.suitable !== false ? {film: p.film, still: p.still ?? '', end: p.end ?? '', summary: p.summary, suitable: true} : undefined;
+  } catch (e) { if (signal.aborted) throw e; return undefined; }
+}
+const productTitle = (name: string) => name.replace(/\s+/g, ' ').slice(0, 120);
 const notOrdered = new Set(['VIDEO_TRIAL_UNAVAILABLE', 'VIDEO_PRICE_CHANGED', 'NO_TEST_CREDITS', 'BUDGET_UNAVAILABLE', 'VIDEO_PROVIDER_AUTH', 'VIDEO_REFERENCE_FORMAT', 'VIDEO_REFERENCE_SIZE', 'VIDEO_PROMPT_REQUIRED']);
 const motionKinds = ['texture', 'lifestyle', 'how-to', 'technology', 'key-benefit', 'ingredients'];
 /** 움직임이 효과적인 섹션 2곳: 첫 화면과, 상품이 나오는 장면 섹션 하나. 표·후기·안내처럼 읽는 섹션은 권하지 않는다. */
@@ -49,10 +60,13 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
   const [style, setStyle] = useState('auto');
   const [quote, setQuote] = useState<{credits: number; balance?: number}>();
   const auto = sectionRecipe(section, productName);
+  // undefined = 아직 정하는 중, null = 정하지 못해 기본 움직임을 쓴다.
+  const [film, setFilm] = useState<{image: string; plan: SectionFilm | null}>();
+  const plan = film?.image === image ? film.plan : undefined;
   const abort = useRef<AbortController>(undefined);
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(key(image)) : null;
   const waiting = motionWaiting(image, motion);
-  const ordering = useRef(false);
+  const ordering = useRef(false), planning = useRef('');
 
   useEffect(() => {
     const url = motion ? URL.createObjectURL(motion) : undefined;
@@ -71,6 +85,7 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
       if (!status.feedMotionVideo?.available || credits === undefined) throw Error('VIDEO_TRIAL_UNAVAILABLE');
       setQuote({credits, balance: status.wallet?.unlimited ? undefined : status.wallet?.credits?.available});
       setState('idle');
+      if (plan === undefined && planning.current !== image) { planning.current = image; void planFilm(image, photos, section, productName, ctl.signal).then(found => { if (!ctl.signal.aborted) setFilm({image, plan: found ?? null}); }).catch(() => { planning.current = ''; }); }
     } catch (e) {
       if (ctl.signal.aborted) return;
       setState('failed');
@@ -91,7 +106,7 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
       const sources = [image, ...photos.slice(0, 2)].map((media, i) => ({name: i ? `product-${i}.jpg` : 'section.jpg', kind: 'image' as const, media}));
       const base = {...videoDraft(sources, {kind: 'product', style: 'product', title: productName.slice(0, 80), description: section.copy.headline.replace(/\n/g, ' ').slice(0, 200), emphasis: '', contact: ''}),
         ratio: '9:16' as const, aiMusic: false, aiVoice: false};
-      const draft = {...base, review: {briefKey: JSON.stringify(promptBrief(base, feedMotionSeconds)), sources, shots: motionShots(section, motionRecipe(style) ?? auto),
+      const draft = {...base, review: {briefKey: JSON.stringify(promptBrief(base, feedMotionSeconds)), sources, shots: style === 'auto' && plan ? filmShots(plan, 'The product, place, light and people are those of the first reference; later references show the real product.') : motionShots(section, motionRecipe(style) ?? auto),
         captions: ['', '', ''] as [string, string, string], showCaptions: false, music: false, voice: false, musicMood: '', narration: '', contact: ''}};
       const blob = await requestAiVideo(draft, feedMotionSeconds, ctl.signal, () => undefined, [], credits, undefined, requestId, recover, 'feed-motion');
       onVideo(blob); localStorage.setItem(key(image) + '.received', requestId); setState('done'); setMessage('');
@@ -120,14 +135,15 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
   const panel = quote && <div className="dst-motion-ask" role="group" aria-label={section.title + ' 영상 만들기 확인'}>
     <label>움직임
       <select value={style} onChange={e => setStyle(e.target.value)}>
-        <option value="auto">자동 추천 · {auto.ko}</option>
+        <option value="auto">{plan === undefined ? 'AI가 장면을 고르는 중…' : 'AI 추천 · ' + (plan?.summary ?? auto.ko)}</option>
         {motionGroups.map(([group, ko]) => <optgroup key={group} label={ko}>{motionRecipes.filter(m => m.group === group).map(m => <option key={m.id} value={m.id}>{m.ko}</option>)}</optgroup>)}
       </select>
     </label>
     <p>8초 영상 · <strong>{quote.credits}크레딧</strong>{quote.balance !== undefined ? ` (지금 ${quote.balance}크레딧 있어요)` : ''}. 만들지 못하면 차감되지 않아요.</p>
+    {style === 'auto' && plan && <p>{plan.summary}</p>}
     {short && <p role="alert">크레딧이 부족해요. <a href="#checkout">충전하기</a></p>}
     <button type="button" onClick={() => setQuote(undefined)}>취소</button>
-    <button type="button" className="dst-motion-go" disabled={short} onClick={() => void start(false)}>영상 만들기</button>
+    <button type="button" className="dst-motion-go" disabled={short || style === 'auto' && plan === undefined} onClick={() => void start(false)}>영상 만들기</button>
   </div>;
 
   if (video) return <div className="dst-motion">

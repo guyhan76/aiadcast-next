@@ -255,6 +255,8 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   });
   await page.route('**/api/videos/*', r => r.fulfill({json: {state: 'ready'}}));
   await page.route('**/api/videos/*/file', r => r.fulfill({contentType: 'video/mp4', body: clip}));
+  const films: {mode: string; product: string; image: string}[] = [];
+  await page.route('**/api/motion-ads/proposals', r => { films.push(r.request().postDataJSON()); return r.fulfill({json: {proposal: {suitable: true, film: 'Warm water streams from a held kettle into the tumbler.', still: 'The tumbler stays put.', end: 'Steam drifts.', summary: '따뜻한 물이 텀블러에 담겨요'}}}); });
   let balance = 10;
   await page.route('**/api/status', r => r.fulfill({json: {...status, feedMotionVideo: {available: true, credits: 16}, wallet: {...status.wallet, credits: {available: balance, reserved: 0}}}}));
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
@@ -271,6 +273,14 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   await expect(ask).toContainText('지금 100크레딧');
   await page.screenshot({path: test.info().outputPath('motion-ask.png')});
   expect(videos).toHaveLength(0);
+  await expect(ask.getByText('따뜻한 물이 텀블러에 담겨요', {exact: true}).last()).toBeVisible();
+  expect(films).toHaveLength(1); // 한 번 정한 장면은 다시 묻지 않는다
+  expect(films[0]).toMatchObject({mode: 'section-film'}); expect(films[0].image).toMatch(/^data:image\/jpeg/);
+  await ask.getByRole('button', {name: '영상 만들기'}).click();
+  await expect(first.locator('video')).toHaveCount(1);
+  expect(videos[0].shots[0]).toContain('Warm water streams'); expect(videos[0].shots[1]).toContain('The tumbler stays put'); videos.length = 0;
+  await first.getByRole('button', {name: '상세페이지에서 빼기'}).click();
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
   await ask.getByRole('combobox').selectOption('steam-rise');
   await ask.getByRole('button', {name: '영상 만들기'}).click();
   await expect(first.locator('video')).toHaveCount(1);

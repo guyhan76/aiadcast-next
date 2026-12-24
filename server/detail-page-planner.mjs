@@ -1,4 +1,5 @@
 import {normalizeSplitRequest, splitText} from './text-split.mjs';
+import {normalizeSectionFilm, planSectionFilm} from './section-film.mjs';
 import {normalizeStillRequest, paintMotionStill, proposeMotion, normalizeProposalRequest, MOTION_STILL_HOLD_MICROS, MOTION_PROPOSAL_HOLD_MICROS, MOTION_PROPOSALS_PER_DAY} from './motion-ad.mjs';
 import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, STUDIO_PLAN_CREDITS, STUDIO_SECTION_CREDITS, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS} from './detail-studio.mjs';
 import {providerRateCode} from './provider-http-error.mjs';
@@ -1168,7 +1169,7 @@ export function createDetailPagePlanner(apiKey, {geminiKey = process.env.GEMINI_
       : request.mode === 'motion-still' ? paintMotionStill(request, {apiKey, geminiKey, ...options})
       : runDetailPagePlan(request, {apiKey, ...options})),
     // 카피와 검사, 글자를 걷어 내는 일에 Gemini가 필요하다. 키가 없으면 모션 제작을 열지 않는다.
-    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: body => (body?.mode === 'text-split' ? normalizeSplitRequest(body) : normalizeProposalRequest(body)),
-      propose: request => (request.mode === 'text-split' ? splitText(request, {geminiKey, ...options}) : proposeMotion(request, {apiKey, geminiKey, ...options}))} : undefined,
+    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: body => (body?.mode === 'text-split' ? normalizeSplitRequest(body) : body?.mode === 'section-film' ? normalizeSectionFilm(body) : normalizeProposalRequest(body)),
+      propose: request => (request.mode === 'text-split' ? splitText(request, {geminiKey, ...options}) : request.mode === 'section-film' ? planSectionFilm(request, {geminiKey, ...options}) : proposeMotion(request, {apiKey, geminiKey, ...options}))} : undefined,
   };
 }
