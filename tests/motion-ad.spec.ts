@@ -104,16 +104,18 @@ test('motion ad: text and buttons are edited free before and after the film, pic
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
  // 버튼은 고객이 고를 때만 들어간다.
- await page.getByText('화면에 나올 글자').click();const button=page.getByRole('combobox',{name:'마지막 버튼'});await expect(button).toHaveValue('');await button.selectOption('지금 구매하기');
+ const button=page.getByRole('group',{name:'버튼',exact:true}),own=page.getByRole('textbox',{name:'원하는 문구 직접 적기'});await expect(button.getByRole('button',{name:'넣지 않음'})).toHaveAttribute('aria-pressed','true');
+ await button.getByRole('button',{name:'상담하기'}).click();await expect(own).toHaveValue('상담하기');await own.fill('무료 견적 받기');await expect(button.locator('[aria-pressed=true]')).toHaveCount(0);await shot(page,'2b-button');
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
  const pixel=(x:number,y:number)=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,[x,y])=>c.width===576?[...c.getContext('2d')!.getImageData(x,y,1,1).data].slice(0,3):[], [x,y]);
+ await expect.poll(()=>calls.stills[0]?.request.copy.cta).toBe('무료 견적 받기');
  await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
  const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'}),stage=editor.getByRole('application');await expect(editor.getByRole('button',{name:'버튼',exact:true})).toBeVisible();
  await expect.poll(()=>stage.locator('canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(400,820,1,1).data[0]:255)).toBeLessThan(40);
  // 버튼을 눌러 고르고 위로 끌어 옮긴 뒤 색을 바꾼다.
  const box=(await stage.boundingBox())!,at=(x:number,y:number)=>[box.x+box.width*x,box.y+box.height*y] as const;
  await page.mouse.move(...at(.73,.805));await page.mouse.down();await page.mouse.move(...at(.73,.76),{steps:4});await page.mouse.move(...at(.73,.705),{steps:4});await page.mouse.up();
- await expect(editor.getByRole('button',{name:'버튼',exact:true})).toHaveAttribute('aria-pressed','true');await expect(editor.getByRole('textbox',{name:'내용'})).toHaveValue('지금 구매하기');
+ await expect(editor.getByRole('button',{name:'버튼',exact:true})).toHaveAttribute('aria-pressed','true');await expect(editor.getByRole('textbox',{name:'내용'})).toHaveValue('무료 견적 받기');
  await editor.getByRole('button',{name:'#e23b2e'}).click();await editor.getByRole('textbox',{name:'내용'}).fill('오늘만 할인');
  await editor.getByRole('button',{name:'가격',exact:true}).click();await editor.getByRole('textbox',{name:'내용'}).fill('79,000원');
  await editor.getByRole('button',{name:'제목 2'}).click();await editor.getByRole('button',{name:'숨기기'}).click();

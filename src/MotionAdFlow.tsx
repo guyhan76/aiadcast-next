@@ -7,7 +7,6 @@ import {shortformError} from './shortform-render';
 import {exportBatch} from './batch-export';
 import {canExportVideo} from './native-video-export';
 import {ApiRequestFailure} from './generation-client';
-import {ctaLabel} from './feed-motion-copy';
 import {motionVideoCredits} from './pricing';
 import {AiContentReport} from './AiContentReport';
 import {StudioError} from './detail-studio/client';
@@ -38,6 +37,8 @@ function Finished({file}:{file:File}){
 
 /** 정보 → AI 제안(무료) → 이미지 확인(5크레딧) → 8초 영상(16크레딧).
  *  form 은 원페이지 화면의 공통 입력 칸이고, 제안을 받은 뒤에는 접는다. */
+/** 자주 쓰는 버튼 문구. 고객이 누르거나 직접 적을 때만 광고에 들어간다. */
+const ctaIdeas:[string,string][]=[['구매하기','Shop now'],['예약하기','Book now'],['상담하기','Contact us']];
 export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:MotionInput;blocked:boolean;form:ReactNode;onDetails:(line:string)=>void;resetRef:React.RefObject<(()=>Promise<boolean>)|null>}){
  const {language,t}=useUiLanguage(),[owner]=useState(storageNamespace),scope=owner+'::motion-ad';
  const [draft,setDraft]=useState<MotionDraft>(),latest=useRef<MotionDraft|undefined>(undefined);
@@ -256,10 +257,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
     <button type="button" aria-label={t(`${i+1}번 내용 빼기`,`Remove point ${i+1}`)} disabled={copy.points.length<2} onClick={()=>editCopy({points:copy.points.filter((_,j)=>j!==i)})}><Trash2 size={17}/></button>
    </div>)}
    {copy.points.length<motionLimits.pointCount&&<button type="button" className="ma-add" onClick={()=>editCopy({points:[...copy.points,{label:'',value:'',text:''}]})}><Plus size={17}/>{t('내용 추가','Add a point')}</button>}</fieldset>
-  <div className="fm-pair">
-   <label className="fm-label">{t('가격','Price')}<input maxLength={40} value={copy.price} placeholder={t('넣지 않음','None')} onChange={e=>editCopy({price:e.target.value})}/></label>
-   <label className="fm-label">{t('마지막 버튼','Closing button')}<select value={copy.cta} onChange={e=>editCopy({cta:e.target.value})}>{[...new Set([copy.cta,...(['buy','book','more'] as const).map(c=>ctaLabel(c,false,language)),''])].map(c=><option key={c||'none'} value={c}>{c||t('넣지 않음','None')}</option>)}</select></label>
-  </div>
+  <label className="fm-label">{t('가격','Price')}<input maxLength={40} value={copy.price} placeholder={t('넣지 않음','None')} onChange={e=>editCopy({price:e.target.value})}/></label>
   <label className="fm-label">{t('강조 스티커','Badge')}<input maxLength={motionLimits.badge} value={copy.badge} placeholder={t('예: 당일배송','Example: Free gift')} onChange={e=>editCopy({badge:e.target.value})}/></label>
   <div className="ma-logo"><input ref={logoInput} className="fm-file" type="file" aria-label={t('회사 로고 첨부','Add company logo')} accept="image/png,image/jpeg,image/webp" onChange={e=>{pickLogo(e.currentTarget.files?.[0]);e.currentTarget.value='';}}/>
    {draft.logo?<><span>{draft.logo.name}</span><button type="button" onClick={()=>patch({logo:undefined})}>{t('로고 빼기','Remove logo')}</button></>:<button type="button" onClick={()=>logoInput.current?.click()}><ImagePlus size={18}/>{t('로고 넣기 (선택)','Add logo (optional)')}</button>}</div>
@@ -303,6 +301,10 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    <section className="fm-section"><h2>{t('광고 첫 문구','Opening line')}</h2><div className="ma-titles">{titles.map(h=><button type="button" key={h.join()} aria-pressed={h.join()===copy.title.join()} onClick={()=>editCopy({title:[...h]})}>{h[0]}<br/>{h[1]}</button>)}</div></section>
    {p.ask.kind!=='none'&&<section className="ma-ask"><label className="fm-label">{p.ask.question}<input value={answer} maxLength={120} placeholder={t('답하지 않아도 만들 수 있어요','Optional')} onChange={e=>setAnswer(e.target.value)}/></label><button type="button" disabled={!answer.trim()} onClick={reply}>{p.ask.kind==='price'?t('가격 넣기','Add the price'):t('반영해서 다시 제안 받기 · 무료','Update the proposal · free')}</button></section>}
    {parts&&<PartPicker draft={draft} onChange={parts=>patch({parts})}/>}
+   <section className="fm-section ma-cta"><h2>{t('버튼','Button')}</h2>
+    <div role="group" aria-label={t('버튼','Button')}>{['',...ctaIdeas.map(c=>t(...c))].map(c=><button type="button" key={c||'none'} aria-pressed={copy.cta===c} onClick={()=>editCopy({cta:c})}>{c||t('넣지 않음','None')}</button>)}</div>
+    <label className="fm-label">{t('원하는 문구 직접 적기','Write your own')}<input maxLength={16} value={copy.cta} placeholder={t('예: 무료 견적 받기','Example: Get a free quote')} onChange={e=>editCopy({cta:e.target.value})}/></label>
+    <p className="fm-hint">{t('고르거나 적은 문구만 버튼으로 들어가요. 색상·위치·크기는 이미지가 나온 뒤 무료로 바꿀 수 있어요.','A button appears only if you choose or write one. You can change its color, position and size for free once the image is ready.')}</p></section>
    <details className="ma-edit"><summary><span>{t('화면에 나올 글자','On-screen copy')}<small>{[copy.title.filter(Boolean).join(' '),copy.points.map(q=>[q.label,q.value||q.text].filter(Boolean).join(' ')).filter(Boolean).join(', '),copy.price].filter(Boolean).join(' · ')}</small></span><em>{t('고치기','Edit')}</em></summary>{copyEditor}</details>
   </fieldset>}
 
