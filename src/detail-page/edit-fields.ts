@@ -27,7 +27,6 @@ export function textFields(b: Block): TextField[] {
   const out: TextField[] = [];
   if (b.title) out.push({key: 'title', label: '제목', value: lines(b.title)});
   if ('lead' in b && b.lead) out.push({key: 'lead', label: '설명', value: lines(b.lead)});
-  if (b.type === 'buy' && b.actionText !== undefined) out.push({key:'actionText',label:'구매 유도 문구',value:b.actionText});
   if (b.type === 'empathy') out.push({key: 'answer', label: '정리 문장', value: lines(b.answer)});
   const list = listOf(b);
   if (list) {
@@ -46,7 +45,6 @@ export function applyFields(b: Block, values: Record<string, string>): Block {
   for (const [key, value] of Object.entries(values)) {
     const [name, index, col] = key.split('.');
     if (index === undefined) {
-      if (name === 'actionText' && next.type === 'buy') next.actionText = value.trim();
       if (name === 'title' || name === 'lead' || name === 'answer') next[name] = split(value);
       continue;
     }

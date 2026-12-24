@@ -9,7 +9,7 @@ import type {PosterEdits} from '../poster-edits';
 
 export type StudioPhoto = {id: string; src: string; note?: string};
 export type StudioItem = {label: string; value: string; text: string};
-export type StudioCopy = {tag: string; headline: string; sub: string; body: string; items: StudioItem[]; footnote: string; cta: string};
+export type StudioCopy = {tag: string; headline: string; sub: string; body: string; items: StudioItem[]; footnote: string; /** 예전 기획에만 있다. 상세페이지에는 버튼을 넣지 않는다. */cta?: string};
 export type StudioSection = {
   kind: string; title: string; size: string; background: string; showProduct: boolean; refs: string[];
   visual: string; layout: string; copy: StudioCopy;

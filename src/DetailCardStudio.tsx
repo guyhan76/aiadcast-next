@@ -1193,7 +1193,7 @@ function PagePreview({page, fonts, selected, onPick}: {page: DetailPage; fonts?:
     // 누를 수 있다는 표시: 구역마다 오른쪽 위에 작은 '고치기' 표시(미리보기에만, 저장 이미지에는 없음)
     const hint = doc.createElement('style');
     hint.textContent = 'section[data-section]{cursor:pointer}section[data-section]::after{content:"✎ 고치기";position:absolute;top:18px;right:18px;z-index:60;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.94);color:#111;font:800 30px/1 P,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.18)}';
-    hint.textContent += '.cta-bar{display:none!important}section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
+    hint.textContent += 'section[data-section]::after{font-size:24px;top:9px;padding:7px 14px}';
     doc.head.appendChild(hint);
     applyFonts(doc,typefaces);
     const measure=()=>measurePage(doc);

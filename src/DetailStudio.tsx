@@ -474,7 +474,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
 function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; credits: number; onSave: (c: StudioCopy, fix: string) => void; onCancel: () => void}) {
   const [c, setC] = useState(copy);
   const [fix, setFix] = useState('');
-  const field = (key: 'tag' | 'headline' | 'sub' | 'body' | 'footnote' | 'cta', label: string, rows = 1) =>
+  const field = (key: 'tag' | 'headline' | 'sub' | 'body' | 'footnote', label: string, rows = 1) =>
     (copy[key] || key === 'headline' || key === 'sub') && <label className="dst-field">{label}
       {rows > 1 ? <textarea rows={rows} value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/> :
         <input className="dst-input" value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/>}
@@ -493,7 +493,6 @@ function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; cre
         <button type="button" aria-label="항목 빼기" onClick={() => setC({...c, items: c.items.filter((_, j) => j !== k)})}><X size={14}/></button>
       </div>)}
     </div>}
-    {field('cta', '버튼 문구')}
     {field('footnote', '각주', 2)}
     <label className="dst-field">그림 요청 <em>선택</em>
       <input className="dst-input" value={fix} maxLength={600} placeholder="예: 모델 없이 제품만, 배경을 더 밝게" onChange={e => setFix(e.target.value)}/>

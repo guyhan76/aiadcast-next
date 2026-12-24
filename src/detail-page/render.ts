@@ -445,15 +445,9 @@ section.empathy{background:var(--ink2)}
 @keyframes rise{from{opacity:0;transform:translateY(28px)}}
 @keyframes slide{from{opacity:0;transform:translateX(-36px)}}
 @keyframes pulse2{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.08)}100%{transform:scale(1)}}
-/* 웹 링크 하단 구매 버튼 (이미지 내보내기·정지 화면에는 없음) */
-.cta-bar{position:fixed;left:50%;bottom:0;transform:translate(-50%,110%);width:860px;max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 28px calc(18px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--ink) 94%,transparent);backdrop-filter:blur(10px);color:#fff;z-index:50;transition:transform .5s ease}
-.cta-bar.show{transform:translate(-50%,0)}
-.cta-bar b{font-size:30px;font-weight:900;letter-spacing:-.02em}.cta-bar small{display:block;font-size:15px;color:rgba(255,255,255,.65);font-weight:600}
-.cta-bar a{padding:18px 34px;border-radius:999px;background:var(--acc);color:var(--on-acc);font-size:22px;font-weight:900;text-decoration:none;white-space:nowrap}
-.static .cta-bar{display:none}
 /* 모션 접근성: 화면 밖이면 멈춤, 움직임 줄이기면 정지 화면 */
 .mo:not(.run) .mot,.mo:not(.run) .mot *,.mo:not(.run) .kb img,.mo:not(.run) .scene img{animation-play-state:paused}
-${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.cta-bar{transition:none}.callouts path{stroke-dashoffset:0}.label{opacity:1}.fx,.sheen{display:none}}`}
+${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.page *{animation:none!important}.callouts path{stroke-dashoffset:0}.label{opacity:1}.fx,.sheen{display:none}}`}
 /* 정지 이미지 내보내기 */
 .static *{animation:none!important}
 .static .callouts path{stroke-dashoffset:0}.static .label{opacity:1}
@@ -505,15 +499,15 @@ ${opt.forceMotion ? '' : `@media (prefers-reduced-motion:reduce){.demo-marks{opa
 .m360 .label{font-size:32px;padding:12px 18px}.m360 .label small{font-size:28px}
 .m360 .price small{font-size:28px}.m360 .pill{font-size:30px}
 .m360 .policy div{grid-template-columns:220px 1fr;font-size:32px}
-.m360 .note{font-size:28px}
-.m360 .cta-bar small{font-size:28px}.m360 .cta-bar b{font-size:36px}.m360 .cta-bar a{font-size:30px}`;
+.m360 .note{font-size:28px}`;
 }
 
 // ───────────── 페이지 ─────────────
 
 export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): string {
   // 지원하지 않는 구역(예: 이전 시험판의 상세 이미지 구역)은 건너뛴다.
-  page = {...page, blocks: page.blocks.filter(b => b.type in renderers)};
+  // 상세페이지는 상품을 설명하는 페이지라 구매·상담·예약 버튼을 그리지 않는다. 예전에 저장한 페이지의 버튼 문구도 뺀다.
+  page = {...page, blocks: page.blocks.filter(b => b.type in renderers).map(b => b.type === 'buy' && b.actionText ? {...b, actionText: undefined} : b)};
   const byId = new Map(page.images.map(i => [i.id, i]));
   const baseContext: Ctx = {
     page, opt,
@@ -543,11 +537,6 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
     const inner = styled ?? (renderers[b.type] as (c: Ctx, b: Block) => string)(ctx, b);
     return `<section${b.type === 'buy' ? ' id="buy"' : ''} class="${cls}" data-section="${String(i + 1).padStart(2, '0')}-${esc(b.id)}" data-stage="${stageOf[b.type]}"${mo ? ` data-motion="${mo.kind}" data-seconds="${mo.seconds}"` : ''}${padTop}>\n${inner}\n${notesFor(ctx, b)}</section>`;
   }).join('\n');
-  const o = page.product.offer;
-  const buyIdx = page.blocks.findIndex(b => b.type === 'buy');
-  const cta = buyIdx >= 0 && opt.mode !== 'static'
-    ? `<div class="cta-bar" id="cta"><div><small>${esc(page.product.name)}</small><b>${o.price != null ? `${won(o.price)}원` : '구매 안내'}</b></div><a href="${o.url ? esc(o.url) : '#buy'}"${o.url ? ' target="_blank" rel="noopener"' : ''}>구매하기</a></div>`
-    : '';
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=860">
 <title>${esc(page.product.name)} 상세페이지</title>
@@ -555,14 +544,11 @@ export function renderDetailPage(page: DetailPage, opt: RenderOptions = {}): str
 <body class="${[opt.mode === 'static' ? 'static' : '', page.typeScale === 'mobile' ? 'm360' : '', opt.readable ? 'rd ' + esc(page.theme) : ''].filter(Boolean).join(' ')}"><div class="page" id="page">
 ${sections}
 </div>
-${cta}
 <script>
 (function(){var q=new URLSearchParams(location.search);if(q.has('static'))document.body.classList.add('static');
 var s=document.querySelectorAll('.mo');if(!('IntersectionObserver' in window)){s.forEach(function(e){e.classList.add('run')});return}
 var io=new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle('run',e.isIntersecting)})},{threshold:.15});
 s.forEach(function(e){io.observe(e)});
-var cta=document.getElementById('cta'),hero=document.querySelector('section[data-stage="hook"]'),buy=document.querySelector('section[data-stage="action"]');
-if(cta&&hero&&buy){var vis={};var o2=new IntersectionObserver(function(es){es.forEach(function(e){vis[e.target===hero?'h':'b']=e.isIntersecting});cta.classList.toggle('show',!vis.h&&!vis.b)},{threshold:0});o2.observe(hero);o2.observe(buy);}
 document.body.dataset.layout=JSON.stringify([].map.call(document.querySelectorAll('section[data-section]'),function(e){return [e.dataset.section,e.offsetTop,e.offsetHeight]}));})();
 </script></body></html>`;
 }
