@@ -4,7 +4,7 @@ import type {MotionCopy} from './motion-ad-create';
 import type {PosterBlock,PosterLayer} from './motion-poster';
 
 /** dx·dy 는 화면 크기에 대한 비율. text 가 있으면 앱 글꼴로 다시 쓴다. */
-export type PosterEdit={dx?:number;dy?:number;scale?:number;color?:string;text?:string;hide?:boolean};
+export type PosterEdit={/** 이미지에 없던 버튼을 새로 얹는다. x·y 는 버튼 가운데 자리. 번호는 마지막 덩어리 다음이다. */add?:{x:number;y:number;fill:string;/** 버튼 자리를 내려고 옮긴 글자의 전과 후. 버튼을 빼면 되돌린다. */room?:Record<number,{from?:PosterEdit;to:PosterEdit}>};dx?:number;dy?:number;scale?:number;color?:string;text?:string;hide?:boolean};
 /** 글자 덩어리 번호(still.blocks 순서)별 수정. */
 export type PosterEdits=Record<number,PosterEdit>;
 export const editScale={min:.6,max:1.6} as const;
@@ -12,6 +12,8 @@ export const emptyEdit=(e?:PosterEdit)=>!e||!e.hide&&!e.color&&e.text===undefine
 /** 숨겼거나 내용을 모두 지운 글자. */
 export const gone=(e?:PosterEdit)=>!!e?.hide||e?.text!==undefined&&!e.text.trim();
 export const hasEdits=(edits?:PosterEdits)=>Object.values(edits??{}).some(e=>!emptyEdit(e));
+/** 새로 얹은 버튼의 번호. */
+export const addedAt=(edits?:PosterEdits)=>{const at=Object.entries(edits??{}).find(([,e])=>e.add)?.[0];return at===undefined?undefined:Number(at);};
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 
 /** 옮기고 키운 뒤의 자리. 화면 밖으로 나가지 않게 한다. */
@@ -71,12 +73,47 @@ function retype(l:PosterLayer,text:string,W:number,H:number):PosterLayer{
  const x=middle?center*W-out.width/2:left-pad,y=l.y*H+box.y+box.h/2-(pad+px*.525);
  return {...l,solid:undefined,canvas:out,x:x/W,y:y/H,w:out.width/W,h:out.height/H};
 }
+/** 고객이 새로 얹은 버튼. 글자 길이에 맞춰 판의 폭을 정한다. */
+function newButton(e:PosterEdit,block:number,W:number,H:number):PosterLayer{
+ const c=document.createElement('canvas'),g=c.getContext('2d')!,text=e.text!.replace(/\s+/g,' ').trim(),fill=e.color??e.add!.fill,font=(px:number)=>`900 ${px}px ${family}`;
+ let px=W*.045;g.font=font(px);px*=Math.min(1,W*.74/g.measureText(text).width);g.font=font(px);
+ c.width=Math.ceil(Math.max(W*.3,g.measureText(text).width+px*2.4));c.height=Math.ceil(px*2.3);
+ g.fillStyle=fill;g.beginPath();g.roundRect(0,0,c.width,c.height,c.height/2);g.fill();
+ g.font=font(px);g.fillStyle=light(rgb(fill))?'#171717':'#ffffff';g.textAlign='center';g.textBaseline='middle';g.fillText(text,c.width/2,c.height*.52);
+ const w=c.width/W,h=c.height/H;return {role:'cta',index:0,block,solid:true,canvas:c,x:e.add!.x-w/2,y:e.add!.y-h/2,w,h};
+}
+/**
+ * 버튼을 새로 얹은 수정 내용. 아래쪽에 빈 바닥이 있으면 그대로 놓고, 없으면 맨 아래 글자(보통 가격)를 조금 줄여 올려 자리를 낸다.
+ * 어느 쪽이든 사진 속 상품 위에는 놓지 않는다. placed 는 지금 보이는 글자 자리다.
+ */
+export function addButton(edits:PosterEdits,at:number,text:string,plate:CanvasImageSource,placed:{block?:number;x:number;y:number;w:number;h:number}[],W:number,H:number):PosterEdits{
+ const c=document.createElement('canvas');c.width=60;c.height=Math.round(60*H/W);const g=c.getContext('2d',{willReadFrequently:true})!;g.drawImage(plate,0,0,c.width,c.height);
+ const h=.1035*W/H,w=.36,gap=.012,low=.985-h/2;
+ const look=(x:number,y:number)=>{const d=g.getImageData(Math.round((x-w/2)*c.width),Math.round((y-h/2)*c.height),Math.round(w*c.width),Math.max(1,Math.round(h*c.height))).data,n=d.length/4;let sum=0,square=0;for(let p=0;p<d.length;p+=4){const v=d[p]*.299+d[p+1]*.587+d[p+2]*.114;sum+=v;square+=v*v;}return {tone:sum/n,rough:Math.sqrt(Math.max(0,square/n-(sum/n)**2))};};
+ const free=(x:number,y:number)=>placed.every(q=>q.x+q.w<x-w/2-gap||q.x>x+w/2+gap||q.y+q.h<y-h/2-gap||q.y>y+h/2+gap);
+ const spot=[low,low-.02,low-.04].flatMap(y=>[.5,.26,.74].map(x=>({x,y}))).filter(q=>free(q.x,q.y)).map(q=>({...q,...look(q.x,q.y)})).sort((a,b)=>a.rough+(low-a.y)*300+Math.abs(a.x-.5)*60-b.rough-(low-b.y)*300-Math.abs(b.x-.5)*60)[0]??{x:.5,y:low,...look(.5,low)};
+ const next={...edits},floor=low-h/2-gap,room:NonNullable<PosterEdit['add']>['room']={};
+ if(!free(spot.x,spot.y)){
+  const group=placed.filter(q=>q.block!==undefined&&q.y+q.h>floor),left=Math.min(...group.map(q=>q.x)),right=Math.max(...group.map(q=>q.x+q.w)),top=Math.min(...group.map(q=>q.y)),bottom=Math.max(...group.map(q=>q.y+q.h));
+  // 위에 있는 글자에 닿지 않는 만큼만 올린다.
+  const above=Math.max(top-.055,...placed.filter(q=>!group.includes(q)&&q.y+q.h<=top+.02&&q.x<right&&q.x+q.w>left).map(q=>q.y+q.h+.004)),k=clamp((floor-above)/(bottom-top),editScale.min,.9),middle=(left+right)/2,start=floor-(bottom-top)*k;
+  for(const q of group){const from=edits[q.block!],cx=q.x+q.w/2,cy=q.y+q.h/2,to:PosterEdit={...from,scale:(from?.scale??1)*k,dx:(from?.dx??0)+(middle-cx)*(1-k),dy:(from?.dy??0)+start+(cy-top)*k-cy};next[q.block!]=to;room[q.block!]={...(from?{from}:{}),to};}
+ }
+ next[at]={add:{x:spot.x,y:spot.y,fill:spot.tone>110?'#171717':'#ffffff',...(Object.keys(room).length?{room}:{})},text};return next;
+}
+/** 얹은 버튼을 빼고, 자리를 내려고 옮긴 글자를 되돌린다. 그 뒤에 고객이 직접 고친 글자는 그대로 둔다. */
+export function removeButton(edits:PosterEdits):PosterEdits{
+ const at=addedAt(edits);if(at===undefined)return edits;const next={...edits};delete next[at];
+ for(const [i,{from,to}] of Object.entries(edits[at].add!.room??{}))if(JSON.stringify(next[Number(i)])===JSON.stringify(to)){if(from)next[Number(i)]=from;else delete next[Number(i)];}
+ return next;
+}
 /** 층마다 수정 내용을 입힌다. 층 순서는 blocks 순서를 따른다. */
 export async function applyEdits(layers:PosterLayer[],edits:PosterEdits|undefined,width:number,height:number):Promise<PosterLayer[]>{
  if(!hasEdits(edits))return layers;
  if(Object.values(edits!).some(e=>e.text!==undefined))await Promise.all([adFonts(),...[700,900].map(w=>document.fonts.load(`${w} 40px "Noto Sans KR Variable"`,Object.values(edits!).map(e=>e.text??'').join('')))]);
- return layers.flatMap(l=>{
-  const e=l.block===undefined?undefined:edits![l.block];if(emptyEdit(e))return [l];if(gone(e))return [];
+ const at=addedAt(edits),all=at===undefined||gone(edits![at])?layers:[...layers,newButton(edits![at],at,width,height)];
+ return all.flatMap(l=>{
+  const e=l.block===undefined?undefined:edits![l.block];if(emptyEdit(e))return [l];if(gone(e))return [];if(e!.add)return [editedBox(l,e)];
   let next=e!.text!==undefined?retype(l,e!.text,width,height):l;if(e!.color)next=recolor(next,e!.color);
   return [editedBox(next,e)];
  });
@@ -103,6 +140,7 @@ export function editedCopy(blocks:PosterBlock[],copy:MotionCopy,edits?:PosterEdi
   else if(b.role==='benefit'){if(!text)removed.add(i);else if(points[i]){const words=text.split(' ');let label=words.shift()!;while(words.length&&(label+' '+words[0]).length<=8&&words.length>1)label+=' '+words.shift();points[i]={label:label.slice(0,18),value:'',text:words.join(' ').slice(0,30)};}}
   else next[b.role]=text.slice(0,{eyebrow:20,sub:32,price:40,badge:12,cta:20}[b.role]);
  });
+ const at=addedAt(edits);if(at!==undefined&&!gone(edits![at]))next.cta=edits![at].text!.replace(/\s+/g,' ').trim().slice(0,20);
  const kept=title.filter(Boolean);
  return {...next,title:[kept[0]??copy.title[0],kept[1]??''],points:points.filter((_,i)=>!removed.has(i))};
 }

@@ -13,11 +13,12 @@ const width=576,height=1024;
 const plate=()=>sharp({create:{width,height,channels:3,background:'#c9a27a'}}).composite([{input:{create:{width:288,height:340,channels:3,background:'#6b3f1d'}},left:144,top:350}]).jpeg({quality:92});
 /** 광고의 글자 자리: 제목 두 줄, 가격, 버튼 */
 const blocks=[{role:'headline',x:.08,y:.1,w:.6,h:.06},{role:'headline',x:.08,y:.18,w:.6,h:.06},{role:'price',x:.08,y:.78,w:.36,h:.05},{role:'cta',x:.55,y:.78,w:.36,h:.05}];
-const poster=async()=>sharp(await plate().toBuffer()).composite(blocks.map(b=>({input:{create:{width:Math.round(b.w*width),height:Math.round(b.h*height),channels:3 as const,background:'#101010'}},left:Math.round(b.x*width),top:Math.round(b.y*height)}))).jpeg({quality:92}).toBuffer();
+const poster=async(printed=blocks)=>sharp(await plate().toBuffer()).composite(printed.map(b=>({input:{create:{width:Math.round(b.w*width),height:Math.round(b.h*height),channels:3 as const,background:'#101010'}},left:Math.round(b.x*width),top:Math.round(b.y*height)}))).jpeg({quality:92}).toBuffer();
 const photo=()=>sharp({create:{width:600,height:600,channels:3,background:'#6b3f1d'}}).jpeg().toBuffer();
 const url=(b:Buffer)=>'data:image/jpeg;base64,'+b.toString('base64');
 
-async function setup(page:Page,id:string,options:{credits?:number;proposal?:unknown;proposalError?:string;stillFails?:boolean;composeFails?:boolean;review?:boolean}={}){
+async function setup(page:Page,id:string,options:{credits?:number;proposal?:unknown;proposalError?:string;stillFails?:boolean;composeFails?:boolean;review?:boolean;buttonless?:boolean}={}){
+ const printed=options.buttonless?blocks.filter(b=>b.role!=='cta'):blocks;
  const calls={proposals:[] as any[],stills:[] as any[],videos:[] as any[],renders:0};let stillPosts=0,composeFails=options.composeFails===true;
  await protectedScreen(page,mockSession(id));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
@@ -27,7 +28,7 @@ async function setup(page:Page,id:string,options:{credits?:number;proposal?:unkn
   if(options.proposalError)return r.fulfill({status:options.proposalError==='MOTION_PROPOSAL_LIMIT'?429:503,json:{error:{code:options.proposalError}}});
   return r.fulfill({json:{requestId:b.requestId,proposal:{...(options.proposal??proposal) as object,...(b.direction?{direction:b.direction}:{})}}});
  });
- const page0={poster:url(await poster()),plate:url(await plate().toBuffer()),width,height,blocks,film:'A hand strokes the real leather.',review:options.review===true};
+ const page0={poster:url(await poster(printed)),plate:url(await plate().toBuffer()),width,height,blocks:printed,film:'A hand strokes the real leather.',review:options.review===true};
  await page.route('**/api/detail-pages/plans',r=>{stillPosts++;calls.stills.push(r.request().postDataJSON());return r.fulfill({status:202,json:{}});});
  await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:options.stillFails&&stillPosts===1?{state:'failed',error:'MOTION_POSTER_FAILED'}:{state:'completed',page:page0}}));
  const clip=await readFile('tests/fixtures/motion-clip.mp4');
@@ -138,6 +139,47 @@ test('motion ad: text and buttons are edited free before and after the film, pic
  await expect(page.getByText('고친 내용으로 영상을 바꿨어요.')).toBeVisible({timeout:90_000});await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);await shot(page,'9-done');
  await page.getByRole('button',{name:'움직임 바꾸기 · 16크레딧'}).click();await confirm.getByRole('button',{name:'16크레딧 사용하기'}).click();
  await expect.poll(()=>calls.videos.length,{timeout:30_000}).toBe(2);await expect(done).toBeVisible({timeout:90_000});expect(calls.stills).toHaveLength(2);
+});
+
+test('motion ad: a button can be added free to an ad made without one, before and after the film',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-add-button',{buttonless:true});await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills[0]?.request.copy.cta).toBe('');
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'}),button=editor.getByRole('button',{name:'버튼',exact:true}),add=editor.getByRole('button',{name:'버튼 추가'}),text=editor.getByRole('textbox',{name:'내용'}),open=()=>page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const box=()=>editor.locator('.pe-box').evaluate(e=>['left','top','width','height'].map(k=>parseFloat((e as HTMLElement).style.getPropertyValue(k))/100));
+ const red=(frame:number[])=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,b)=>{if(c.width!==576)return 0;const d=c.getContext('2d')!.getImageData(b[0]*576,b[1]*1024,b[2]*576,b[3]*1024).data;let n=0;for(let p=0;p<d.length;p+=4)if(d[p]>200&&d[p+1]<90&&d[p+2]<80)n++;return n/(d.length/4);},frame);
+ await open();await add.click();await expect(button).toHaveAttribute('aria-pressed','true');await expect(text).toHaveValue('상담하기');await expect(add).toHaveCount(0);
+ await expect(editor.getByText('다른 글자와 겹쳐요')).toHaveCount(0);
+ await text.fill('무료 견적 받기');await editor.getByRole('button',{name:'#e23b2e'}).click();await expect.poll(async()=>(await box())[2]).toBeGreaterThan(.3);
+ await shot(page,'10-add');const first=await box();await editor.getByRole('slider').fill('80');await expect.poll(async()=>(await box())[2]).toBeLessThan(first[2]*.85);
+ await editor.getByRole('application').focus();await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');const at=await box();expect(at[0]).toBeGreaterThan(0);expect(at[1]+at[3]).toBeLessThan(1);
+ await editor.getByRole('button',{name:'저장'}).click();await expect.poll(()=>red(at)).toBeGreaterThan(.5);expect(calls.stills).toHaveLength(1);
+ // 다시 열면 그대로 있고, 빼면 사라진다.
+ await open();await button.click();await expect(text).toHaveValue('무료 견적 받기');await editor.getByRole('button',{name:'버튼 빼기'}).click();await expect(add).toBeVisible();await editor.getByRole('button',{name:'저장'}).click();await expect.poll(()=>red(at)).toBeLessThan(.02);
+ // 영상을 받은 뒤에도 크레딧 없이 얹는다.
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();await page.getByRole('dialog',{name:'영상 만들기 전 확인'}).getByRole('button',{name:'16크레딧 사용하기'}).click();
+ const done=page.getByLabel('완성된 모션 광고 영상');await expect(done).toBeVisible({timeout:90_000});
+ await open();await add.click();await text.fill('예약하기');await editor.getByRole('button',{name:'#e23b2e'}).click();const last=await box();await editor.getByRole('button',{name:'저장'}).click();
+ await expect(page.getByText('고친 내용으로 영상을 바꿨어요.')).toBeVisible({timeout:90_000});expect(calls.videos).toHaveLength(1);expect(calls.stills).toHaveLength(1);
+ const share=await done.evaluate(async(v:HTMLVideoElement,b)=>{await new Promise<void>(r=>{v.onseeked=()=>r();v.currentTime=7.8;});const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d')!;g.drawImage(v,0,0);const d=g.getImageData(b[0]*c.width,b[1]*c.height,b[2]*c.width,b[3]*c.height).data;let n=0;for(let p=0;p<d.length;p+=4)if(d[p]>180&&d[p+1]<110&&d[p+2]<100)n++;return n/(d.length/4);},last);
+ expect(share).toBeGreaterThan(.5);await shot(page,'11-added-film');
+ // 말로 이미지를 고쳐도 얹은 버튼 문구가 이어진다.
+ await page.getByRole('button',{name:'배경·사진 바꾸기 · 5크레딧'}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('배경을 밝게');await page.getByRole('button',{name:'이미지 고치기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills[1]?.request.copy.cta).toBe('예약하기');
+});
+
+test('motion ad: an added button makes room under the price and gives it back when removed',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/tests/fixtures/dimension-guide.html');
+ const seen=await page.evaluate(async src=>{
+  const path='/src/poster-edits.ts',m=await import(path),i=new Image();i.src=src;await i.decode();
+  const W=576,H=1024,row={block:0,x:.05,y:.72,w:.9,h:.06},price={block:1,x:.05,y:.8,w:.9,h:.18};
+  const full=m.addButton({1:{color:'#e23b2e'}},2,'상담하기',i,[row,price],W,H),open=m.addButton({},1,'상담하기',i,[row],W,H);
+  return {box:m.editedBox(price,full[1]),add:full[2].add,color:full[1].color,back:m.removeButton(full),open,own:m.removeButton({...full,1:{...full[1],text:'9,900원'}})[1].text};
+ },url(await plate().toBuffer()));
+ const top=seen.add.y-.1035*width/height/2;
+ expect(seen.box.y).toBeGreaterThan(.78);expect(seen.box.y+seen.box.h).toBeLessThan(top);expect(seen.color).toBe('#e23b2e');
+ expect(seen.back).toEqual({1:{color:'#e23b2e'}});expect(seen.own).toBe('9,900원');expect(Object.keys(seen.open)).toEqual(['1']);
 });
 
 test('motion ad: copy layers land exactly where the approved ad has them',async({page})=>{

@@ -90,6 +90,7 @@
 .pe-panel{box-sizing:border-box;flex:none;height:calc(268px + env(safe-area-inset-bottom));overflow:auto;display:grid;align-content:start;gap:8px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e6e6e6}
 .pe-chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:2px 16px}
 .pe-chips button{flex:none;border-radius:999px;padding:0 14px}
+.pe .pe-add{display:flex;align-items:center;gap:4px;border-style:dashed}
 .pe-chips button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
 .pe-chips button[data-hidden]{text-decoration:line-through;opacity:.6}
 .pe-panel>label{display:grid;grid-template-columns:44px 1fr;align-items:center;gap:8px;font-size:15px;font-weight:600}
