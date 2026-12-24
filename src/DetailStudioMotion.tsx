@@ -140,6 +140,7 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
       </select>
     </label>
     <p>8초 영상 · <strong>{quote.credits}크레딧</strong>{quote.balance !== undefined ? ` (지금 ${quote.balance}크레딧 있어요)` : ''}. 만들지 못하면 차감되지 않아요.</p>
+    <p>영상에는 글자 없이 상품만 나와요.</p>
     {style === 'auto' && plan && <p>{plan.summary}</p>}
     {short && <p role="alert">크레딧이 부족해요. <a href="#checkout">충전하기</a></p>}
     <button type="button" onClick={() => setQuote(undefined)}>취소</button>

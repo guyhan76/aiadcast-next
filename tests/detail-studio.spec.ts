@@ -271,6 +271,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   balance = 100;
   await first.getByRole('button', {name: '영상으로', exact: true}).click();
   await expect(ask).toContainText('지금 100크레딧');
+  await expect(ask).toContainText('영상에는 글자 없이 상품만 나와요.');
   await page.screenshot({path: test.info().outputPath('motion-ask.png')});
   expect(videos).toHaveLength(0);
   await expect(ask.getByText('따뜻한 물이 텀블러에 담겨요', {exact: true}).last()).toBeVisible();
@@ -278,7 +279,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   expect(films[0]).toMatchObject({mode: 'section-film'}); expect(films[0].image).toMatch(/^data:image\/jpeg/);
   await ask.getByRole('button', {name: '영상 만들기'}).click();
   await expect(first.locator('video')).toHaveCount(1);
-  expect(videos[0].shots[0]).toContain('Warm water streams'); expect(videos[0].shots[1]).toContain('The tumbler stays put'); videos.length = 0;
+  expect(videos[0].shots[0]).toContain('Warm water streams'); expect(videos[0].shots[1]).toContain('The tumbler stays put'); expect(videos[0].shots.join(' ')).toContain('Add no text.'); videos.length = 0;
   await first.getByRole('button', {name: '상세페이지에서 빼기'}).click();
   await first.getByRole('button', {name: '영상으로', exact: true}).click();
   await ask.getByRole('combobox').selectOption('steam-rise');
