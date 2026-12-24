@@ -42,13 +42,25 @@ export async function backfillCustomerSales(db,records) {
  }
 }
 
+// Credits of a purchase under refund review cannot be spent until the case closes,
+// because its refund amount was fixed when the member filed it.
+export function refundHoldSql(order) {
+ return `EXISTS(SELECT 1 FROM aiadcast_accounts.commerce_withdrawals hw JOIN aiadcast_accounts.protected_complaints hc USING(case_id)
+  WHERE hw.order_no=${order} AND hc.category='refund' AND hc.resolution IS NULL)`;
+}
+
 // prefix and accountParameter are server-owned identifiers or bound placeholders.
+// available can be negative while a job that started before a refund is still running.
 export function customerBalanceSql(prefix,accountParameter,tagged=true) {
  const isCustomer=tagged?'c.job_id IS NOT NULL':'false';
- return `SELECT GREATEST(0, GREATEST(0,welcome+restored-legacy_used)+paid-customer_used) AS available, held AS reserved
+ return `SELECT GREATEST(0,welcome+restored-legacy_used)+paid-customer_used AS available, held AS reserved
   FROM (SELECT COALESCE(SUM(credits),0) AS welcome FROM ${prefix}credit_events WHERE kind='welcome') w
-  CROSS JOIN (SELECT COALESCE(SUM(credits-revoked_credits) FILTER(WHERE restored),0) AS restored,
-    COALESCE(SUM(credits-revoked_credits) FILTER(WHERE NOT restored),0) AS paid FROM aiadcast_accounts.customer_image_sales WHERE account_id=${accountParameter}) sales
+  CROSS JOIN (SELECT COALESCE(SUM(usable) FILTER(WHERE restored),0) AS restored,COALESCE(SUM(usable) FILTER(WHERE NOT restored),0) AS paid
+   FROM (SELECT s.restored,CASE WHEN l.order_no IS NOT NULL AND ${refundHoldSql('l.order_no')}
+     THEN (SELECT COALESCE(SUM(d.credits),0) FROM aiadcast_accounts.commerce_deliveries d WHERE d.order_no=l.order_no AND d.credit_returned_at IS NULL)
+     ELSE s.credits-s.revoked_credits END AS usable
+    FROM aiadcast_accounts.customer_image_sales s LEFT JOIN aiadcast_accounts.commerce_order_links l ON l.purchase_key=s.purchase_id
+    WHERE s.account_id=${accountParameter}) purchases) sales
   CROSS JOIN (SELECT COALESCE(SUM(j.credits) FILTER(WHERE ${isCustomer}),0) AS customer_used,
    COALESCE(SUM(j.credits) FILTER(WHERE NOT (${isCustomer})),0) AS legacy_used,
    COALESCE(SUM(j.credits) FILTER(WHERE ${isCustomer} AND p.captured=0),0) AS held

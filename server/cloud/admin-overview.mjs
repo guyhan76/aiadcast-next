@@ -78,7 +78,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    const wallet={...(s?.wallet??{available:u.credits,reserved:0}),credits:s?.credits??{available:0,reserved:0},kind:u.role==='admin'?'admin-test-unlimited':'test-credits',...(u.role==='admin'?{unlimited:true}:{})};
    if(customer(u)){
     wallet.kind='customer-ads';wallet.available=0;wallet.reserved=0;
-    wallet.credits=s?{available:Math.min(s.credits?.available??0,s.customer_balance.available),reserved:s.customer_balance.reserved}:{available:u.welcome_eligible?10:0,reserved:0};
+    wallet.credits=s?{available:Math.max(0,Math.min(s.credits?.available??0,s.customer_balance.available)),reserved:s.customer_balance.reserved}:{available:u.welcome_eligible?10:0,reserved:0};
    }
    const spent=s?.budget?.spent_micros??0,held=s?.budget?.held_micros??0;
    const external=!shared&&s?.supplier_policy?externalSupplierTotals(externalRows,u.id):{spent:0,held:0};

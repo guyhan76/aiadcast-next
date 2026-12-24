@@ -4,13 +4,15 @@ import {refundDeadline} from './refund-window.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 import {playOrderEvidence} from '../play-order.mjs';
 import {casePayout} from './case-payout.mjs';
+import {refundHoldSql} from './customer-image-costs.mjs';
 import {randomUUID} from 'node:crypto';
 
 const fail=(code,status)=>{throw new ApiFailure(code,status);};
 const base='/api/membership/records';
 const uuid=/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const selectOrders=`SELECT o.order_no,o.product,o.ads,o.purchased_at,o.erase_at,o.currency,o.paid_nanos::text AS paid,
- o.refunds,o.checked_at,(SELECT coalesce(sum(s.revoked_credits),0) FROM commerce_order_links k JOIN customer_image_sales s ON s.purchase_id=k.purchase_key WHERE k.order_no=o.order_no) AS revoked,o.restored,o.refund_policy,o.refund_notice_received_at,
+ o.refunds,o.checked_at,(SELECT coalesce(sum(s.revoked_credits),0) FROM commerce_order_links k JOIN customer_image_sales s ON s.purchase_id=k.purchase_key WHERE k.order_no=o.order_no) AS revoked,
+ ${refundHoldSql('o.order_no')} AS on_hold,o.restored,o.refund_policy,o.refund_notice_received_at,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('method',w.refund_method,'amount',w.amount_krw,'at',w.processed_at,
  'recorded',w.recorded_at,'reference',w.refund_reference) ORDER BY w.recorded_at),'[]'::jsonb) FROM commerce_withdrawals w
  WHERE w.order_no=o.order_no AND w.refund_method IS NOT NULL) AS recorded_refunds,
@@ -141,12 +143,14 @@ export class CommerceRecords {
   });
  }
  async capture(accountId,jobId,remainingCredits,charge=imageCredits) {
-  const orders=await this.db.prepare(`SELECT o.order_no,
+  // Work that started before a refund request may finish on a held purchase, but
+  // purchases that are still spendable are charged first, as in the wallet.
+  const orders=await this.db.prepare(`SELECT o.order_no,${refundHoldSql('o.order_no')} AS on_hold,
    greatest(0,o.ads*10-coalesce(s.revoked_credits,0)-(SELECT coalesce(sum(d.credits),0) FROM commerce_deliveries d
    WHERE d.order_no=o.order_no AND d.credit_returned_at IS NULL)) AS available
    FROM commerce_orders o JOIN commerce_order_links l USING(order_no) LEFT JOIN customer_image_sales s ON s.purchase_id=l.purchase_key
-   WHERE l.account_id=? AND o.erase_at>now() ORDER BY o.purchased_at,o.order_no`).all(accountId);
-  let needed=charge-Math.max(0,remainingCredits-orders.reduce((n,r)=>n+Number(r.available),0));
+   WHERE l.account_id=? AND o.erase_at>now() ORDER BY on_hold,o.purchased_at,o.order_no`).all(accountId);
+  let needed=charge-Math.max(0,remainingCredits-orders.filter(o=>!o.on_hold).reduce((n,r)=>n+Number(r.available),0));
   for(const order of orders){
    const used=Math.min(needed,Number(order.available));
    if(used<=0)continue;
@@ -226,6 +230,22 @@ export class CommerceRecords {
     }
     await this.db.prepare('INSERT INTO complaint_member_links VALUES(?,?)').run(id,user.id);
     return {caseId:receipt.receipt_no};
+   });
+  }
+  if(method==='POST'&&path===base+'/cancel'){
+   if(typeof body?.caseId!=='string'||!uuid.test(body.requestId??''))fail('INVALID_CASE',400);
+   return this.db.transaction(async()=>{
+    const row=await this.db.prepare(`SELECT c.* FROM protected_complaints c JOIN complaint_member_links l USING(case_id)
+     WHERE receipt_no=? AND l.account_id=? AND category='refund' AND erase_at>now() FOR UPDATE OF c`).get(body.caseId,user.id);
+    if(!row)fail('CASE_NOT_FOUND',404);
+    if(await this.db.prepare("SELECT 1 FROM complaint_events WHERE case_id=? AND request_id=? AND kind='closed'").get(row.case_id,body.requestId))return {cancelled:true};
+    // Once an operator has started, money may already be on its way.
+    if(row.resolution||row.bank_requested||await this.db.prepare("SELECT 1 FROM complaint_events WHERE case_id=? AND kind='review'").get(row.case_id))fail('REFUND_IN_PROGRESS',409);
+    const detail='회원이 환불 요청을 취소했습니다.';
+    await this.db.prepare("INSERT INTO complaint_events(case_id,request_id,kind,detail,actor_label) VALUES(?,?,'closed',?,'회원')").run(row.case_id,body.requestId,detail);
+    await this.db.prepare('UPDATE complaint_events SET payout_secret=NULL WHERE case_id=? AND payout_secret IS NOT NULL').run(row.case_id);
+    await this.db.prepare("UPDATE protected_complaints SET resolution=?,resolved_at=now(),erase_at=now()+interval '3 years',payout_secret=NULL WHERE case_id=?").run(detail,row.case_id);
+    return {cancelled:true};
    });
   }
   if(method==='GET' && path===base+'/mine'){

@@ -48,7 +48,8 @@ async function commerce(t){
    currency text,paid_nanos bigint,refunds jsonb,checked_at timestamptz,provider_event_at timestamptz,next_check_at timestamptz);
   CREATE TABLE commerce_order_links(order_no text,purchase_key text PRIMARY KEY,account_id text);
   CREATE TABLE commerce_deliveries(job_key text PRIMARY KEY,source_job text,order_no text,credits int,credit_returned_at timestamptz);
-  CREATE TABLE commerce_withdrawals(case_id text,order_no text,refund_method text,amount_krw bigint);`);
+  CREATE TABLE commerce_withdrawals(case_id text,order_no text,refund_method text,amount_krw bigint);
+  CREATE TABLE protected_complaints(case_id text PRIMARY KEY,category text,resolution text);`);
  const numbered=sql=>{let n=0;return sql.replace(/\?/g,()=>'$'+(++n));};
  const db={exec:sql=>engine.exec(sql),transaction:fn=>fn(),prepare:sql=>({
   all:async(...a)=>(await engine.query(numbered(sql),a)).rows,get:async(...a)=>(await engine.query(numbered(sql),a)).rows[0],

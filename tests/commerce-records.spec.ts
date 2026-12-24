@@ -159,3 +159,19 @@ test('admin records the actual transfer destination even when it differs from th
  await panel.getByLabel('처리 증빙번호').fill('proof-001');await panel.getByLabel('처리 결과').fill('이체 완료');
  await panel.getByRole('button',{name:'처리 완료 저장'}).click();await expect(panel.locator('.case-state')).toHaveText('처리 완료');
 });
+
+test('member can cancel a refund request before review and use the held credits again',async({page})=>{
+ await protectedScreen(page,mockSession('cancel-refund-member'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const caseId='20261224-0001',at='2026-12-24T02:00:00Z';let state:'received'|'review'|'cancelled'='received';
+ await page.route('**/api/account/credits',r=>r.fulfill({json:{wallet:{available:0,reserved:0},orders:[],grants:[]}}));
+ await page.route('**/api/membership/records/mine',r=>r.fulfill({json:{orders:[],cases:[{case_id:caseId,category:'refund',order_no:null,description:'환불 요청',received_at:at,
+  resolution:state==='cancelled'?'회원이 환불 요청을 취소했습니다.':null,events:state==='received'?[]:[{kind:state==='review'?'review':'closed',at,detail:state==='review'?'확인 중':'회원이 환불 요청을 취소했습니다.'}]}]}}));
+ await page.route('**/api/membership/records/cancel',r=>{expect(r.request().postDataJSON()).toMatchObject({caseId});state='cancelled';return r.fulfill({json:{cancelled:true}});});
+ await page.goto('/#credits');const panel=page.locator('details.commerce-records'),cancel=panel.getByRole('button',{name:'환불 요청 취소하고 크레딧 다시 사용'});
+ await panel.locator('summary').first().click();await cancel.click();
+ await expect(panel.getByText('회원이 환불 요청을 취소했습니다.')).toBeVisible();await expect(cancel).toHaveCount(0);
+ state='review';await page.reload();await panel.locator('summary').first().click();
+ await expect(panel.getByText('확인 중')).toBeVisible();await expect(cancel).toHaveCount(0);
+ await panel.getByLabel('유형').selectOption('refund');await expect(panel.getByText(/처리가 끝날 때까지 해당 구매의 남은 크레딧을 사용할 수 없습니다/)).toBeVisible();
+});
