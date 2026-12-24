@@ -2,24 +2,36 @@
 // 화면과 서버가 같은 규칙을 쓴다: 고객이 주지 않은 숫자·할인·후기는 어떤 연출에서도 만들지 않는다.
 export const motionDirectionIds=['explode','gather','living','zoom','wipe','number','compare','steps','concern','set','options','offer','review'] as const;
 export type MotionDirectionId=typeof motionDirectionIds[number];
-/** 앱이 그리는 방식. living 만 AI 영상을 쓴다. */
-export type MotionScene='layers'|'camera'|'wipe'|'cards'|'video';
-export type MotionDirection={id:MotionDirectionId;scene:MotionScene;ko:string;en:string;when:string};
-const d=(id:MotionDirectionId,scene:MotionScene,ko:string,en:string,when:string):MotionDirection=>({id,scene,ko,en,when});
+/** when: 고르는 기준, shot: 광고 사진에 담을 것, film: 8초 동안 움직일 것. 뒤의 둘은 AI에 주는 영어 지시다. */
+export type MotionDirection={id:MotionDirectionId;ko:string;en:string;when:string;shot:string;film:string};
+const d=(id:MotionDirectionId,ko:string,en:string,when:string,shot:string,film:string):MotionDirection=>({id,ko,en,when,shot,film});
 export const motionDirections:readonly MotionDirection[]=[
- d('explode','layers','속을 나눠 보여 주기','Show what is inside','physical parts or layers separate. Electronics, furniture, shoes, tools whose construction is the selling point, never food, cosmetics or services'),
- d('gather','layers','재료를 모아 보여 주기','Bring the ingredients together','ingredients fall together into the finished food or drink'),
- d('living','video','살아있는 장면으로 보여 주기','Make the scene come alive','steam, water, light or breeze moves around the subject. Hot food, drinks, skincare, places where mood sells'),
- d('zoom','camera','디테일을 크게 보여 주기','Zoom in on the details','the camera moves to two or three visible details. Bags, clothes, jewellery, finishes and materials'),
- d('wipe','wipe','전후를 비교해 보여 주기','Show before and after','a dirty or worn state is wiped into the finished state. Cleaning, car wash, repair, construction. Never medical, beauty, diet or skin results'),
- d('number','cards','숫자를 크게 보여 주기','Make the numbers big','the customer gave measured figures that are the reason to buy'),
- d('compare','camera','종류를 나란히 비교하기','Compare the types','two to four types of the same thing and how to choose between them'),
- d('steps','cards','순서대로 안내하기','Walk through the steps','the customer described an order of use or service: consult, visit, finish'),
- d('concern','cards','고민에 답하기','Answer a worry','advice, education, legal, medical or other professional services: one worry and the honest answer'),
- d('set','camera','구성품을 펼쳐 보여 주기','Lay out the set','a gift set, bundle or kit where the contents are the value'),
- d('options','camera','색상·옵션을 바꿔 보여 주기','Switch colours and options','the customer listed two or more colours or models'),
- d('offer','cards','혜택과 마감을 크게 보여 주기','Lead with the offer','a real discount, price or closing date supplied by the customer is the main news'),
- d('review','cards','실제 후기로 보여 주기','Lead with real reviews','the customer supplied the actual words of a review'),
+ d('explode','속을 나눠 보여 주기','Show what is inside','physical parts or layers separate. Electronics, furniture, shoes, tools whose construction is the selling point, never food, cosmetics or services',
+  'the real product with its listed parts neatly separated along one axis in true assembly order, evenly spaced, same angle and light, the outer shell exactly as in the reference','the parts drift gently closer together by a small distance along their axis and back to the opening arrangement, light gliding over each; no part ever goes higher or lower than it is in the opening photograph'),
+ d('gather','재료를 모아 보여 주기','Bring the ingredients together','ingredients come together into the finished food or drink',
+  'the finished dish or drink as the hero, its listed ingredients fresh and tidy just above and around it','broth ripples and simmers, a hand entering from the side at bowl height adds the last ingredient with a light splash, then soft low steam'),
+ d('living','살아있는 장면으로 보여 주기','Make the scene come alive','steam, water, light, fabric or a hand in real use around the subject. Hot food, drinks, skincare, wearing and using, places where mood sells',
+  'the most appetising or desirable moment of real use, caught mid-action','that same action continues naturally once and settles'),
+ d('zoom','디테일을 크게 보여 주기','Zoom in on the details','two or three visible details are the reason to buy. Bags, clothes, jewellery, finishes and materials',
+  'the whole product very large and close, raking light that reveals material and hardware','soft daylight shifts slowly across the material and brings out its texture and hardware while the product stays perfectly still'),
+ d('wipe','전후를 비교해 보여 주기','Show before and after','a dirty or worn state is turned into the finished state. Cleaning, car wash, repair, construction. Never medical, beauty, diet or skin results',
+  'one locked view of the real subject, clearly part neglected and part finished, the tool or hand exactly at the border','the tool keeps moving along the border until the visible neglected area is finished and clean, then leaves the frame'),
+ d('number','숫자를 크게 보여 주기','Make the numbers big','the customer gave measured figures that are the reason to buy',
+  'the product doing the thing its strongest supplied figure describes, with room for that figure as giant type','the action behind the figure happens once, clearly and at real speed'),
+ d('compare','종류를 나란히 비교하기','Compare the types','two to four types of the same thing and how to choose between them',
+  'one clear example of each listed type side by side, same scale and angle, differences obvious','every item stays perfectly still, never sliding, turning or separating; only soft daylight and shadows shift slowly across them from one to the next, and a hand may briefly point at or touch one'),
+ d('steps','순서대로 안내하기','Walk through the steps','the customer described an order of use or service: consult, visit, finish',
+  'the decisive moment of the service or use, warm and trustworthy, one person or pair of hands at work','the hands carry out that one step to completion'),
+ d('concern','고민에 답하기','Answer a worry','advice, education, legal, medical or other professional services: one worry and the honest answer',
+  'a truthful everyday moment in which the worry is felt, or the calm consulting table where it is answered, never a treatment result','a small human gesture that turns from worry to relief: papers set down, a nod, a cup placed on the table'),
+ d('set','구성품을 펼쳐 보여 주기','Lay out the set','a gift set, bundle or kit where the contents are the value',
+  'the box and all listed contents arranged neatly with exactly the stated quantities','a hand gently smooths or places the last item from the side and leaves; everything else stays perfectly still'),
+ d('options','색상·옵션을 바꿔 보여 주기','Switch colours and options','the customer listed two or more colours or models',
+  'one product per listed colour or model, evenly spaced, same size and angle','every item stays perfectly still, never sliding or turning, and none is added; only soft daylight and shadows shift slowly across them from one to the next'),
+ d('offer','혜택과 마감을 크게 보여 주기','Lead with the offer','a real discount, free gift or closing date supplied by the customer is the main news; an ordinary price is not enough',
+  'the product large and desirable on a bold simple set in one strong colour, with room for the offer as giant type','the product stays in place while one natural thing happens in or beside it: food sizzles, a cloth settles, light moves, a hand reaches in from the side'),
+ d('review','실제 후기로 보여 주기','Lead with real reviews','the customer supplied the actual words of a review',
+  'the honest moment of use the review describes','the people breathe, smile and make one small natural gesture; the product stays still'),
 ];
 export const motionDirection=(id:unknown)=>motionDirections.find(m=>m.id===id);
 
@@ -27,14 +39,15 @@ export type MotionFacts={name:string;points:string;offer:string;mood:string};
 export type MotionPoint={label:string;value:string;text:string};
 export type MotionPart={name:string;text:string;given:boolean};
 export type MotionAsk={kind:'none'|'price'|'parts'|'numbers'|'deadline'|'review'|'other';question:string};
-export type MotionTheme={dark:boolean;accent:string};
 export const motionCtas=['buy','book','more'] as const;
+/** 광고 사진과 글자 디자인의 설계도. AI에 다시 주는 영어 지시라 화면에는 나오지 않는다. */
+export type MotionArt={idea:string;scene:string;layout:string;type:string;palette:string;film:string};
 export type MotionProposal={
- version:1;direction:MotionDirectionId;reason:string;second?:MotionDirectionId;
- title:[string,string];points:MotionPoint[];parts:MotionPart[];scenes:[string,string,string];
- ask:MotionAsk;cta:typeof motionCtas[number];theme:MotionTheme;still:string;planned:'ai'|'local';
+ version:2;direction:MotionDirectionId;reason:string;second?:MotionDirectionId;
+ title:[string,string];/** 다른 각도의 제목. 고객이 눌러서 바꾼다. */hooks:[string,string][];eyebrow:string;sub:string;badge:string;points:MotionPoint[];parts:MotionPart[];scenes:[string,string,string];
+ ask:MotionAsk;cta:typeof motionCtas[number];art:MotionArt;planned:'ai'|'local';
 };
-export const motionLimits={name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:4} as const;
+export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:3} as const;
 
 const all=(f:MotionFacts)=>[f.name,f.points,f.offer].join('\n');
 const restricted=/병원|의원|치과|피부과|성형|시술|한의원|다이어트|체중\s*감량|주름|여드름|탈모|화장품|세럼|앰플|크림|건강기능|영양제|clinic|dermat|surgery|weight\s*loss|skincare|serum/i;
@@ -70,9 +83,19 @@ export function supportedNumbers(copy:string,f:MotionFacts){
  const given=new Set(digits(all(f)));
  return digits(copy).every(n=>given.has(n));
 }
+// 근거가 있어야 쓸 수 있는 말. 고객이 적지 않았으면 광고 문구에서 뺀다.
+const claims=['가벼','가볍','경량','튼튼','내구','묵직','흔들리','흔들림','방수','생활방수','무료','당일','국내산','한우','수제','정품','천연','유기농','친환경','무첨가','특허','인증','최고','최저','최초','1위','유일','완벽','보장','평생','신상','한정','품절','마감','할인','특가','세일','증정','공짜','순살','통기','항균','저자극','미백','주름','lightweight','waterproof','free','handmade','organic','best','guarantee','limited','sale','discount'];
+/** 고객이 적지 않은 성능·혜택을 덧붙였는지 본다. */
+export function supportedClaims(copy:string,f:MotionFacts){
+ const given=squash(all(f)),said=squash(copy);
+ return claims.every(w=>!said.includes(w)||given.includes(w)||w==='가벼'&&given.includes('가볍')||w==='가볍'&&(given.includes('가벼')||given.includes('경량')));
+}
+const backed=(copy:string,f:MotionFacts)=>supportedNumbers(copy,f)&&supportedClaims(copy,f);
 const squash=(s:string)=>s.toLowerCase().replace(/[\s·\-_/]/g,'');
 export const givenPart=(name:string,f:MotionFacts)=>name.length>1&&squash(all(f)).includes(squash(name));
 
+/** 가격은 가격 자리에만 크게 넣는다. */
+const priced=(s:string)=>/\d\s*(?:만\s*)?원|[$₩]\s*\d/.test(s)?'':s;
 const cut=(v:unknown,max:number)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max):'';
 /** AI 답을 앱이 쓸 수 있는 모양으로 정리한다. 규칙에 어긋나면 undefined. */
 export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined{
@@ -80,9 +103,12 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  const direction=motionDirection(r?.direction)?.id;
  if(!r||!direction||!directionAllowed(direction,f))return undefined;
  const title=[cut(r.title?.[0],24),cut(r.title?.[1],24)] as [string,string];
- if(!title[0]||!supportedNumbers(title.join(' '),f))return undefined;
+ const hooks=(Array.isArray(r.hooks)?r.hooks:[]).map((h:any)=>[cut(h?.[0],24),cut(h?.[1],24)] as [string,string]).filter(h=>h[0]&&h[1]&&backed(h.join(' '),f));
+ // 대표 제목에 근거 없는 말이 있으면 다른 제목으로 바꾼다.
+ if(!title[0]||!backed(title.join(' '),f)){const other=hooks.shift();if(!other)return undefined;title.splice(0,2,...other);}
+ const line=(v:unknown,max:number)=>{const s=cut(v,max);return backed(s,f)?s:'';};
  const points=(Array.isArray(r.points)?r.points:[]).map((p:any)=>({label:cut(p?.label,18),value:cut(p?.value,14),text:cut(p?.text,30)}))
-  .filter((p:MotionPoint)=>p.label&&supportedNumbers([p.label,p.value,p.text].join(' '),f)).slice(0,motionLimits.pointCount);
+  .filter((p:MotionPoint)=>p.label&&!/가격|price/i.test(p.label)&&supportedNumbers([p.label,p.value].join(' '),f)&&supportedClaims(p.label,f)).map((p:MotionPoint)=>({...p,text:backed(p.text,f)?p.text:''})).slice(0,motionLimits.pointCount);
  if(points.length<2||direction==='number'&&!points.some((p:MotionPoint)=>/\d/.test(p.value)))return undefined;
  const parts=(Array.isArray(r.parts)?r.parts:[]).map((p:any)=>({name:cut(p?.name,14),text:cut(p?.text,24)}))
   .filter((p:{name:string;text:string})=>p.name&&supportedNumbers(p.name+' '+p.text,f)).slice(0,motionLimits.parts)
@@ -92,10 +118,27 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  const second=motionDirection(r.second)?.id;
  const kinds=['price','parts','numbers','deadline','review','other'];
  const question=cut(r.ask?.question,60);
- const accent=/^#[0-9a-f]{6}$/i.test(r.theme?.accent)?r.theme.accent.toLowerCase():'#ffd84a';
- return {version:1,direction,reason:cut(r.reason,90),...(second&&second!==direction&&directionAllowed(second,f)?{second}:{}),title,points,parts,scenes,
+ const art=Object.fromEntries((['idea','scene','layout','type','palette','film'] as const).map(k=>[k,cut(r.art?.[k],motionLimits.art)])) as MotionArt;
+ return {version:2,direction,reason:cut(r.reason,90),...(second&&second!==direction&&directionAllowed(second,f)?{second}:{}),title,hooks:hooks.filter(h=>h.join()!==title.join()).slice(0,motionLimits.hooks),
+  eyebrow:line(r.eyebrow,motionLimits.eyebrow),sub:priced(line(r.sub,motionLimits.sub)),badge:priced(line(r.badge,motionLimits.badge)),points,parts,scenes,
   ask:kinds.includes(r.ask?.kind)&&question?{kind:r.ask.kind,question}:{kind:'none',question:''},
-  cta:motionCtas.includes(r.cta)?r.cta:'more',theme:{dark:r.theme?.dark!==false,accent},still:cut(r.still,900),planned:r.planned==='local'?'local':'ai'};
+  cta:motionCtas.includes(r.cta)?r.cta:'more',art,planned:r.planned==='local'?'local':'ai'};
+}
+
+/** 글자를 걷어 낸 광고 사진을 움직이는 지시. 영상 주문 본문의 정해진 칸(장면 셋)에 나눠 담는다. */
+export const posterFilmMark='[POSTER FILM]';
+export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:string;x:number;y:number;w:number;h:number}[]):[string,string,string]{
+ const zone=(top:boolean)=>{const list=blocks.filter(b=>(b.y+b.h/2<.45)===top);if(!list.length)return '';
+  const p=(n:number)=>Math.round(n*100);return `${p(Math.min(...list.map(b=>b.x)))}-${p(Math.max(...list.map(b=>b.x+b.w)))}% of the width and ${p(Math.min(...list.map(b=>b.y)))}-${p(Math.max(...list.map(b=>b.y+b.h)))}% of the height`;};
+ const zones=[zone(true),zone(false)].filter(Boolean).join(', and ');
+ return [posterFilmMark+' '+(film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film).slice(0,motionLimits.art),
+  'Timing: the action is already moving in the first half second, is clearly finished by second 6, and the last 2 seconds are calm.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The last frame has the same composition as the first.'),
+  zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
+}
+/** 주문 본문에서 위 지시만 다시 꺼낸다. 원페이지 모션이 아니면 undefined. */
+export function readPosterFilm(text:string){
+ const at=text.indexOf(posterFilmMark);
+ return at<0?undefined:text.slice(at+posterFilmMark.length).split('\n').slice(0,3).map(s=>s.replace(/^[\d.]+–[\d.]+s · /,'').trim()).join('\n');
 }
 
 /** AI를 쓸 수 없을 때의 제안. 고객이 적은 줄만 그대로 쓴다. */
@@ -111,16 +154,15 @@ export function localProposal(f:MotionFacts,direction?:MotionDirectionId):Motion
   :/상담|교육|학원|법률|세무|병원|의원|컨설팅|consult|class|clinic/i.test(text)?'concern'
   :foodWords.test(text)?'living'
   :lines.filter(s=>/\d/.test(s)).length>=2?'number':'zoom';
- const meta=motionDirection(pick)!;
- const points=(lines.length?lines:[f.name]).slice(0,4).map(line=>{
+ const points=(lines.length?lines:[f.name]).slice(0,3).map(line=>{
   const value=/\d[\d.,:]*\s?(?:[a-zA-Z%℃°]+|[가-힣]{1,2})?/.exec(line)?.[0]?.trim()??'';
   return {label:line.slice(0,18),value:pick==='number'?value.slice(0,14):'',text:''};
  });
  if(points.length<2)points.push({label:f.offer.slice(0,18)||f.name.slice(0,18),value:'',text:''});
  const words=f.name.trim().split(/\s+/),half=Math.ceil(words.length/2);
  const title:[string,string]=f.name.length<=14||words.length<2?[f.name.slice(0,24),(lines[0]??'').slice(0,24)]:[words.slice(0,half).join(' ').slice(0,24),words.slice(half).join(' ').slice(0,24)];
- return {version:1,direction:pick,reason:'적어 주신 내용에 맞춰 골랐어요.',title,points,
-  parts:meta.scene==='layers'?lines.slice(0,5).map(s=>({name:s.slice(0,14),text:'',given:true})):[],
+ return {version:2,direction:pick,reason:'적어 주신 내용에 맞춰 골랐어요.',title,hooks:[],eyebrow:f.name.length<=20&&title[0]!==f.name?f.name:'',sub:'',badge:'',points,
+  parts:pick==='explode'||pick==='gather'?lines.slice(0,5).map(s=>({name:s.slice(0,14),text:'',given:true})):[],
   scenes:['상품 전체','장점 하나씩','정리와 버튼'],ask:{kind:'none',question:''},
-  cta:pick==='concern'||pick==='steps'||pick==='wipe'?'book':'buy',theme:{dark:true,accent:'#ffd84a'},still:'',planned:'local'};
+  cta:pick==='concern'||pick==='steps'||pick==='wipe'?'book':'buy',art:{idea:'',scene:'',layout:'',type:'',palette:'',film:''},planned:'local'};
 }

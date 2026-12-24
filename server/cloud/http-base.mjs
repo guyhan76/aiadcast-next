@@ -535,19 +535,6 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
                 send(res, 200, await s.proposeMotion(body), cors);
                 return;
             }
-            if (req.method === 'POST' && url.pathname === '/api/motion-ads/videos') {
-                const body = await read(req, 2048), s = await service(user);
-                send(res, 202, await s.orderMotionVideo(body), cors);
-                return;
-            }
-            const motionVideo = /^\/api\/motion-ads\/videos\/(mvd[0-9a-f]{32})(?:\/(complete|cancel))?$/.exec(url.pathname);
-            if (motionVideo && (req.method === 'GET') === !motionVideo[2] && ['GET', 'POST'].includes(req.method)) {
-                if (motionVideo[2])
-                    await read(req, 2048);
-                const s = await service(user);
-                send(res, 200, await (motionVideo[2] ? await s.finishMotionVideo(motionVideo[1], motionVideo[2]) : await s.motionVideoStatus(motionVideo[1])), cors);
-                return;
-            }
             if (req.method === 'POST' && ['/api/generations', '/api/assistant'].includes(url.pathname)) {
                 submissionStage('body_read');
                 const body = await read(req, 14100000);

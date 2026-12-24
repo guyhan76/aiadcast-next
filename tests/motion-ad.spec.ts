@@ -5,33 +5,37 @@ import {protectedScreen,mockSession} from './helpers/authenticated-session';
 
 const shots=process.env.MOTION_SHOTS;
 const shot=async(page:Page,name:string)=>{if(shots)await page.screenshot({path:`${shots}/${name}.png`,fullPage:true});};
-const proposal={version:1,direction:'zoom',reason:'가죽 결과 금속 버클이 이 가방의 매력이라 가까이 보여 주면 눈길을 끌어요.',second:'number',title:['매일 드는','가벼운 소가죽'],
- points:[{label:'부드러운 소가죽',value:'',text:'손에 닿는 결까지'},{label:'금색 버클',value:'',text:'한 번에 여닫아요'},{label:'13인치 수납',value:'',text:'노트북도 쏙'}],
- parts:[],scenes:['가방 전체가 천천히 다가와요','가죽 결과 버클을 크게 보여 줘요','가격과 버튼으로 마무리해요'],ask:{kind:'price',question:'가격을 알려 주시면 화면에 크게 넣을게요.'},
- cta:'buy',theme:{dark:false,accent:'#b5651d'},still:'A tan leather tote',planned:'ai'};
-const plate=async()=>process.env.MOTION_STILL?await readFile(process.env.MOTION_STILL):await sharp({create:{width:1008,height:1792,channels:3,background:'#c9a27a'}})
- .composite([{input:await sharp({create:{width:500,height:600,channels:3,background:'#6b3f1d'}}).png().toBuffer(),left:254,top:620}]).jpeg().toBuffer();
-const photo=async()=>process.env.MOTION_STILL?await sharp(process.env.MOTION_STILL).resize(600).jpeg().toBuffer():await sharp({create:{width:600,height:600,channels:3,background:'#6b3f1d'}}).jpeg().toBuffer();
+const proposal={version:2,direction:'zoom',reason:'가죽 결과 금속 버클이 이 가방의 매력이라 가까이 보여 주면 눈길을 끌어요.',second:'number',title:['노트북까지 넣었는데','소가죽 가방이라고요?'],hooks:[['회의 갈 때도','장 보러 갈 때도'],['버클 하나로','출근 준비 끝']],
+ eyebrow:'소가죽 토트백',sub:'13인치 노트북 수납',badge:'',points:[{label:'소재',value:'',text:'부드러운 소가죽'},{label:'잠금',value:'',text:'금색 버클'}],
+ parts:[],scenes:['가방 전체가 보여요','빛이 가죽을 스쳐요','가격과 버튼이 나와요'],ask:{kind:'price',question:'가격을 알려 주시면 화면에 크게 넣을게요.'},
+ cta:'buy',art:{idea:'bag',scene:'studio',layout:'top',type:'serif',palette:'#b5651d',film:'Soft daylight shifts across the leather.'},planned:'ai'};
+const width=576,height=1024;
+const plate=()=>sharp({create:{width,height,channels:3,background:'#c9a27a'}}).composite([{input:{create:{width:288,height:340,channels:3,background:'#6b3f1d'}},left:144,top:350}]).jpeg({quality:92});
+/** 광고의 글자 자리: 제목 두 줄, 가격, 버튼 */
+const blocks=[{role:'headline',x:.08,y:.1,w:.6,h:.06},{role:'headline',x:.08,y:.18,w:.6,h:.06},{role:'price',x:.08,y:.78,w:.36,h:.05},{role:'cta',x:.55,y:.78,w:.36,h:.05}];
+const poster=async()=>sharp(await plate().toBuffer()).composite(blocks.map(b=>({input:{create:{width:Math.round(b.w*width),height:Math.round(b.h*height),channels:3 as const,background:'#101010'}},left:Math.round(b.x*width),top:Math.round(b.y*height)}))).jpeg({quality:92}).toBuffer();
+const photo=()=>sharp({create:{width:600,height:600,channels:3,background:'#6b3f1d'}}).jpeg().toBuffer();
+const url=(b:Buffer)=>'data:image/jpeg;base64,'+b.toString('base64');
 
-async function setup(page:Page,id:string,options:{credits?:number;proposal?:unknown;completeFails?:number;proposalError?:string;stillFails?:boolean}={}){
- const calls={proposals:[] as any[],stills:[] as any[],videos:[] as any[],complete:0,cancel:0,renders:0};
- let failures=options.completeFails??0,stillPosts=0;
+async function setup(page:Page,id:string,options:{credits?:number;proposal?:unknown;proposalError?:string;stillFails?:boolean;composeFails?:boolean}={}){
+ const calls={proposals:[] as any[],stills:[] as any[],videos:[] as any[],renders:0};let stillPosts=0,composeFails=options.composeFails===true;
  await protectedScreen(page,mockSession(id));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{available:0,reserved:0,credits:{available:options.credits??100}},budget:{limitMicros:0},assistant:{available:false},feedMotionVideo:{available:true,credits:16},motionAd:{available:true,stillCredits:5,videoCredits:16}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{available:0,reserved:0,credits:{available:options.credits??100}},budget:{limitMicros:0},assistant:{available:false},feedMotionVideo:{available:true,credits:16},motionAd:{available:true,stillCredits:5}}}));
  await page.route('**/api/motion-ads/proposals',r=>{
   const b=r.request().postDataJSON();calls.proposals.push(b);
   if(options.proposalError)return r.fulfill({status:options.proposalError==='MOTION_PROPOSAL_LIMIT'?429:503,json:{error:{code:options.proposalError}}});
   return r.fulfill({json:{requestId:b.requestId,proposal:{...(options.proposal??proposal) as object,...(b.direction?{direction:b.direction}:{})}}});
  });
- const page0={images:['data:image/jpeg;base64,'+(await plate()).toString('base64')],width:1008,height:1792,subject:{x:.2,y:.32,w:.6,h:.4},spots:[{x:.3,y:.45,w:.2,h:.12},{x:.5,y:.4,w:.12,h:.08},null],review:false};
+ const page0={poster:url(await poster()),plate:url(await plate().toBuffer()),width,height,blocks,review:false};
  await page.route('**/api/detail-pages/plans',r=>{stillPosts++;calls.stills.push(r.request().postDataJSON());return r.fulfill({status:202,json:{}});});
- await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:options.stillFails&&stillPosts===1?{state:'failed',error:'PROVIDER_SAFETY_REJECTED'}:{state:'completed',page:page0}}));
- await page.route('**/api/motion-ads/videos',r=>{calls.videos.push(r.request().postDataJSON());return r.fulfill({json:{state:'reserved',credits:16}});});
- await page.route('**/api/motion-ads/videos/*/complete',r=>{calls.complete++;return failures-->0?r.fulfill({status:503,json:{error:{code:'API_UNAVAILABLE'}}}):r.fulfill({json:{state:'completed',credits:16}});});
- await page.route('**/api/motion-ads/videos/*/cancel',r=>{calls.cancel++;return r.fulfill({json:{state:'released',credits:16}});});
- // 시험용 크롬은 MP4를 만들지 못해 서버 변환 경로를 탄다. 변환 결과 대신 아무 영상 파일이나 돌려준다.
- await page.route('**/api/shortform/render',async r=>{calls.renders++;const b=r.request().postDataJSON();await r.fulfill({contentType:'video/mp4',body:Buffer.from(b.sources[0].dataUrl.split(',')[1],'base64')});});
+ await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:options.stillFails&&stillPosts===1?{state:'failed',error:'MOTION_POSTER_FAILED'}:{state:'completed',page:page0}}));
+ const clip=await readFile('tests/fixtures/motion-clip.mp4');
+ await page.route('**/api/videos',r=>{const b=r.request().postDataJSON();calls.videos.push(b);return r.fulfill({status:202,json:{id:b.requestId}});});
+ await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
+ await page.route('**/api/videos/*/file*',r=>r.fulfill({contentType:'video/mp4',body:clip}));
+ // 시험용 크롬은 MP4를 만들지 못해 서버 변환 경로를 탄다. 변환 결과 대신 받은 영상을 그대로 돌려준다.
+ await page.route('**/api/shortform/render',async r=>{calls.renders++;if(composeFails){composeFails=false;return r.fulfill({status:503,json:{error:{code:'SHORTFORM_BUSY'}}});}const b=r.request().postDataJSON();await r.fulfill({contentType:'video/mp4',body:Buffer.from(b.sources[0].dataUrl.split(',')[1],'base64')});});
  return calls;
 }
 async function fill(page:Page){
@@ -57,9 +61,9 @@ test('one-page ad keeps the same input when switching between image and motion',
  await expect(page.locator('.reference-item')).toHaveCount(1);
 });
 
-test('motion ad: free proposal, 5-credit image, 16-credit video, then free copy edits',async({page})=>{
+test('motion ad: free proposal, designed 5-credit image, 16-credit film that is ordered once',async({page})=>{
  test.setTimeout(240_000);
- const calls=await setup(page,'motion-flow',{completeFails:1});
+ const calls=await setup(page,'motion-flow',{composeFails:true});
  await page.goto('/#feed-motion');await fill(page);
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await expect(page.getByRole('heading',{name:'디테일을 크게 보여 주기'})).toBeVisible();
@@ -69,33 +73,47 @@ test('motion ad: free proposal, 5-credit image, 16-credit video, then free copy 
  await expect(page.getByRole('button',{name:'숫자를 크게 보여 주기'})).toBeVisible();await expect(page.getByRole('button',{name:/재료를 모아/})).toHaveCount(0);
  await page.getByRole('button',{name:/나머지 \d+가지도 보기/}).click();await expect(page.getByRole('button',{name:/재료를 모아/})).toBeVisible();
  await expect(page.getByRole('button',{name:/실제 후기로|혜택과 마감/})).toHaveCount(0);await page.getByRole('button',{name:'다른 연출 보기'}).click();
- await shot(page,'2-proposal');
+ // 첫 문구는 눌러서 고른다.
+ await expect(page.getByRole('button',{name:/노트북까지 넣었는데/})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:/버클 하나로/}).click();await expect(page.getByRole('button',{name:/버클 하나로/})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
- await expect(page.getByText(/매일 드는 가벼운 소가죽 · .*89,000원/)).toBeVisible();
- await page.getByRole('button',{name:'영상에 쓸 이미지 만들기 · 5크레딧'}).click();
+ await expect(page.getByText(/버클 하나로 출근 준비 끝 · .*89,000원/)).toBeVisible();
+ await shot(page,'2-proposal');
+ await page.getByRole('button',{name:'광고 이미지 만들기 · 5크레딧'}).click();
  await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
- expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{mode:'motion-still',direction:'zoom'}});
- await expect.poll(()=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>c.getContext('2d')!.getImageData(360,640,1,1).data[3])).toBe(255);
+ expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{mode:'motion-still',direction:'zoom',logo:false,copy:{eyebrow:'소가죽 토트백',title:['버클 하나로','출근 준비 끝'],price:'89,000원',cta:'지금 구매하기'},art:{scene:'studio'}}});
+ await expect.poll(()=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(200,130,1,1).data[0]:255)).toBeLessThan(40);
  await shot(page,'3-still');
  await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();
  const dialog=page.getByRole('dialog',{name:'영상 만들기 전 확인'});await expect(dialog).toContainText('16크레딧');if(shots)await page.screenshot({path:shots+'/4-confirm.png'});
  await dialog.getByRole('button',{name:'16크레딧 사용하기'}).click();
- // 다 그린 뒤 결제 확인만 끊겼다. 영상을 다시 그리지 않고 확인만 다시 한다.
- await page.getByRole('button',{name:'완성한 영상 확인하기'}).click({timeout:180_000});
- await expect(page.getByLabel('완성된 모션 광고 영상')).toBeVisible();
- expect(calls.videos).toHaveLength(1);expect(calls.videos[0]).toMatchObject({expectedCredits:16,stillId:calls.stills[0].request.requestId});expect(calls.complete).toBe(2);expect(calls.cancel).toBe(0);
- const renders=calls.renders;expect(renders).toBeLessThanOrEqual(1);
+ // 영상은 받았고 글자를 올리는 일만 실패했다. 다시 주문하지 않고 마무리만 한다.
+ const finish=page.getByRole('button',{name:'영상 마무리하기 · 무료'}),done=page.getByLabel('완성된 모션 광고 영상');
+ await expect(finish.or(done)).toBeVisible({timeout:180_000});if(await finish.isVisible())await finish.click();
+ await expect(done).toBeVisible({timeout:180_000});
+ expect(calls.videos).toHaveLength(1);expect(calls.videos[0]).toMatchObject({purpose:'feed-motion',seconds:8,expectedCredits:16});
+ expect(calls.videos[0].shots[0]).toContain('[POSTER FILM] Soft daylight');expect(calls.videos[0].shots[2]).toContain('10-24% of the height');expect(calls.videos[0].references).toHaveLength(1);
  await shot(page,'5-done');
- await page.getByText('글자·로고만 고치기 · 무료').click();
- await page.getByRole('textbox',{name:'제목 첫 줄'}).fill('오래 드는');
- await page.getByRole('button',{name:'고친 글자로 다시 만들기 · 무료'}).click();
- await expect(page.getByLabel('완성된 모션 광고 영상')).toBeVisible({timeout:180_000});
- expect(calls.videos).toHaveLength(1);expect(calls.complete).toBe(2);
  await page.reload();
- await expect(page.getByLabel('완성된 모션 광고 영상')).toBeVisible();
+ await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);
 });
 
-test('motion ad: layers need chosen parts, failed images can be retried, offline proposals still work',async({page})=>{
+test('motion ad: copy layers land exactly where the approved ad has them',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/tests/fixtures/dimension-guide.html');// 원본 모듈을 바로 부르는 개발 서버
+ const files=[url(await poster()),url(await plate().toBuffer())];
+ const seen=await page.evaluate(async({files,blocks})=>{
+  const path='/src/motion-poster.ts',m=await import(path),load=async(src:string)=>{const i=new Image();i.src=src;await i.decode();return i;},[poster,plate]=await Promise.all(files.map(load));
+  const layers=m.splitPoster(poster,plate,blocks),c=document.createElement('canvas');c.width=576;c.height=1024;const g=c.getContext('2d')!;
+  const at=(t:number,x:number,y:number)=>{m.drawPoster(g,plate,576,1024,layers,t);return g.getImageData(x,y,1,1).data[0];};
+  const moved=document.createElement('canvas');moved.width=576;moved.height=1024;const h=moved.getContext('2d')!;h.drawImage(plate,0,0);h.fillStyle='#fff';h.fillRect(60,790,300,60);
+  return {count:layers.length,first:at(0,200,130),priceEarly:at(1,150,820),priceEnd:at(8,150,820),ground:at(8,30,500),plain:m.crowded(plate,plate,layers),busy:m.crowded(moved,plate,layers)};
+ },{files,blocks});
+ // 제목은 첫 장면부터, 가격은 뒤에 나온다. 물체가 가격 자리에 들어오면 알아챈다.
+ expect(seen.count).toBe(4);expect(seen.first).toBeLessThan(40);expect(seen.priceEarly).toBeGreaterThan(150);expect(seen.priceEnd).toBeLessThan(40);expect(seen.ground).toBeGreaterThan(150);
+ expect(seen.plain).toBe(false);expect(seen.busy).toBe(true);
+});
+
+test('motion ad: exploded views need chosen parts, failed images can be retried, offline proposals still work',async({page})=>{
  const explode={...proposal,direction:'explode',second:undefined,ask:{kind:'none',question:''},parts:[{name:'메모리폼 깔창',text:''},{name:'통기 메시',text:''},{name:'고무 밑창',text:''}]};
  const calls=await setup(page,'motion-parts',{proposal:explode,stillFails:true});
  await page.goto('/#feed-motion');
@@ -106,10 +124,10 @@ test('motion ad: layers need chosen parts, failed images can be retried, offline
  // 고객이 적은 부품만 미리 골라 둔다.
  await expect(page.getByRole('button',{name:'메모리폼 깔창'})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('button',{name:'고무 밑창'})).toHaveAttribute('aria-pressed','false');
- const make=page.getByRole('button',{name:'영상에 쓸 이미지 만들기 · 5크레딧'});
+ const make=page.getByRole('button',{name:'광고 이미지 만들기 · 5크레딧'});
  await make.click();await expect(page.getByRole('alert')).toContainText('두 개 이상');expect(calls.stills).toHaveLength(0);
  await page.getByRole('button',{name:'고무 밑창'}).click();await shot(page,'6-parts');
- await make.click();await expect(page.getByRole('alert')).toContainText('그리지 않았어요');
+ await make.click();await expect(page.getByRole('alert')).toContainText('글자 검사를 통과하지 못해');
  await make.click();await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
  expect(calls.stills).toHaveLength(2);expect(calls.stills[1].request.parts).toEqual(['메모리폼 깔창','고무 밑창']);expect(calls.stills[1].request.requestId).not.toBe(calls.stills[0].request.requestId);
 });
@@ -121,7 +139,7 @@ test('motion ad falls back to the customer\'s own words and stops before spendin
  await expect(page.getByText(/오늘 AI 제안 횟수를 모두 써서/)).toBeVisible();
  await page.getByText('화면에 나올 글자').click();
  await expect(page.getByRole('textbox',{name:'1번 내용'})).toHaveValue('부드러운 소가죽');
- await page.getByRole('button',{name:'영상에 쓸 이미지 만들기 · 5크레딧'}).click();
+ await page.getByRole('button',{name:'광고 이미지 만들기 · 5크레딧'}).click();
  await expect(page.getByRole('alert')).toContainText('크레딧이 부족해요');await expect(page.getByRole('link',{name:'크레딧 충전하기'})).toBeVisible();
  expect(calls.stills).toHaveLength(0);
  for(const width of [320,360,768]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}

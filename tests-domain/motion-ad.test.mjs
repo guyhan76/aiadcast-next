@@ -3,15 +3,18 @@ import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {CloudGenerationService} from '../server/cloud/beta.mjs';
 import {PostgresDatabase} from '../server/cloud/postgres.mjs';
-import {normalizeProposalRequest, normalizeStillRequest} from '../server/motion-ad.mjs';
-import {directionAllowed, directionFits, localProposal, motionDirections, readProposal} from '../src/motion-directions.ts';
+import {normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt} from '../server/motion-ad.mjs';
+import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
+import {seedancePayload} from '../server/seedance-video.mjs';
+import sharp from 'sharp';
+import {directionAllowed, directionFits, localProposal, motionDirections, posterFilm, readProposal} from '../src/motion-directions.ts';
 import {pgPool} from './helpers/recommendation-pg-pool.mjs';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
 const hex = n => String(n).padStart(32, '0');
 const facts = {name: '소가죽 토트백', points: '부드러운 소가죽\n금색 버클\n13인치 수납', offer: '', mood: ''};
 const raw = {direction: 'zoom', reason: '결이 매력', title: ['매일 드는', '소가죽'], points: [{label: '소가죽', value: '', text: ''}, {label: '13인치 수납', value: '', text: ''}],
-  scenes: ['전체', '결', '버튼'], ask: {kind: 'none', question: ''}, cta: 'buy', theme: {dark: true, accent: '#ffd84a'}, still: 'bag', parts: []};
+  scenes: ['전체', '결', '버튼'], ask: {kind: 'none', question: ''}, cta: 'buy', art: {idea: 'bag', scene: '', layout: '', type: '', palette: '', film: ''}, parts: []};
 
 test('motion directions never use figures, offers or reviews the customer did not supply', () => {
   assert.equal(motionDirections.length, 13);
@@ -26,6 +29,9 @@ test('motion directions never use figures, offers or reviews the customer did no
   assert.equal(readProposal({...raw, direction: 'review'}, facts), undefined);
   // 근거 없는 숫자가 든 문구만 빠진다.
   assert.deepEqual(readProposal({...raw, points: [...raw.points, {label: '3년 보증', value: '', text: ''}]}, facts).points.map(p => p.label), ['소가죽', '13인치 수납']);
+  // 다른 제목으로 바꾸고, 가격과 근거 없는 말은 작은 글자 자리에서 뺀다.
+  const fixed = readProposal({...raw, title: ['방수되는', '소가죽'], hooks: [['회의 갈 때', '소가죽 하나면 돼요']], sub: '지금 89,000원', badge: '무료 배송'}, {...facts, offer: '89,000원'});
+  assert.deepEqual([fixed.title, fixed.sub, fixed.badge], [['회의 갈 때', '소가죽 하나면 돼요'], '', '']);
   const layers = readProposal({...raw, direction: 'explode', parts: [{name: '금색 버클', text: ''}, {name: '안감', text: ''}]}, facts);
   assert.deepEqual(layers.parts.map(p => p.given), [true, false]);
   for (const name of ['소가죽 토트백', '세차장 손세차', '한우 국밥', '세무 상담', '선물 세트']) {
@@ -40,12 +46,55 @@ test('motion requests reject malformed ids, photos and missing parts', () => {
   assert.equal(normalizeProposalRequest(ok).facts.name, facts.name);
   for (const bad of [{...ok, requestId: 'x'}, {...ok, photos: []}, {...ok, photos: ['https://example.com/a.jpg']}, {...ok, facts: {...facts, name: ''}}, {...ok, direction: 'spin'}])
     assert.throws(() => normalizeProposalRequest(bad));
-  const still = {mode: 'motion-still', requestId: 'mst' + hex(1), facts, direction: 'explode', parts: ['가죽', '안감'], points: [], dark: true, brief: '', photos: [JPEG]};
-  assert.deepEqual(normalizeStillRequest(still).parts, ['가죽', '안감']);
-  assert.throws(() => normalizeStillRequest({...still, parts: ['가죽']}));
+  assert.deepEqual(normalizeStillRequest({...still, direction: 'explode', parts: ['가죽', '안감']}).parts, ['가죽', '안감']);
+  assert.throws(() => normalizeStillRequest({...still, direction: 'explode', parts: ['가죽']}));
+  assert.throws(() => normalizeStillRequest({...still, copy: {...copy, title: ['', '']}}));
+  assert.throws(() => normalizeStillRequest({...still, copy: {...copy, points: Array(4).fill(copy.points[0])}}));
 });
 
-for (const engine of ['sqlite', 'pg']) test('motion ad: free proposals, 5-credit still, 16-credit video charged once in ' + engine, async t => {
+const copy = {eyebrow: '토트백', title: ['노트북까지 넣었는데', '소가죽이에요'], sub: '13인치 수납', points: [{label: '잠금', value: '', text: '금색 버클'}], price: '89,000원', badge: '', cta: '지금 구매하기'};
+const still = {mode: 'motion-still', requestId: 'mst' + hex(1), facts, direction: 'zoom', parts: [], copy, art: {}, logo: false, photos: [JPEG]};
+
+test('the finished ad is only delivered when every word is printed correctly', async () => {
+  const png = await sharp({create: {width: 90, height: 160, channels: 3, background: '#c9a27a'}}).png().toBuffer(), request = normalizeStillRequest(still);
+  assert.match(posterPrompt(request), /PRICE \(second largest element\): 89,000원/);
+  assert.match(posterPrompt({...request, logo: true}), /company logo is placed there later/);
+  const run = async reads => {
+    let drawn = 0; const prompts = [];
+    const fetchImpl = async (url, init) => {
+      if (url.includes('/images/edits')) { prompts.push(init.body.get('prompt')); return Response.json({data: [{b64_json: png.toString('base64')}], usage: {input_tokens: 100, output_tokens: 100}}); }
+      const body = JSON.parse(init.body), text = body.contents[0].parts[0].text;
+      if (url.includes('nano-banana')) return Response.json({candidates: [{content: {parts: [{inlineData: {data: png.toString('base64')}}]}}], usageMetadata: {promptTokenCount: 10, candidatesTokenCount: 10}});
+      const wanted = JSON.parse(/Blocks: (.*)/.exec(text)[1]), bad = reads[drawn++];
+      return Response.json({candidates: [{content: {parts: [{text: JSON.stringify({blocks: wanted.map(b => ({i: b.i, box_2d: [b.i * 100, 80, b.i * 100 + 60, 700], read: b.role === 'price' && bad ? bad : b.text})), covered: false, changed: false, unreal: false, extra: [], problem: ''})}]}}], usageMetadata: {}});
+    };
+    const result = await paintMotionStill(request, {apiKey: 'a', geminiKey: 'g', fetchImpl, retryDelays: []}).catch(e => e);
+    return {result, prompts};
+  };
+  const good = await run(['']);
+  assert.equal(good.prompts.length, 1); assert.equal(good.result.page.review, false);
+  assert.deepEqual(good.result.page.blocks.map(b => b.role), ['eyebrow', 'headline', 'headline', 'sub', 'benefit', 'price', 'cta']);
+  assert.match(good.result.page.plate, /^data:image\/jpeg/); assert.ok(good.result.costMicros > 0);
+  const repaired = await run(['98,000원', '']);
+  assert.equal(repaired.prompts.length, 2); assert.match(repaired.prompts[1], /print exactly "89,000원" instead of "98,000원"/);
+  const refused = await run(['98,000원', '98,000원']);
+  assert.equal(refused.result.code, 'MOTION_POSTER_FAILED'); assert.ok(refused.result.costMicros > 0);
+});
+
+test('the film order animates only the approved photograph and keeps the copy areas empty', () => {
+  const shots = posterFilm('zoom', 'Light moves.\nSlowly.', [{role: 'headline', x: .1, y: .1, w: .5, h: .1}, {role: 'cta', x: .1, y: .8, w: .3, h: .05}]);
+  const body = {purpose: 'feed-motion', promptMode: 'auto', seconds: 8, ratio: '9:16', music: false, voice: false, musicStyle: '', voiceStyle: '', narration: '', brief: {kind: 'product', style: 'product', title: '토트백', description: '소가죽', emphasis: ''}, shots, references: [JPEG, JPEG]};
+  assert.ok(geminiFeedVideo.accepts(body));
+  const {input} = geminiFeedVideo.input(seedancePayload(body, geminiFeedVideo.model)), text = input.at(-1).text;
+  assert.equal(input.length, 2, 'one photograph and one direction');
+  assert.match(text, /it is the first frame/); assert.match(text, /\nLight moves\. Slowly\.\nTiming:/); assert.match(text, /10-60% of the width and 10-20% of the height, and 10-40% of the width and 80-85%/);
+  assert.doesNotMatch(text, /토트백|POSTER FILM|commercial/);
+  // 고객이 직접 넣은 사진으로 만드는 기존 모션은 예전 지시를 그대로 쓴다.
+  const own = geminiFeedVideo.input(seedancePayload({...body, shots: ['a', 'b', 'c']}, geminiFeedVideo.model)).input;
+  assert.equal(own.length, 3); assert.match(own.at(-1).text, /Film only the moving scene/);
+});
+
+for (const engine of ['sqlite', 'pg']) test('motion ad: free proposals and a 5-credit ad image in ' + engine, async t => {
   let s;
   if (engine === 'pg') {
     const pool = await pgPool(); t.after(() => pool.end());
@@ -60,12 +109,12 @@ for (const engine of ['sqlite', 'pg']) test('motion ad: free proposals, 5-credit
 
   let proposals = 0, broken = false;
   s.detailPagePlanner = {credits: 5, model: 'gpt-image-2', maxHoldMicros: 400_000, configured: true, normalize: normalizeStillRequest,
-    plan: async () => ({page: {images: [JPEG]}, issues: [], costMicros: 70_000, model: 'gpt-image-2'}),
+    plan: async () => ({page: {poster: JPEG}, issues: [], costMicros: 70_000, model: 'gpt-image-2'}),
     motion: {maxHoldMicros: 60_000, perDay: 3, normalize: normalizeProposalRequest,
       propose: async () => { proposals++; if (broken) throw Object.assign(Error('x'), {costMicros: 9_000}); return {proposal: {direction: 'zoom'}, costMicros: 15_000}; }}};
   // 관리자가 아닌 공유 지갑이 준비돼야 고객 화면에 열린다.
   s.sharedWalletReady = true;
-  assert.deepEqual((await s.status()).motionAd, {available: true, stillCredits: 5, videoCredits: 16});
+  assert.deepEqual((await s.status()).motionAd, {available: true, stillCredits: 5});
 
   assert.equal((await propose(1)).proposal.direction, 'zoom');
   assert.equal((await propose(1)).proposal.direction, 'zoom');
@@ -75,25 +124,7 @@ for (const engine of ['sqlite', 'pg']) test('motion ad: free proposals, 5-credit
   await assert.rejects(async () => propose(4), /MOTION_PROPOSAL_LIMIT/);
   assert.deepEqual(await credits(), {available: 40, reserved: 0});
 
-  const stillId = 'mst' + hex(1), video = n => ({requestId: 'mvd' + hex(n), stillId, expectedCredits: 16});
-  await s.planDetailPage({request: {mode: 'motion-still', requestId: stillId, facts, direction: 'zoom', parts: [], points: ['소가죽'], dark: true, brief: '', photos: [JPEG]}, expectedCredits: 5});
+  await s.planDetailPage({request: still, expectedCredits: 5});
   await settle();
   assert.deepEqual(await credits(), {available: 35, reserved: 0});
-
-  await assert.rejects(async () => s.orderMotionVideo({...video(1), expectedCredits: 15}), /VIDEO_PRICE_CHANGED/);
-  await assert.rejects(async () => s.orderMotionVideo({...video(1), stillId: 'mst' + hex(9)}), /NOT_FOUND/);
-  assert.equal((await s.orderMotionVideo(video(1))).state, 'reserved');
-  assert.equal((await s.orderMotionVideo(video(1))).state, 'reserved');
-  assert.deepEqual(await credits(), {available: 19, reserved: 16});
-  assert.equal((await s.finishMotionVideo('mvd' + hex(1), 'cancel')).state, 'released');
-  assert.deepEqual(await credits(), {available: 35, reserved: 0});
-  assert.equal((await s.finishMotionVideo('mvd' + hex(1), 'complete')).state, 'released', 'a cancelled order is never charged');
-
-  await s.orderMotionVideo(video(2));
-  for (let i = 0; i < 2; i++) assert.equal((await s.finishMotionVideo('mvd' + hex(2), 'complete')).charged, true);
-  assert.deepEqual(await credits(), {available: 19, reserved: 0});
-  assert.equal((await s.finishMotionVideo('mvd' + hex(2), 'cancel')).state, 'completed');
-  await s.orderMotionVideo(video(3)); await s.finishMotionVideo('mvd' + hex(3), 'complete');
-  await assert.rejects(async () => s.orderMotionVideo(video(4)), /NO_TEST_CREDITS/);
-  assert.deepEqual(await credits(), {available: 3, reserved: 0});
 });

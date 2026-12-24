@@ -236,9 +236,6 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
    const detailPlan=/^\/api\/detail-pages\/plans\/([A-Za-z0-9_-]{8,100})$/.exec(url.pathname);
    if(req.method==='GET'&&detailPlan){const s=service(user);send(res,200,await s.detailPagePlanStatus(detailPlan[1]),cors);return;}
    if(req.method==='POST'&&url.pathname==='/api/motion-ads/proposals'){const body=await read(req,2_000_000),s=service(user);send(res,200,await s.proposeMotion(body),cors);return;}
-   if(req.method==='POST'&&url.pathname==='/api/motion-ads/videos'){const body=await read(req,2048),s=service(user);send(res,202,await s.orderMotionVideo(body),cors);return;}
-   const motionVideo=/^\/api\/motion-ads\/videos\/(mvd[0-9a-f]{32})(?:\/(complete|cancel))?$/.exec(url.pathname);
-   if(motionVideo&&(req.method==='GET')===!motionVideo[2]&&['GET','POST'].includes(req.method)){if(motionVideo[2])await read(req,2048);const s=service(user);send(res,200,await (motionVideo[2]?s.finishMotionVideo(motionVideo[1],motionVideo[2]):s.motionVideoStatus(motionVideo[1])),cors);return;}
    if(req.method==='POST'&&['/api/generations','/api/assistant'].includes(url.pathname)){submissionStage('body_read');const body=await read(req,14_100_000);if(url.pathname==='/api/generations'&&body?.request?.output?.exactText!==undefined)throw new ApiFailure('PAID_TRIAL_NOT_APPROVED',403);submissionStage('service_initialization');const s=service(user);submissionStage('generation_admission');const result=await (url.pathname==='/api/generations'?s.create(body):s.assist(body));submissionStage('response');send(res,url.pathname==='/api/generations'?202:200,result,cors);return;}
    if(req.method==='POST'&&job?.[2]){const body=await read(req,8192),s=service(user);send(res,200,job[2]==='report'?s.reportDefect(job[1],body):job[2]==='accept'?s.accept(job[1],body.artifactId,body.dimensionReview):s.reject(job[1]),cors);return;}
    throw new ApiFailure('NOT_FOUND',404);

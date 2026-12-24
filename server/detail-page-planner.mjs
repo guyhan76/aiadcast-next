@@ -1149,7 +1149,7 @@ export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis
 }
 
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
-export function createDetailPagePlanner(apiKey, options = {}) {
+export function createDetailPagePlanner(apiKey, {geminiKey = process.env.GEMINI_API_KEY?.trim(), ...options} = {}) {
   if (STUDIO_PLAN_CREDITS !== DETAIL_PAGE_PLAN_CREDITS || STUDIO_SECTION_CREDITS !== DETAIL_PAGE_PLAN_CREDITS ||
     Math.max(STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS, MOTION_STILL_HOLD_MICROS) > DETAIL_PAGE_MAX_HOLD_MICROS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
   return {
@@ -1158,15 +1158,16 @@ export function createDetailPagePlanner(apiKey, options = {}) {
     normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body)
       : body?.mode === 'studio-plan' ? {mode: 'studio-plan', ...normalizePlanRequest(body)}
       : body?.mode === 'studio-section' ? {mode: 'studio-section', ...normalizeSectionRequest(body)}
-      // 원페이지 모션의 바탕 이미지도 이미지 한 건(5크레딧)으로 받는다.
+      // 원페이지 모션의 광고 이미지도 이미지 한 건(5크레딧)으로 받는다.
       : body?.mode === 'motion-still' ? {mode: 'motion-still', ...normalizeStillRequest(body)}
       : normalizeDetailPageRequest(body)),
     plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options})
       : request.mode === 'studio-plan' ? planStudio(request, {apiKey, ...options})
       : request.mode === 'studio-section' ? paintSection(request, {apiKey, ...options})
-      : request.mode === 'motion-still' ? paintMotionStill(request, {apiKey, ...options})
+      : request.mode === 'motion-still' ? paintMotionStill(request, {apiKey, geminiKey, ...options})
       : runDetailPagePlan(request, {apiKey, ...options})),
-    motion: {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: normalizeProposalRequest,
-      propose: request => proposeMotion(request, {apiKey, ...options})},
+    // 카피와 검사, 글자를 걷어 내는 일에 Gemini가 필요하다. 키가 없으면 모션 제작을 열지 않는다.
+    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: normalizeProposalRequest,
+      propose: request => proposeMotion(request, {apiKey, geminiKey, ...options})} : undefined,
   };
 }

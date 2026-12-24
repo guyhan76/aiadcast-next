@@ -1,6 +1,7 @@
 import {omniTurns,omniBudget,omniSceneTiming} from '../src/video-omni.ts';
 import {feedMotionSeconds,legacyFeedMotionSeconds} from '../src/video-duration.ts';
 import {videoCreditsPerSecond} from '../src/pricing.ts';
+import {readPosterFilm} from '../src/motion-directions.ts';
 import {validVideoShots} from '../src/video-prompt.ts';
 
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -211,14 +212,15 @@ export const geminiFeedVideo={
   },
   input(plan){
     if(plan.duration!==feedMotionSeconds||!['16:9','9:16'].includes(plan.ratio))throw Error('INVALID_VIDEO_DURATION');
-    const [direction,...references]=plan.content;
-    const images=references.slice(0,3).map(({image_url:{url}})=>{
+    const [direction,...references]=plan.content,film=readPosterFilm(direction.text);
+    const images=references.slice(0,film?1:3).map(({image_url:{url}})=>{
       const match=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(url);
       if(!match)throw Error('INVALID_VIDEO_REFERENCE');
       return {type:'image',mime_type:match[1],data:match[2]};
     });
     if(!images.length)throw Error('INVALID_VIDEO_REFERENCE');
-    const text=direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. References may have a different shape from the video: rebuild the real set around the subject so the picture is one seamless scene from edge to edge. Never show blurred, flat, mirrored or darker bands, bars, borders or letterboxing at the top, bottom or sides, and no visible seams. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
+    // 원페이지 모션의 완성 광고는 글자를 걷어 낸 사진 한 장을 첫 장면 그대로 움직인다.
+    const text=film?'Animate this exact photograph; it is the first frame. Keep its framing, camera position, light and colours for the entire clip. The product keeps its real shape, size and printed label in every frame, with natural material physics and correct hands. No cuts, no new objects, no lettering, captions, logos, graphics, glow or effects are added. Quiet natural location sound only, no music or voice.\n'+film:direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. References may have a different shape from the video: rebuild the real set around the subject so the picture is one seamless scene from edge to edge. Never show blurred, flat, mirrored or darker bands, bars, borders or letterboxing at the top, bottom or sides, and no visible seams. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
     return {model,background:true,store:true,input:[...images,{type:'text',text}],
       response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
   },

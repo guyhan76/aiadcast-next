@@ -5,37 +5,39 @@ import {createShortformDraft,type ShortformDraft} from './shortform';
 import {readShortformSource} from './shortform-media';
 import {renderShortform} from './shortform-render';
 import {ctaLabel} from './feed-motion-copy';
-import {defaultRecipe,feedRecipe,recipeFeedPlan} from './feed-motion-fallback';
-import {composeFeed,freshFeed,generateFeedMotion,type FeedDraft} from './feed-motion-create';
-import {feedMotionSeconds} from './video-duration';
-import {localProposal,motionDirection,motionLimits,readProposal,type MotionDirectionId,type MotionFacts,type MotionProposal} from './motion-directions';
-import {cutLayers} from './motion-layers';
-import {drawMotionAd,motionFonts,type MotionAd,type MotionAssets,type MotionCopy,type MotionStill} from './motion-ad-scene';
-import {encodeMotionAd} from './motion-ad-encode';
+import {freshFeed,generateFeedMotion} from './feed-motion-create';
+import {feedMotionSeconds,validFeedMotionPlan,type FeedMotionPlan} from './feed-motion-plan';
+import {localProposal,motionLimits,posterFilm,readProposal,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
+import {drawPoster,logoLayer,splitPoster,type PosterBlock,type PosterLayer} from './motion-poster';
+import {encodePoster} from './motion-ad-encode';
 
 export type MotionStep='info'|'proposal'|'still'|'done';
-/** 부품·재료는 고객이 고른 것만 이미지와 화면에 나온다. */
+/** 부품·재료는 고객이 고른 것만 이미지에 나온다. */
 export type MotionPartChoice={name:string;text:string;on:boolean};
+/** 광고에 인쇄되는 글자 전부. */
+export type MotionCopy={eyebrow:string;title:[string,string];sub:string;points:MotionPoint[];price:string;badge:string;cta:string};
+/** 글자까지 디자인된 광고(poster)와 글자만 걷어 낸 같은 사진(plate). blocks 는 글자 덩어리의 자리다. */
+export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];review:boolean};
 export type MotionDraft={
- version:1;motionVersion:1;sources:[];cta:[];step:MotionStep;photos:string[];logo?:File;facts:MotionFacts;
+ version:1;motionVersion:2;sources:[];cta:[];step:MotionStep;photos:string[];logo?:File;facts:MotionFacts;
  proposal?:MotionProposal;parts?:MotionPartChoice[];copy?:MotionCopy;
  /** 주문 번호는 보내기 전에 저장한다. 응답이 끊겨도 같은 번호로만 다시 확인한다. */
- stillOrder?:string;stillId?:string;still?:MotionStill;
- videoOrder?:string;clip?:File;clipPlan?:FeedDraft['plan'];video?:File;videoPaid?:true;
+ stillOrder?:string;stillId?:string;still?:MotionStill;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
+ clipPlan?:FeedMotionPlan;clip?:File;video?:File;
 };
-export type MotionAccess={motionAd?:{available:boolean;stillCredits:number|null;videoCredits:number};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
-export const freshMotion=():MotionDraft=>({version:1,motionVersion:1,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
+export type MotionAccess={motionAd?:{available:boolean;stillCredits:number|null};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
+export const freshMotion=():MotionDraft=>({version:1,motionVersion:2,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
 export function restoreMotion(raw:unknown):MotionDraft{
  const d=raw as MotionDraft|undefined;
- if(d?.motionVersion!==1||!Array.isArray(d.photos)||!d.facts)return freshMotion();
+ if(d?.motionVersion!==2||!Array.isArray(d.photos)||!d.facts)return freshMotion();
  // 필요한 자료가 빠진 단계로는 돌아가지 않는다.
  const step:MotionStep=d.step==='done'&&d.video&&d.still?'done':['still','done'].includes(d.step)&&d.still&&d.proposal&&d.copy?'still':d.proposal&&d.copy?'proposal':'info';
  return {...d,step};
 }
 export const asStored=(d:MotionDraft)=>d as unknown as ShortformDraft;
 export const motionAccess=(signal:AbortSignal)=>apiRequest<MotionAccess>('/api/status',undefined,signal);
-export const isVideoDirection=(id:MotionDirectionId)=>motionDirection(id)?.scene==='video';
-export const isLayers=(id:MotionDirectionId)=>motionDirection(id)?.scene==='layers';
+/** 부품이나 재료를 골라야 하는 연출. */
+export const usesParts=(id:MotionDirectionId)=>id==='explode'||id==='gather';
 
 export async function photoJpeg(src:string,edge:number,maxLength:number):Promise<string>{
  try{
@@ -55,7 +57,7 @@ export function motionIssue(d:MotionDraft){
 export async function proposeMotionAd(d:MotionDraft,language:'ko'|'en',signal:AbortSignal,direction?:MotionDirectionId):Promise<{proposal:MotionProposal;limited:boolean}>{
  const photos=await Promise.all(d.photos.map(p=>photoJpeg(p,768,390_000)));signal.throwIfAborted();
  try{
-  const r=await apiRequest<{proposal:unknown}>('/api/motion-ads/proposals',{requestId:'mpr'+hex(16),language,facts:d.facts,photos,...(direction?{direction}:{})},AbortSignal.any([signal,AbortSignal.timeout(95_000)]));
+  const r=await apiRequest<{proposal:unknown}>('/api/motion-ads/proposals',{requestId:'mpr'+hex(16),language,facts:d.facts,photos,...(direction?{direction}:{})},AbortSignal.any([signal,AbortSignal.timeout(150_000)]));
   const proposal=readProposal(r.proposal,d.facts);
   if(proposal)return {proposal,limited:false};
  }catch(e){
@@ -66,103 +68,57 @@ export async function proposeMotionAd(d:MotionDraft,language:'ko'|'en',signal:Ab
 }
 const money=/\d[\d,.]*\s*(?:만\s*)?원|[₩$€]\s*\d[\d,.]*/;
 export function startCopy(p:MotionProposal,f:MotionFacts,language:'ko'|'en'):MotionCopy{
- return {title:[...p.title],points:p.points.map(q=>({...q})),price:(money.exec(f.offer)??money.exec(f.points))?.[0]??'',cta:ctaLabel(p.cta,false,language)};
+ return {eyebrow:p.eyebrow,title:[...p.title],sub:p.sub,points:p.points.map(q=>({...q})),price:(money.exec(f.offer)??money.exec(f.points))?.[0]??'',badge:p.badge,cta:ctaLabel(p.cta,false,language)};
 }
-export const startParts=(p:MotionProposal):MotionPartChoice[]|undefined=>isLayers(p.direction)?p.parts.map(q=>({name:q.name,text:q.text,on:q.given})):undefined;
+export const startParts=(p:MotionProposal):MotionPartChoice[]|undefined=>usesParts(p.direction)?p.parts.map(q=>({name:q.name,text:q.text,on:q.given})):undefined;
 export const chosenParts=(d:MotionDraft)=>(d.parts??[]).filter(p=>p.on&&p.name.trim()).slice(0,motionLimits.parts);
-/** 화면에 나올 문구. 층 연출은 고른 부품 이름이 곧 문구다. */
-export function finalCopy(d:MotionDraft):MotionCopy{
- const copy=d.copy!;
- return isLayers(d.proposal!.direction)?{...copy,points:chosenParts(d).map(p=>({label:p.name.trim(),value:'',text:p.text}))}:{...copy,points:copy.points.filter(p=>p.label.trim())};
-}
 export async function orderMotionStill(d:MotionDraft,credits:number,signal:AbortSignal):Promise<MotionStill>{
- const p=d.proposal!,photos=await Promise.all(d.photos.map(f=>photoJpeg(f,1536,3_000_000)));signal.throwIfAborted();
- return order<MotionStill>({mode:'motion-still',requestId:d.stillOrder!,facts:d.facts,direction:p.direction,parts:isLayers(p.direction)?chosenParts(d).map(q=>q.name.trim()):[],
-  points:finalCopy(d).points.map(q=>q.label).slice(0,motionLimits.pointCount),dark:p.theme.dark,brief:p.still,photos},credits,signal,8*60_000);
+ const p=d.proposal!,copy=d.copy!,photos=await Promise.all(d.photos.map(f=>photoJpeg(f,1536,3_000_000)));signal.throwIfAborted();
+ const {film:_,...art}=p.art;
+ return order<MotionStill>({mode:'motion-still',requestId:d.stillOrder!,facts:d.facts,direction:p.direction,parts:usesParts(p.direction)?chosenParts(d).map(q=>q.name.trim()):[],
+  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,logo:!!d.logo,photos},credits,signal,8*60_000);
 }
 export const recoverMotionStill=(id:string,signal:AbortSignal)=>waitFor<MotionStill>(id,signal,8*60_000);
 export const newStillOrder=()=>'mst'+hex(16);
-export const newVideoOrder=()=>'mvd'+hex(16);
 
-export async function motionAssets(d:MotionDraft):Promise<MotionAssets>{
- const load=async(src:string)=>{const i=new Image();i.src=src;await i.decode();return i;};
- const photos=await Promise.all(d.still!.images.map(load));
- let logo:HTMLImageElement|undefined;
- if(d.logo){const url=URL.createObjectURL(d.logo);try{logo=await load(url);}finally{URL.revokeObjectURL(url);}}
- let layers:MotionAssets['layers'];
- if(isLayers(d.proposal!.direction)){layers=cutLayers(photos[0],chosenParts(d).length);if(!layers)throw Error('MOTION_LAYERS');}
- return {photos,layers,logo};
+const load=async(src:string)=>{const i=new Image();i.src=src;await i.decode();return i;};
+async function logoFor(d:MotionDraft):Promise<PosterLayer[]>{
+ if(!d.stillLogo)return [];
+ const url=URL.createObjectURL(d.stillLogo);
+ try{return [logoLayer(await load(url),d.still!.width,d.still!.height)];}finally{URL.revokeObjectURL(url);}
 }
-export function motionAd(d:MotionDraft,t:(ko:string,en:string)=>string):MotionAd{
- return {proposal:d.proposal!,copy:finalCopy(d),still:d.still!,wet:/세차|청소|세탁|세척|wash|clean/i.test(d.facts.name+d.facts.points),
-  labels:{before:t('작업 전','Before'),after:t('작업 후','After'),staged:t('연출 이미지','Staged image'),review:t('실제 고객 후기','Real customer review')}};
+/** 확인 화면과 이미지 저장에 쓰는 완성 광고. 로고는 앱이 원본 그대로 얹는다. */
+export async function drawFinishedPoster(canvas:HTMLCanvasElement,d:MotionDraft){
+ const poster=await load(d.still!.poster),layers=await logoFor(d);
+ canvas.width=d.still!.width;canvas.height=d.still!.height;
+ const c=canvas.getContext('2d');if(!c)throw Error('SHORTFORM_CANVAS');
+ drawPoster(c,poster,poster.naturalWidth,poster.naturalHeight,layers,feedMotionSeconds);
 }
-const allText=(ad:MotionAd)=>[...ad.copy.title,...ad.copy.points.flatMap(p=>[p.label,p.value,p.text]),ad.copy.price,ad.copy.cta].join('');
-export async function drawMotionStill(canvas:HTMLCanvasElement,ad:MotionAd,assets:MotionAssets,at:number){
- await motionFonts(allText(ad));
- const full=document.createElement('canvas');full.width=1080;full.height=1920;const ctx=full.getContext('2d');if(!ctx)throw Error('SHORTFORM_CANVAS');
- drawMotionAd(ctx,ad,assets,at);
- const out=canvas.getContext('2d')!;out.imageSmoothingQuality='high';out.drawImage(full,0,0,canvas.width,canvas.height);
+export async function posterFile(d:MotionDraft){
+ const canvas=document.createElement('canvas');await drawFinishedPoster(canvas,d);
+ const blob=await new Promise<Blob|null>(done=>canvas.toBlob(done,'image/png'));if(!blob)throw Error('SHORTFORM_CANVAS');
+ return new File([blob],'aiadcast-'+(d.stillId??'poster').slice(-8)+'.png',{type:'image/png'});
 }
 
-type VideoOrder={state:'reserved'|'completed'|'released';credits:number};
-const videoPath=(id:string,action='')=>'/api/motion-ads/videos/'+id+(action&&'/'+action);
-/** 기기에서 영상을 그린다. 서버에 먼저 크레딧을 맡기고, 완성된 뒤에만 차감한다. 이미 결제한 영상의 글자 수정은 무료다. */
-export async function makeCanvasVideo(d:MotionDraft,ad:MotionAd,credits:number,signal:AbortSignal,hooks:{progress:(n:number)=>void;drawn:(file:File)=>Promise<void>;released:()=>void}):Promise<File>{
- const owner=storageNamespace(),id=d.videoOrder!;
- const same=()=>{signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
- let state:VideoOrder['state']='completed';
- if(!d.videoPaid){
-  try{state=(await apiRequest<VideoOrder>('/api/motion-ads/videos',{requestId:id,stillId:d.stillId,expectedCredits:credits},signal)).state;}
-  catch(e){
-   // 거절된 주문이 확실하면 그대로 알리고, 응답만 끊겼으면 같은 번호로 접수됐는지 확인한다.
-   if(signal.aborted)throw e;
-   if(e instanceof ApiRequestFailure&&e.status<500){if(e.status!==401)hooks.released();throw e;}
-   state=(await apiRequest<VideoOrder>(videoPath(id),undefined,signal)).state;}
-  if(state==='released'){hooks.released();throw Error('MOTION_ORDER_RELEASED');}
- }
- let file:File;
- try{
-  same();const assets=await motionAssets(d);await motionFonts(allText(ad));
-  file=await encodeMotionAd((ctx,t)=>drawMotionAd(ctx,ad,assets,t),signal,hooks.progress);
-  if(file.type!=='video/mp4'){
-   // MP4를 만들지 못하는 브라우저: 서버가 형식만 바꾼다.
-   const source=await readShortformSource(file,signal),blank=()=>{const c=document.createElement('canvas');c.width=720;c.height=1280;return c;};
-   file=await renderShortform({...createShortformDraft('9:16'),title:ad.copy.title.join(' ').slice(0,80),layout:'feed-full',motion:'still',sources:[{...source,duration:Math.min(8,source.mediaDuration??8)}]},signal,undefined,{base:blank(),full:blank(),cues:[]});
-  }
-  same();
- }catch(e){
-  if(state==='reserved')await apiRequest(videoPath(id,'cancel'),{}).then(()=>hooks.released()).catch(()=>{});// 응답이 없으면 하루 뒤 자동으로 돌아온다.
-  throw e;
- }
- await hooks.drawn(file);
- if(state==='reserved')await confirmVideo(id,signal);
- return file;
+/** 글자를 걷어 낸 사진을 첫 장면으로 삼아 AI 영상을 주문하는 내용. */
+export async function clipPlan(d:MotionDraft):Promise<FeedMotionPlan>{
+ const p=d.proposal!,reference=await photoJpeg(d.still!.plate,1280,1_150_000);
+ const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,p.art.film,d.still!.blocks),subtitle:'',references:[reference],planningMode:'ai'};
+ if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
+ return plan;
 }
-export async function confirmVideo(id:string,signal:AbortSignal){
- const r=await apiRequest<VideoOrder>(videoPath(id,'complete'),{},signal);
- if(r.state!=='completed')throw Error('MOTION_ORDER_RELEASED');
+export async function makeClip(d:MotionDraft,credits:number,recover:boolean,signal:AbortSignal){
+ const blob=await(await fetch(d.still!.plate)).blob(),source=await readShortformSource(new File([blob],'motion-still.jpg',{type:'image/jpeg'}),signal);
+ return generateFeedMotion({...freshFeed(),title:d.facts.name.slice(0,80),highlights:d.facts.points,plan:d.clipPlan,motionSeconds:feedMotionSeconds,sources:[source],...(recover?{submitted:true as const}:{})},d.clipPlan!,credits,storageNamespace(),signal,()=>{});
 }
-
-/** 살아있는 장면형은 확인한 이미지를 첫 장면으로 삼아 AI 영상을 주문한다. 글자는 앱이 얹는다. */
-export function livingDraft(d:MotionDraft,language:'ko'|'en'):FeedDraft{
- const copy=finalCopy(d),service=d.proposal!.cta==='book';
- return {...freshFeed(),title:copy.title.filter(Boolean).join('\n'),highlights:copy.points.map(p=>[p.label,p.value].filter(Boolean).join(' ')).join('\n'),price:copy.price.slice(0,40),
-  ctaChoice:!copy.cta?'none':(['buy','book','more'] as const).find(c=>ctaLabel(c,service,language)===copy.cta)??'more',logo:d.logo,plan:d.clipPlan,motionSeconds:feedMotionSeconds};
-}
-export async function stillFile(d:MotionDraft){
- const blob=await(await fetch(d.still!.images[0])).blob();
- return new File([blob],'motion-still.jpg',{type:'image/jpeg'});
-}
-export async function livingPlan(d:MotionDraft):Promise<NonNullable<FeedDraft['plan']>>{
- const reference=await photoJpeg(d.still!.images[0],1600,1_150_000);
- return recipeFeedPlan({recipe:feedRecipe({title:d.facts.name,details:d.facts.points})??defaultRecipe,details:d.facts.points,references:[reference],requestId:crypto.randomUUID()});
-}
-export async function makeLivingClip(d:MotionDraft,credits:number,recover:boolean,language:'ko'|'en',signal:AbortSignal){
- const source=await readShortformSource(await stillFile(d),signal);
- return generateFeedMotion({...livingDraft(d,language),sources:[source],...(recover?{submitted:true as const}:{})},d.clipPlan!,credits,storageNamespace(),signal,()=>{});
-}
-export async function composeLiving(d:MotionDraft,language:'ko'|'en',signal:AbortSignal){
- const source=await readShortformSource(await stillFile(d),signal);
- return composeFeed({...livingDraft(d,language),sources:[source],submitted:true,motionFile:d.clip},storageNamespace(),signal,language);
+/** 완성된 AI 영상 위에 광고의 글자를 차례로 올린다. 크레딧이 들지 않고, 실패해도 받은 영상으로 다시 할 수 있다. */
+export async function composePoster(d:MotionDraft,signal:AbortSignal,progress:(n:number)=>void):Promise<File>{
+ const owner=storageNamespace(),still=d.still!,same=()=>{signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
+ const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...splitPoster(poster,plate,still.blocks)];same();
+ const file=await encodePoster(d.clip!,layers,plate,{settle:d.proposal!.direction!=='wipe'},signal,progress);same();
+ if(file.type==='video/mp4')return file;
+ // MP4를 만들지 못하는 브라우저: 서버가 형식만 바꾼다.
+ const source=await readShortformSource(file,signal),blank=()=>{const c=document.createElement('canvas');c.width=720;c.height=1280;return c;};
+ const mp4=await renderShortform({...createShortformDraft('9:16'),title:d.copy!.title.join(' ').slice(0,80),layout:'feed-full',motion:'still',sources:[{...source,duration:Math.min(feedMotionSeconds,source.mediaDuration??feedMotionSeconds)}]},signal,undefined,{base:blank(),full:blank(),cues:[]});
+ same();return mp4;
 }
