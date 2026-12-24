@@ -301,3 +301,14 @@ test('motion ad: one go needs credits for both before anything is ordered',async
  await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
  await expect(page.getByRole('alert')).toContainText('크레딧이 부족해요');expect(calls.stills).toHaveLength(0);
 });
+test('motion ad: an app that cannot export video says so and never takes a film order',async({page})=>{
+ const calls=await setup(page,'motion-old-app');
+ const app=(code:number)=>page.evaluate(versionCode=>{Object.assign(window,{AiadcastNative:{postMessage(){}},__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode,packageName:'com.selluplabs.aiadcast.next'}});},code);
+ await page.goto('/#feed-motion');await fill(page);await app(124);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ const note=page.getByText('이 앱 버전에서는 영상을 저장하거나 공유할 수 없어요. 앱을 업데이트한 뒤 만들어 주세요.');
+ await expect(note).toBeVisible();await expect(page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'})).toBeDisabled();
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect(page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'})).toBeDisabled();await expect(note).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(0);
+});

@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {Clapperboard, Download} from 'lucide-react';
 import {apiRequest} from './generation-client';
 import {exportBatch, hasNativeExport} from './batch-export';
-import {canExportVideo} from './native-video-export';
+import {canExportVideo, oldAppVideoNotice} from './native-video-export';
 import {storageNamespace} from './beta-session';
 import {videoDraft} from './VideoDurationEditor';
 import {promptBrief} from './video-prompt';
@@ -77,6 +77,7 @@ export function DetailStudioMotion({image, section, productName, photos = [], re
 
   // 크레딧을 쓰기 전에 가격과 잔액을 새로 읽어 보여 준다.
   async function prepare() {
+    if (!canExportVideo()) { setMessage(oldAppVideoNotice.ko); return; }
     const ctl = new AbortController(); abort.current = ctl;
     setState('checking'); setMessage('');
     try {

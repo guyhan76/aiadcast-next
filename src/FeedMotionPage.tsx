@@ -10,7 +10,7 @@ import {ApiRequestFailure} from './generation-client';
 import {feedMotionBriefLimit,feedMotionSeconds} from './feed-motion-plan';
 import {FeedMotionPreview} from './FeedMotionPreview';
 import {AiContentReport} from './AiContentReport';
-import {canExportVideo} from './native-video-export';
+import {canExportVideo,oldAppVideoNotice} from './native-video-export';
 import {motionGroups,motionRecipes} from './motion-recipes';
 import {ctaLabel,feedCtas,feedPriceLimit,type FeedCta} from './feed-motion-copy';
 import {freshFeed,restoreFeed,feedIssue,feedQuote,feedNeedsMotion,feedClipSeconds,feedAccess,planFeed,generateFeedMotion,composeFeed,checkFeedOverlay,draftRecipe,feedFormat,type FeedDraft,type FeedAccess} from './feed-motion-create';
@@ -125,6 +125,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  }
  async function prepare(){
   if(!latest.current||task.current)return;
+  if(!canExportVideo()){setError(t(oldAppVideoNotice.ko,oldAppVideoNotice.en));return;}
   const snapshot=latest.current,issue=feedIssue(snapshot);
   if(issue){setError(message(Error(issue)));return;}
   const c=start(t('제작 가능 여부 확인 중','Checking availability'));if(!c)return;
@@ -172,7 +173,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  }
  async function deliver(mode:'save'|'share'){
   if(!latest.current?.finished||task.current)return;
-  if(mode==='save'&&!canExportVideo()){setError(t('이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 저장할 수 있어요.','Update the app to save videos to your gallery.'));return;}
+  if(!canExportVideo()){setError(t('이 앱 버전은 영상을 저장하거나 공유하지 못해요. 앱을 업데이트하면 할 수 있어요.','Update the app to save or share videos.'));return;}
   const file=latest.current.finished,c=start(t('영상 저장·공유 중','Saving or sharing'));if(!c)return;
   try{await exportBatch([file],mode,c.signal);current(c.signal);setNotice(t(mode==='save'?'영상 저장을 요청했습니다.':'공유할 앱을 확인해주세요.',mode==='save'?'Video save requested.':'Choose an app to share.'));}
   catch(e){if(!c.signal.aborted&&alive.current)setError(message(e));}finally{finish(c);}

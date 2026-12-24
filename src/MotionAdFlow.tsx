@@ -5,7 +5,7 @@ import {useUiLanguage} from './ui-language';
 import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
 import {shortformError} from './shortform-render';
 import {exportBatch} from './batch-export';
-import {canExportVideo} from './native-video-export';
+import {canExportVideo,oldAppVideoNotice} from './native-video-export';
 import {ApiRequestFailure} from './generation-client';
 import {motionVideoCredits} from './pricing';
 import {AiContentReport} from './AiContentReport';
@@ -145,6 +145,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  const admin=access?.wallet?.unlimited===true,available=access?.wallet?.credits?.available;
  const stillCredits=access?.motionAd?.stillCredits??5;
  const videoCredits=access?.feedMotionVideo?.credits??motionVideoCredits;
+ const oldApp=!canExportVideo(),oldAppNote=oldApp&&<p className="fm-hint" role="status">{t(oldAppVideoNotice.ko,oldAppVideoNotice.en)}</p>;
  const cost=(n:number)=>admin?t('관리자 · 차감 없음','Admin · no charge'):t(`${n}크레딧`,`${n} credits`);
  const enough=(n:number)=>{if(!admin&&available!==undefined&&available<n)throw Error('NO_TEST_CREDITS');};
  async function refresh(signal:AbortSignal){const v=await motionAccess(signal);current(signal);setAccess(v);return v;}
@@ -227,7 +228,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  }
  const savePoster=()=>void run(t('이미지를 준비하고 있어요.','Preparing the image.'),async(signal,d)=>{await exportBatch([await posterFile(d)],'save',signal);current(signal);setNotice(t('이미지 저장을 요청했어요.','Image save requested.'));});
  const deliver=(mode:'save'|'share')=>{
-  if(mode==='save'&&!canExportVideo()){setError(t('이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 저장할 수 있어요.','Update the app to save videos to your gallery.'));return;}
+  if(oldApp){setError(t('이 앱 버전은 영상을 저장하거나 공유하지 못해요. 앱을 업데이트하면 할 수 있어요.','Update the app to save or share videos.'));return;}
   void run(t('영상을 준비하고 있어요.','Preparing the video.'),async(signal,d)=>{await exportBatch([d.video!],mode,signal);current(signal);setNotice(mode==='save'?t('영상 저장을 요청했어요.','Video save requested.'):t('공유할 앱을 골라 주세요.','Choose an app to share.'));});
  };
  function pickLogo(file?:File){
@@ -270,7 +271,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {asking&&!waiting&&<div className="ma-fix"><label className="fm-label">{t('어떻게 바꿀까요?','What should change?')}<textarea maxLength={motionLimits.fix} value={fix} placeholder={t('예: 배경을 밝은 욕실로 바꿔 주세요','Example: Change the background to a bright bathroom')} onChange={e=>setFix(e.target.value)}/></label>
    {paid&&<p className="fm-hint">{t(`지금 영상은 사라져요. 새 이미지로 영상을 만들면 ${videoCredits}크레딧이 따로 들어요.`,`This video will be replaced. A video from the new image uses another ${videoCredits} credits.`)}</p>}
    <button type="button" className="fm-primary" disabled={!fix.trim()} onClick={()=>void still(true,fix.trim())}>{t('이미지 고치기','Update the image')} · {cost(stillCredits)}</button></div>}
-  {paid&&<button type="button" onClick={()=>setConfirm(true)}><Clapperboard size={18}/>{t('움직임 바꾸기','Change the motion')} · {cost(videoCredits)}</button>}
+  {paid&&<button type="button" disabled={oldApp} onClick={()=>setConfirm(true)}><Clapperboard size={18}/>{t('움직임 바꾸기','Change the motion')} · {cost(videoCredits)}</button>}
   {!waiting&&<button type="button" onClick={()=>patch({step:draft.source?'info':'proposal'})}>{draft.source?t('이미지부터 새로 만들기','Start over with a new image'):t('다른 연출로 새로 만들기','Start over with another idea')}</button>}
  </>;
 
@@ -320,12 +321,14 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {short&&<a className="ma-charge" href="#credits">{t('크레딧 충전하기','Get credits')}</a>}
   {busy&&<div className="fm-progress ma-progress" role="status"><span>{busy}{progress!==undefined&&<b>{Math.round(progress*100)}%</b>}</span>{progress!==undefined&&<progress max={1} value={progress} aria-label={t('영상 제작 진행률','Video progress')}/>}</div>}
   {!busy&&draft.step==='proposal'&&p&&<div className="ma-actions">
+   {oldAppNote}
    {draft.stillOrder?<button className="fm-primary" type="button" disabled={!access} onClick={()=>void still()}><Sparkles size={19}/>{t('만들던 이미지 확인하기','Check my image order')}</button>:<>
-    <button className="fm-primary" type="button" disabled={!access} onClick={()=>setConfirmAll(true)}><Sparkles size={19}/>{t('영상까지 한 번에 만들기','Create the finished video')+' · '+cost(stillCredits+videoCredits)}</button>
+    <button className="fm-primary" type="button" disabled={!access||oldApp} onClick={()=>setConfirmAll(true)}><Sparkles size={19}/>{t('영상까지 한 번에 만들기','Create the finished video')+' · '+cost(stillCredits+videoCredits)}</button>
     <button type="button" disabled={!access} onClick={()=>void still()}><ImageIcon size={18}/>{t('이미지만 먼저 보기','See the image first')+' · '+cost(stillCredits)}</button></>}
    <p className="fm-cost">{t(`이미지만 먼저 보면, 마음에 들 때 영상(${videoCredits}크레딧)을 만들 수 있어요.`,`If you see the image first, you can add the video later (${videoCredits} credits).`)}</p></div>}
   {!busy&&draft.step==='still'&&p&&<div className="ma-actions">
-   <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
+   {oldAppNote}
+   <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||oldApp&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
    {changes}
    <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지로 저장 · 무료','Save as image · free')}</button>
   </div>}

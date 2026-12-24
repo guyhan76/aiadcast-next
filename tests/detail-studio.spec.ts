@@ -262,6 +262,12 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
   const first = studio.locator('.dst-section').first();
   await expect(first.getByText(/모션 추천/)).toBeVisible();
+  // 영상을 저장하지 못하는 옛 앱에서는 값을 묻기 전에 업데이트를 안내한다.
+  await page.evaluate(() => Object.assign(window, {AiadcastNative: {postMessage() {}}, __AIADCAST_NATIVE_VERSION__: {versionName: '0.2.122', versionCode: 124, packageName: 'com.selluplabs.aiadcast.next'}}));
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
+  await expect(first.getByText(/이 앱 버전에서는 영상을 저장하거나 공유할 수 없어요/)).toBeVisible();
+  await expect(first.getByRole('group', {name: /영상 만들기 확인/})).toHaveCount(0);
+  await page.evaluate(() => { const w = window as unknown as Record<string, unknown>; delete w.AiadcastNative; delete w.__AIADCAST_NATIVE_VERSION__; });
   await first.getByRole('button', {name: '영상으로', exact: true}).click();
   const ask = first.getByRole('group', {name: /영상 만들기 확인/});
   await expect(ask).toContainText('16크레딧');
