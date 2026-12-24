@@ -212,3 +212,17 @@ test('motion ad: a finished 4:5 ad is animated as it is, split free and charged 
  const sent=JSON.stringify(calls.videos[0]).match(/data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/)![1],meta=await sharp(Buffer.from(sent,'base64')).metadata();
  expect(meta.height!/meta.width!).toBeCloseTo(16/9,1);
 });
+
+test('motion ad: a solid label stays opaque, takes no scenery with it and lets the film keep moving',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/privacy.html');
+ const seen=await page.evaluate(async()=>{
+  const path='/src/motion-poster.ts',M=await import(path),W=720,H=900;
+  const draw=async(paint:(g:CanvasRenderingContext2D)=>void)=>{const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d')!;g.fillStyle='#e6e2e4';g.fillRect(0,0,W,H);paint(g);const i=new Image();i.src=c.toDataURL();await i.decode();return i;};
+  const poster=await draw(g=>{g.fillStyle='#ffffff';g.beginPath();g.roundRect(60,300,240,60,30);g.fill();g.fillStyle='#101a50';g.fillRect(120,318,120,24);});
+  // 글자를 뺀 사진에 없던 상자가 그려진 경우
+  const plate=await draw(g=>{g.fillStyle='#b98a5a';g.fillRect(40,280,150,200);}),moved=await draw(g=>{g.fillStyle='#203060';g.fillRect(0,250,400,300);});
+  const layers=M.splitPoster(poster,plate,[{role:'benefit',text:'원룸이사',x:60/W,y:300/H,w:240/W,h:60/H}]),l=layers[0],g=l.canvas.getContext('2d')!,alpha=(x:number,y:number)=>g.getImageData(Math.round(x-l.x*W),Math.round(y-l.y*H),1,1).data[3];
+  return {inside:[100,180,270].map(x=>alpha(x,308)),outside:[alpha(54,297),alpha(150,296)],crowded:M.crowded(moved,plate,layers)};
+ });
+ expect(seen).toEqual({inside:[255,255,255],outside:[0,0],crowded:false});
+});

@@ -69,7 +69,7 @@ function retype(l:PosterLayer,text:string,W:number,H:number):PosterLayer{
  const wide=Math.max(...lines.map(r=>g.measureText(r).width)),pad=Math.ceil(px*.12),out=document.createElement('canvas');out.width=Math.ceil(wide)+pad*2;out.height=Math.ceil(px*(1.05+(lines.length-1)*1.2))+pad*2;
  const o=out.getContext('2d')!;o.font=font(px);o.fillStyle=css(color);o.textAlign=middle?'center':'left';o.textBaseline='middle';lines.forEach((r,i)=>o.fillText(r,middle?out.width/2:pad,pad+px*(.54+i*1.2)));
  const x=middle?center*W-out.width/2:left-pad,y=l.y*H+box.y+box.h/2-(pad+px*.525);
- return {...l,canvas:out,x:x/W,y:y/H,w:out.width/W,h:out.height/H};
+ return {...l,solid:undefined,canvas:out,x:x/W,y:y/H,w:out.width/W,h:out.height/H};
 }
 /** 층마다 수정 내용을 입힌다. 층 순서는 blocks 순서를 따른다. */
 export async function applyEdits(layers:PosterLayer[],edits:PosterEdits|undefined,width:number,height:number):Promise<PosterLayer[]>{
