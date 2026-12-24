@@ -9,9 +9,9 @@ export const MOTION_TEXT_MODEL = 'gpt-5.5';
 export const MOTION_PLATE_MODEL = 'gemini-nano-banana-3';
 export const MOTION_CHECK_MODEL = 'gemini-3.8-flash';
 export const MOTION_POSTER_SIZE = '1152x2048';
-export const MOTION_PROPOSALS_PER_DAY = 20;
+export const MOTION_PROPOSALS_PER_DAY = 20; // 상세페이지 글자 나누기도 함께 센다.
 // 백만 토큰당 달러(입력, 생각·글, 그림). 실제보다 낮게 잡지 않는다.
-const flashRates = [1.5, 7.5, 7.5], plateRates = [1.5, 7.5, 30];
+export const flashRates = [1.5, 7.5, 7.5], plateRates = [1.5, 7.5, 30];
 const TEXT_IN = 5, TEXT_OUT = 30, PROPOSAL_TOKENS = 5_000;
 export const MOTION_PROPOSAL_HOLD_MICROS = Math.ceil(2 * (14_000 * TEXT_IN + PROPOSAL_TOKENS * TEXT_OUT) + 100_000);
 // 광고 이미지는 검사에서 걸리면 한 번 다시 그린다. 글자를 걷어 낸 사진과 검사 비용까지 넉넉히 잡는다.
@@ -203,7 +203,7 @@ async function draw(deps, prompt, refs, state) {
   return Buffer.from(b64, 'base64');
 }
 /** Gemini 한 번 호출. rates 는 백만 토큰당 달러(입력, 생각·글, 그림). */
-async function gemini(deps, model, parts, generationConfig, rates, state, timeoutMs) {
+export async function gemini(deps, model, parts, generationConfig, rates, state, timeoutMs) {
   let res, body;
   try {
     res = await deps.fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {method: 'POST', signal: AbortSignal.timeout(timeoutMs),
@@ -216,9 +216,9 @@ async function gemini(deps, model, parts, generationConfig, rates, state, timeou
   state.costMicros += Math.ceil((u.promptTokenCount ?? 0) * rates[0] + ((u.thoughtsTokenCount ?? 0) + (u.candidatesTokenCount ?? 0) - drawn) * rates[1] + drawn * rates[2]);
   return (body.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought);
 }
-const inline = jpeg => ({inlineData: {mimeType: 'image/jpeg', data: jpeg.toString('base64')}});
+export const inline = jpeg => ({inlineData: {mimeType: 'image/jpeg', data: jpeg.toString('base64')}});
 const letters = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const area = v => {
+export const area = v => {
   if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite)) return undefined;
   const [y0, x0, y1, x1] = v.map(n => Math.max(0, Math.min(1000, n)) / 1000);
   return x1 - x0 > .004 && y1 - y0 > .004 ? {x: x0, y: y0, w: x1 - x0, h: y1 - y0} : undefined;

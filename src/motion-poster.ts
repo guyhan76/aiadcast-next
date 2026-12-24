@@ -5,7 +5,7 @@ export type PosterRole=typeof posterRoles[number];
 export type PosterBox={x:number;y:number;w:number;h:number};
 /** 좌표는 0~1. 같은 역할이 여럿이면 화면에 나올 순서대로 둔다. */
 export type PosterBlock={role:PosterRole}&PosterBox;
-export type PosterLayer={role:PosterRole;index:number;/** blocks 의 몇 번째인지. 로고에는 없다. */block?:number;canvas:HTMLCanvasElement}&PosterBox;
+export type PosterLayer={role:PosterRole;index:number;/** blocks 의 몇 번째인지. 로고에는 없다. */block?:number;/** 제목과 맞물린 글자는 제목과 함께 처음부터 보인다. 따로 나오면 겹친 획이 잘려 보인다. */early?:boolean;/** 이 글자를 지울 때 덮는 배경 조각. */ground?:HTMLCanvasElement;canvas:HTMLCanvasElement}&PosterBox;
 export const posterSeconds=8;
 
 const clamp=(n:number)=>Math.max(0,Math.min(1,n));
@@ -54,8 +54,24 @@ const pixels=(image:CanvasImageSource,width:number,height:number)=>{
  const g=c.getContext('2d',{willReadFrequently:true});if(!g)throw Error('SHORTFORM_CANVAS');
  g.imageSmoothingQuality='high';g.drawImage(image,0,0,width,height);return g;
 };
+/** 글자가 있던 자리만 배경으로 덮는 조각. 옅은 테두리와 그림자가 남지 않게 조금 넓히고, 옆 글자의 몫은 비워 둔다. */
+function groundPatch(poster:ImageData,ground:ImageData,alpha:Float32Array,others:(x:number,y:number)=>boolean,x0:number,y0:number){
+ const {width:w,height:h}=ground,r=Math.max(2,Math.round(w*.006)),mask=new Uint8Array(w*h);
+ const row=new Uint8Array(w*h);
+ for(let y=0;y<h;y++){let last=-1e9;for(let x=0;x<w;x++){if(alpha[y*w+x]>.02)last=x;if(x-last<=r)row[y*w+x]=1;}last=1e9;for(let x=w-1;x>=0;x--){if(alpha[y*w+x]>.02)last=x;if(last-x<=r)row[y*w+x]=1;}}
+ for(let x=0;x<w;x++){let last=-1e9;for(let y=0;y<h;y++){if(row[y*w+x])last=y;if(y-last<=r)mask[y*w+x]=1;}last=1e9;for(let y=h-1;y>=0;y--){if(row[y*w+x])last=y;if(last-y<=r)mask[y*w+x]=1;}}
+ const out=new ImageData(new Uint8ClampedArray(ground.data),w,h);
+ // 밝기 차이는 글자가 없는 자리에서만 잰다. 가는 글자의 색이 배경에 배어 자국으로 남지 않게 한다.
+ const cell=Math.max(2,Math.round(Math.min(w,h)/24)),cw=Math.ceil(w/cell),ch=Math.ceil(h/cell),sum=[0,1,2,3].map(()=>new Float32Array(cw*ch));
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(mask[i])continue;const k=Math.floor(y/cell)*cw+Math.floor(x/cell);sum[3][k]++;for(let c=0;c<3;c++)sum[c][k]+=poster.data[i*4+c]-ground.data[i*4+c];}
+ const near=(k:number)=>{const cx=k%cw,cy=Math.floor(k/cw),v=[0,0,0,0];for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const j=y*cw+x;if(!sum[3][j])continue;const f=1/(1+(x-cx)**2+(y-cy)**2)**2;for(let c=0;c<4;c++)v[c]+=sum[c][j]*f;}return v[3]?v.slice(0,3).map(n=>n/v[3]):[0,0,0];};
+ const shift=Array.from({length:cw*ch},(_,k)=>near(k)),at=(x:number,y:number)=>shift[Math.max(0,Math.min(ch-1,y))*cw+Math.max(0,Math.min(cw-1,x))];
+ for(let i=0;i<mask.length;i++)if(mask[i]){const u=(i%w+.5)/cell-.5,v=(Math.floor(i/w)+.5)/cell-.5,x=Math.floor(u),y=Math.floor(v),f=u-x,g=v-y,q=[at(x,y),at(x+1,y),at(x,y+1),at(x+1,y+1)];for(let c=0;c<3;c++)out.data[i*4+c]+=(q[0][c]*(1-f)+q[1][c]*f)*(1-g)+(q[2][c]*(1-f)+q[3][c]*f)*g;}
+ for(let i=0;i<mask.length;i++)out.data[i*4+3]=mask[i]&&!others(x0+i%w,y0+Math.floor(i/w))?255:0;
+ const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d')!.putImageData(out,0,0);return c;
+}
 const away=(r:number[],x:number,y:number)=>Math.max(r[0]-x,x-r[2],0)+Math.max(r[1]-y,y-r[3],0);
-export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,blocks:PosterBlock[]):PosterLayer[]{
+export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,blocks:PosterBlock[],/** 원본 위에서 고칠 때만 배경 조각을 만든다. */cover=false):PosterLayer[]{
  const W=poster.naturalWidth,H=poster.naturalHeight,a=pixels(poster,W,H),b=pixels(plate,W,H),count=new Map<PosterRole,number>();
  // 이웃한 글자가 두 층에 겹쳐 들어가지 않게, 겹친 곳은 먼저 나온 층만 가진다.
  const taken=new Uint8Array(W*H);
@@ -66,6 +82,7 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   if(w<4||h<4)return [];
   const ink=a.getImageData(x,y,w,h),ground=b.getImageData(x,y,w,h);matchGround(ink.data,ground.data,w,h);
   const alpha=inkAlpha(ink.data,ground.data,w,h,q.role==='cta'||q.role==='badge');
+  const wipe=cover?groundPatch(ink,b.getImageData(x,y,w,h),alpha,(px,py)=>{const own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);},x,y):undefined;
   let seen=0;
   for(let i=0,p=0;i<alpha.length;i++,p+=4){
    const px=x+i%w,py=y+Math.floor(i/w),k=py*W+px;
@@ -77,7 +94,8 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   }
   if(seen<20)return [];
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d')!.putImageData(ink,0,0);
-  return [{role:q.role,index,block:at,canvas,x:x/W,y:y/H,w:w/W,h:h/H}];
+  const early=q.role!=='headline'&&blocks.some(b=>b.role==='headline'&&Math.max(0,Math.min(q.x+q.w,b.x+b.w)-Math.max(q.x,b.x))*Math.max(0,Math.min(q.y+q.h,b.y+b.h)-Math.max(q.y,b.y))>.06*q.w*q.h);
+  return [{role:q.role,index,block:at,...(early?{early}:{}),...(wipe?{ground:wipe}:{}),canvas,x:x/W,y:y/H,w:w/W,h:h/H}];
  });
 }
 
@@ -99,7 +117,7 @@ export function drawPoster(c:CanvasRenderingContext2D,scene:CanvasImageSource,sc
  c.drawImage(scene,(W-sceneWidth*k)/2,(H-sceneHeight*k)/2,sceneWidth*k,sceneHeight*k);
  if(over){const z=Math.max(W/over.width,H/over.height);c.globalAlpha=over.alpha;c.drawImage(over.image,(W-over.width*z)/2,(H-over.height*z)/2,over.width*z,over.height*z);c.globalAlpha=1;}
  for(const l of layers){
-  const age=t-posterStart(l.role,l.index,benefits);if(age<=0)continue;
+  const age=t-(l.early?-1:posterStart(l.role,l.index,benefits));if(age<=0)continue;
   const x=l.x*W,y=l.y*H,w=l.w*W,h=l.h*H;let v=clamp(age/.28),dx=0,dy=0,zoom=1;
   if(l.role==='headline')zoom=1+.05*Math.sin(clamp((t-.1-l.index*.28)/.5)*Math.PI);
   else if(l.role==='benefit')dx=-W*.035*(1-ease(age/.4));

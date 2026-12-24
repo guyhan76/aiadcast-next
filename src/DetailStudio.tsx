@@ -1,16 +1,20 @@
 import {readNativeVersion} from './app-version';
 import {useEffect, useRef, useState} from 'react';
 import {AiContentReport} from './AiContentReport';
-import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, Type, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {canExportVideo} from './native-video-export';
 import {storageNamespace} from './beta-session';
+import {ApiRequestFailure} from './generation-client';
 import {
   deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion, motionWaiting, recommendedMotions} from './DetailStudioMotion';
+import {PosterEditor} from './PosterEditor';
+import type {PosterEdits} from './poster-edits';
+import {bakeSection, sectionSource, splitFor, splitSection} from './detail-studio/section-edit';
 import {motionPageFiles} from './detail-studio/motion-page';
 import './detail-studio.css';
 
@@ -45,6 +49,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<number>();
+  const [textEdit, setTextEdit] = useState<number>();
+  const [splitting, setSplitting] = useState<number>();
+  const splitBusy = useRef(false);
   const [saving, setSaving] = useState(false);
   // 저장 진행·결과는 저장 버튼 바로 위에 보여 준다(화면 맨 위 알림은 버튼을 누른 위치에서 보이지 않는다).
   const [saveProgress, setSaveProgress] = useState<{done: number; total: number}>();
@@ -121,7 +128,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         ? await recoverSection(requestId, signal)
         : await orderSection(live.current!, i, requestId, sectionCredits, signal, fix);
       const old = live.current!.shots[i];
-      setShot(i, {state: 'done', image: painted.image, textCheck: painted.textCheck, problems: painted.problems,
+      setShot(i, {state: 'done', image: painted.image, textCheck: painted.textCheck, problems: painted.problems, split: undefined,
         history: old.image ? [old.image, ...(old.history ?? [])].slice(0, 3) : old.history});
     } catch (e) {
       if (signal.aborted) return;
@@ -217,6 +224,38 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   function restore(i: number, image: string) {
     const s = live.current!.shots[i];
     setShot(i, {image, history: [s.image!, ...(s.history ?? []).filter(h => h !== image)].slice(0, 3)});
+  }
+
+  /** 글자를 직접 고치는 화면. 처음 열 때 한 번만 글자를 나누고(무료), 그다음부터는 바로 열린다. */
+  async function openText(i: number) {
+    const shot = live.current?.shots[i];
+    if (!shot?.image || splitBusy.current) return;
+    if (motionWaiting(shot.image, shot.motion)) { setError('이 섹션의 영상을 먼저 받은 뒤 글자를 고쳐 주세요.'); return; }
+    setError(''); setEditing(undefined); setSaveResult(undefined);
+    if (splitFor(shot)) { setTextEdit(i); return; }
+    const image = shot.image, ctl = new AbortController();
+    abort.current = ctl; splitBusy.current = true; setSplitting(i);
+    try {
+      const split = await splitSection(image, ctl.signal);
+      if (ctl.signal.aborted || live.current?.shots[i]?.image !== image) return;
+      await setShot(i, {split}); setTextEdit(i);
+    } catch (e) {
+      if (!ctl.signal.aborted) setError(e instanceof ApiRequestFailure && e.code === 'MOTION_PROPOSAL_LIMIT'
+        ? '오늘 글자를 나눌 수 있는 횟수를 모두 썼어요. 내일 다시 하거나 수정하기로 다시 만들어 주세요.'
+        : '글자를 나누지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤 다시 눌러 주세요.');
+    } finally { splitBusy.current = false; setSplitting(undefined); }
+  }
+  async function saveText(i: number, edits: PosterEdits) {
+    setTextEdit(undefined);
+    const shot = live.current?.shots[i], split = shot && splitFor(shot);
+    if (!shot?.image || !split) return;
+    try {
+      const image = await bakeSection(split, edits);
+      if (live.current?.shots[i]?.image !== shot.image) return;
+      // 고치기 전 이미지는 이전 버전에 남긴다. 다시 고칠 때는 늘 그 원본에서 시작한다.
+      const history = [split.base, ...(shot.history ?? []).filter(h => h !== split.base && h !== image)].slice(0, 3);
+      setShot(i, {image, split: {...split, edits, result: image}, ...(image === split.base ? {} : {history})});
+    } catch { setError('고친 글자를 저장하지 못했어요. 다시 눌러 주세요.'); }
   }
 
   async function download() {
@@ -332,6 +371,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
             <div className="dst-tools">
               <span>{i + 1}. {s.title}</span>
               <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>수정하기</button>
+              {shot.state === 'done' && shot.image && (quote?.textEdit || splitFor(shot)) && <button type="button" disabled={splitting !== undefined || editing === i} onClick={() => void openText(i)}><Type size={16}/>{splitting === i ? '글자 나누는 중 · 30초쯤' : '글자 직접 고치기 · 무료'}</button>}
               <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
               {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName} recommended={recommendedMotions(plan.sections).includes(i)}
                 photos={s.refs.map(id => project.photos.find(p => p.id === id)?.src).filter((src): src is string => !!src)}
@@ -343,6 +383,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
             </div>}
             {editing === i && <SectionEditor copy={s.copy} credits={sectionCredits} onCancel={() => setEditing(undefined)}
               onSave={(copy, fix) => { editCopy(i, copy); void redo(i, fix); }}/>}
+            {textEdit === i && splitFor(shot) && <PosterEditor named still={shot.split!} load={() => sectionSource(shot.split!)} texts={shot.split!.blocks.map(b => b.text)}
+              edits={shot.image === shot.split!.result ? shot.split!.edits : undefined} done={false} onSave={edits => void saveText(i, edits)} onClose={() => setTextEdit(undefined)}/>}
           </section>;
         })}
       </div>}

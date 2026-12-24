@@ -82,6 +82,13 @@ export async function applyEdits(layers:PosterLayer[],edits:PosterEdits|undefine
  });
 }
 
+/** 고친 글자만 바꿔 그린다. 손대지 않은 곳은 원본 픽셀 그대로다. layers 는 배경 조각을 가진 원래 층, placed 는 수정한 층. */
+export function drawEdited(c:CanvasRenderingContext2D,base:CanvasImageSource,layers:PosterLayer[],placed:PosterLayer[],edits:PosterEdits){
+ const W=c.canvas.width,H=c.canvas.height,touched=(l:PosterLayer)=>!emptyEdit(edits[l.block!]);
+ c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingQuality='high';c.drawImage(base,0,0,W,H);
+ for(const l of layers)if(l.ground&&touched(l))c.drawImage(l.ground,l.x*W,l.y*H,l.w*W,l.h*H);
+ for(const l of placed)if(touched(l))c.drawImage(l.canvas,l.x*W,l.y*H,l.w*W,l.h*H);
+}
 /** 광고에 인쇄된 글자를 blocks 순서로. */
 export function blockTexts(blocks:PosterBlock[],copy:MotionCopy){
  const seen:Record<string,number>={},points=copy.points.filter(p=>p.label.trim()),title=copy.title.filter(s=>s.trim());

@@ -13,10 +13,10 @@ import {AiContentReport} from './AiContentReport';
 import {StudioError} from './detail-studio/client';
 import {directionAllowed,directionFits,motionDirection,motionDirections,motionLimits,type MotionDirectionId,type MotionPoint} from './motion-directions';
 import {drawFinishedPoster,posterFile,motionAccess,asStored,restoreMotion,freshMotion,motionIssue,proposeMotionAd,startCopy,startParts,chosenParts,usesParts,orderMotionStill,recoverMotionStill,newStillOrder,
- clipPlan,copyForFix,makeClip,composePoster,type MotionAccess,type MotionCopy,type MotionDraft,type MotionStep} from './motion-ad-create';
+ clipPlan,copyForFix,posterLayers,makeClip,composePoster,type MotionAccess,type MotionCopy,type MotionDraft,type MotionStep} from './motion-ad-create';
 import {videoCodec} from './motion-ad-encode';
 import {PosterEditor} from './PosterEditor';
-import type {PosterEdits} from './poster-edits';
+import {blockTexts,type PosterEdits} from './poster-edits';
 import './feed-motion.css';
 import './motion-ad.css';
 
@@ -305,7 +305,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}
   {notice&&<p role="status" className="fm-hint ma-notice">{notice}</p>}
 
-  {editing&&draft.still&&copy&&<PosterEditor draft={draft} done={paid} onSave={saveEdits} onClose={()=>setEditing(false)}/>}
+  {editing&&draft.still&&copy&&<PosterEditor still={draft.still} load={()=>posterLayers(draft)} texts={blockTexts(draft.still.blocks,copy)} edits={draft.edits} done={paid} onSave={saveEdits} onClose={()=>setEditing(false)}/>}
   {confirm&&p&&<dialog className="fm-confirm" ref={dialog} aria-label={t('영상 만들기 전 확인','Confirm the video')} onClose={()=>setConfirm(false)}><h2>{admin?t('이대로 영상을 만들까요?','Create the video?'):t(`${videoCredits}크레딧으로 영상을 만들까요?`,`Use ${videoCredits} credits for the video?`)}</h2><p>{t(direction!.ko,direction!.en)} · {t('8초','8 seconds')} · 9:16</p><strong>{cost(videoCredits)}</strong><p>{t('영상이 완성됐을 때만 차감되고, 실패하면 차감되지 않아요. 글자와 버튼은 영상을 만든 뒤에도 무료로 고칠 수 있어요. 배경이나 상품을 바꾸려면 영상도 다시 만들어야 하니 지금 이미지를 확인해 주세요.','You are charged only when the video is finished. Text and buttons stay editable for free. Changing the background or product needs a new video, so check the image now.')}</p>
    <label className="fm-label">{t('원하는 움직임','Motion you want')} <small>{t('선택','Optional')}</small><textarea maxLength={motionLimits.wish} value={draft.wish??''} placeholder={t('예: 머리카락이 바람에 세게 날리게','Example: Hair blowing strongly in the wind')} onChange={e=>patch({wish:e.target.value})}/></label>
    <p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p>
