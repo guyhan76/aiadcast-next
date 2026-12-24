@@ -1,5 +1,6 @@
 import {createDetailPagePlanner} from '../detail-page-planner.mjs';
-import {CustomerImageCosts, customerBalanceSql, initializeCustomerAccounting} from './customer-image-costs.mjs';
+import {CustomerImageCosts, customerAccountSql, backfillCustomerSales, customerBalanceSql, initializeCustomerAccounting} from './customer-image-costs.mjs';
+import {memberLimitFromEnv} from '../member-limit.mjs';
 import {Membership} from './membership.mjs';
 import {SharedGenerationBudget} from './shared-generation-budget.mjs';
 import {readExternalSupplierBudget} from '../external-supplier-budget.mjs';
@@ -158,6 +159,7 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
   const guard=()=>instance?.assert();
   const accountsDb=await new PostgresDatabase(pool,'aiadcast_accounts',{guard}).initialize();
   const store=await new CloudBetaStore().initialize(accountsDb,{monthlyBudgetMicros:config.monthlyBudgetMicros});
+  store.memberLimit=memberLimitFromEnv(env);
   const sharedBudget=await new SharedGenerationBudget(accountsDb).initialize(env.AIADCAST_MEMBER_GENERATION_BUDGET_OWNER_ID);
   store.sharedGenerationBudget=sharedBudget;
   store.customerGeneration=await accountsDb.transaction(async()=>{
@@ -182,7 +184,7 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
    const s=new CloudGenerationService();s.storage=storage;s.cloudUser=user.id;s.membership=membership;s.detailPagePlanner=createDetailPagePlanner(config.key);
    s.customerCosts=new CustomerImageCosts(accountsDb,user.id);
    s.customerImagesEnabled=store.customerGeneration && Boolean(await accountsDb.prepare(
-    'SELECT 1 FROM email_identities e WHERE e.user_id=? AND NOT EXISTS(SELECT 1 FROM test_passwords t WHERE t.user_id=e.user_id)'
+    'SELECT 1 FROM users u WHERE u.id=? AND '+customerAccountSql('u.id')
    ).get(user.id));
    await readinessMeasure('generation_initialize',()=>s.initialize({db,managedBudgetIncrease:true,budgetForPeriod:period=>store.effectiveBudget(user.id,period),enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:user.budget,testCredits:user.credits,providerConfigured:Boolean(config.key)||Boolean(injectedAdapter),adapter:guardedImageAdapter(adapter,()=>instance?.assert(),gate),assistantAdapter:options=>{instance?.assert();return gate(()=>assistCopy({...options,apiKey:config.key}));}}));
    s.ledger.recordDelivery=async(job,customer)=>{
@@ -203,6 +205,7 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
   }});
   await accountsDb.exec(readFileSync(new URL('./bootstrap-owner.sql',import.meta.url),'utf8'));
   await accountsDb.protectTables();
+  if(store.customerGeneration)await accountsDb.transaction(()=>backfillCustomerSales(accountsDb,membership.records));
   membership.forgetService=app.forgetService;
   membership.start();
   const checkoutRecovery=app.recoverCheckoutOrders().catch(()=>console.warn('Test checkout reconciliation deferred until wallet refresh.'));

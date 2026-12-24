@@ -1430,3 +1430,24 @@ test('admin portrait precision price edit admits a zero-credit request and safel
  assert.equal(conflict.status,409);assert.equal(conflict.data.error.code,'IDEMPOTENCY_CONFLICT');
  assert.equal(calls.filter(x=>x==='image').length,1);assert.equal((await s.call('/api/status',{token})).data.generation.creditQuote.amount,0);
 });
+test('a bank refund of the unused balance also ends the refunded credits',async t=>{
+ const mails=[],s=await setup(t,{accounts:{sendMail:async mail=>mails.push(mail)}});
+ const owner=await activateMemberFunding(s,true),invite=await s.app.store.issueInvite(owner);
+ const admin=(await s.call('/api/auth/login',{body:{invite:invite.invite}})).data.token;
+ const {token,user}=await emailCustomer(s,mails,'refunded@example.com');await fixtureCredits(s,token,30,{commercial:true});
+ const {db,membership:{records}}=s.app.store,at=new Date().toISOString();
+ const {order_no}=await db.prepare('SELECT order_no FROM commerce_order_links WHERE account_id=?').get(user.id);
+ await records.saveEvidence(order_no,{currency:'KRW',paid:String(9900e9),refunds:[],purchasedAt:at,lastEvent:at,fullyRefunded:false});
+ const api=(actor,route,body)=>s.call('/api/membership/records/'+route,{token:actor,...(body?{body}:{})});
+ const balance=async()=>(await s.call('/api/status',{token})).data.wallet.credits.available;
+ assert.equal((await finishGeneration(s,token)).data.job.state,'ready');assert.equal(await balance(),25);
+ const quote=(await api(token,'mine')).data.refundBalance;assert.equal(quote.krw,8250);
+ const filed=await api(token,'cases',{balanceRefund:true,category:'refund',description:'잔여분 환불',requestId:randomUUID()});
+ records.configurePayout('04'.repeat(32));
+ const closed=await api(admin,'resolve',{caseId:filed.data.caseId,outcome:'transfer',transferPayout:{bank:'테스트은행',holder:'예시회원',number:'0123456789'},resolution:'은행 이체 확인',amountKrw:8250,reference:'case-transfer',requestId:randomUUID(),processedAt:at,allocations:quote.items});
+ assert.equal(closed.status,200,JSON.stringify(closed.data));assert.equal(await balance(),0);
+ const mine=(await api(token,'mine')).data;assert.equal(mine.orders[0].remaining,0);assert.equal(mine.refundBalance.krw,0);
+ const next=generation();next.request.copy.title='환불 뒤 새 광고';
+ const denied=await s.call('/api/generations',{token,body:{...next,creditQuote:(await s.call('/api/status',{token})).data.generation.creditQuote}});
+ assert.equal(denied.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),1);
+});

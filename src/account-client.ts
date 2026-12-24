@@ -25,6 +25,7 @@ export function accountError(error:unknown,ko:boolean){
  INVALID_EMAIL:['이메일 주소를 확인해주세요.','Check your email address.'],
  ACCOUNT_EXISTS:['이미 가입된 계정입니다. 로그인해주세요.','This account already exists. Please sign in.'],
  ADMIN_LOGIN_REQUIRED:['관리자 계정은 관리자 로그인을 이용해주세요.','Use administrator sign-in for this account.'],
+ PASSWORD_SIGNUP_CLOSED:['비밀번호 가입은 받지 않습니다. Google, 카카오 또는 이메일로 가입해주세요.','Password signup is closed. Sign up with Google, Kakao or email.'],
  TEST_AUTH_UNAVAILABLE:['테스트 가입·로그인이 현재 비활성화되어 있습니다.','Test registration and sign-in are currently disabled.'],
   EMAIL_LINK_INVALID:['인증 링크가 만료되었습니다. 원래 화면에서 다시 요청해주세요.','This link expired. Request a new email on your original device.'],
   EMAIL_REQUEST_INVALID:['인증 시간이 지났습니다. 인증메일을 다시 받아주세요.','Verification expired. Request a new email.'],

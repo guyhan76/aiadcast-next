@@ -209,7 +209,7 @@ export class KakaoAuth {
         else if (!userId) {
             if (flow.intent !== 'signup')
                 fail('KAKAO_ACCOUNT_UNKNOWN', 409);
-            if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= 20)
+            if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= this.store.memberLimit)
                 fail('BETA_ALLOCATION_EXCEEDED', 409);
             userId = randomUUID();
             await this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(userId, '카카오 회원');

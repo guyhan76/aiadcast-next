@@ -4,7 +4,7 @@ import {cumulativeBudgetView} from '../cumulative-budget.mjs';
 import {correctedOctoberOwnerLimit} from '../october-admin-budget.mjs';
 import {IMAGE_MODEL} from '../openai-image-adapter.mjs';
 import {ApiFailure} from '../generation-service.mjs';
-import {customerBalanceSql,readOperatingCosts} from './customer-image-costs.mjs';
+import {customerAccountSql,customerBalanceSql,readOperatingCosts} from './customer-image-costs.mjs';
 import {cloudSchema} from './postgres.mjs';
 const fail=code=>{throw new ApiFailure(code,503);};
 const localUser='aiadcast-next-local-developer';
@@ -21,7 +21,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
   guard();await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await client.query("SET LOCAL statement_timeout='2500ms'; SET LOCAL lock_timeout='750ms'; SET LOCAL idle_in_transaction_session_timeout='8000ms'");
   const {rows}=await client.query(`SELECT
-   (SELECT COALESCE(json_agg(m),'[]') FROM (SELECT u.*,e.email,EXISTS(SELECT 1 FROM aiadcast_accounts.test_passwords t WHERE t.user_id=u.id) AS test_account,
+   (SELECT COALESCE(json_agg(m),'[]') FROM (SELECT u.*,e.email,EXISTS(SELECT 1 FROM aiadcast_accounts.test_passwords t WHERE t.user_id=u.id) AS test_account,(${customerAccountSql('u.id')}) AS customer_account,
     EXISTS(SELECT 1 FROM aiadcast_accounts.welcome_ad_eligibility w WHERE w.user_id=u.id) AS welcome_eligible,(SELECT COUNT(*) FROM aiadcast_accounts.projects p WHERE p.user_id=u.id) projects FROM aiadcast_accounts.users u LEFT JOIN aiadcast_accounts.email_identities e ON e.user_id=u.id ORDER BY u.id LIMIT $1) m) members,
    (SELECT row_to_json(a) FROM aiadcast_accounts.monthly_budget_approvals a WHERE period=$2) approval,
    (SELECT row_to_json(d) FROM aiadcast_accounts.monthly_demo_support d WHERE period=$2) support,
@@ -38,7 +38,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    return true;
   });
   const values=[period,localUser];
-  const customer=u=>Boolean(admin.store.customerGeneration && u.role==='member' && u.email && !u.test_account);
+  const customer=u=>Boolean(admin.store.customerGeneration && u.role==='member' && u.customer_account);
   const selects=initialized.map(u=>{const schema='"'+cloudSchema(u.id)+'"';values.push(u.id);return `SELECT $${values.length}::text id,
    (SELECT row_to_json(w) FROM ${schema}.wallets w WHERE user_id=$2) wallet,
    (SELECT row_to_json(w) FROM ${schema}.credit_wallets w WHERE user_id=$2) credits,
