@@ -54,13 +54,13 @@ test('Google gate, existing-account recovery and order review never pretend to a
  await checkout.getByRole('button',{name:'크레딧 추가',exact:true}).click();
  await checkout.getByRole('radio',{name:/250크레딧/}).check();
  await expect(review.locator('.checkout-total')).toContainText('250크레딧 충전');
- await expect(review.locator('.checkout-total strong')).toHaveText('₩79,900');
+ await expect(review.locator('.checkout-total strong')).toHaveText('₩94,500');
  await expect(review).toContainText('부가세 포함');
  // Accounts can reopen an older saved USD preference. Only the approved KRW quote is payable.
  await page.evaluate(()=>sessionStorage.setItem('aiadcast.checkout-choice',JSON.stringify({selected:'credits-v3-250',currency:'USD'})));
  await page.reload();
  await expect(checkout.getByRole('radio',{name:/250크레딧/})).toBeChecked();
- await expect(review.locator('.checkout-total strong')).toHaveText('₩79,900');
+ await expect(review.locator('.checkout-total strong')).toHaveText('₩94,500');
  await expect(review).toContainText('부가세 포함');
  await expect(review).not.toContainText('USD');
  await expect(checkout.locator('#checkout-availability')).toHaveText('결제 연결을 확인할 수 없습니다.');

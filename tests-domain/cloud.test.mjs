@@ -755,7 +755,7 @@ test('v2 delivery, concurrent retries, restart, and human defect review preserve
  const s=await setup(t,{accounts:{provider,clientKey:'test_ck_fixture'}}),a=await s.member('Credits member',1000000,0),owner=await s.member('Review admin');await s.app.store.setRole(owner.user.id,'admin');const invitation=await s.app.store.issueInvite(owner.user.id);owner.token=(await s.call('/api/auth/login',{body:{invite:invitation.invite}})).data.token;
  assert.equal((await s.call('/api/checkout/orders',{token:a.token,body:{pack:'basic',requestId:'retired-order',agreed:true}})).data.error.code,'SKU_RETIRED');
  const order=(await s.call('/api/checkout/orders',{token:a.token,body:{pack:'credits-v3-50',requestId:'credits-v3-order',agreed:true}})).data;
- assert.equal(order.amount,18000);assert.equal(order.credits,50);assert.equal(order.unit,'credit-v2');const params=new URLSearchParams(new URL(order.checkoutUrl).hash.split('?')[1]);
+ assert.equal(order.amount,21900);assert.equal(order.credits,50);assert.equal(order.unit,'credit-v2');const params=new URLSearchParams(new URL(order.checkoutUrl).hash.split('?')[1]);
  const confirmation={orderId:order.id,ticket:params.get('ticket'),paymentKey:'v2-payment',amount:order.amount};const paid=await Promise.all([s.call('/api/checkout/confirm',{body:confirmation}),s.call('/api/checkout/confirm',{body:confirmation})]);for(const r of paid)assert.equal(r.data.receipt.balance,50);
  const status=(await s.call('/api/status',{token:a.token})).data,body={...generation(),creditQuote:status.generation.creditQuote};assert.equal(status.wallet.available,0);
  const replies=await Promise.all([s.call('/api/generations',{token:a.token,body}),s.call('/api/generations',{token:a.token,body})]);for(const r of replies)assert.equal(r.status,202,JSON.stringify(r.data));const id=replies[0].data.job.id;assert.equal(replies[1].data.job.id,id);
@@ -1486,4 +1486,137 @@ test('credits held for a refund return when it is declined, and work already run
  assert.deepEqual(await credits(),{available:0,reserved:0});
  assert.equal((await api(admin,'resolve',{caseId:filed.data.caseId,outcome:'declined',resolution:'환불 대상 아님',requestId:randomUUID()})).status,200);
  assert.deepEqual(await credits(),{available:25,reserved:0});
+});
+
+// Google Play stand-in: one purchase token keeps renewing with a new order each month.
+function playSubscriptions(){
+ const purchases=new Map(),orders=new Map(),acknowledged=[],cancelled=[];let serial=0;
+ const money=units=>({currencyCode:'KRW',units:String(units)});
+ const prices={plan_basic:39800,plan_business:89500,plan_ultra:159000};
+ const play={fail:{},purchases,orders,acknowledged,cancelled,
+  pay(token,extra={}){
+   const p=purchases.get(token),id='GPA.sub-fixture..'+serial++,at=new Date().toISOString();
+   orders.set(id,{orderId:id,purchaseToken:token,createTime:at,lastEventTime:at,state:'PROCESSED',lineItems:[{productId:p.lineItems[0].productId}],total:money(prices[p.lineItems[0].productId]),orderHistory:{},...extra});
+   p.lineItems[0].latestSuccessfulOrderId=id;return id;
+  },
+  start(token,product,account,extra={}){
+   purchases.set(token,{subscriptionState:'SUBSCRIPTION_STATE_ACTIVE',acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING',
+    externalAccountIdentifiers:{obfuscatedExternalAccountId:playPolicyAccountId(account)},
+    lineItems:[{productId:product,expiryTime:new Date(Date.now()+30*86400000).toISOString(),offerDetails:{basePlanId:'monthly'},autoRenewingPlan:{autoRenewEnabled:true}}],...extra});
+   return play.pay(token);
+  },
+  refund(id){const o=orders.get(id),at=new Date(Date.now()+1000).toISOString();Object.assign(o,{state:'REFUNDED',lastEventTime:at,orderHistory:{refundEvent:{eventTime:at,refundDetails:{total:o.total}}}});},
+  provider:{lookup:async()=>assert.fail('one-time lookup'),consume:async()=>assert.fail('consume'),
+   subscription:async token=>{if(play.fail.lookup)throw Error('offline');return structuredClone(purchases.get(token));},
+   order:async id=>structuredClone(orders.get(id)),
+   acknowledgeSubscription:async(product,token)=>{if(play.fail.acknowledge)throw Error('offline');acknowledged.push(product);purchases.get(token).acknowledgementState='ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED';},
+   cancelSubscription:async token=>{if(play.fail.cancel)throw Error('offline');cancelled.push(token);const p=purchases.get(token);p.subscriptionState='SUBSCRIPTION_STATE_CANCELED';p.lineItems[0].autoRenewingPlan.autoRenewEnabled=false;}}};
+ return play;
+}
+async function subscriptionFixture(t){
+ const mails=[],play=playSubscriptions();
+ const s=await setup(t,{accounts:{sendMail:async m=>mails.push(m),play:play.provider}});
+ await activateMemberFunding(s,true);
+ const customer=await emailCustomer(s,mails,'subscriber@example.com'),token=customer.token,id=customer.user.id,db=s.app.store.db;
+ const verify=(purchase,actor=token)=>s.call('/api/membership/subscription/verify',{token:actor,body:{token:purchase}});
+ const balance=async()=>(await s.call('/api/status',{token})).data.wallet.credits.available;
+ const due=async()=>{await db.prepare("UPDATE play_subscriptions SET next_check_at=now()-interval '1 minute' WHERE next_check_at IS NOT NULL").run();await s.app.store.membership.subscriptions.reconcileDue();};
+ const plan=async()=>{await db.prepare("UPDATE play_subscriptions SET checked_at=now()-interval '1 hour'").run();return (await s.call('/api/membership/subscription',{token})).data.subscription;};
+ // The paid month has just run out: the next payment is about to arrive.
+ const monthPasses=()=>db.prepare('UPDATE customer_image_sales SET expires_at=now() WHERE expires_at IS NOT NULL').run();
+ return {s,mails,play,token,id,db,verify,balance,due,plan,monthPasses};
+}
+test('a monthly plan credits each paid order once, renews while the app is closed, and starts each month afresh',async t=>{
+ const f=await subscriptionFixture(t),{play}=f;
+ assert.equal(await f.plan(),null);
+ play.start('sub-token','plan_basic',f.id);
+ const results=await Promise.all([f.verify('sub-token'),f.verify('sub-token')]);
+ for(const r of results){assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.balance,100);assert.equal(r.data.subscription.product,'plan_basic');}
+ assert.equal((await f.verify('sub-token')).data.grantedCredits,0);
+ assert.ok(play.acknowledged.length>=1&&play.acknowledged.every(p=>p==='plan_basic'));
+ await f.due();assert.equal(await f.balance(),100);
+ const g=generation();assert.equal((await finishGeneration(f.s,f.token,g)).data.job.state,'ready');
+ await f.monthPasses();play.pay('sub-token');
+ for(let i=0;i<2;i++){await f.due();assert.equal(await f.balance(),100);}
+ const records=(await f.s.call('/api/membership/records/mine',{token:f.token})).data.orders;
+ assert.deepEqual(records.map(o=>[o.product,o.ads*10,o.paid]),[['plan_basic',100,'39800000000000'],['plan_basic',100,'39800000000000']]);
+ // Payment problems and a cancellation never add credits or take back paid ones.
+ const p=play.purchases.get('sub-token');
+ for(const [state,shown] of [['IN_GRACE_PERIOD','grace'],['ON_HOLD','hold'],['PAUSED','paused'],['CANCELED','canceled']]){
+  p.subscriptionState='SUBSCRIPTION_STATE_'+state;assert.equal((await f.plan()).state,shown);assert.equal(await f.balance(),100);
+ }
+ p.subscriptionState='SUBSCRIPTION_STATE_EXPIRED';assert.equal(await f.plan(),null);assert.equal(await f.balance(),100);
+ assert.equal((await f.db.prepare('SELECT next_check_at FROM play_subscriptions').get()).next_check_at,null);
+});
+test('an upgrade charges the new plan at once, a downgrade adds credits only at the next payment',async t=>{
+ const f=await subscriptionFixture(t),{play}=f;
+ play.start('basic','plan_basic',f.id);await f.verify('basic');
+ play.start('business','plan_business',f.id,{linkedPurchaseToken:'basic'});
+ assert.equal((await f.verify('business')).data.balance,350);
+ const upgraded=await f.plan();assert.deepEqual([upgraded.credits,upgraded.creditsUntil],[350,upgraded.expiresAt]);
+ assert.equal((await f.db.prepare("SELECT state FROM play_subscriptions WHERE purchase_token='basic'").get()).state,'replaced');
+ // WITHOUT_PRORATION: the new token still points at the payment for the previous plan.
+ const paid=play.purchases.get('business').lineItems[0].latestSuccessfulOrderId;
+ play.start('down','plan_basic',f.id,{linkedPurchaseToken:'business'});play.purchases.get('down').lineItems[0].latestSuccessfulOrderId=paid;
+ assert.equal((await f.verify('down')).data.balance,350);assert.equal((await f.plan()).product,'plan_basic');
+ play.pay('down',{total:{currencyCode:'KRW',units:'0'}});await f.due();assert.equal(await f.balance(),350);
+ await f.monthPasses();play.pay('down');await f.due();assert.equal(await f.balance(),100);
+ assert.equal((await f.plan()).credits,100);
+});
+test('plan credits are used first and end at the payment date, while added credits stay',async t=>{
+ const f=await subscriptionFixture(t),{play,db}=f;
+ await fixtureCredits(f.s,f.token,50,{commercial:true});
+ play.start('sub','plan_basic',f.id);assert.equal((await f.verify('sub')).data.balance,150);
+ const made=await finishGeneration(f.s,f.token);assert.equal(made.data.job.state,'ready');
+ assert.deepEqual((({credits,creditsUntil,expiresAt})=>[credits,creditsUntil===expiresAt])(await f.plan()),[95,true]);
+ const [plan]=(await f.s.call('/api/membership/records/mine',{token:f.token})).data.orders.filter(o=>o.product==='plan_basic');
+ assert.equal(plan.remaining,95);
+ // Just before the margin a renewal may still arrive; after it the month ends even if Google is unreachable.
+ const late=minutes=>db.prepare(`UPDATE customer_image_sales SET expires_at=now()-interval '${minutes} minutes' WHERE expires_at IS NOT NULL`).run();
+ const subscriptions=f.s.app.store.membership.subscriptions;play.fail.lookup=true;
+ await late(5);await subscriptions.endDueMonths();assert.equal(await f.balance(),145);
+ await late(20);
+ // Work that is still running keeps the credits it reserved from the ending month.
+ const schema=(await db.prepare("SELECT table_schema AS name FROM information_schema.tables WHERE table_name='customer_ad_jobs'").all()).map(r=>r.name);
+ let tenant;for(const name of schema)if(await db.prepare(`SELECT 1 FROM "${name}".jobs WHERE id=?`).get(made.data.job.id))tenant=name;
+ await db.prepare(`UPDATE "${tenant}".job_policies SET captured=0 WHERE job_id=?`).run(made.data.job.id);
+ await db.prepare(`UPDATE "${tenant}".jobs SET status='running' WHERE id=?`).run(made.data.job.id);
+ await db.prepare('DELETE FROM commerce_deliveries').run();
+ for(let i=0;i<2;i++){await subscriptions.endDueMonths();assert.equal(await f.balance(),50);}
+ assert.equal((await db.prepare('SELECT expired_credits FROM customer_image_sales WHERE expires_at IS NOT NULL').get()).expired_credits,95);
+ const ended=(await f.s.call('/api/membership/records/mine',{token:f.token})).data;
+ assert.equal(ended.orders.find(o=>o.product==='plan_basic').remaining,5);
+ // Only credits that are still there count toward a refund estimate: 5 of 100.
+ assert.equal(ended.orders.find(o=>o.product==='plan_basic').estimated,'1990000000000');
+ // When that work finishes it uses the kept plan credits, not the added ones.
+ await f.s.app.store.membership.records.capture(f.id,'late-job',55);
+ assert.deepEqual(await db.prepare('SELECT o.product,d.credits FROM commerce_deliveries d JOIN commerce_orders o USING(order_no)').all().then(rows=>rows.map(r=>[r.product,r.credits])),[['plan_basic',5]]);
+});
+test('refunds take back a month, and unpaid, foreign, test or unknown subscriptions grant nothing',async t=>{
+ const f=await subscriptionFixture(t),{play}=f;
+ const other=await emailCustomer(f.s,f.mails,'someone-else@example.com');
+ const order=play.start('sub','plan_ultra',f.id);
+ assert.equal((await f.verify('sub',other.token)).data.error.code,'PLAY_ACCOUNT_MISMATCH');
+ assert.equal((await f.verify('sub')).data.balance,500);
+ play.refund(order);await f.db.prepare('UPDATE commerce_orders SET next_check_at=now()').run();await f.s.app.store.membership.records.reconcileDue();
+ assert.equal(await f.balance(),0);
+ play.refund(play.start('refunded','plan_basic',f.id));assert.equal((await f.verify('refunded')).data.grantedCredits,0);
+ play.start('pending','plan_basic',f.id,{subscriptionState:'SUBSCRIPTION_STATE_PENDING'});assert.deepEqual((await f.verify('pending')).data,{state:'pending'});
+ play.start('test','plan_basic',f.id,{testPurchase:{}});assert.equal((await f.verify('test')).data.error.code,'PLAY_TEST_PURCHASE_NOT_ELIGIBLE');
+ play.start('yearly','plan_basic',f.id);play.purchases.get('yearly').lineItems[0].offerDetails.basePlanId='yearly';
+ assert.equal((await f.verify('yearly')).data.error.code,'PLAY_PURCHASE_NOT_ELIGIBLE');
+ for(const token of ['refunded','pending','test','yearly'])assert.equal(play.purchases.get(token).acknowledgementState,'ACKNOWLEDGEMENT_STATE_PENDING');
+ for(const body of ['',' x','a'.repeat(4097),null])assert.notEqual((await f.verify(body)).status,200);
+ assert.equal(await f.balance(),0);
+});
+test('failed acknowledgement is retried without crediting twice, and leaving stops the monthly charge',async t=>{
+ const f=await subscriptionFixture(t),{play}=f;
+ play.start('sub','plan_basic',f.id);play.fail.acknowledge=true;
+ assert.equal((await f.verify('sub')).data.balance,100);assert.deepEqual(play.acknowledged,[]);
+ play.fail.acknowledge=false;await f.due();assert.deepEqual(play.acknowledged,['plan_basic']);assert.equal(await f.balance(),100);
+ play.fail.lookup=true;await f.due();assert.equal((await f.plan()).state,'active');play.fail.lookup=false;
+ const leave=()=>f.s.call('/api/membership/withdraw',{token:f.token,body:{confirm:'delete-my-account'}});
+ play.fail.cancel=true;assert.equal((await leave()).data.error.code,'SUBSCRIPTION_CANCEL_FAILED');assert.equal(await f.balance(),100);
+ play.fail.cancel=false;assert.equal((await leave()).status,200);assert.deepEqual(play.cancelled,['sub']);
+ await f.s.app.store.membership.run();assert.equal((await f.db.prepare('SELECT count(*) AS n FROM play_subscriptions').get()).n,0);
 });

@@ -295,3 +295,89 @@ test('build 124 sells only its catalog product credits_100 and buys it by that i
   await page.getByRole('button',{name:'₩29,000 · Google Play 결제'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-bought','credits_100|true');
 });
+
+type PlanState = {product:string;state:string;autoRenew:boolean;expiresAt:string;credits?:number;creditsUntil?:string};
+async function planCheckout(page:Page, initial:PlanState|null, response:'purchase'|'elsewhere'='purchase') {
+  const account='e'.repeat(64),server={plan:initial,verified:[] as unknown[],oneTime:0};
+  await protectedScreen(page,mockSession('monthly-plan-member'));
+  await page.route('**/api/checkout/play/account',route=>route.fulfill({json:{enabled:true,accountId:account,policyAccountId:account}}));
+  await page.route('**/api/checkout/play/verify',route=>{server.oneTime++;return route.abort();});
+  await page.route('**/api/membership/subscription',route=>route.fulfill({json:{subscription:server.plan}}));
+  await page.route('**/api/membership/subscription/verify',route=>{
+    server.verified.push(route.request().postDataJSON());
+    server.plan={product:'plan_business',state:'active',autoRenew:true,expiresAt:'2027-01-25T03:00:00.000Z'};
+    return route.fulfill({json:{state:'paid',grantedCredits:250,balance:350,subscription:server.plan}});
+  });
+  await page.addInitScript(({account,response})=>{
+    localStorage.setItem('aiadcast.ui-language','ko');
+    const sent:object[]=[];
+    Object.assign(window,{playRequests:sent,__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.140',versionCode:140,packageName:'com.selluplabs.aiadcast.next'},
+      AiadcastNative:{postMessage:(message:string)=>{
+        const request=JSON.parse(message),emit=(detail:object)=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail}));
+        if(request.type==='play-catalog')emit({type:'catalog',products:[{id:'topup_50',price:'₩21,900'},{id:'topup_100',price:'₩41,900'},{id:'topup_250',price:'₩94,500'},{id:'topup_500',price:'₩169,000'}],
+          plans:[{id:'plan_basic',price:'₩39,800'},{id:'plan_business',price:'₩89,500'},{id:'plan_ultra',price:'₩159,000'},{id:'unknown',price:'₩1'}]});
+        if(request.type==='play-subscribe'){sent.push(request);emit(response==='purchase'?{type:'purchase',kind:'subscription',account,token:'plan-token'}:{type:'plan-elsewhere'});}
+      }}});
+  },{account,response});
+  await page.goto('/#checkout');
+  return {server,account,requests:()=>page.evaluate(()=>(window as unknown as {playRequests:object[]}).playRequests)};
+}
+const businessPlan=(page:Page)=>page.locator('.checkout-packs').getByRole('radio',{name:/비즈니스/});
+const consentTo=(page:Page)=>page.getByLabel('매월 자동 결제·금액·크레딧 기한·환불 조건 확인');
+
+test('a new member subscribes to a monthly plan after seeing price, renewal and cancellation terms',async({page})=>{
+  const f=await planCheckout(page,null);
+  await expect(page.locator('.checkout-packs').getByRole('radio')).toHaveCount(3);
+  await expect(page.locator('.checkout-packs strong')).toHaveText(['베이직','비즈니스','울트라']);
+  await expect(page.locator('.plan-terms')).toContainText('매월 자동으로 결제');
+  await expect(page.locator('.plan-terms')).toContainText('언제든 해지');
+  await expect(page.locator('.plan-terms')).toContainText('다 쓰지 못한 월 크레딧은 다음 결제일에 사라집니다');
+  await expect(page.locator('.plan-terms')).toContainText('따로 추가한 크레딧은 사라지지 않습니다');
+  await expect(page.locator('.plan-card')).toHaveCount(0);
+  await businessPlan(page).check();
+  const pay=page.getByRole('button',{name:'월 ₩89,500 정기 결제'});
+  await expect(pay).toBeDisabled();await consentTo(page).check();await pay.click();
+  await expect(page.getByRole('status').filter({hasText:'잔액 350 크레딧'})).toBeVisible();
+  expect(await f.requests()).toEqual([{type:'play-subscribe',product:'plan_business',account:f.account,current:''}]);
+  expect(f.server.verified).toEqual([{token:'plan-token'}]);expect(f.server.oneTime).toBe(0);
+  await expect(page.locator('.plan-card')).toContainText('다음 결제일 2027년 1월 25일');
+  await expect(page.locator('.plan-card').getByRole('link')).toHaveAttribute('href','https://play.google.com/store/account/subscriptions?sku=plan_business&package=com.selluplabs.aiadcast.next');
+  await expect(page.getByRole('button',{name:'이용 중인 요금제'})).toBeDisabled();
+  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
+  await expect(page.getByRole('button',{name:'₩94,500 · Google Play 결제'})).toBeVisible();
+  await expect(page.locator('.plan-terms')).toHaveCount(0);
+});
+
+test('a plan change explains when money moves and names the plan it replaces',async({page})=>{
+  const f=await planCheckout(page,{product:'plan_business',state:'active',autoRenew:true,expiresAt:'2027-01-25T03:00:00.000Z',credits:70,creditsUntil:'2027-01-25T03:00:00.000Z'},'elsewhere');
+  await expect(page.locator('.plan-card')).toContainText('비즈니스 월 요금제');
+  await expect(page.locator('.plan-card')).toContainText('남은 월 크레딧 70개 · 2027년 1월 25일 결제일 전까지 사용');
+  await expect(page.locator('.plan-current')).toHaveCount(1);
+  await page.locator('.checkout-packs').getByRole('radio',{name:/베이직/}).check();
+  await expect(page.locator('.plan-change')).toContainText('지금은 결제되지 않습니다. 다음 결제일(2027년 1월 25일)부터');
+  await page.locator('.checkout-packs').getByRole('radio',{name:/울트라/}).check();
+  await expect(page.locator('.plan-change')).toContainText('지금 ₩159,000이 결제되고 500크레딧이 바로');
+  await expect(page.locator('.plan-change')).toContainText('지금 남은 월 크레딧도 그날까지 쓸 수 있습니다');
+  await consentTo(page).check();await page.getByRole('button',{name:'월 ₩159,000 정기 결제'}).click();
+  expect(await f.requests()).toEqual([expect.objectContaining({product:'plan_ultra',current:'plan_business'})]);
+  await expect(page.getByRole('status').filter({hasText:'처음 결제한 Google 계정'})).toBeVisible();
+});
+
+test('a failed renewal asks for a payment method and cannot open a second plan',async({page})=>{
+  const f=await planCheckout(page,{product:'plan_basic',state:'hold',autoRenew:true,expiresAt:'2026-12-20T03:00:00.000Z'});
+  await expect(page.locator('.plan-card').getByRole('alert')).toContainText('이번 달 결제가 되지 않았습니다');
+  await businessPlan(page).check();
+  await expect(consentTo(page)).toBeDisabled();await expect(page.getByRole('button',{name:'월 ₩89,500 정기 결제'})).toBeDisabled();
+  f.server.plan={product:'plan_basic',state:'canceled',autoRenew:false,expiresAt:'2027-01-20T03:00:00.000Z'};
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.plan-card')).toContainText('2027년 1월 20일부터 결제되지 않습니다');
+  await expect(page.locator('.plan-card').getByRole('link')).toHaveText('Google Play에서 다시 켜기');
+});
+
+test('a plan restarted in the Play Store app is claimed quietly',async({page})=>{
+  const f=await planCheckout(page,null);
+  await expect(businessPlan(page)).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail:{type:'purchase',kind:'subscription',account:'',token:'restarted-token'}})));
+  await expect(page.locator('.plan-card')).toContainText('비즈니스 월 요금제');
+  expect(f.server.verified).toEqual([{token:'restarted-token'}]);
+});

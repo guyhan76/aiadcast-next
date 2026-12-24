@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import {randomUUID,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {CommerceRecords} from './commerce-records.mjs';
+import {PlaySubscriptions} from './play-subscriptions.mjs';
 import {detailDrafts} from './detail-drafts.mjs';
 import {cloudSchema} from './postgres.mjs';
 import {ApiFailure} from '../generation-service.mjs';
@@ -13,7 +14,9 @@ export class Membership {
  async initialize(){
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./membership.sql',import.meta.url),'utf8')));
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./commerce-records.sql',import.meta.url),'utf8')));
+  await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./play-subscriptions.sql',import.meta.url),'utf8')));
   this.records=new CommerceRecords(this.db);
+  this.subscriptions=new PlaySubscriptions(this.store,this.records);
   const {started_at}=await this.db.prepare('SELECT started_at FROM retention_settings WHERE id=1').get();
   this.cutover=new Date(started_at).getTime();
  }
@@ -35,6 +38,7 @@ export class Membership {
  }
  async route(user,method,path,body,serviceFor){
   if(path.startsWith("/api/membership/records/"))return this.records.route(user,method,path,body);
+  if(path==='/api/membership/subscription'||path.startsWith('/api/membership/subscription/'))return this.subscriptions.route(user,method,path,body,serviceFor);
   if(method==='GET' && path==='/api/membership/detail-pages')return this.detailPages(user.id);
   const detail=/^\/api\/membership\/detail-pages\/(d[dp][0-9a-f]{32})$/.exec(path);
   if(method==='GET' && detail)return this.detailPages(user.id,detail[1]);
@@ -178,6 +182,7 @@ export class Membership {
  }
  async withdraw(user,requestRefund=false){
   const receipt=randomUUID(),cases=[];
+  await this.subscriptions.stopRenewals(user.id);
   const number=await this.store.transaction(async()=>{
    const old=await this.db.prepare('SELECT receipt FROM deletion_requests WHERE user_id=?').get(user.id);
    if(old)fail('DELETION_ALREADY_REQUESTED',409);
@@ -224,6 +229,8 @@ export class Membership {
   await this.db.prepare('DELETE FROM retired_generation_keys WHERE expires_at<=now()').run();
   await this.db.prepare('DELETE FROM protected_complaints WHERE erase_at<=now()').run();
   await this.db.prepare("DELETE FROM member_events e WHERE happened_at < now()-interval '30 days' AND NOT EXISTS(SELECT 1 FROM deletion_requests r WHERE r.receipt=e.receipt)").run();
+  await this.subscriptions.reconcileDue();
+  await this.subscriptions.endDueMonths();
   await this.records.reconcileDue();
  }
  async expire(id){
@@ -287,6 +294,7 @@ export class Membership {
   await this.store.transaction(async()=>{
    await this.db.prepare('DELETE FROM complaint_member_links WHERE account_id=?').run(id);
    await this.db.prepare('DELETE FROM commerce_order_links WHERE account_id=?').run(id);
+   await this.db.prepare('DELETE FROM play_subscriptions WHERE account_id=?').run(id);
    // Keep aggregate operating costs and verified sales after removing the account link.
    await this.store.sharedGenerationBudget?.archive(id,receipt);
    if(this.store.customerGeneration!==undefined){

@@ -12,6 +12,7 @@ const base='/api/membership/records';
 const uuid=/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const selectOrders=`SELECT o.order_no,o.product,o.ads,o.purchased_at,o.erase_at,o.currency,o.paid_nanos::text AS paid,
  o.refunds,o.checked_at,(SELECT coalesce(sum(s.revoked_credits),0) FROM commerce_order_links k JOIN customer_image_sales s ON s.purchase_id=k.purchase_key WHERE k.order_no=o.order_no) AS revoked,
+ (SELECT coalesce(sum(s.expired_credits),0) FROM commerce_order_links k JOIN customer_image_sales s ON s.purchase_id=k.purchase_key WHERE k.order_no=o.order_no) AS expired,
  ${refundHoldSql('o.order_no')} AS on_hold,o.restored,o.refund_policy,o.refund_notice_received_at,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('method',w.refund_method,'amount',w.amount_krw,'at',w.processed_at,
  'recorded',w.recorded_at,'reference',w.refund_reference) ORDER BY w.recorded_at),'[]'::jsonb) FROM commerce_withdrawals w
@@ -45,7 +46,7 @@ function summary(row) {
  const notedOriginal=row.currency==='KRW'?row.recorded_refunds.filter(e=>e.method==='original').reduce((sum,e)=>sum+BigInt(e.amount)*1000000000n,0n):0n;
  const knownOriginal=refunded===undefined?null:(refunded>notedOriginal?refunded:notedOriginal);
  const unused=row.paid!==null && !row.restored && knownOriginal!==null
-  ?BigInt(row.paid)*BigInt(remaining)/BigInt(row.ads*10)-knownOriginal-bankRefunds:null;
+  ?BigInt(row.paid)*BigInt(Math.max(0,remaining-Number(row.expired)))/BigInt(row.ads*10)-knownOriginal-bankRefunds:null;
  const fullyRefunded=row.refunds?.length>0 && row.paid!==null && refunded===BigInt(row.paid);
  const deadline=row.refund_policy===refundPolicyVersion&&row.refund_notice_received_at
   ?refundDeadline(Math.max(new Date(row.purchased_at).getTime(),new Date(row.refund_notice_received_at).getTime())):null;
@@ -145,13 +146,15 @@ export class CommerceRecords {
  async capture(accountId,jobId,remainingCredits,charge=imageCredits) {
   // Work that started before a refund request may finish on a held purchase, but
   // purchases that are still spendable are charged first, as in the wallet.
+  // This month's plan credits go before free and purchased ones because they end first.
   const orders=await this.db.prepare(`SELECT o.order_no,${refundHoldSql('o.order_no')} AS on_hold,
-   greatest(0,o.ads*10-coalesce(s.revoked_credits,0)-(SELECT coalesce(sum(d.credits),0) FROM commerce_deliveries d
+   s.expires_at IS NOT NULL AS monthly,greatest(0,o.ads*10-coalesce(s.revoked_credits,0)-(SELECT coalesce(sum(d.credits),0) FROM commerce_deliveries d
    WHERE d.order_no=o.order_no AND d.credit_returned_at IS NULL)) AS available
    FROM commerce_orders o JOIN commerce_order_links l USING(order_no) LEFT JOIN customer_image_sales s ON s.purchase_id=l.purchase_key
-   WHERE l.account_id=? AND o.erase_at>now() ORDER BY on_hold,o.purchased_at,o.order_no`).all(accountId);
-  let needed=charge-Math.max(0,remainingCredits-orders.filter(o=>!o.on_hold).reduce((n,r)=>n+Number(r.available),0));
+   WHERE l.account_id=? AND o.erase_at>now() ORDER BY on_hold,monthly DESC,s.expires_at,o.purchased_at,o.order_no`).all(accountId);
+  let needed=charge,free=Math.max(0,remainingCredits-orders.filter(o=>!o.on_hold).reduce((n,r)=>n+Number(r.available),0));
   for(const order of orders){
+   if(!order.monthly||order.on_hold){needed-=Math.min(needed,free);free=0;}
    const used=Math.min(needed,Number(order.available));
    if(used<=0)continue;
    await this.db.prepare('INSERT INTO commerce_deliveries(job_key,source_job,order_no,credits) VALUES(?,?,?,?) ON CONFLICT DO NOTHING')

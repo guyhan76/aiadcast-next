@@ -31,14 +31,13 @@ for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${fa
 test('checkout displays the full payment and keeps detailed refund terms available',async({page})=>{
  await page.goto('/#checkout');
  const total=page.getByRole('region',{name:'결제 확인'});
- await expect(total).toContainText('₩33,900');
+ await expect(total).toContainText('₩39,800');
  await expect(total).toContainText('부가세 포함 · 자동결제 없음');
  const refund=page.locator('.checkout-refund');
  await expect(refund.locator('dl')).toBeHidden();
  await refund.locator('summary').click();
  await expect(refund.locator('dl')).toContainText('생성 실패·중복 결제');
- await page.getByRole('button',{name:'연간',exact:true}).click();
- await expect(total).toContainText('₩310,800');
+ await expect(page.getByRole('button',{name:'연간',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
  await expect(total).toContainText('100크레딧 충전');
  await expect(total).not.toContainText('자동결제');
