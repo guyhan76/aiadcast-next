@@ -182,3 +182,33 @@ test('motion ad falls back to the customer\'s own words and stops before spendin
  expect(calls.stills).toHaveLength(0);
  for(const width of [320,360,768]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
 });
+
+test('motion ad: a finished 4:5 ad is animated as it is, split free and charged only for the film',async({page})=>{
+ const calls=await setup(page,'motion-from-ad'),w=720,h=900;let fails=true;
+ const ground=()=>sharp({create:{width:w,height:h,channels:3,background:'#c9a27a'}}).composite([{input:{create:{width:360,height:300,channels:3,background:'#6b3f1d'}},left:180,top:300}]);
+ const texts=[{role:'headline',text:'가을 신상 가방',x:.1,y:.08,w:.7,h:.08},{role:'price',text:'49,000원',x:.1,y:.82,w:.4,h:.08}];
+ const clean=url(await ground().jpeg({quality:92}).toBuffer());
+ const ad=url(await sharp(await ground().png().toBuffer()).composite(texts.map(b=>({input:{create:{width:Math.round(b.w*w),height:Math.round(b.h*h),channels:3 as const,background:'#101010'}},left:Math.round(b.x*w),top:Math.round(b.y*h)}))).jpeg({quality:92}).toBuffer());
+ await page.route('**/api/motion-ads/proposals',r=>{const b=r.request().postDataJSON();calls.proposals.push(b);if(fails){fails=false;return r.fulfill({status:502,json:{error:{code:'MOTION_PROPOSAL_FAILED'}}});}return r.fulfill({json:{requestId:b.requestId,proposal:{plate:clean,width:w,height:h,blocks:texts,film:'Autumn leaves drift behind the bag.'}}});});
+ await page.goto('http://127.0.0.1:5180/#home');
+ await page.evaluate(async ad=>{const path='/src/motion-ad-create.ts',m=await import(path);await m.startFromAd(ad,{name:'가을 가방',points:'소가죽'},[]);location.hash='feed-motion';},ad);
+ // 나누기가 실패하면 차감 없이 다시 할 수 있다.
+ await expect(page.getByRole('alert')).toContainText('차감되지 않았으니');
+ await page.getByRole('button',{name:'글자와 사진 나누기 · 무료'}).click();
+ await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ expect(calls.proposals[1]).toMatchObject({mode:'text-split',kind:'ad'});expect(calls.stills).toHaveLength(0);
+ const seen=await page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>({w:c.width,h:c.height,price:c.getContext('2d')!.getImageData(150,770,1,1).data[0],box:c.getBoundingClientRect().height/c.getBoundingClientRect().width}));
+ expect([seen.w,seen.h]).toEqual([w,h]);expect(seen.price).toBeLessThan(40);expect(seen.box).toBeCloseTo(1.25,1);
+ await expect(page.getByRole('button',{name:/배경·사진 바꾸기/})).toHaveCount(0);await shot(page,'7-from-ad');
+ // 글자는 그대로 무료로 고칠 수 있고, 이름은 광고 속 글자로 보인다.
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'});await editor.getByRole('button',{name:'49,000원'}).click();await editor.getByRole('button',{name:'#e23b2e'}).click();await editor.getByRole('button',{name:'저장'}).click();
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();
+ await expect(page.getByRole('dialog',{name:'영상 만들기 전 확인'})).toContainText('4:5');
+ await page.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:20000});
+ expect(calls.videos).toHaveLength(1);expect(JSON.stringify(calls.videos[0])).toContain('Autumn leaves drift');
+ // 영상 AI에는 9:16으로 채운 사진을 보낸다.
+ const sent=JSON.stringify(calls.videos[0]).match(/data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/)![1],meta=await sharp(Buffer.from(sent,'base64')).metadata();
+ expect(meta.height!/meta.width!).toBeCloseTo(16/9,1);
+});

@@ -92,7 +92,7 @@ export function drawEdited(c:CanvasRenderingContext2D,base:CanvasImageSource,lay
 /** 광고에 인쇄된 글자를 blocks 순서로. */
 export function blockTexts(blocks:PosterBlock[],copy:MotionCopy){
  const seen:Record<string,number>={},points=copy.points.filter(p=>p.label.trim()),title=copy.title.filter(s=>s.trim());
- return blocks.map(b=>{const i=seen[b.role]??0;seen[b.role]=i+1;const p=points[i];
+ return blocks.map(b=>{if(b.text!==undefined)return b.text;const i=seen[b.role]??0;seen[b.role]=i+1;const p=points[i];
   return b.role==='headline'?title[i]??'':b.role==='benefit'?p?[p.label,p.value,p.text].filter(Boolean).join(' '):'':copy[b.role];});
 }
 /** AI에게 이미지를 고쳐 달라고 할 때, 화면에서 고친 글자가 옛 글자로 돌아가지 않게 문구에 반영한다. */

@@ -4,7 +4,7 @@ export const posterRoles=['eyebrow','headline','sub','benefit','price','badge','
 export type PosterRole=typeof posterRoles[number];
 export type PosterBox={x:number;y:number;w:number;h:number};
 /** 좌표는 0~1. 같은 역할이 여럿이면 화면에 나올 순서대로 둔다. */
-export type PosterBlock={role:PosterRole}&PosterBox;
+export type PosterBlock={role:PosterRole;/** 완성된 이미지에서 읽은 글자. 모션 광고는 문구(copy)를 따로 갖고 있어 비어 있다. */text?:string}&PosterBox;
 export type PosterLayer={role:PosterRole;index:number;/** blocks 의 몇 번째인지. 로고에는 없다. */block?:number;/** 제목과 맞물린 글자는 제목과 함께 처음부터 보인다. 따로 나오면 겹친 획이 잘려 보인다. */early?:boolean;/** 이 글자를 지울 때 덮는 배경 조각. */ground?:HTMLCanvasElement;canvas:HTMLCanvasElement}&PosterBox;
 export const posterSeconds=8;
 
@@ -49,6 +49,13 @@ export function inkAlpha(poster:Uint8ClampedArray,plate:Uint8ClampedArray,width:
  for(let y=0;y<height;y++)for(let x=left[y];x<=right[y];x++)if(y>=top[x]&&y<=bottom[x])raw[y*width+x]=1;
  return raw;
 }
+/** 가격판처럼 색 위에 쓴 글자는 뒤 배경과 색이 비슷해도 비치지 않게, 사방이 막힌 안쪽을 채운다. */
+function fillInside(alpha:Float32Array,w:number,h:number){
+ const open=new Uint8Array(w*h),queue:number[]=[],visit=(i:number)=>{if(!open[i]&&alpha[i]<=.6){open[i]=1;queue.push(i);}};
+ for(let x=0;x<w;x++){visit(x);visit((h-1)*w+x);}for(let y=0;y<h;y++){visit(y*w);visit(y*w+w-1);}
+ while(queue.length){const i=queue.pop()!,x=i%w;if(x)visit(i-1);if(x<w-1)visit(i+1);if(i>=w)visit(i-w);if(i<w*(h-1))visit(i+w);}
+ for(let i=0;i<alpha.length;i++)if(!open[i])alpha[i]=1;
+}
 const pixels=(image:CanvasImageSource,width:number,height:number)=>{
  const c=document.createElement('canvas');c.width=width;c.height=height;
  const g=c.getContext('2d',{willReadFrequently:true});if(!g)throw Error('SHORTFORM_CANVAS');
@@ -82,6 +89,7 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   if(w<4||h<4)return [];
   const ink=a.getImageData(x,y,w,h),ground=b.getImageData(x,y,w,h);matchGround(ink.data,ground.data,w,h);
   const alpha=inkAlpha(ink.data,ground.data,w,h,q.role==='cta'||q.role==='badge');
+  if(q.role==='price'&&q.text!==undefined)fillInside(alpha,w,h);
   const wipe=cover?groundPatch(ink,b.getImageData(x,y,w,h),alpha,(px,py)=>{const own=away(inner[at],px,py);return own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);},x,y):undefined;
   let seen=0;
   for(let i=0,p=0;i<alpha.length;i++,p+=4){
@@ -140,9 +148,15 @@ export function logoLayer(logo:HTMLImageElement,width:number,height:number):Post
  const c=canvas.getContext('2d')!;c.fillStyle='#fff';c.beginPath();c.roundRect(0,0,canvas.width,canvas.height,pad);c.fill();c.imageSmoothingQuality='high';c.drawImage(logo,pad,pad,w,h);
  return {role:'eyebrow',index:0,canvas,x:.07,y:.072,w:canvas.width/width,h:canvas.height/height};
 }
+const size=(i:CanvasImageSource)=>i instanceof HTMLImageElement?{w:i.naturalWidth,h:i.naturalHeight}:i instanceof HTMLVideoElement?{w:i.videoWidth,h:i.videoHeight}:{w:Number((i as HTMLCanvasElement).width),h:Number((i as HTMLCanvasElement).height)};
+/** 영상은 늘 9:16이라, 4:5 광고에서는 화면에 쓰는 가운데만 잘라 비교한다. */
+function covered(image:CanvasImageSource,W:number,H:number){
+ const {w,h}=size(image),k=Math.max(W/w,H/h),c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true})!;
+ g.imageSmoothingQuality='high';g.drawImage(image,(W-w*k)/2,(H-h*k)/2,w*k,h*k);return g;
+}
 /** 영상 속 물체가 글자 자리로 들어왔는지 본다. 글자를 걷어 낸 사진과 달라진 넓이로 잰다. */
 export function crowded(frame:CanvasImageSource,plate:CanvasImageSource,layers:PosterLayer[]){
- const W=180,H=320,a=pixels(frame,W,H).getImageData(0,0,W,H).data,b=pixels(plate,W,H).getImageData(0,0,W,H).data;
+ const W=180,H=Math.round(W*size(plate).h/size(plate).w),a=covered(frame,W,H).getImageData(0,0,W,H).data,b=covered(plate,W,H).getImageData(0,0,W,H).data;
  return layers.some(l=>{
   const x0=Math.floor(l.x*W),y0=Math.floor(l.y*H),x1=Math.min(W,Math.ceil((l.x+l.w)*W)),y1=Math.min(H,Math.ceil((l.y+l.h)*H));let moved=0,all=0;
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const p=(y*W+x)*4;all++;if(Math.abs(a[p]-b[p])+Math.abs(a[p+1]-b[p+1])+Math.abs(a[p+2]-b[p+2])>120)moved++;}

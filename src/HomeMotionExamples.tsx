@@ -3,8 +3,16 @@ import {ImageReview} from './ImageReview';
 import {useUiLanguage} from './ui-language';
 import './home-carousel-examples.css';
 
-// 홈 화면의 모션 광고 예시: 앱의 제안 → 이미지 → 8초 영상 과정으로 만든 결과.
-const examples: {key: string; label: [string, string]; idea: [string, string]}[] = [
+type Example = {key: string; label: [string, string]; idea: [string, string]};
+// 이미 만든 원페이지 광고 이미지를 그대로 움직인 결과. 글자 나누기와 등장 순서는 앱과 같은 방식이다.
+const moved: Example[] = [
+  {key: 'ad-beef-soup', label: ['갈비탕', 'Short rib soup'], idea: ['만든 광고 그대로', 'Your finished ad']},
+  {key: 'ad-bakery', label: ['통밀빵', 'Whole wheat bread'], idea: ['만든 광고 그대로', 'Your finished ad']},
+  {key: 'ad-red-crab', label: ['박달홍게', 'Red snow crab'], idea: ['만든 광고 그대로', 'Your finished ad']},
+  {key: 'ad-citrus-box', label: ['제주감귤 상자', 'Citrus box'], idea: ['만든 광고 그대로', 'Your finished ad']},
+];
+// 앱의 제안 → 이미지 → 8초 영상 과정으로 처음부터 만든 결과.
+const examples: Example[] = [
   {key: 'number', label: ['헤어드라이어', 'Hair dryer'], idea: ['숫자를 크게', 'Big numbers']},
   {key: 'set', label: ['침구 세트', 'Bedding set'], idea: ['구성품 보여 주기', 'Show the set']},
   {key: 'offer', label: ['프라이팬', 'Frying pan'], idea: ['쓰는 장면', 'In use']},
@@ -20,15 +28,17 @@ const examples: {key: string; label: [string, string]; idea: [string, string]}[]
 const assets = import.meta.glob('./assets/home-motion/*.{webp,mp4}', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;
 
 export function HomeMotionExamples() {
-  const {t} = useUiLanguage(), [selected, setSelected] = useState<typeof examples[number]>();
+  const {t} = useUiLanguage(), [selected, setSelected] = useState<Example>();
   return <section className="home-series home-motion" aria-label={t('모션 광고 예시', 'Motion ad examples')}>
     <div className="showcase-heading"><strong>{t('모션 광고 예시', 'Motion ad examples')}</strong></div>
-    <ul className="home-series-covers">{examples.map(e => <li key={e.key}>
+    {([[t('만든 광고 이미지를 그대로 움직이기', 'Bring a finished ad to life'), moved], [t('처음부터 모션으로 만들기', 'Made as motion from the start'), examples]] as const).map(([title, list]) => <div key={title}>
+    <h3 className="home-series-group">{title}</h3>
+    <ul className="home-series-covers">{list.map(e => <li key={e.key}>
       <button type="button" aria-haspopup="dialog" onClick={() => setSelected(e)}>
         <img src={assets[`./assets/home-motion/${e.key}.webp`]} loading="lazy" decoding="async" alt=""/>
         <span>{t(...e.label)}</span><small>{t(...e.idea)} · {t('8초', '8s')}</small>
       </button>
-    </li>)}</ul>
+    </li>)}</ul></div>)}
     {selected && <ImageReview label={t(...selected.label) + t(' 모션 광고', ' motion ad')} onClose={() => setSelected(undefined)}>
       <video className="home-motion-video" src={assets[`./assets/home-motion/${selected.key}.mp4`]} poster={assets[`./assets/home-motion/${selected.key}.webp`]} autoPlay muted loop playsInline controls aria-label={t(...selected.label) + t(' 모션 광고 영상', ' motion ad video')}/>
     </ImageReview>}

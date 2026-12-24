@@ -32,10 +32,21 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
 test('홈에서 모션 광고 예시를 열면 영상이 재생된다', async ({page}) => {
   await page.goto('/');
   const region = page.getByRole('region', {name: '모션 광고 예시', exact: true});
-  await expect(region.getByRole('listitem')).toHaveCount(11);
+  await expect(region.getByRole('listitem')).toHaveCount(15);
   await region.getByRole('button', {name: /프라이팬/}).click();
   const dialog = page.getByRole('dialog', {name: '프라이팬 모션 광고'});
   await expect(dialog.getByLabel('프라이팬 모션 광고 영상')).toHaveAttribute('src', /\.mp4/);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('만든 광고를 움직인 예시와 모션이 들어간 상세페이지를 따로 모아 보여 준다', async ({page}) => {
+  await page.goto('/#home');
+  const motion = page.getByRole('region', {name: '모션 광고 예시', exact: true}), detail = page.getByRole('region', {name: '상세페이지 예시', exact: true});
+  await expect(motion.getByRole('heading', {level: 3})).toHaveText(['만든 광고 이미지를 그대로 움직이기', '처음부터 모션으로 만들기']);
+  await expect(motion.locator('ul').first().getByRole('listitem')).toHaveCount(4);
+  await expect(detail.getByRole('heading', {level: 3})).toHaveText(['모션이 들어간 상세페이지', '이미지 상세페이지']);
+  await expect(detail.locator('ul').first().getByRole('listitem')).toHaveCount(examples.filter(e => e.motion.length).length);
+  await expect(detail.getByRole('listitem')).toHaveCount(examples.length);
+  await motion.scrollIntoViewIfNeeded(); await motion.screenshot({path: test.info().outputPath('motion.png')}); await detail.screenshot({path: test.info().outputPath('detail.png')});
 });

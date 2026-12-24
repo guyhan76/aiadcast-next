@@ -51,7 +51,11 @@ import {CarouselCopyReview} from './CarouselCopyReview';
 import {ImageCarouselCampaign} from './ImageCarouselCampaign';
 import {submitCarouselBatch} from './submit-carousel-batch';
 import {CreateCampaign} from './CreateCampaign';
-import {newProject} from './model';
+import {newProject,referenceAssets} from './model';
+import {movable,startFromAd,unfinishedMotion} from './motion-ad-create';
+import {motionVideoCredits} from './pricing';
+import {render} from './render';
+import {manualBaseExport} from './dimension-annotation';
 import type {Project} from './model';
 import {deleteProjects,projects,saveProject,saveProjectSet} from './storage';
 import './studio.css';
@@ -223,6 +227,20 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   const next:WizardDraft={project:creativeCampaignDraft(p),step:0,industryChosen:true};
   setGenerationIntent(undefined);setWizardSeed(next);setWizard(next);setWizardKey(k=>k+1);go('feed-motion');
  }
+ /** 지금 보이는 광고 이미지를 그대로 움직인다. 이미지를 새로 만들지 않아 이미지 크레딧이 들지 않는다. */
+ const [moving,setMoving]=useState(false),[moveError,setMoveError]=useState('');
+ async function moveThisAd(p:Project){
+  if(moving)return;setMoving(true);setMoveError('');
+  try{
+   const owner=storageNamespace(),canvas=document.createElement('canvas');
+   if((await render(canvas,p,undefined,manualBaseExport(p))).length)throw Error('RENDER');
+   if(await unfinishedMotion()&&!window.confirm(t('만들던 모션 작업이 새 작업으로 바뀌어요. 계속할까요?','Your current motion project will be replaced. Continue?')))return;
+   if(storageNamespace()!==owner)return;
+   await startFromAd(canvas.toDataURL('image/jpeg',.94),{name:p.productName||t('내 광고','My ad'),points:p.productProfile.material},referenceAssets(p).map(a=>a.data));
+   makeMotion({...p,productName:p.productName||t('내 광고','My ad')});
+  }catch{setMoveError(t('광고 이미지를 옮기지 못했어요. 다시 눌러 주세요.','Could not open this ad. Try again.'));}
+  finally{setMoving(false);}
+ }
  function openCarouselForm(event:React.MouseEvent<HTMLAnchorElement>){
   event.preventDefault();
   if(!wizard&&current===seed){go('image-carousel');return;}
@@ -340,7 +358,11 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
     {current.storyCarousel&&current.adBatch&&<CarouselCopyReview key={current.adBatch.id} batchId={current.adBatch.id}/>}
     {current.storyCarousel&&current.adBatch&&<p className="carousel-plan-hint">{t('카드 한 장을 선택하면 정밀 편집할 수 있어요. 수정본은 사본으로 저장됩니다.','Select one card for a precision edit. Edits are saved as copies.')}</p>}
     <OpenVideoDraft.Provider value={null}><OpenMixedCarousel.Provider value={null}><SimpleAdResult project={current} change={fn=>setCurrent(p=>fn(p))} onEdit={()=>requestPreviewLeave(editDetails)} onCreativeDraft={createCreativeDraft} onNewProduct={()=>requestPreviewLeave(()=>void begin(current.storyCarousel?'image-carousel':'create'))} autoRequest={generationIntent} onAutoHandled={()=>setGenerationIntent(undefined)}/></OpenMixedCarousel.Provider></OpenVideoDraft.Provider>
-    {feedMotionEnabled&&!current.storyCarousel&&current.generated&&<section className="motion-next"><p>{t('이 상품을 8초 모션 영상으로도 만들어 보세요. 적어 둔 사진과 설명을 그대로 써요.','Turn this product into an 8-second motion video. Your photos and details carry over.')}</p><button type="button" onClick={()=>requestPreviewLeave(()=>makeMotion(current))}>{t('모션으로 만들기','Make a motion video')}</button></section>}
+    {feedMotionEnabled&&!current.storyCarousel&&current.generated&&<section className="motion-next"><p>{t('이 광고를 8초 모션 영상으로 만들어 보세요.','Turn this ad into an 8-second motion video.')}</p>
+     {movable(current.format)&&<button type="button" className="motion-next-main" disabled={moving} onClick={()=>requestPreviewLeave(()=>void moveThisAd(current))}>{t(`이 이미지 그대로 움직이기 · ${motionVideoCredits}크레딧`,`Animate this image · ${motionVideoCredits} credits`)}</button>}
+     {!movable(current.format)&&<p>{t('지금 이미지를 그대로 움직이는 기능은 4:5와 9:16 이미지에서 쓸 수 있어요.','Animating the image as it is works with 4:5 and 9:16 images.')}</p>}
+     <button type="button" onClick={()=>requestPreviewLeave(()=>makeMotion(current))}>{t('새 디자인으로 모션 만들기','Make a motion ad with a new design')}</button>
+     {moveError&&<p role="alert">{moveError}</p>}</section>}
     <AiContentReport area={current.adBatch?'캐러셀':'광고 이미지'} reference={current.adBatch?.id??current.generated?.jobId??current.id} count={current.adBatch?.count}/>
    </div>:(page==='studio'||page==='editor')&&<div className="editor-container"><Editor key={editorKey} initialProject={current} onProjectChange={setCurrent}/></div>}
 

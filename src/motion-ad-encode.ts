@@ -1,11 +1,11 @@
 import {crowded,drawPoster,posterSeconds,type PosterLayer} from './motion-poster';
 
-const width=1080,height=1920,bitrate=9_000_000,settleAt=4.2,settleFor=.6;
+const width=1080,bitrate=9_000_000,settleAt=4.2,settleFor=.6;
 type Frame={image:CanvasImageSource;width:number;height:number;time:number;duration:number};
 type Clip={at:(time:number)=>Promise<Frame|undefined>;frames:()=>AsyncIterable<Frame>;close:()=>void};
 
 /** 이 기기에서 만들 수 있는 영상 형식. 크레딧을 쓰기 전에 먼저 확인한다. */
-export async function videoCodec(){
+export async function videoCodec(height=1920){
  const {getFirstEncodableVideoCodec}=await import('mediabunny'),probe={width,height,bitrate};
  return await getFirstEncodableVideoCodec(['avc'],probe)??await getFirstEncodableVideoCodec(['vp9','vp8'],probe);
 }
@@ -25,7 +25,8 @@ async function elementClip(file:File,signal:AbortSignal):Promise<Clip>{
 }
 export async function encodePoster(clip:File,layers:PosterLayer[],plate:HTMLImageElement,options:{settle:boolean},signal:AbortSignal,onProgress:(done:number)=>void):Promise<File>{
  const {ALL_FORMATS,BlobSource,BufferTarget,CanvasSink,CanvasSource,EncodedAudioPacketSource,EncodedPacketSink,Input,Mp4OutputFormat,Output,WebMOutputFormat}=await import('mediabunny');
- const codec=await videoCodec();signal.throwIfAborted();
+ // 광고 비율 그대로 만든다. 9:16 영상은 가운데를 쓴다.
+ const height=Math.min(1920,Math.round(width*plate.naturalHeight/plate.naturalWidth/2)*2),codec=await videoCodec(height);signal.throwIfAborted();
  if(!codec)throw Error('MOTION_ENCODER_UNAVAILABLE');
  const mp4=codec==='avc',input=new Input({source:new BlobSource(clip),formats:ALL_FORMATS});let reader:Clip|undefined;
  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
