@@ -13,7 +13,7 @@ export const motionDirections:readonly MotionDirection[]=[
  d('living','살아있는 장면으로 보여 주기','Make the scene come alive','steam, water, light, fabric or a hand in real use around the subject. Hot food, drinks, skincare, wearing and using, places where mood sells',
   'the most appetising or desirable moment of real use, caught mid-action','that same action continues naturally once and settles'),
  d('zoom','디테일을 크게 보여 주기','Zoom in on the details','two or three visible details are the reason to buy. Bags, clothes, jewellery, finishes and materials',
-  'the whole product very large and close, raking light that reveals material and hardware','soft daylight shifts slowly across the material and brings out its texture and hardware while the product stays perfectly still'),
+  'the whole product very large and close, raking light that reveals material and hardware','one soft band of studio light glides slowly across the material and brings out its texture and hardware while the product and background stay perfectly still'),
  d('wipe','전후를 비교해 보여 주기','Show before and after','a dirty or worn state is turned into the finished state. Cleaning, car wash, repair, construction. Never medical, beauty, diet or skin results',
   'one locked view of the real subject, clearly part neglected and part finished, the tool or hand exactly at the border','the tool keeps moving along the border until the visible neglected area is finished and clean, then leaves the frame'),
  d('number','숫자를 크게 보여 주기','Make the numbers big','the customer gave measured figures that are the reason to buy',
@@ -27,7 +27,7 @@ export const motionDirections:readonly MotionDirection[]=[
  d('set','구성품을 펼쳐 보여 주기','Lay out the set','a gift set, bundle or kit where the contents are the value',
   'the box and all listed contents arranged neatly with exactly the stated quantities','a hand gently smooths or places the last item from the side and leaves; everything else stays perfectly still'),
  d('options','색상·옵션을 바꿔 보여 주기','Switch colours and options','the customer listed two or more colours or models',
-  'one product per listed colour or model, evenly spaced, same size and angle','every item stays perfectly still, never sliding or turning, and none is added; only soft daylight and shadows shift slowly across them from one to the next'),
+  'one product per listed colour or model, evenly spaced, same size and angle','a hand enters from the side at product height, lightly touches the nearest item, moves to touch the next one and leaves; the items themselves stay perfectly still while soft daylight shifts'),
  d('offer','혜택과 마감을 크게 보여 주기','Lead with the offer','a real discount, free gift or closing date supplied by the customer is the main news; an ordinary price is not enough',
   'the product large and desirable on a bold simple set in one strong colour, with room for the offer as giant type','the product stays in place while one natural thing happens in or beside it: food sizzles, a cloth settles, light moves, a hand reaches in from the side'),
  d('review','실제 후기로 보여 주기','Lead with real reviews','the customer supplied the actual words of a review',
@@ -132,7 +132,7 @@ export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:
   const p=(n:number)=>Math.round(n*100);return `${p(Math.min(...list.map(b=>b.x)))}-${p(Math.max(...list.map(b=>b.x+b.w)))}% of the width and ${p(Math.min(...list.map(b=>b.y)))}-${p(Math.max(...list.map(b=>b.y+b.h)))}% of the height`;};
  const zones=[zone(true),zone(false)].filter(Boolean).join(', and ');
  return [posterFilmMark+' '+(film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film).slice(0,motionLimits.art),
-  'Timing: the action is already moving in the first half second, is clearly finished by second 6, and the last 2 seconds are calm.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The last frame has the same composition as the first.'),
+  'Timing: the action is already moving in the first half second, is clearly finished by second 6, and the last 2 seconds are calm.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The last frame has the same composition as the first.'),
   zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
 }
 /** 주문 본문에서 위 지시만 다시 꺼낸다. 원페이지 모션이 아니면 undefined. */
