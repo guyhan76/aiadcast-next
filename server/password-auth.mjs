@@ -60,9 +60,10 @@ export class PasswordAuth {
   if(label.length>80)fail('INVALID_ACCOUNT_NAME');
   return this.store.transaction(()=>{
    if(this.db.prepare('SELECT user_id FROM email_identities WHERE email=?').get(email))fail('ACCOUNT_EXISTS',409);
-   if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=20)fail('BETA_ALLOCATION_EXCEEDED',409);
+   if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=this.store.memberLimit)fail('BETA_ALLOCATION_EXCEEDED',409);
    const id=randomUUID(),salt=randomBytes(16).toString('hex');
    this.db.prepare("INSERT INTO users(id,label,budget,credits,role) VALUES(?,?,0,0,'member')").run(id,label||email.slice(0,80));
+   // Email ownership is not verified here, so test passwords never receive the free advertisement.
    this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(id);
    this.db.prepare('INSERT INTO email_identities VALUES(?,?)').run(email,id);
    this.db.prepare('INSERT INTO test_passwords VALUES(?,?,?)').run(id,salt,derive(password,salt).toString('hex'));

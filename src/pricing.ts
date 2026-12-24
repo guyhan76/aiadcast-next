@@ -6,7 +6,8 @@ export const imageCredits = 5;
 export const videoCreditsPerSecond = 2;
 export const pricingCatalog = {
   version: 'shared-beta-2026-11-23', status: 'beta', purchasesEnabled: false,
-  welcomeCredits: 0,
+  // Free first advertisement for new verified signups (owner decision 2026-12-24).
+  welcomeCredits: imageCredits,
   standardCredits: imageCredits,
   packs: [
     {id:'credits-v3-50', credits:50, creditsPerGeneration:imageCredits, prices:{KRW:18000, USD:null}},

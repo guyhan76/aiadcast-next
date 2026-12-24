@@ -1,5 +1,6 @@
 import {createHash, createHmac, randomBytes, randomUUID} from 'node:crypto';
 import {ApiFailure} from './generation-service.mjs';
+import {pricingCatalog} from '../src/pricing.ts';
 const digest = s => createHash('sha256').update(s).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
 const valid = s => typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s);
@@ -169,10 +170,10 @@ export class KakaoAuth {
         userId = owner.id;
       } else if (!userId) {
         if (flow.intent !== 'signup') fail('KAKAO_ACCOUNT_UNKNOWN',409);
-        if (this.db.prepare('SELECT COUNT(*) n FROM users').get().n >= 20) fail('BETA_ALLOCATION_EXCEEDED',409);
+        if (this.db.prepare('SELECT COUNT(*) n FROM users').get().n >= this.store.memberLimit) fail('BETA_ALLOCATION_EXCEEDED',409);
         userId = randomUUID();
         this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(userId,'카카오 회원');
-        this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(userId);
+        this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id,credits) VALUES(?,?)').run(userId,pricingCatalog.welcomeCredits);
       }
       if (!identity) this.db.prepare('INSERT INTO kakao_identities(subject,user_id) VALUES(?,?)').run(subject,userId);
       const user = this.db.prepare('SELECT * FROM users WHERE id=? AND disabled=0').get(userId);

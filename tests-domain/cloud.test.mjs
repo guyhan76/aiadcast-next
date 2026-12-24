@@ -13,7 +13,7 @@ import {PGlite} from '@electric-sql/pglite';
 import sharp from 'sharp';
 import pg from 'pg';
 import {PostgresDatabase,postgresConfiguration,cloudSchema,acquireInstanceLock} from '../server/cloud/postgres.mjs';
-import {createCloudBackend} from '../server/cloud/beta.mjs';
+import {createCloudBackend,memberLimit} from '../server/cloud/beta.mjs';
 import {OpenAIImageAdapter,ProviderFailure,IMAGE_MODEL,IMAGE_REVISION,hashBytes,imageUsageCost} from '../server/openai-image-adapter.mjs';
 import {playAccountId,playPolicyAccountId} from '../server/play-billing.mjs';
 import {betaStartupCode} from '../server/beta-server.mjs';
@@ -142,12 +142,14 @@ async function fixtureCredits(s,token,credits,{commercial=false}={}){
  else await service.recordTestPurchase(purchase);
  return (await s.call('/api/status',{token})).data.wallet.credits.available;
 }
-async function emailCustomer(s,mails,email){
+// By default this is a member from before the free first advertisement. New signups pass welcome:true.
+async function emailCustomer(s,mails,email,{welcome=false}={}){
  const auth=await s.call('/api/auth/email/request',{body:{email}});
  assert.equal(auth.status,200);
  const token=new URL(mails.at(-1).url).hash.match(/token=([^&]+)/)?.[1];assert.ok(token);
  assert.equal((await s.call('/api/auth/email/verify',{body:{token}})).status,200);
  const signed=await s.call('/api/auth/email/exchange',{body:auth.data});assert.equal(signed.status,200);
+ if(!welcome)await s.app.store.db.prepare('UPDATE welcome_ad_eligibility SET credits=0 WHERE user_id=?').run(signed.data.session.user.id);
  return signed.data.session;
 }
 test('a member can restore a Play test purchase, save one original and reopen it with five ads left', async t => {
@@ -448,14 +450,95 @@ test('shared member withdrawal deletes signup eligibility while retaining cumula
  await s.restart();assert.equal((await s.app.store.sharedGenerationBudget.snapshot()).spentMicros,before.spentMicros);
 });
 
-test('new signup has no welcome grant across concurrent reads and cloud restart; explicit funding is charged once',async t=>{
+test('a new verified email signup makes one free ad, never a second, and paid credits stay separate',async t=>{
+ const mails=[],s=await setup(t,{accounts:{sendMail:async mail=>mails.push(mail)}});
+ const owner=await activateMemberFunding(s,true),invite=await s.app.store.issueInvite(owner);
+ const admin=(await s.call('/api/auth/login',{body:{invite:invite.invite}})).data;
+ const {token,user}=await emailCustomer(s,mails,'free-first@example.com',{welcome:true});
+ const listed=async()=>(await s.call('/api/admin/overview',{token:admin.token})).data.users.find(u=>u.id===user.id);
+ const credits=async()=>(await s.call('/api/status',{token})).data.wallet.credits;
+ assert.equal((await listed()).wallet.credits.available,imageCredits); // Visible before the member opens a ledger.
+ for(const r of await Promise.all(Array.from({length:4},()=>s.call('/api/status',{token}))))
+  assert.deepEqual(r.data.wallet.credits,{available:imageCredits,reserved:0});
+ const shared=(await s.app.store.sharedGenerationBudget.snapshot()).spentMicros;
+ const free=await finishGeneration(s,token);
+ assert.equal(free.data.job.state,'ready');assert.equal(free.data.wallet.credits.available,0);
+ assert.equal((await s.app.store.sharedGenerationBudget.snapshot()).spentMicros,shared); // Not charged to the test budget.
+ await s.restart();
+ assert.deepEqual(await credits(),{available:0,reserved:0});
+ const status=(await s.call('/api/status',{token})).data;assert.equal(status.generation.reason,'NO_TEST_CREDITS');
+ const again=generation();again.request.copy.title='Second free attempt';
+ assert.equal((await s.call('/api/generations',{token,body:{...again,creditQuote:status.generation.creditQuote}})).data.error.code,'NO_TEST_CREDITS');
+ assert.equal(await fixtureCredits(s,token,30,{commercial:true}),30);
+ assert.equal((await finishGeneration(s,token,again)).data.wallet.credits.available,30-imageCredits);
+ assert.equal((await listed()).wallet.credits.available,30-imageCredits);assert.equal(s.calls(),2);
+});
+
+test('the free ad is used before paid credits and returns after a failed generation',async t=>{
+ const mails=[];let fail=true;
+ const adapter={generate:async()=>{if(fail)throw new ProviderFailure('FIXTURE_REJECTED',{uncertain:false});return {bytes,mime:'image/png',width:8,height:8,sha256:hash,role:'background',usage,cost:imageUsageCost(usage),model:IMAGE_MODEL,revision:IMAGE_REVISION,providerRequestId:'fixture-provider'};}};
+ const s=await setup(t,{adapter,accounts:{sendMail:async mail=>mails.push(mail)}});await activateMemberFunding(s,true);
+ const {token,user}=await emailCustomer(s,mails,'free-retry@example.com',{welcome:true});
+ assert.equal((await finishGeneration(s,token)).data.wallet.credits.available,imageCredits);
+ fail=false;assert.equal(await fixtureCredits(s,token,30,{commercial:true}),30+imageCredits);
+ const retry=generation();retry.request.copy.title='Retry after failure';
+ assert.equal((await finishGeneration(s,token,retry)).data.wallet.credits.available,30);
+ const delivered=await s.app.store.db.prepare('SELECT coalesce(sum(d.credits),0) n FROM commerce_deliveries d JOIN commerce_order_links l USING(order_no) WHERE l.account_id=?').get(user.id);
+ assert.equal(delivered.n,0); // A refund calculation still sees every paid credit as unused.
+});
+
+test('members from before the offer get nothing and rejoining does not renew the free ad',async t=>{
+ const mails=[],s=await setup(t,{accounts:{sendMail:async mail=>mails.push(mail)}});await activateMemberFunding(s,true);
+ const credits=async token=>(await s.call('/api/status',{token})).data.wallet.credits.available;
+ const previous=await emailCustomer(s,mails,'previous@example.com');
+ await s.restart();assert.equal(await credits(previous.token),0);
+ const first=await emailCustomer(s,mails,'rejoin@example.com',{welcome:true});assert.equal(await credits(first.token),imageCredits);
+ assert.equal((await s.call('/api/membership/withdraw',{token:first.token,body:{confirm:'delete-my-account'}})).status,200);
+ await s.app.store.membership.run();
+ const kept=await s.app.store.db.prepare('SELECT * FROM welcome_used_identities').all();
+ assert.equal(kept.length,1);assert.match(kept[0].digest,/^[a-f0-9]{64}$/);assert.ok(!JSON.stringify(kept).includes('rejoin'));
+ const second=await emailCustomer(s,mails,'rejoin@example.com',{welcome:true});assert.notEqual(second.user.id,first.user.id);
+ assert.equal(await credits(second.token),0);await s.restart();assert.equal(await credits(second.token),0);
+ // Leaving again restarts the year for the same identity, while a member without the free ad leaves no record.
+ await s.app.store.db.exec("UPDATE welcome_used_identities SET expires_at=now()+interval '1 day'");
+ for(const token of [second.token,previous.token])assert.equal((await s.call('/api/membership/withdraw',{token,body:{confirm:'delete-my-account'}})).status,200);
+ await s.app.store.membership.run();
+ const renewed=await s.app.store.db.prepare("SELECT expires_at>now()+interval '364 days' AS ok FROM welcome_used_identities").all();
+ assert.deepEqual(renewed.map(r=>r.ok),[true]);
+ const other=await emailCustomer(s,mails,'someone-else@example.com',{welcome:true});assert.equal(await credits(other.token),imageCredits);
+ await s.app.store.db.exec("UPDATE welcome_used_identities SET expires_at=now()-interval '1 second'");
+ await s.app.store.membership.sweep();
+ assert.equal((await s.app.store.db.prepare('SELECT count(*) n FROM welcome_used_identities').get()).n,0);
+});
+
+test('a Kakao-only signup can use the free ad after the test budget is exhausted',async t=>{
+ const s=await setup(t,{accounts:{kakao:{appId:'123',javascriptKey:'fixture',callbackUri:origin+'/api/auth/kakao/callback',subjectForCode:async()=>'123456789'}}});await activateMemberFunding(s,true);
+ const kakao=async()=>{
+  const flow=await s.call('/api/auth/kakao/start',{body:{intent:'signup'}});assert.equal(flow.status,200,JSON.stringify(flow.data));
+  const done=await s.call('/api/auth/kakao/finish',{body:{state:flow.data.state,proof:flow.data.proof,code:'fixture'}});assert.equal(done.status,200,JSON.stringify(done.data));
+  return done.data;
+ };
+ const {token,user}=await kakao();
+ const status=(await s.call('/api/status',{token})).data;
+ assert.equal(status.wallet.credits.available,imageCredits);assert.equal(status.budget.scope,'customer-entitlement');
+ assert.equal((await finishGeneration(s,token)).data.wallet.credits.available,0);
+ await s.restart();assert.equal((await s.call('/api/status',{token})).data.budget.scope,'customer-entitlement');
+ assert.equal((await kakao()).user.id,user.id);assert.equal((await s.call('/api/status',{token})).data.wallet.credits.available,0);
+});
+
+test('signup capacity is configurable but never beyond the administrator overview',()=>{
+ assert.equal(memberLimit(),20);assert.equal(memberLimit(''),20);assert.equal(memberLimit('200'),200);
+ for(const value of ['0','19','201','1.5','many'])assert.throws(()=>memberLimit(value),/INVALID_BETA_CONFIG/);
+});
+
+test('unverified password signup has no welcome grant across concurrent reads and cloud restart; explicit funding is charged once',async t=>{
  const s=await setup(t,{accounts:{password:{enabled:true}}});
  const signup=await s.call('/api/auth/test/signup',{body:{email:'welcome-cloud@example.com',password:'Fixture-member-1234',credits:999}});
  assert.equal(signup.status,200,JSON.stringify(signup.data));
  const {token,user}=signup.data;
  for(const result of await Promise.all(Array.from({length:3},()=>s.call('/api/status',{token})))){
   assert.equal(result.status,200,JSON.stringify(result.data));
-  assert.deepEqual(result.data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
+  assert.deepEqual(result.data.wallet.credits,{available:0,reserved:0});
  }
  await s.app.store.setAllocation(user.id,500000);
  const unfunded=(await s.call('/api/status',{token})).data;

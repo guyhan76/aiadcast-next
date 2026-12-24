@@ -1,6 +1,7 @@
 import {createDetailPagePlanner} from '../detail-page-planner.mjs';
 import {CustomerImageCosts, customerBalanceSql, initializeCustomerAccounting} from './customer-image-costs.mjs';
 import {Membership} from './membership.mjs';
+import {WelcomeCredits} from './welcome-credits.mjs';
 import {SharedGenerationBudget} from './shared-generation-budget.mjs';
 import {readExternalSupplierBudget} from '../external-supplier-budget.mjs';
 import {readGenerationHistory} from './generation-history.mjs';
@@ -28,6 +29,14 @@ export {guardedImageAdapter} from '../beta-server.mjs';
 import {resolve} from 'node:path';
 import {readFileSync} from 'node:fs';
 const fail=(code,status=400)=>{throw new ApiFailure(code,status);};
+// The administrator overview reads at most 200 members, so signups stop there too.
+export function memberLimit(value){
+ if(value===undefined||value==='')return 20;
+ const n=Number(value);
+ if(!Number.isSafeInteger(n)||n<20||n>200)throw Error('INVALID_BETA_CONFIG');
+ return n;
+}
+const LOCAL_USER='aiadcast-next-local-developer';
 export class CloudBetaStore extends BetaStore {
  async list(userId){return this.db.prepare('SELECT id,revision,name,updated,expires_at AS "expiresAt" FROM projects WHERE user_id=? AND expires_at>now() ORDER BY updated DESC').all(userId);}
  async save(){fail('DEVICE_ONLY',403);}
@@ -72,6 +81,13 @@ export class CloudGenerationService extends GenerationService {
   const info=await this.job(id,{includeArtifact:false});
   if(info.state==='expired')fail('PROJECT_EXPIRED',410);
   return super.defectEvidence(id);
+ }
+ // The beta cutover clears opening balances first, so the free advertisement is added after it.
+ async initializeSharedWallet(){
+  await super.initializeSharedWallet();
+  if(this.welcomeChecked)return;
+  await this.welcome?.grant(this.cloudUser,this.ledger,LOCAL_USER);
+  this.welcomeChecked=true;
  }
  async wallet(){
   const wallet=await super.wallet();
@@ -169,6 +185,8 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
    return Boolean(await accountsDb.prepare('SELECT id FROM customer_generation_policy WHERE id=1').get());
   });
   const storage=injectedStorage??await new SupabaseStorage({url:env.SUPABASE_URL,secretKey:env.SUPABASE_SECRET_KEY,accountsDb,fetchImpl:storageFetch}).initialize();store.storage=storage;
+  store.memberLimit=memberLimit(env.AIADCAST_MEMBER_LIMIT);
+  store.welcome=new WelcomeCredits(accountsDb,env.SUPABASE_SECRET_KEY);
   const membership=new Membership(store,storage);await membership.initialize();store.membership=membership;
   const gate=providerGate(2),adapter=injectedAdapter??new OpenAIImageAdapter({apiKey:config.key,enableEdits:config.enabled});
   const supabaseMail=env.AIADCAST_EMAIL_ENABLED==='true'&&env.AIADCAST_EMAIL_PROVIDER==='supabase';
@@ -179,10 +197,14 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
   if(!injectedAccounts&&supabaseMail)accounts.sendMail=options=>storage.sendAuthEmail(options);
   app=await createBetaServer({store,recommendations:recommendationRuntime({store,pool,storage,origin:config.publicUrl,extraOrigins:['https://appassets.androidplatform.net',...extraOrigins],apiKey:config.key,policy:config.recommendationPolicy,transport:recommendationTransport,guard:()=>instance?.assert()}),generationHistoryReader:(actor,search)=>readAdminGenerationPage({pool,guard,actor,search}),overviewReader:(actor,admin,options)=>readAdminOverview({pool,guard,actor,admin,...options,enabled:config.enabled,providerConfigured:Boolean(config.key)||Boolean(injectedAdapter)}),publicUrl:config.publicUrl,singleBox:singleBoxService({apiKey:config.key,statusReader:(actor,id)=>readSingleBoxEvaluation(accountsDb,actor,id),ledgerFactory:()=>new SingleBoxLedger().initialize(accountsDb),gate:fn=>{instance?.assert();return gate(fn);}}),dimensionAnalysis:dimensionAnalysisService({evaluationEnabled:true,apiKey:config.key,statusReader:(actor,id)=>readCloudEvaluation(accountsDb,actor,id),ledgerFactory:()=>new CloudVisionLedger().initialize(accountsDb),gate:fn=>{instance?.assert();return gate(fn);}}),extraOrigins,staticDirectory,accounts,serviceFactory:async user=>{
    instance?.assert();const db=await readinessMeasure('schema_setup',()=>new PostgresDatabase(pool,cloudSchema(user.id),{guard}).initialize());
-   const s=new CloudGenerationService();s.storage=storage;s.cloudUser=user.id;s.membership=membership;s.detailPagePlanner=createDetailPagePlanner(config.key);
+   const s=new CloudGenerationService();s.storage=storage;s.cloudUser=user.id;s.membership=membership;s.welcome=store.welcome;s.detailPagePlanner=createDetailPagePlanner(config.key);
+   await store.welcome.settle(user.id);
    s.customerCosts=new CustomerImageCosts(accountsDb,user.id);
    s.customerImagesEnabled=store.customerGeneration && Boolean(await accountsDb.prepare(
-    'SELECT 1 FROM email_identities e WHERE e.user_id=? AND NOT EXISTS(SELECT 1 FROM test_passwords t WHERE t.user_id=e.user_id)'
+    // Kakao-only members count from the free-ad signup onward. Earlier Kakao balances keep their existing ledger.
+    `SELECT 1 FROM users u WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM test_passwords t WHERE t.user_id=u.id) AND
+     (EXISTS(SELECT 1 FROM email_identities e WHERE e.user_id=u.id) OR
+      EXISTS(SELECT 1 FROM kakao_identities k JOIN welcome_ad_eligibility w ON w.user_id=k.user_id WHERE k.user_id=u.id AND w.credits>0))`
    ).get(user.id));
    await readinessMeasure('generation_initialize',()=>s.initialize({db,managedBudgetIncrease:true,budgetForPeriod:period=>store.effectiveBudget(user.id,period),enabled:config.enabled,assistantEnabled:config.assistantEnabled,budgetMicros:user.budget,testCredits:user.credits,providerConfigured:Boolean(config.key)||Boolean(injectedAdapter),adapter:guardedImageAdapter(adapter,()=>instance?.assert(),gate),assistantAdapter:options=>{instance?.assert();return gate(()=>assistCopy({...options,apiKey:config.key}));}}));
    s.ledger.recordDelivery=async(job,customer)=>{

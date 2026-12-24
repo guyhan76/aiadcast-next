@@ -9,6 +9,7 @@ const code=()=>randomBytes(32).toString('base64url');
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{8,100}$/.test(id);
 const fail=(message,status=400)=>{throw new ApiFailure(message,status);};
 export class BetaStore {
+ memberLimit=20;
  constructor(directory,{monthlyBudgetMicros=0,now=()=>Date.now()}={}) {
   if(!Number.isSafeInteger(monthlyBudgetMicros)||monthlyBudgetMicros<0||monthlyBudgetMicros>100_000_000)throw Error('INVALID_BETA_BUDGET');
   mkdirSync(directory,{recursive:true,mode:0o700});this.directory=directory;this.now=now;
@@ -16,13 +17,14 @@ export class BetaStore {
   this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,label TEXT NOT NULL,budget INTEGER NOT NULL,credits INTEGER NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
-   CREATE TABLE IF NOT EXISTS welcome_ad_eligibility(user_id TEXT PRIMARY KEY REFERENCES users(id));
+   CREATE TABLE IF NOT EXISTS welcome_ad_eligibility(user_id TEXT PRIMARY KEY REFERENCES users(id),credits INTEGER NOT NULL DEFAULT 0 CHECK(credits>=0));
    CREATE TABLE IF NOT EXISTS monthly_budget_approvals(period TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),total_micros INTEGER NOT NULL,allocation_micros INTEGER NOT NULL,baseline_total INTEGER NOT NULL,baseline_allocation INTEGER NOT NULL,created INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS monthly_demo_support(period TEXT PRIMARY KEY REFERENCES monthly_budget_approvals(period),owner_id TEXT NOT NULL REFERENCES users(id),user_id TEXT NOT NULL REFERENCES users(id),email TEXT NOT NULL,micros INTEGER NOT NULL,credits INTEGER NOT NULL,request_id TEXT NOT NULL,created INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS projects(user_id TEXT NOT NULL REFERENCES users(id),id TEXT NOT NULL,revision INTEGER NOT NULL,name TEXT NOT NULL,json TEXT NOT NULL,bytes INTEGER NOT NULL,updated TEXT NOT NULL,PRIMARY KEY(user_id,id));`);
   if(!this.db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='role'))this.db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('member','admin'))");
+  if(!this.db.prepare('PRAGMA table_info(welcome_ad_eligibility)').all().some(c=>c.name==='credits'))this.db.exec('ALTER TABLE welcome_ad_eligibility ADD COLUMN credits INTEGER NOT NULL DEFAULT 0 CHECK(credits>=0)');
   this.db.prepare("INSERT INTO settings VALUES('budget',?) ON CONFLICT DO NOTHING").run(monthlyBudgetMicros);
   if(this.db.prepare("SELECT value FROM settings WHERE key='budget'").get().value!==monthlyBudgetMicros){this.db.close();throw Error('BETA_BUDGET_CONFIG_CHANGED');}
   this.cap=monthlyBudgetMicros;
@@ -32,7 +34,7 @@ export class BetaStore {
   if(typeof label!=='string'||!label.trim()||label.length>80||!Number.isSafeInteger(budgetMicros)||budgetMicros<0||!Number.isSafeInteger(credits)||credits<0||credits>30)fail('INVALID_INVITE');
   return this.transaction(()=>{
    const stats=this.db.prepare('SELECT COUNT(*) n,COALESCE(SUM(budget),0) budget FROM users').get();
-   if(stats.n>=20||stats.budget+budgetMicros>this.cap)fail('BETA_ALLOCATION_EXCEEDED',409);
+   if(stats.n>=this.memberLimit||stats.budget+budgetMicros>this.cap)fail('BETA_ALLOCATION_EXCEEDED',409);
    this.validateMonthAllocation(null,budgetMicros);
    const id=randomUUID();this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,?,?)').run(id,label.trim(),budgetMicros,credits);
    return {userId:id,...this.issueInvite(id)};

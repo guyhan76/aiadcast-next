@@ -1,15 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,billingAnniversary} from '../src/pricing.ts';
+import {imageCredits,pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,billingAnniversary} from '../src/pricing.ts';
 import {estimateUnitCost,estimatePackContribution,estimateMixedBreakEven} from '../server/pricing-economics.mjs';
 const assumptions=JSON.parse(readFileSync(new URL('../config/pricing-assumptions.json',import.meta.url),'utf8'));
 const legacyPacks=[{id:'trial',credits:3,prices:{KRW:6900,USD:499}},{id:'basic',credits:10,prices:{KRW:19900,USD:1499}},{id:'bundle',credits:30,prices:{KRW:49900,USD:3999}}];
 const base={pack:legacyPacks[1],currency:'KRW',unitCostKrw:350,krwPerUsd:1400,vatRate:.1,storeFeeRate:.15,refundReserveRate:.02};
-test('Korean launch catalog has four shared top-ups and zero welcome credits',()=>{
+test('Korean launch catalog has four shared top-ups and one free first advertisement',()=>{
  assert.deepEqual(pricingCatalog.packs.map(p=>[p.credits,p.prices.KRW,p.prices.USD]),[[50,18000,null],[100,33900,null],[250,79900,null],[500,149900,null]]);
  assert.equal(pricingCatalog.status,'beta');assert.equal(pricingCatalog.purchasesEnabled,false);
- assert.equal(pricingCatalog.welcomeCredits,0);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);
+ assert.equal(pricingCatalog.welcomeCredits,imageCredits);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);
  assert.equal(pricingProposal,pricingCatalog);
  assert.equal(formatPrice(6900,'KRW','ko'),'₩6,900');assert.equal(formatPrice(499,'USD','en'),'$4.99');
  assert.throws(()=>formatPrice(-1,'USD','en'),/Invalid/);

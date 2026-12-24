@@ -73,6 +73,19 @@ export class BillingLedger {
       return this.wallet(userId,unit);
     });
   }
+  // One free advertisement per account. The fixed event key makes repeated calls harmless.
+  grantWelcome({ userId, credits }) {
+    identifier(userId); integer(credits);
+    return this.transaction(() => {
+      const key = 'welcome:first-ad';
+      if (this.db.prepare('SELECT 1 FROM credit_events WHERE event_key=?').get(key + ':' + userId)) return false;
+      this.db.prepare('INSERT INTO wallets(user_id) VALUES (?) ON CONFLICT DO NOTHING').run(userId);
+      this.db.prepare('INSERT INTO credit_wallets(user_id) VALUES (?) ON CONFLICT DO NOTHING').run(userId);
+      this.db.prepare('UPDATE credit_wallets SET available=available+? WHERE user_id=?').run(credits, userId);
+      this.event(key + ':' + userId, userId, null, 'welcome', credits);
+      return true;
+    });
+  }
   // credits, modelRevision and expiresAt must come from a server-signed quote.
   reserve({ jobId, userId, credits, requestHash, modelRevision, kind = 'image', expiresAt, creditExempt = false, unit='legacy-ticket', customerFunded=false }) {
     if(!['legacy-ticket','credit-v2'].includes(unit)||unit==='credit-v2'&&kind==='image'&&!creditExempt&&credits!==imageCredits)throw Error('Invalid credit quote');

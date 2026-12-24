@@ -105,3 +105,10 @@ for(const [status,code] of [[404,'ORDER_NOT_FOUND'],[409,'ORDER_EXPIRED']] as co
  await page.goto('/?checkout=return&orderId=invalid-order');await expect(page.getByRole('alert')).toContainText('내 이용권에서 확인');await expect(page.getByRole('button',{name:'승인 결과 다시 확인'})).toHaveCount(0);await expect(page.getByRole('link',{name:'광고 만들기 계속'})).toHaveCount(0);expect(receipts).toBe(1);expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.beta-session'))).toBeNull();
  await page.goto('/#create');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeVisible();await expect(page.locator('.create-page')).toHaveCount(0);
 });
+test('the free first ad is announced below the sign-in buttons on one line',async({page},info)=>{
+ await setup(page);await page.goto('/');
+ const button=page.getByRole('button',{name:'Google로 계속하기',exact:true}),offer=page.getByText('첫 가입 시 광고 이미지 1장 무료',{exact:true});
+ await expect(offer).toBeVisible();const box=(await offer.boundingBox())!;
+ expect(box.y).toBeGreaterThan((await button.boundingBox())!.y);expect(box.height).toBeLessThan(40);
+ await page.screenshot({path:info.outputPath('google-login-free-ad.png')});
+});

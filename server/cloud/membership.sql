@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS protected_complaints (
  case_id text PRIMARY KEY, received_at timestamptz NOT NULL, description text NOT NULL,
  resolution text, erase_at timestamptz NOT NULL
 );
+-- One-way keyed digests of withdrawn sign-in identities; they only stop a second free advertisement.
+ALTER TABLE welcome_ad_eligibility ADD COLUMN IF NOT EXISTS settled bigint NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS welcome_used_identities (
+ digest text PRIMARY KEY, expires_at timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS retired_generation_keys (
  digest text PRIMARY KEY, expires_at timestamptz NOT NULL
 );

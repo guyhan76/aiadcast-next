@@ -222,6 +222,7 @@ export class Membership {
   }
   await this.db.prepare('DELETE FROM commerce_orders WHERE erase_at<=now()').run();
   await this.db.prepare('DELETE FROM retired_generation_keys WHERE expires_at<=now()').run();
+  await this.db.prepare('DELETE FROM welcome_used_identities WHERE expires_at<=now()').run();
   await this.db.prepare('DELETE FROM protected_complaints WHERE erase_at<=now()').run();
   await this.db.prepare("DELETE FROM member_events e WHERE happened_at < now()-interval '30 days' AND NOT EXISTS(SELECT 1 FROM deletion_requests r WHERE r.receipt=e.receipt)").run();
   await this.records.reconcileDue();
@@ -285,6 +286,7 @@ export class Membership {
   const identity=await this.db.prepare('SELECT email FROM email_identities WHERE user_id=?').get(id);
   if(identity)await this.removeMailIdentity(identity.email);
   await this.store.transaction(async()=>{
+   await this.store.welcome?.rememberWithdrawal(id);
    await this.db.prepare('DELETE FROM complaint_member_links WHERE account_id=?').run(id);
    await this.db.prepare('DELETE FROM commerce_order_links WHERE account_id=?').run(id);
    // Keep aggregate operating costs and verified sales after removing the account link.
