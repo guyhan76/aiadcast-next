@@ -19,3 +19,6 @@
 .home-detail-page{width:min(100%,540px);margin:0 auto}
 .home-detail-page img,.home-detail-page video{display:block;width:100%;height:auto;max-height:none!important;margin:0}
 .home-detail .home-series-covers small{grid-column:1/-1;white-space:normal}
+.home-motion .home-series-covers img{aspect-ratio:9/16;object-fit:cover}
+.home-motion .home-series-covers small{grid-column:1/-1;white-space:normal}
+.home-motion-video{display:block;width:100%;max-height:calc(94dvh - 76px);object-fit:contain;background:#111}

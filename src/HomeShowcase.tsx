@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {HomeDetailExamples} from './HomeDetailExamples';
+import {HomeMotionExamples} from './HomeMotionExamples';
 import {HomeCarouselExamples} from './HomeCarouselExamples';
 import homeGallery from './assets/home-ad-gallery.json';
 import {ChevronLeft,ChevronRight,Maximize2,Pause,Play} from 'lucide-react';
@@ -37,6 +38,7 @@ export function HomeShowcase({enabled=true}:{enabled?:boolean}){
   <div className="campaign-paging"><div className="campaign-navigation"><button type="button" aria-label={t('이전 광고','Previous ad')} onClick={()=>select(active-1)}><ChevronLeft size={20}/></button><span aria-live={rotating?'off':'polite'}>{active+1} / {campaigns.length}</span><button type="button" aria-label={t('다음 광고','Next ad')} onClick={()=>select(active+1)}><ChevronRight size={20}/></button></div><button type="button" className="campaign-rotation" aria-label={playing?t('자동 넘김 일시정지','Pause automatic slideshow'):t('자동 넘김 시작','Start automatic slideshow')} onClick={()=>setPlaying(value=>!value)}>{playing?<Pause size={14}/>:<Play size={14}/>} {playing?t('자동 · 5초','Auto · 5 sec'):t('자동 넘김','Slideshow')}</button></div>
   {enlarged&&<ImageReview label={t(`${campaign.label} 광고`,`Advertisement · ${campaign.label}`)} onClose={()=>setEnlarged(false)}>{artwork()}</ImageReview>}
  </section>
+ <HomeMotionExamples/>
  <HomeCarouselExamples/>
  <HomeDetailExamples/>
  <section className="showcase-uses" aria-labelledby="home-channel-heading">

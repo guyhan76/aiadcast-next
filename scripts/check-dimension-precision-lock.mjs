@@ -15,12 +15,12 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "abc054847f226fd342b3f30b80c2451de8398b3f",
+  "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
-  "server/beta-server.mjs": "59273a7ba819b0ebc39f14a4bab9de0311c14542",
+  "server/beta-server.mjs": "0f2f71177882e9276913e207af0e373008117916",
   "server/cloud/beta.mjs": "8466baa6d4a08515d13d94a2571d3fc6455ce7d0",
-  "server/cloud/generation-base.mjs": "d307927ab29070ba08b88e3686fe85450d8ba629",
-  "server/cloud/http-base.mjs": "1a5e4fc72e08c53404386e6c85d628e8b17936bd",
+  "server/cloud/generation-base.mjs": "d9a4cabb975c81236942d181c9547631205641a7",
+  "server/cloud/http-base.mjs": "2fc036a4351ceb19f5ee3fcbfb8c60c7d49ce71b",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",
@@ -29,13 +29,13 @@ export const approvedFiles=Object.freeze({
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "8f68677cc0a2e4ea8344a2b35544f1e653c733b9",
-  "server/generation-service.mjs": "1076e97303b488a3629b1fc98e2f5fedffd58e2b",
+  "server/generation-service.mjs": "03b7fc97d571e7137bf984241825def8511e59ab",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
   "server/text-assistant.mjs": "99c073b1b4bce981f0b43e22e9c11c0f6871f260",
   "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
-  "src/CreateCampaign.tsx": "dbd910c6a932184a1f46f0ae655a96ea1b039010",
+  "src/CreateCampaign.tsx": "9b183ad6497850530bb81fa2ad1cd1d95f45d1c5",
   "src/DimensionDisplayChoice.tsx": "bf401adb198dd590d79133111517ed0caf7e1b10",
   "src/DimensionInputs.tsx": "ad722a9393121c4c248de3d767a1468b8958b6ba",
   "src/GenerationPanel.tsx": "1d81f03981cd8a59cce9e8594e03832cfcd351cd",
@@ -87,7 +87,7 @@ export const approvedFiles=Object.freeze({
   "tests-domain/dimension-axis-binding.test.mjs": "ddc21aaeee7e0665aeb3b28c3fcb76e60de05753",
   "tests-domain/dimension-landmarks.test.mjs": "901823f5994ae0fd33ccd1fc38ba8ac63e6f7c91",
   "tests-domain/manual-dimensions.test.mjs": "191f37f9810c15dc9d8091a9df4568ed3f936f8f",
-  "tests/creation-home.spec.ts": "2a882b11c7c909c39e5c1b0ef65c2d62fa32c6f9"
+  "tests/creation-home.spec.ts": "317c6c72f49cc2f327c6b0989f686a472cfbf316"
 });
 
 export function gitBlobId(bytes){

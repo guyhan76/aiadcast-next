@@ -98,6 +98,44 @@ test('motion ad: free proposal, designed 5-credit image, 16-credit film that is 
  await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);
 });
 
+test('motion ad: text and buttons are edited free before and after the film, pictures and motion by request',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-edit');await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
+ await page.getByRole('button',{name:'광고 이미지 만들기 · 5크레딧'}).click();
+ const pixel=(x:number,y:number)=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,[x,y])=>c.width===576?[...c.getContext('2d')!.getImageData(x,y,1,1).data].slice(0,3):[], [x,y]);
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'}),stage=editor.getByRole('application');await expect(editor.getByRole('button',{name:'버튼',exact:true})).toBeVisible();
+ await expect.poll(()=>stage.locator('canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(400,820,1,1).data[0]:255)).toBeLessThan(40);
+ // 버튼을 눌러 고르고 위로 끌어 옮긴 뒤 색을 바꾼다.
+ const box=(await stage.boundingBox())!,at=(x:number,y:number)=>[box.x+box.width*x,box.y+box.height*y] as const;
+ await page.mouse.move(...at(.73,.805));await page.mouse.down();await page.mouse.move(...at(.73,.76),{steps:4});await page.mouse.move(...at(.73,.705),{steps:4});await page.mouse.up();
+ await expect(editor.getByRole('button',{name:'버튼',exact:true})).toHaveAttribute('aria-pressed','true');await expect(editor.getByRole('textbox',{name:'내용'})).toHaveValue('지금 구매하기');
+ await editor.getByRole('button',{name:'#e23b2e'}).click();await editor.getByRole('textbox',{name:'내용'}).fill('오늘만 할인');
+ await editor.getByRole('button',{name:'가격',exact:true}).click();await editor.getByRole('textbox',{name:'내용'}).fill('79,000원');
+ await editor.getByRole('button',{name:'제목 2'}).click();await editor.getByRole('button',{name:'숨기기'}).click();
+ if(shots)await page.screenshot({path:shots+'/7-editor.png'});
+ expect(await editor.evaluate(e=>e.scrollWidth<=innerWidth)).toBe(true);
+ await editor.getByRole('button',{name:'저장'}).click();
+ await expect.poll(async()=>(await pixel(330,722))[1]??255).toBeLessThan(100);expect((await pixel(330,722))[0]).toBeGreaterThan(200);
+ expect((await pixel(200,212))[0]).toBeGreaterThan(150);// 숨긴 제목 자리에는 배경이 보인다.
+ expect(calls.stills).toHaveLength(1);
+ // 배경은 말로 고친다. 화면에서 고친 글자가 그대로 이어진다.
+ await page.getByRole('button',{name:'배경·사진 바꾸기 · 5크레딧'}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('배경을 밝은 회색으로');await shot(page,'8-fix');
+ await page.getByRole('button',{name:'이미지 고치기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills.length).toBe(2);
+ expect(calls.stills[1].request).toMatchObject({fix:'배경을 밝은 회색으로',copy:{title:['노트북까지 넣었는데',''],price:'79,000원',cta:'오늘만 할인'}});expect(calls.stills[1].request.base).toMatch(/^data:image\/jpeg/);
+ // 영상을 만든 뒤에도 글자는 무료로 고치고, 움직임만 따로 새로 만든다.
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();const confirm=page.getByRole('dialog',{name:'영상 만들기 전 확인'});
+ await confirm.getByRole('textbox',{name:/원하는 움직임/}).fill('가방이 바람에 흔들리게');await confirm.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ const done=page.getByLabel('완성된 모션 광고 영상');await expect(done).toBeVisible({timeout:90_000});expect(calls.videos[0].shots[0]).toContain('가방이 바람에 흔들리게');
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();await editor.getByRole('button',{name:'가격',exact:true}).click();await editor.getByRole('textbox',{name:'내용'}).fill('69,000원');await editor.getByRole('button',{name:'저장'}).click();
+ await expect(page.getByText('고친 내용으로 영상을 바꿨어요.')).toBeVisible({timeout:90_000});await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);await shot(page,'9-done');
+ await page.getByRole('button',{name:'움직임 바꾸기 · 16크레딧'}).click();await confirm.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ await expect.poll(()=>calls.videos.length,{timeout:30_000}).toBe(2);await expect(done).toBeVisible({timeout:90_000});expect(calls.stills).toHaveLength(2);
+});
+
 test('motion ad: copy layers land exactly where the approved ad has them',async({page})=>{
  await page.goto('http://127.0.0.1:5180/tests/fixtures/dimension-guide.html');// 원본 모듈을 바로 부르는 개발 서버
  const files=[url(await poster()),url(await plate().toBuffer())];

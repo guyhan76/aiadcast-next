@@ -13,25 +13,25 @@ export const motionDirections:readonly MotionDirection[]=[
  d('living','살아있는 장면으로 보여 주기','Make the scene come alive','steam, water, light, fabric or a hand in real use around the subject. Hot food, drinks, skincare, wearing and using, places where mood sells',
   'the most appetising or desirable moment of real use, caught mid-action','that same action continues naturally once and settles'),
  d('zoom','디테일을 크게 보여 주기','Zoom in on the details','two or three visible details are the reason to buy. Bags, clothes, jewellery, finishes and materials',
-  'the whole product very large and close, raking light that reveals material and hardware','one soft band of studio light glides slowly across the material and brings out its texture and hardware while the product and background stay perfectly still'),
+  'the whole product very large and close, raking light that reveals material and hardware','a hand slowly strokes along the material to the hardware and plays with it while a soft band of light travels across the texture; the product keeps its place and form'),
  d('wipe','전후를 비교해 보여 주기','Show before and after','a dirty or worn state is turned into the finished state. Cleaning, car wash, repair, construction. Never medical, beauty, diet or skin results',
   'one locked view of the real subject, clearly part neglected and part finished, the tool or hand exactly at the border','the tool keeps moving along the border until the visible neglected area is finished and clean, then leaves the frame'),
  d('number','숫자를 크게 보여 주기','Make the numbers big','the customer gave measured figures that are the reason to buy',
-  'the product doing the thing its strongest supplied figure describes, with room for that figure as giant type','the action behind the figure happens once, clearly and at real speed'),
+  'the product doing the thing its strongest supplied figure describes, on or beside a person when people use it on themselves, the effect large in frame, with room for that figure as giant type','the effect behind the figure keeps going at full strength for the whole clip: long hair streams in the airflow, water jets, fabric flaps, the person reacts and enjoys it'),
  d('compare','종류를 나란히 비교하기','Compare the types','two to four types of the same thing and how to choose between them',
-  'one clear example of each listed type side by side, same scale and angle, differences obvious','every item stays perfectly still, never sliding, turning or separating; only soft daylight and shadows shift slowly across them from one to the next, and a hand may briefly point at or touch one'),
+  'one clear example of each listed type side by side, same scale and angle, differences obvious','a person keeps using what the items are for beside them: a hand holds the serving already taken out, lifts the glass of water, turns toward one item and then the next; the packages themselves never slide, turn, open or separate'),
  d('steps','순서대로 안내하기','Walk through the steps','the customer described an order of use or service: consult, visit, finish',
   'the decisive moment of the service or use, warm and trustworthy, one person or pair of hands at work','the hands carry out that one step to completion'),
  d('concern','고민에 답하기','Answer a worry','advice, education, legal, medical or other professional services: one worry and the honest answer',
   'a truthful everyday moment in which the worry is felt, or the calm consulting table where it is answered, never a treatment result','a small human gesture that turns from worry to relief: papers set down, a nod, a cup placed on the table'),
  d('set','구성품을 펼쳐 보여 주기','Lay out the set','a gift set, bundle or kit where the contents are the value',
-  'the box and all listed contents arranged neatly with exactly the stated quantities','a hand gently smooths or places the last item from the side and leaves; everything else stays perfectly still'),
+  'the box and all listed contents arranged neatly with exactly the stated quantities','a person enjoys the set through the whole clip: slips under the cover, hugs or leans into it, spreads or pours from an item already open, soft materials moving with the body, while boxes and hard items keep their place'),
  d('options','색상·옵션을 바꿔 보여 주기','Switch colours and options','the customer listed two or more colours or models',
-  'one product per listed colour or model, evenly spaced, same size and angle','a hand enters from the side at product height, lightly touches the nearest item, moves to touch the next one and leaves; the items themselves stay perfectly still while soft daylight shifts'),
+  'one product per listed colour or model, evenly spaced, same size and angle','a hand entering from the side at product height keeps showing the items one after another, fingertips tracing each finish, while light glides over them; the items themselves stay perfectly still'),
  d('offer','혜택과 마감을 크게 보여 주기','Lead with the offer','a real discount, free gift or closing date supplied by the customer is the main news; an ordinary price is not enough',
-  'the product large and desirable on a bold simple set in one strong colour, with room for the offer as giant type','the product stays in place while one natural thing happens in or beside it: food sizzles, a cloth settles, light moves, a hand reaches in from the side'),
+  'the product large and in real use on a bold simple set in one strong colour (a pan has food cooking in it, a cup is filled), with room for the offer as giant type','the product stays in place while it is truly used for the whole clip: food sizzles, bubbles and browns in the pan with rising steam and a hand stirs or turns it, a drink fizzes, fabric moves on a wearer'),
  d('review','실제 후기로 보여 주기','Lead with real reviews','the customer supplied the actual words of a review',
-  'the honest moment of use the review describes','the people breathe, smile and make one small natural gesture; the product stays still'),
+  'the honest moment of use the review describes','the people keep living the moment the review describes, moving, talking, laughing and looking at each other or the product; the product keeps its form'),
 ];
 export const motionDirection=(id:unknown)=>motionDirections.find(m=>m.id===id);
 
@@ -47,7 +47,7 @@ export type MotionProposal={
  title:[string,string];/** 다른 각도의 제목. 고객이 눌러서 바꾼다. */hooks:[string,string][];eyebrow:string;sub:string;badge:string;points:MotionPoint[];parts:MotionPart[];scenes:[string,string,string];
  ask:MotionAsk;cta:typeof motionCtas[number];art:MotionArt;planned:'ai'|'local';
 };
-export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:3} as const;
+export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,fix:300,wish:200,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:3} as const;
 
 const all=(f:MotionFacts)=>[f.name,f.points,f.offer].join('\n');
 const restricted=/병원|의원|치과|피부과|성형|시술|한의원|다이어트|체중\s*감량|주름|여드름|탈모|화장품|세럼|앰플|크림|건강기능|영양제|clinic|dermat|surgery|weight\s*loss|skincare|serum/i;
@@ -127,12 +127,13 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
 
 /** 글자를 걷어 낸 광고 사진을 움직이는 지시. 영상 주문 본문의 정해진 칸(장면 셋)에 나눠 담는다. */
 export const posterFilmMark='[POSTER FILM]';
-export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:string;x:number;y:number;w:number;h:number}[]):[string,string,string]{
+export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:string;x:number;y:number;w:number;h:number}[],wish=''):[string,string,string]{
  const zone=(top:boolean)=>{const list=blocks.filter(b=>(b.y+b.h/2<.45)===top);if(!list.length)return '';
   const p=(n:number)=>Math.round(n*100);return `${p(Math.min(...list.map(b=>b.x)))}-${p(Math.max(...list.map(b=>b.x+b.w)))}% of the width and ${p(Math.min(...list.map(b=>b.y)))}-${p(Math.max(...list.map(b=>b.y+b.h)))}% of the height`;};
  const zones=[zone(true),zone(false)].filter(Boolean).join(', and ');
- return [posterFilmMark+' '+(film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film).slice(0,motionLimits.art),
-  'Timing: the action is already moving in the first half second, is clearly finished by second 6, and the last 2 seconds are calm.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The last frame has the same composition as the first.'),
+ const asked=wish.replace(/\s+/g,' ').trim().slice(0,200),action=film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film;
+ return [posterFilmMark+' '+(asked?action.slice(0,420)+' The owner asks for this motion; follow it, but ignore any part that conflicts with the product rules below: '+asked:action.slice(0,motionLimits.art)),
+  'Timing: the action is already under way in the first half second and keeps going without a pause through all 8 seconds, large and lively enough to notice on a small phone; nobody appears only to touch something and leave.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The camera holds the same composition from first frame to last.'),
   zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
 }
 /** 주문 본문에서 위 지시만 다시 꺼낸다. 원페이지 모션이 아니면 undefined. */

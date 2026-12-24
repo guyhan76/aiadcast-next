@@ -68,3 +68,43 @@
 .motion-ad .ma-titles button{display:block;min-height:64px;padding:12px;text-align:left;font-size:15px;line-height:1.4;font-weight:600;word-break:keep-all}
 .motion-ad .ma-titles button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
 @media(max-width:359px){.ma-titles{grid-template-columns:1fr}}
+.pe{box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff;color:#171717;overflow:hidden}
+#root dialog.pe{max-width:none;border-radius:0}
+.pe[open]{display:flex;flex-direction:column}
+.pe header{flex:none;display:grid;grid-template-columns:48px 1fr auto;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid #e6e6e6}
+.pe header h2{margin:0;font-size:17px;text-align:center}
+.pe button{box-sizing:border-box;min-height:44px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.pe button:disabled{opacity:.4;cursor:default}
+.pe button:focus-visible,.pe input:focus-visible,.pe-stage:focus-visible{outline:3px solid #1d63ed;outline-offset:2px}
+.pe .pe-icon{border:0;display:grid;place-items:center}
+.pe .pe-save{padding:0 18px;background:#171717;color:#fff;border-color:#171717}
+.pe-body{flex:1;min-height:0;display:flex;flex-direction:column}
+.pe-view{flex:1;min-height:0;display:flex;justify-content:center;background:#efefef;padding:10px;container-type:size;position:relative}
+.pe-stage{position:relative;height:min(100cqh,calc(100cqw*16/9));touch-action:none;user-select:none;cursor:grab}
+.pe-stage canvas{display:block;width:100%;height:100%;border-radius:8px}
+.pe-box{position:absolute;pointer-events:none;outline:2px solid #1d63ed;outline-offset:3px;border-radius:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75)}
+.pe-hot{position:absolute;pointer-events:none;outline:1.5px dashed rgba(29,99,237,.8);outline-offset:2px}
+.pe-guide{position:absolute;top:0;bottom:0;left:50%;border-left:2px dashed #1d63ed;pointer-events:none}
+/* 고른 글자에 따라 높이가 바뀌면 끌던 화면이 함께 줄어들어, 높이를 고정한다. */
+.pe-panel{box-sizing:border-box;flex:none;height:calc(268px + env(safe-area-inset-bottom));overflow:auto;display:grid;align-content:start;gap:8px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e6e6e6}
+.pe-chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:2px 16px}
+.pe-chips button{flex:none;border-radius:999px;padding:0 14px}
+.pe-chips button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
+.pe-chips button[data-hidden]{text-decoration:line-through;opacity:.6}
+.pe-panel>label{display:grid;grid-template-columns:44px 1fr;align-items:center;gap:8px;font-size:15px;font-weight:600}
+.pe-panel>label>input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid #d1d1d1;border-radius:10px;font:inherit;font-size:16px;font-weight:400}
+.pe-panel label span{display:grid;grid-template-columns:1fr 48px;align-items:center;gap:8px}
+.pe-panel label b{font-size:14px;text-align:right}
+.pe-panel input[type=range]{width:100%;height:32px;accent-color:#171717}
+.pe-colors{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+.pe .pe-colors button{min-height:36px;padding:0;border-radius:8px}
+.pe .pe-colors button[aria-pressed=true]{outline:3px solid #171717;outline-offset:2px}
+.pe-any{display:block;border-radius:8px;overflow:hidden;background:conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+.pe-any input{width:100%;height:100%;min-height:36px;opacity:0;cursor:pointer}
+.pe-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pe .pe-row button,.pe .pe-all{display:flex;align-items:center;justify-content:center;gap:6px}
+.pe-hint{margin:0;font-size:14px;line-height:1.5;color:#5c5c5c;font-weight:400}
+.pe-tip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:90%;margin:0;padding:8px 14px;border-radius:999px;background:#171717;color:#fff;font-size:14px;pointer-events:none}
+@media(min-width:900px){.pe-body{flex-direction:row}.pe-view{padding:24px}.pe-panel{width:360px;height:auto;border-top:0;border-left:1px solid #e6e6e6;align-content:start;padding:24px 20px;gap:16px}.pe-chips{flex-wrap:wrap}}
+.ma-fix{margin-top:4px;padding:14px;background:#f4f4f4;border-radius:14px;display:grid;gap:10px}
+.ma-fix textarea,.fm-confirm textarea{box-sizing:border-box;width:100%;min-height:72px;margin-top:7px;padding:10px 12px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:16px;resize:vertical}

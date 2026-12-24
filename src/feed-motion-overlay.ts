@@ -14,7 +14,7 @@ const family='"Aiadcast Ad","Noto Sans KR Variable",sans-serif';
 const accents:Record<MotionGroup,string>={food:'#ffd84a',beauty:'#ffc9d6',fashion:'#f3e3c3',tech:'#7fe0ff',home:'#d9f28b',outdoor:'#ffd98a',service:'#a9e6ff',basic:'#ffe066'};
 
 let fonts:Promise<unknown>|undefined;
-function adFonts(){
+export function adFonts(){
  return fonts??=Promise.all(([['700','Bold'],['900','Black']] as const).map(async([weight,name])=>{
   const face=new FontFace('Aiadcast Ad',`url(${import.meta.env.BASE_URL}fonts/pretendard/Pretendard-${name}.subset.woff2)`,{weight});
   document.fonts.add(await face.load());

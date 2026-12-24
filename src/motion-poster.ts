@@ -5,7 +5,7 @@ export type PosterRole=typeof posterRoles[number];
 export type PosterBox={x:number;y:number;w:number;h:number};
 /** 좌표는 0~1. 같은 역할이 여럿이면 화면에 나올 순서대로 둔다. */
 export type PosterBlock={role:PosterRole}&PosterBox;
-export type PosterLayer={role:PosterRole;index:number;canvas:HTMLCanvasElement}&PosterBox;
+export type PosterLayer={role:PosterRole;index:number;/** blocks 의 몇 번째인지. 로고에는 없다. */block?:number;canvas:HTMLCanvasElement}&PosterBox;
 export const posterSeconds=8;
 
 const clamp=(n:number)=>Math.max(0,Math.min(1,n));
@@ -54,6 +54,7 @@ const pixels=(image:CanvasImageSource,width:number,height:number)=>{
  const g=c.getContext('2d',{willReadFrequently:true});if(!g)throw Error('SHORTFORM_CANVAS');
  g.imageSmoothingQuality='high';g.drawImage(image,0,0,width,height);return g;
 };
+const away=(r:number[],x:number,y:number)=>Math.max(r[0]-x,x-r[2],0)+Math.max(r[1]-y,y-r[3],0);
 export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,blocks:PosterBlock[]):PosterLayer[]{
  const W=poster.naturalWidth,H=poster.naturalHeight,a=pixels(poster,W,H),b=pixels(plate,W,H),count=new Map<PosterRole,number>();
  // 이웃한 글자가 두 층에 겹쳐 들어가지 않게, 겹친 곳은 먼저 나온 층만 가진다.
@@ -68,14 +69,15 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   let seen=0;
   for(let i=0,p=0;i<alpha.length;i++,p+=4){
    const px=x+i%w,py=y+Math.floor(i/w),k=py*W+px;
-   const other=inner.some((r,j)=>j!==at&&px>=r[0]&&px<r[2]&&py>=r[1]&&py<r[3])&&!(px>=inner[at][0]&&px<inner[at][2]&&py>=inner[at][1]&&py<inner[at][3]);
+   // 자기 상자 밖의 획은 가장 가까운 글자의 것이다. 한 줄만 고쳤을 때 옆줄에 옛 글자 조각이 남지 않는다.
+   const own=away(inner[at],px,py),other=own>0&&inner.some((r,j)=>j!==at&&away(r,px,py)<own);
    const v=taken[k]||other?0:alpha[i];
    if(v>.02){taken[k]=1;seen++;for(let c=0;c<3;c++)ink.data[p+c]=(ink.data[p+c]-(1-v)*ground.data[p+c])/v;}
    ink.data[p+3]=Math.round(v*255);
   }
   if(seen<20)return [];
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d')!.putImageData(ink,0,0);
-  return [{role:q.role,index,canvas,x:x/W,y:y/H,w:w/W,h:h/H}];
+  return [{role:q.role,index,block:at,canvas,x:x/W,y:y/H,w:w/W,h:h/H}];
  });
 }
 

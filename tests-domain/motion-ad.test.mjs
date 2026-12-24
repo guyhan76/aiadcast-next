@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {CloudGenerationService} from '../server/cloud/beta.mjs';
 import {PostgresDatabase} from '../server/cloud/postgres.mjs';
-import {normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt} from '../server/motion-ad.mjs';
+import {normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, revisePrompt} from '../server/motion-ad.mjs';
 import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
 import {seedancePayload} from '../server/seedance-video.mjs';
 import sharp from 'sharp';
@@ -79,6 +79,15 @@ test('the finished ad is only delivered when every word is printed correctly', a
   assert.equal(repaired.prompts.length, 2); assert.match(repaired.prompts[1], /print exactly "89,000원" instead of "98,000원"/);
   const refused = await run(['98,000원', '98,000원']);
   assert.equal(refused.result.code, 'MOTION_POSTER_FAILED'); assert.ok(refused.result.costMicros > 0);
+});
+
+test('a change request redraws the current ad and nothing else', () => {
+  const r = normalizeStillRequest({...still, fix: '배경을 "흰색"으로', base: JPEG});
+  assert.equal(r.base, JPEG); assert.match(revisePrompt(r), /CHANGE REQUEST.*배경을 \\"흰색\\"으로/); assert.match(revisePrompt(r), /price: 89,000원/);
+  assert.equal('fix' in normalizeStillRequest(still), false);
+  for (const bad of [{fix: '배경'}, {base: JPEG}, {fix: '', base: JPEG}, {fix: 'x'.repeat(301), base: JPEG}, {fix: '배경', base: 'data:image/png;base64,AA=='}]) assert.throws(() => normalizeStillRequest({...still, ...bad}));
+  const [wished] = posterFilm('zoom', '', [], '가방이 흔들리게');
+  assert.match(wished, /가방이 흔들리게$/); assert.ok(posterFilm('zoom', 'x'.repeat(900), [], '가'.repeat(400)).every(s => s.length <= 900));
 });
 
 test('the film order animates only the approved photograph and keeps the copy areas empty', () => {

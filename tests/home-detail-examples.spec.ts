@@ -28,3 +28,14 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
   await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('홈에서 모션 광고 예시를 열면 영상이 재생된다', async ({page}) => {
+  await page.goto('/');
+  const region = page.getByRole('region', {name: '모션 광고 예시', exact: true});
+  await expect(region.getByRole('listitem')).toHaveCount(11);
+  await region.getByRole('button', {name: /프라이팬/}).click();
+  const dialog = page.getByRole('dialog', {name: '프라이팬 모션 광고'});
+  await expect(dialog.getByLabel('프라이팬 모션 광고 영상')).toHaveAttribute('src', /\.mp4/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
