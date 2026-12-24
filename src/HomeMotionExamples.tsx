@@ -4,14 +4,14 @@ import {useUiLanguage} from './ui-language';
 import './home-carousel-examples.css';
 
 type Example = {key: string; label: [string, string]; idea: [string, string]};
-// 이미 만든 원페이지 광고 이미지를 그대로 움직인 결과. 글자 나누기와 등장 순서는 앱과 같은 방식이다.
+// 글자 나누기와 등장 순서는 앱 기능, 배경과 영상 클립은 앱 밖의 샘플 작업이다. 출시 전에 앱 결과로 바꾼다(docs/motion-proposal-20261224.md).
 const moved: Example[] = [
   {key: 'ad-beef-soup', label: ['갈비탕', 'Short rib soup'], idea: ['만든 광고 그대로', 'Your finished ad']},
   {key: 'ad-bakery', label: ['통밀빵', 'Whole wheat bread'], idea: ['만든 광고 그대로', 'Your finished ad']},
   {key: 'ad-red-crab', label: ['박달홍게', 'Red snow crab'], idea: ['만든 광고 그대로', 'Your finished ad']},
   {key: 'ad-citrus-box', label: ['제주감귤 상자', 'Citrus box'], idea: ['만든 광고 그대로', 'Your finished ad']},
 ];
-// 앱의 제안 → 이미지 → 8초 영상 과정으로 처음부터 만든 결과.
+// 앱 서버 코드로 만들었지만 여러 번 다시 뽑고 스크립트로 합성했다. 출시 전에 앱에서 처음 나온 결과로 바꾼다.
 const examples: Example[] = [
   {key: 'number', label: ['헤어드라이어', 'Hair dryer'], idea: ['숫자를 크게', 'Big numbers']},
   {key: 'set', label: ['침구 세트', 'Bedding set'], idea: ['구성품 보여 주기', 'Show the set']},

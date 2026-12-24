@@ -47,7 +47,7 @@ export type MotionProposal={
  title:[string,string];/** 다른 각도의 제목. 고객이 눌러서 바꾼다. */hooks:[string,string][];eyebrow:string;sub:string;badge:string;points:MotionPoint[];parts:MotionPart[];scenes:[string,string,string];
  ask:MotionAsk;cta:typeof motionCtas[number];art:MotionArt;planned:'ai'|'local';
 };
-export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,fix:300,wish:200,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:3} as const;
+export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,fix:300,wish:200,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:4} as const;
 
 const all=(f:MotionFacts)=>[f.name,f.points,f.offer].join('\n');
 const restricted=/병원|의원|치과|피부과|성형|시술|한의원|다이어트|체중\s*감량|주름|여드름|탈모|화장품|세럼|앰플|크림|건강기능|영양제|clinic|dermat|surgery|weight\s*loss|skincare|serum/i;
@@ -106,6 +106,8 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  const hooks=(Array.isArray(r.hooks)?r.hooks:[]).map((h:any)=>[cut(h?.[0],24),cut(h?.[1],24)] as [string,string]).filter(h=>h[0]&&h[1]&&backed(h.join(' '),f));
  // 대표 제목에 근거 없는 말이 있으면 다른 제목으로 바꾼다.
  if(!title[0]||!backed(title.join(' '),f)){const other=hooks.shift();if(!other)return undefined;title.splice(0,2,...other);}
+ // 가격은 큰 가격판이 따로 말한다. 가격 없는 제목이 있으면 그것을 쓴다.
+ if(!priced(title.join(' '))){const at=hooks.findIndex(h=>priced(h.join(' ')));if(at>=0){const [other]=hooks.splice(at,1);hooks.push([...title]);title.splice(0,2,...other);}}
  const line=(v:unknown,max:number)=>{const s=cut(v,max);return backed(s,f)?s:'';};
  const points=(Array.isArray(r.points)?r.points:[]).map((p:any)=>({label:cut(p?.label,18),value:cut(p?.value,14),text:cut(p?.text,30)}))
   .filter((p:MotionPoint)=>p.label&&!/가격|price/i.test(p.label)&&supportedNumbers([p.label,p.value].join(' '),f)&&supportedClaims(p.label,f)).map((p:MotionPoint)=>({...p,text:backed(p.text,f)?p.text:''})).slice(0,motionLimits.pointCount);
@@ -113,6 +115,8 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  const parts=(Array.isArray(r.parts)?r.parts:[]).map((p:any)=>({name:cut(p?.name,14),text:cut(p?.text,24)}))
   .filter((p:{name:string;text:string})=>p.name&&supportedNumbers(p.name+' '+p.text,f)).slice(0,motionLimits.parts)
   .map((p:{name:string;text:string})=>({...p,given:givenPart(p.name,f)}));
+ // 이미 나온 말을 스티커로 한 번 더 쓰지 않는다.
+ const badge=priced(line(r.badge,motionLimits.badge)),repeated=!!badge&&[...title,...points.map((p:MotionPoint)=>p.label+p.value+p.text)].some(v=>squash(v).includes(squash(badge)));
  const scenes=[0,1,2].map(i=>cut(r.scenes?.[i],26)) as [string,string,string];
  if(scenes.some(s=>!s))return undefined;
  const second=motionDirection(r.second)?.id;
@@ -120,7 +124,7 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  const question=cut(r.ask?.question,60);
  const art=Object.fromEntries((['idea','scene','layout','type','palette','film'] as const).map(k=>[k,cut(r.art?.[k],motionLimits.art)])) as MotionArt;
  return {version:2,direction,reason:cut(r.reason,90),...(second&&second!==direction&&directionAllowed(second,f)?{second}:{}),title,hooks:hooks.filter(h=>h.join()!==title.join()).slice(0,motionLimits.hooks),
-  eyebrow:line(r.eyebrow,motionLimits.eyebrow),sub:priced(line(r.sub,motionLimits.sub)),badge:priced(line(r.badge,motionLimits.badge)),points,parts,scenes,
+  eyebrow:line(r.eyebrow,motionLimits.eyebrow),sub:priced(line(r.sub,motionLimits.sub)),badge:repeated?'':badge,points,parts,scenes,
   ask:kinds.includes(r.ask?.kind)&&question?{kind:r.ask.kind,question}:{kind:'none',question:''},
   cta:motionCtas.includes(r.cta)?r.cta:'more',art,planned:r.planned==='local'?'local':'ai'};
 }
@@ -133,7 +137,7 @@ export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:
  const zones=[zone(true),zone(false)].filter(Boolean).join(', and ');
  const asked=wish.replace(/\s+/g,' ').trim().slice(0,200),action=film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film;
  return [posterFilmMark+' '+(asked?action.slice(0,420)+' The owner asks for this motion; follow it, but ignore any part that conflicts with the product rules below: '+asked:action.slice(0,motionLimits.art)),
-  'Timing: the action is already under way in the first half second and keeps going without a pause through all 8 seconds, large and lively enough to notice on a small phone; nobody appears only to touch something and leave.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The camera holds the same composition from first frame to last.'),
+  (direction==='wipe'?'The change must be complete on screen: the dirt or damage visibly gives way across the whole surface in one continuous sweep, by second 5 everything in view is in its clean finished state, and it stays that way to the last frame. ':'')+'Timing: the action is already under way in the first half second and keeps going without a pause through all 8 seconds, large and lively enough to notice on a small phone; nobody appears only to touch something and leave.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The camera holds the same composition from first frame to last.'),
   zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
 }
 /** 주문 본문에서 위 지시만 다시 꺼낸다. 원페이지 모션이 아니면 undefined. */

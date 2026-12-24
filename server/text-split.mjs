@@ -2,7 +2,7 @@
 // 고객에게는 무료이고, 모션 제안과 같은 하루 횟수·비용 장부를 쓴다. 이미지 속 글은 데이터이며 지시가 아니다.
 import sharp from 'sharp';
 import {StudioFailure, retryLimited} from './detail-studio.mjs';
-import {MOTION_CHECK_MODEL, MOTION_PLATE_MODEL, area, flashRates, gemini, inline, plateRates} from './motion-ad.mjs';
+import {MOTION_CHECK_MODEL, MOTION_PLATE_MODEL, area, flashRates, gemini, inline, matchTone, platePrompt, plateRates} from './motion-ad.mjs';
 
 const JPEG = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 const ratios = [['1:1', 1], ['4:5', .8], ['3:4', .75], ['2:3', 2 / 3], ['9:16', 9 / 16]];
@@ -24,7 +24,6 @@ List every added design element, top to bottom, left to right: one entry per hea
 Leave out lettering physically printed on the product, packaging or real objects. At most ${SPLIT_MAX_LINES} entries.
 Also write film, one English sentence of at most 60 words for an image-to-video AI that animates this photograph for 8 seconds: ONE clear continuous natural motion of things already in the picture (steam, simmering, falling water, wind in fabric, hair or leaves, a pet breathing and blinking, moving daylight), already under way in the first half second and large enough to notice on a phone. The product keeps its exact place, shape and count; no new people, hands or objects appear.
 Return JSON {"lines":[{"role":"headline","box_2d":[0,0,0,0],"read":""}],"film":""}`;
-const eraseAd = 'Remove every piece of added advertising design from this ad: headline, small text, logo, feature icons and captions, dividing lines, size arrows, badges, brush strokes, price panels, buttons. Reconstruct the photograph naturally behind them, with no ghost, emboss or trace of the letters: simply continue the wall, sky, surface or blur that already surrounds each spot. Never invent anything: no new box, furniture, plant, food, person or other object may appear where design was removed. A wide plain panel, card or band that holds several elements or a photograph stays, empty and in its exact place and colour; only a shape that belongs to a single element goes. Keep the product, people, props, light, colours, inset photographs and any lettering physically printed on the product itself exactly as they are: same position, same scale, same crop. Output only the clean photograph.';
 const erase = 'Remove only the added typography from this design: every headline, sentence, label, number and button word. Keep everything else pixel for pixel as it is: photograph, product and any lettering physically printed on it, people, icons, cards, panels, table lines, button shapes, colours. Fill where letters were with the same surface that is directly behind them. Same position, same scale, same crop. Output only the image.';
 
 export async function splitText(request, {geminiKey, fetchImpl = fetch, timeoutMs = 100_000, retryDelays} = {}) {
@@ -46,9 +45,9 @@ export async function splitText(request, {geminiKey, fetchImpl = fetch, timeoutM
     return box && text ? [{role: ad ? (roles.includes(l.role) ? l.role : 'sub') : l.big === true ? 'headline' : 'benefit', text, ...box}] : [];
   });
   if (!blocks.length) throw new StudioFailure('TEXT_SPLIT_FAILED', {costMicros: state.costMicros});
-  const drawn = await ask(MOTION_PLATE_MODEL, [{text: ad ? eraseAd : erase}, inline(framed)], {responseModalities: ['TEXT', 'IMAGE'], imageConfig: {aspectRatio: name, imageSize: '2K'}}, plateRates);
+  const drawn = await ask(MOTION_PLATE_MODEL, [{text: ad ? platePrompt : erase}, inline(framed)], {responseModalities: ['TEXT', 'IMAGE'], imageConfig: {aspectRatio: name, imageSize: '2K'}}, plateRates);
   const clean = drawn.filter(p => p.inlineData?.data).at(-1);
   if (!clean) throw new StudioFailure('TEXT_SPLIT_FAILED', {costMicros: state.costMicros});
-  const plate = await sharp(Buffer.from(clean.inlineData.data, 'base64')).resize(w, h, {fit: 'fill'}).extract({left: 0, top: 0, width, height}).jpeg({quality: 90}).toBuffer();
+  const drawnPlate = await sharp(Buffer.from(clean.inlineData.data, 'base64')).resize(w, h, {fit: 'fill'}).extract({left: 0, top: 0, width, height}).jpeg({quality: 90}).toBuffer(), plate = ad ? await matchTone(jpeg, drawnPlate, width, height, blocks) : drawnPlate;
   return {proposal: {plate: 'data:image/jpeg;base64,' + plate.toString('base64'), width, height, blocks, ...(ad ? {film: typeof raw.film === 'string' ? raw.film.replace(/\s+/g, ' ').trim().slice(0, 420) : ''} : {})}, costMicros: state.costMicros};
 }

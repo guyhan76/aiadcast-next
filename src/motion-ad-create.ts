@@ -19,12 +19,12 @@ export type MotionPartChoice={name:string;text:string;on:boolean};
 /** 광고에 인쇄되는 글자 전부. */
 export type MotionCopy={eyebrow:string;title:[string,string];sub:string;points:MotionPoint[];price:string;badge:string;cta:string};
 /** 글자까지 디자인된 광고(poster)와 글자만 걷어 낸 같은 사진(plate). blocks 는 글자 덩어리의 자리다. */
-export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];review:boolean};
+export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];/** 실제로 그려진 사진을 보고 다시 쓴 움직임. */film?:string;review:boolean};
 export type MotionDraft={
  version:1;motionVersion:2;sources:[];cta:[];step:MotionStep;photos:string[];logo?:File;facts:MotionFacts;
  proposal?:MotionProposal;parts?:MotionPartChoice[];copy?:MotionCopy;
  /** 주문 번호는 보내기 전에 저장한다. 응답이 끊겨도 같은 번호로만 다시 확인한다. */
- stillOrder?:string;stillId?:string;still?:MotionStill;/** 고객이 직접 고친 글자·버튼. */edits?:PosterEdits;/** 이미지를 말로 고쳐 달라고 한 내용. 주문이 끝나면 지운다. */fix?:string;/** 움직임에 대한 바람. */wish?:string;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
+ stillOrder?:string;stillId?:string;still?:MotionStill;/** 고객이 직접 고친 글자·버튼. */edits?:PosterEdits;/** 이미지가 나오면 이어서 영상까지 만들기로 한 주문. */auto?:true;/** 이미지를 말로 고쳐 달라고 한 내용. 주문이 끝나면 지운다. */fix?:string;/** 움직임에 대한 바람. */wish?:string;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
  /** 이미 만든 광고 이미지를 그대로 움직일 때의 그 이미지. 새 이미지는 주문하지 않는다. */source?:string;
  clipPlan?:FeedMotionPlan;clip?:File;/** 움직임을 바꾸는 동안 지키는 이전 영상. */lastClip?:File;video?:File;
 };
@@ -80,9 +80,9 @@ export async function orderMotionStill(d:MotionDraft,credits:number,signal:Abort
  // 고쳐 달라는 주문은 지금 화면에 보이는 광고를 함께 보낸다. 로고는 앱이 얹으므로 빼고 보낸다.
  let revise={};
  if(d.fix&&d.still){const c=document.createElement('canvas');await drawFinishedPoster(c,{...d,stillLogo:undefined});revise={fix:d.fix,base:await photoJpeg(c.toDataURL('image/jpeg',.95),2048,3_000_000)};signal.throwIfAborted();}
- const {film:_,...art}=p.art;
+ const {film,...art}=p.art;
  return order<MotionStill>({mode:'motion-still',requestId:d.stillOrder!,facts:d.facts,direction:p.direction,parts:usesParts(p.direction)?chosenParts(d).map(q=>q.name.trim()):[],
-  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
+  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,film,logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
 }
 export const recoverMotionStill=(id:string,signal:AbortSignal)=>waitFor<MotionStill>(id,signal,8*60_000);
 export const newStillOrder=()=>'mst'+hex(16);
@@ -147,7 +147,7 @@ export async function clipPlan(d:MotionDraft):Promise<FeedMotionPlan>{
  const p=d.proposal!,tall=await tallPlate(d.still!),reference=await photoJpeg(tall.src,1280,1_150_000);
  // 글자를 늘리거나 옮겼으면 실제로 보이는 자리를 비워 달라고 한다.
  const zones=hasEdits(d.edits)?await applyEdits((await posterLayers(d)).layers,d.edits,d.still!.width,d.still!.height):d.still!.blocks,placed=zones.map(b=>({role:b.role,x:b.x,w:b.w,y:tall.top+b.y*tall.part,h:b.h*tall.part}));
- const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,p.art.film,placed,d.wish),subtitle:'',references:[reference],planningMode:'ai'};
+ const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,d.still!.film||p.art.film,placed,d.wish),subtitle:'',references:[reference],planningMode:'ai'};
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
  return plan;
 }

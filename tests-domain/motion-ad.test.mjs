@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {GenerationService} from '../server/generation-service.mjs';
 import {CloudGenerationService} from '../server/cloud/beta.mjs';
 import {PostgresDatabase} from '../server/cloud/postgres.mjs';
-import {normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, revisePrompt} from '../server/motion-ad.mjs';
+import {matchTone, normalizeProposalRequest, normalizeStillRequest, paintMotionStill, posterPrompt, revisePrompt} from '../server/motion-ad.mjs';
 import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
 import {seedancePayload} from '../server/seedance-video.mjs';
 import sharp from 'sharp';
@@ -49,7 +49,7 @@ test('motion requests reject malformed ids, photos and missing parts', () => {
   assert.deepEqual(normalizeStillRequest({...still, direction: 'explode', parts: ['가죽', '안감']}).parts, ['가죽', '안감']);
   assert.throws(() => normalizeStillRequest({...still, direction: 'explode', parts: ['가죽']}));
   assert.throws(() => normalizeStillRequest({...still, copy: {...copy, title: ['', '']}}));
-  assert.throws(() => normalizeStillRequest({...still, copy: {...copy, points: Array(4).fill(copy.points[0])}}));
+  assert.throws(() => normalizeStillRequest({...still, copy: {...copy, points: Array(5).fill(copy.points[0])}}));
 });
 
 const copy = {eyebrow: '토트백', title: ['노트북까지 넣었는데', '소가죽이에요'], sub: '13인치 수납', points: [{label: '잠금', value: '', text: '금색 버클'}], price: '89,000원', badge: '', cta: '지금 구매하기'};
@@ -136,4 +136,16 @@ for (const engine of ['sqlite', 'pg']) test('motion ad: free proposals and a 5-c
   await s.planDetailPage({request: still, expectedCredits: 5});
   await settle();
   assert.deepEqual(await credits(), {available: 35, reserved: 0});
+});
+
+test('the cleaned photograph gets back the colours of the approved ad', async () => {
+  const flat = (r, g, b) => sharp({create: {width: 480, height: 854, channels: 3, background: {r, g, b}}}).jpeg({quality: 95}).toBuffer();
+  const out = await matchTone(await flat(40, 120, 215), await flat(130, 180, 230), 480, 854, [{x: .1, y: .1, w: .7, h: .2}]);
+  const {data} = await sharp(out).raw().toBuffer({resolveWithObject: true});
+  for (const [x, y] of [[5, 5], [200, 170], [470, 850], [240, 500]]) for (const [c, v] of [40, 120, 215].entries()) assert.ok(Math.abs(data[(y * 480 + x) * 3 + c] - v) < 8, `${x},${y}`);
+});
+test('the price banner says the price, and a sticker never repeats a benefit', () => {
+  const f = {name: '출장세차', points: '예약제\n집·사무실 방문', offer: '4만원', mood: ''};
+  const p = readProposal({direction: 'living', reason: 'x', second: 'none', title: ['집 앞에서', '풀코스 4만원'], hooks: [['일하고 내려왔더니', '차가 깨끗하네요'], ['주말에', '세차장 가기 싫죠']], eyebrow: '', sub: '', badge: '예약제', points: [{label: '운영', value: '', text: '예약제'}, {label: '방문', value: '', text: '집·사무실'}], parts: [], scenes: ['a', 'b', 'c'], ask: {kind: 'none', question: ''}, cta: 'book', art: {}}, f);
+  assert.deepEqual(p.title, ['일하고 내려왔더니', '차가 깨끗하네요']); assert.equal(p.badge, ''); assert.ok(p.hooks.some(h => h[1] === '풀코스 4만원'));
 });
