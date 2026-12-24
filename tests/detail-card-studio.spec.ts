@@ -602,8 +602,8 @@ test('러닝화 사진과 장점 한 줄로 장면을 나누고 승인된 사양
   await expect(s.locator('.dcs-direction')).toContainText(roles.join(' · '));
   await s.getByRole('button',{name:'AI로 완성하기 · 20크레딧'}).click();
   const preview=page.frameLocator('iframe[title="상세페이지 미리보기"]');
-  await expect(preview.locator('.pr-action')).toContainText('제품 선택하기');
   await expect(preview.locator('.pr-name')).toHaveText('로드 러닝화');
+  await expect(preview.locator('.pr-action')).toHaveCount(0);
   await expect(preview.locator('.pr-price,.pr-measure,.pr-rail')).toHaveCount(0);
   await expect(preview.locator('.pr-answer')).toContainText('가벼운 폼');
   expect(sources).toHaveLength(3);
@@ -1174,7 +1174,7 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
     expect(route.request().postDataJSON().request.brief).toContain(labels[images.length]);
     if(orders===10)return route.fulfill({json:{job:{state:'failed',errorCode:'DETAIL_SHOT_REJECTED',billingStatus:'released',creditCaptured:false}}});
     // Stress the single-image height limit on desktop. Keep 4:5 on mobile.
-    const height=native?640:960;
+    const height=native?640:1024;
     const data=await sharp({create:{width:512,height,channels:3,background:{r:orders*20,g:70,b:45}}}).png().toBuffer();
     const hash=createHash('sha256').update(data).digest('hex');
     const dataUrl='data:image/png;base64,'+data.toString('base64');
@@ -1212,7 +1212,7 @@ test('새 화보 10장 · 10번째만 재시도하고 구매 안내까지 저장
   expect([checks,orders,plans]).toEqual([1,11,1]);
   expect(await frame.locator('img').evaluateAll(els=>els.map(e=>e.getAttribute('src')))).toEqual(images);
   await expect(frame.locator('.folio-coda')).toContainText('마무리');
-  await expect(frame.locator('.folio-end')).toContainText('텀블러 선택하기');
+  await expect(frame.locator('.folio-end')).not.toContainText('텀블러 선택하기');
   await expect(studio.locator('.dcs-notice')).toContainText('10장');
   await studio.getByRole('button',{name:'입력으로 돌아가기'}).click();
   // Reopen a saved project before its fonts resolve. Late fonts must not
@@ -1425,7 +1425,7 @@ test('새 화보 전체 지면을 검토하고 가려진 여백을 풀어 원본
   await studio.getByRole('button',{name:'AI로 완성하기 · 25크레딧'}).click();
   const frame=studio.frameLocator('iframe');
   await expect(frame.locator('.s-hero.s-none')).toContainText('밤을 여는 한 방울',{timeout:25000});
-  await expect(frame.locator('.s-close')).toContainText('나이트 세럼 담기');
+  await expect(frame.locator('.s-close')).toContainText('오늘 밤의 루틴');await expect(frame.locator('.s-close')).not.toContainText('나이트 세럼 담기');
   await expect(frame.locator('img')).toHaveCount(4);
   expect([shots,checks,plans,proofs]).toEqual([4,1,1,1]);
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:50000}),studio.getByRole('button',{name:'이미지로 받기'}).click()]);
