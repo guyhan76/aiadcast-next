@@ -54,7 +54,7 @@ export async function studioAvailability(): Promise<StudioAvailability> {
   return readAvailability();
 }
 
-const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+export const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
 export const newRequestId = (prefix: 'dsp' | 'dss') => prefix + hex(16);
 export const newProjectId = () => 'studio-' + hex(8);
 
@@ -90,9 +90,10 @@ export async function preparePhoto(file: Blob): Promise<string[]> {
 
 // ───────────── 주문과 결과 확인 ─────────────
 type Status<T> = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: T; error?: string};
-export class StudioError extends Error { constructor(public code: string) { super(code); } }
+/** final: 서버가 주문을 받지 않았거나 실패로 끝냈다. 아니면 결과를 모르는 상태라 같은 번호로 다시 확인해야 한다. */
+export class StudioError extends Error { constructor(public code: string, public final = false) { super(code); } }
 
-async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void): Promise<T> {
+export async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void): Promise<T> {
   const start = Date.now();
   for (;;) {
     signal.throwIfAborted();
@@ -101,12 +102,12 @@ async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: numbe
     catch (e) {
       if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
       // 주문이 서버에 닿지 않았으면(계속 404) 8분을 기다리지 않고 바로 알려 준다.
-      if (e instanceof ApiRequestFailure && e.status === 404 && Date.now() - start > 45_000) throw new StudioError('ORDER_NOT_RECEIVED');
+      if (e instanceof ApiRequestFailure && e.status === 404 && Date.now() - start > 45_000) throw new StudioError('ORDER_NOT_RECEIVED', true);
       if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
       await new Promise(r => setTimeout(r, 4000)); continue;
     }
     if (status.state === 'completed' && status.page) return status.page;
-    if (status.state === 'failed') throw new StudioError(status.error ?? 'STUDIO_FAILED');
+    if (status.state === 'failed') throw new StudioError(status.error ?? 'STUDIO_FAILED', true);
     if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
     onTick?.(Math.round((Date.now() - start) / 1000));
     await new Promise<void>((resolve, reject) => {
@@ -117,12 +118,12 @@ async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: numbe
   }
 }
 
-async function order<T>(request: object & {requestId: string; mode: 'studio-plan' | 'studio-section'}, expectedCredits: number, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void) {
+export async function order<T>(request: {requestId: string; mode: 'studio-plan' | 'studio-section' | 'motion-still'; [key: string]: unknown}, expectedCredits: number, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void) {
   try { await apiRequest('/api/detail-pages/plans', {request, expectedCredits}, signal); }
   catch (e) {
     // 응답을 못 받았으면 같은 번호로 결과를 확인한다(중복 결제 없음).
-    if (e instanceof ApiRequestFailure && e.status === 413) throw new StudioError('PHOTOS_TOO_LARGE');
-    if (e instanceof ApiRequestFailure && e.status !== 404 && (e.status < 500 || e.code === 'DETAIL_PAGE_UNAVAILABLE')) throw new StudioError(e.code);
+    if (e instanceof ApiRequestFailure && e.status === 413) throw new StudioError('PHOTOS_TOO_LARGE', true);
+    if (e instanceof ApiRequestFailure && e.status !== 404 && (e.status < 500 || e.code === 'DETAIL_PAGE_UNAVAILABLE')) throw new StudioError(e.code, e.status !== 401);
   }
   return waitFor<T>(request.requestId, signal, limitMs, onTick);
 }

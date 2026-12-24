@@ -277,11 +277,11 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
   const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70_000});
   try{await r.fulfill({response});}finally{await response.dispose();}
  });
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.locator('.fm-logo')).toContainText('red-product.png');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('손에 익는 볼펜');
- await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill(details);
+ await page.getByRole('textbox',{name:'상세설명',exact:true}).fill(details);
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles([photo,clip]);
  await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
@@ -351,9 +351,9 @@ test('one-page feed continues with automatic composition when the text assistant
  const mockMovie=await readFile(motionClip);
  await page.route('**/api/videos/*/file',r=>{expect(r.request().url()).toContain(id);return r.fulfill({contentType:'video/mp4',body:mockMovie});});
  await page.route('**/api/shortform/render',async r=>{const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70000});try{await r.fulfill({response});}finally{await response.dispose();}});
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('피부에 수분을 채우는 데일리 세럼');
- await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원');
+ await page.getByRole('textbox',{name:'상세설명',exact:true}).fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
@@ -374,7 +374,7 @@ test('one-page feed does not offer TOPVIEW when Gemini is unavailable',async({pa
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const posts:string[]=[];
  page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/videos')posts.push(r.url());});
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('세럼');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();

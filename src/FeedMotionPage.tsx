@@ -41,7 +41,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   const code=cause instanceof Error?cause.message:'';
   const labels:Record<string,[string,string]>={
    FEED_TITLE_REQUIRED:['제목을 입력해주세요.','Enter a title.'],FEED_MEDIA_REQUIRED:['상품·서비스 사진이나 영상을 첨부해주세요.','Attach product or service media.'],
-   FEED_BRIEF_TOO_LONG:['강조할 내용은 2,000자까지 입력할 수 있어요.','Enter up to 2,000 characters.'],
+   FEED_BRIEF_TOO_LONG:['상세설명은 2,000자까지 입력할 수 있어요.','Enter up to 2,000 characters.'],
    FEED_VIDEO_SPACE:['사진과 함께 사용할 영상은 합계 20MB 이하로 첨부해주세요.','Keep video attachments under 20MB when adding photos.'],
    FEED_PLAN_INVALID:['AI 구성안을 확인하지 못했습니다. 입력 내용을 유지했습니다.','The AI composition could not be verified. Your input is preserved.'],
    FEED_PRICE_CHANGED:['영상 이용권을 다시 확인해주세요.','Review your video credit quote again.'],
@@ -187,9 +187,9 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
     <input ref={logoInput} className="fm-file" type="file" aria-label={t('회사 로고 첨부','Add company logo')} accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void add(files,true);}}/>
     {draft.logo?<div className="fm-logo"><MediaThumb file={draft.logo}/><span>{draft.logo.name}</span><button type="button" aria-label={t('로고 삭제','Remove logo')} onClick={()=>editCopy({logo:undefined})}><Trash2 size={18}/></button></div>:<button className="fm-upload fm-logo-upload" type="button" onClick={()=>logoInput.current?.click()}><ImagePlus size={21}/>{t('로고 첨부','Add logo')}</button>}
    </section>
-   <section className="fm-section"><h2><span>2</span>{t('제목과 강조할 내용','Title and key details')}</h2>
+   <section className="fm-section"><h2><span>2</span>{t('제목과 상세설명','Title and description')}</h2>
     <label className="fm-label">{t('제목','Title')}<input maxLength={80} value={draft.title} placeholder={t('예: 피부에 수분을 채우는 데일리 세럼','Example: Daily hydration serum')} onChange={e=>editCopy({title:e.target.value})}/></label>
-    <label className="fm-label">{t('강조할 내용','Key details')}<textarea rows={6} maxLength={feedMotionBriefLimit} value={draft.highlights} placeholder={t('예: 히알루론산 함유\n끈적임 없는 산뜻한 사용감\n무료 배송','Example: Contains hyaluronic acid\nFresh, non-sticky finish\nFree shipping')} onChange={e=>editCopy({highlights:e.target.value})}/></label>
+    <label className="fm-label">{t('상세설명','Description')}<textarea rows={6} maxLength={feedMotionBriefLimit} value={draft.highlights} placeholder={t('예: 히알루론산 함유\n끈적임 없는 산뜻한 사용감\n무료 배송','Example: Contains hyaluronic acid\nFresh, non-sticky finish\nFree shipping')} onChange={e=>editCopy({highlights:e.target.value})}/></label>
     <p className="fm-hint">{t('한 줄에 하나씩 적어 주세요. 24자 이내인 줄이 위에서부터 3개까지 화면에 나와요.','Write one point per line. The first three lines of up to 24 characters appear on screen.')}</p>
     <label className="fm-label">{t('가격·혜택','Price or offer')}<input maxLength={feedPriceLimit} value={draft.price??''} placeholder={t('예: 2개 구매 시 29,000원','Example: 2 for $29')} onChange={e=>editCopy({price:e.target.value})}/></label>
     <div className="fm-pair">

@@ -34,6 +34,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [name, setName] = useState('');
   const [nameMode, setNameMode] = useState<'given' | 'ai'>('given');
   const [description, setDescription] = useState('');
+  const [request, setRequest] = useState('');
   const [price, setPrice] = useState('');
   const [style, setStyle] = useState('');
   const [category, setCategory] = useState('');
@@ -148,7 +149,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     const ctl = new AbortController(); abort.current = ctl;
     const p: StudioProject = {
       id: newProjectId(), scope, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      input: {productName: name.trim(), nameMode, description: [category.trim() && '카테고리: ' + category.trim(), options.trim() && '옵션: ' + options.trim(), description.trim()].filter(Boolean).join('\n'), price: price.trim(), style: style.trim(), sections: count},
+      input: {productName: name.trim(), nameMode, description: [category.trim() && '카테고리: ' + category.trim(), options.trim() && '옵션: ' + options.trim(), description.trim(), request.trim() && '추가 요청: ' + request.trim()].filter(Boolean).join('\n'), price: price.trim(), style: style.trim(), sections: count},
       photos: flatPhotos.slice(0, 12).map((src, i) => ({id: 'p' + (i + 1), src})), shots: [],
       planRequestId: newRequestId('dsp'),
     };
@@ -380,12 +381,19 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles(e.target.files); e.target.value = ''; }}/>
     </section>
     <section className="dst-step">
-      <h2><span>2</span>상품명</h2>
+      <h2><span>2</span>상품 정보</h2>
       <div className="dst-choice" role="group" aria-label="상품명 정하기">
         <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
         <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI가 짓기</button>
       </div>
       {nameMode === 'given' && <input className="dst-input dst-name" aria-label="상품명" value={name} maxLength={160} placeholder="상품명을 입력해 주세요" onChange={e => { setName(e.target.value); setError(''); }}/>}
+      <label className="dst-field">상세설명
+        <textarea rows={4} maxLength={4500} value={description} onChange={e => setDescription(e.target.value)} placeholder="예: 끈적임 없는 수분 크림, 50ml"/>
+      </label>
+      <p className="dst-field-note">특징·성분·수치를 단어로 적어도 좋아요. 비워 두면 사진을 보고 만들어요.</p>
+      <label className="dst-field">추가 요청
+        <textarea rows={2} maxLength={800} value={request} onChange={e => setRequest(e.target.value)} placeholder="예: 성분을 크게 강조해 주세요"/>
+      </label>
     </section>
     <section className="dst-step">
       <h2><span>3</span>길이</h2>
@@ -405,9 +413,6 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
           <label className="dst-field">카테고리<input className="dst-input" value={category} maxLength={60} placeholder="예: 스킨케어" onChange={e => setCategory(e.target.value)}/></label>
           <label className="dst-field">판매가<input className="dst-input" value={price} maxLength={60} placeholder="예: 29,800원" onChange={e => setPrice(e.target.value)}/></label>
         </div>
-        <label className="dst-field">특징과 요청
-          <textarea rows={4} maxLength={5000} value={description} onChange={e => setDescription(e.target.value)} placeholder="강조할 장점, 성분, 수치"/>
-        </label>
         <div className="dst-row">
           <label className="dst-field">옵션<input className="dst-input" value={options} maxLength={300} placeholder="예: 블랙 / 화이트" onChange={e => setOptions(e.target.value)}/></label>
           <label className="dst-field">분위기<input className="dst-input" value={style} maxLength={600} placeholder="예: 밝고 고급스럽게" onChange={e => setStyle(e.target.value)}/></label>

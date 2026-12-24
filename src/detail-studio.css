@@ -12,6 +12,7 @@
 .dst-field em{font-style:normal;font-weight:500;color:#9ca3af;font-size:12px;margin-left:4px}
 .dst-field textarea,.dst-input{display:block;width:100%;margin-top:6px;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font:inherit;font-size:16px;font-weight:500;line-height:1.5;color:var(--ink);background:#fff;box-sizing:border-box}
 .dst-field textarea{resize:vertical}
+.dst-field-note{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.5}
 .dst-input{height:48px;padding:0 14px}
 .dst-field textarea:focus,.dst-input:focus{outline:none;border-color:var(--ink)}
 .dst-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
