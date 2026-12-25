@@ -3,6 +3,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {CommerceRecords} from './commerce-records.mjs';
 import {detailDrafts} from './detail-drafts.mjs';
+import {KeptResults} from './kept-results.mjs';
 import {cloudSchema} from './postgres.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 
@@ -14,6 +15,7 @@ export class Membership {
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./membership.sql',import.meta.url),'utf8')));
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./commerce-records.sql',import.meta.url),'utf8')));
   this.records=new CommerceRecords(this.db);
+  this.results=await new KeptResults({db:this.db,storage:this.storage,transaction:fn=>this.store.transaction(fn)}).initialize();
   const {started_at}=await this.db.prepare('SELECT started_at FROM retention_settings WHERE id=1').get();
   this.cutover=new Date(started_at).getTime();
  }
@@ -232,6 +234,7 @@ export class Membership {
   // Saved project snapshots are self-contained. Originals used only for generation
   // have their own short delivery lease. Expiring one snapshot cannot destroy another.
   await this.db.prepare('DELETE FROM projects WHERE user_id=? AND expires_at<=now()').run(id);
+  await this.results?.expire(id);
   const objects=await this.db.prepare('SELECT path FROM storage_objects WHERE user_id=? AND expires_at<=now() LIMIT 200').all(id);
   for(const {path} of objects)await this.storage.remove(id,path);
   if(!await this.exists(tenant,'generation_records'))return;
@@ -285,6 +288,7 @@ export class Membership {
   const identity=await this.db.prepare('SELECT email FROM email_identities WHERE user_id=?').get(id);
   if(identity)await this.removeMailIdentity(identity.email);
   await this.store.transaction(async()=>{
+   await this.results?.erase(id);
    await this.db.prepare('DELETE FROM complaint_member_links WHERE account_id=?').run(id);
    await this.db.prepare('DELETE FROM commerce_order_links WHERE account_id=?').run(id);
    // Keep aggregate operating costs and verified sales after removing the account link.

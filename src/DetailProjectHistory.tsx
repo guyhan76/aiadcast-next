@@ -8,6 +8,8 @@ import {offlineDemo} from './demo-mode';
 import {draftPattern} from './detail-page/interrupted-campaign';
 import {accountPages, type AccountPage} from './detail-page/account-pages';
 import {listPages, removePage, type DetailSummary} from './detail-page/store';
+import {ServerResults} from './ServerResults';
+import {forgetServerResult} from './server-results';
 import {useUiLanguage} from './ui-language';
 import {detailHistoryHash} from './release-channel';
 import './detail-project-history.css';
@@ -90,7 +92,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
 
   async function removeStudio(p: StudioProject) {
     if (storageNamespace()!==scope || !confirm(t('이 상세페이지를 지울까요? 지우면 되돌릴 수 없어요.','Delete this detail page? This cannot be undone.'))) return;
-    try { await deleteProject(p); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
+    try { await deleteProject(p); void forgetServerResult(p.id); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
     catch { setDeleteFailed(true); }
   }
 
@@ -158,5 +160,6 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
           {t('상세페이지 더 보기','Show more detail pages')}
         </button>}
       </>}
+    {pages && <ServerResults kind="detail" onDevice={studio.map(p => p.id)}/>}
   </section>;
 }
