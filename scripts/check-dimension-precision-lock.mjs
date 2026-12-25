@@ -12,6 +12,9 @@
 // as customers and one-time sales backfill; dimension and precision code unchanged. Updates cloud/beta only.
 // Owner-approved 2026-12-25 (CEO decision card): one route that hands /api/results to the finished-ad keeper only;
 // dimension and precision code unchanged. Updates beta-server and its generated cloud variant http-base.
+// Owner-approved 2026-12-25 (CEO decision card, PR 317): text and vision model gpt-6.2-sol only — model name, prices, cost
+// holds, reasoning-token allowance, unsupported `n` removed, evenly spread outline points. Updates the six files listed in
+// docs/DIMENSION-PRECISION-PROTECTION.md after live edit, dimension and landmark runs.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -23,21 +26,21 @@ export const approvedFiles=Object.freeze({
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "bd85f34c12445099d99daa4924af2a8391b8a4de",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
-  "server/cloud/generation-base.mjs": "d9a4cabb975c81236942d181c9547631205641a7",
+  "server/cloud/generation-base.mjs": "0be1374dded8300b6088f99a6ea29044d0253858",
   "server/cloud/http-base.mjs": "1a8ccc6c5da046c75350e50c537817937cb498c5",
-  "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
+  "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",
   "server/dimension-label-repair.mjs": "fe4b6c4228521cf4cb44ab5706fd525361c0f118",
-  "server/dimension-landmark-assistant.mjs": "c4857e877d30385ba5dc2f2b12d0be4bb3bc8718",
+  "server/dimension-landmark-assistant.mjs": "b1e121ccc44a9df7c6bda1b392df96ac53bde5c7",
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
-  "server/edit-vision.mjs": "8f68677cc0a2e4ea8344a2b35544f1e653c733b9",
-  "server/generation-service.mjs": "03b7fc97d571e7137bf984241825def8511e59ab",
+  "server/edit-vision.mjs": "7e2c2d1065ab1bd9ce3b42ce598ed394d1da6bae",
+  "server/generation-service.mjs": "0ee0a2b3b0d584960c9dd0ba89121e7d1023d1d4",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
-  "server/text-assistant.mjs": "99c073b1b4bce981f0b43e22e9c11c0f6871f260",
+  "server/text-assistant.mjs": "264c16e77483a2461a5238f0a3c1c784be9eb558",
   "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
   "src/CreateCampaign.tsx": "9b183ad6497850530bb81fa2ad1cd1d95f45d1c5",
   "src/DimensionDisplayChoice.tsx": "bf401adb198dd590d79133111517ed0caf7e1b10",

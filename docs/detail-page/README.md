@@ -33,7 +33,7 @@
 ## 3. 자동 생성 파이프라인
 
 1. 판매자 입력: 상품명, 특징 2~3줄, 사진(역할: 원본·연출 장면·누끼), 가격·배송, 확인된 사양
-2. 기획 AI (`server/detail-page-planner.mjs`, ChatGPT 작성 → Claude 검토): 흐름과 구역은 코드가 정하고, 모델은 문구·아이콘·콜아웃만 채움 (gpt-5.5, JSON 스키마 고정)
+2. 기획 AI (`server/detail-page-planner.mjs`, ChatGPT 작성 → Claude 검토): 흐름과 구역은 코드가 정하고, 모델은 문구·아이콘·콜아웃만 채움 (gpt-6.2-sol, JSON 스키마 고정)
 3. 자동 검수 (`rules.ts`): 금지 표현, 사양에 없는 숫자, 화장품 기능성 표현, 줄 길이, 정보 밀도, 사진 역할, 후기, 설득 흐름. 오류면 오류 목록을 넣어 최대 2회 자동 수정, 그래도 실패하면 고객에게 보이지 않음
 4. 렌더링 (`render.ts`): 860px 페이지, 테마 자동 선택
 5. 내보내기 (`scripts/detail-page-render.mjs`): 웹 링크 HTML, 긴 JPG, 구역별 JPG, 쿠팡 780px·스마트스토어 860px 분할본, 모션 MP4·GIF

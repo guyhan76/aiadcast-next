@@ -246,8 +246,8 @@ test('leaving during the readiness read cannot revive an older unrecorded reques
 
 /** 입력 화면은 열리자마자 잔액을 한 번 읽는다. 그 읽기가 끝난 뒤에 세기 시작해야 광고 생성이 읽은 횟수만 센다. */
 async function openDetails(page:Page,name:string){
- const balance=page.waitForResponse('**/api/status');
- await page.getByRole('button',{name,exact:true}).click();await (await balance).finished();
+ const balance=page.waitForRequest('**/api/status');
+ await page.getByRole('button',{name,exact:true}).click();await (await (await balance).response())!.finished();
 }
 async function holdFirstReadiness(page:Page){
  let reads=0, release!:()=>void;

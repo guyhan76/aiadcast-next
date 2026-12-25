@@ -783,7 +783,7 @@ export class GenerationService {
         const period=this.period();
         const customerJob=this.db.prepare('SELECT job_id FROM customer_ad_jobs WHERE job_id=?').get(id);
         const limit=customerJob?0:this.budgetLimit(period);
-        return this.ledger.beginAttempt({ jobId: id, attemptId, period, maximumMicros: MODEL_COST_HOLD_MICROS + (request.output.coordinateDimensionLayout ? 70000 : 0) + (region?.mask.scene || region?.mask.instruction || region?.mask.explicit ? 80000 : 0), limitMicros: limit, periodScoped:Boolean(this.budgetForPeriod) });
+        return this.ledger.beginAttempt({ jobId: id, attemptId, period, maximumMicros: MODEL_COST_HOLD_MICROS + (request.output.coordinateDimensionLayout ? 180000 : 0) + (region?.mask.scene || region?.mask.instruction || region?.mask.explicit ? 200000 : 0), limitMicros: limit, periodScoped:Boolean(this.budgetForPeriod) });
       });
       if (!attempt.shouldDispatch) return;
       began = true;
