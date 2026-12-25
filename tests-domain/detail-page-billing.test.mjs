@@ -12,7 +12,7 @@ const request = id => ({requestId: id, productName: '세라믹 머그컵', categ
 const fakePage = req => ({version: 1, projectId: req.requestId, theme: 'paper-mint', product: {id: req.requestId, name: req.productName, category: req.category, facts: [], offer: {price: null, delivery: null, policies: []}, reviews: []}, images: [], blocks: []});
 function planner(outcome) {
   const calls = [];
-  return {calls, credits: DETAIL_PAGE_PLAN_CREDITS, model: 'gpt-5.5', maxHoldMicros: 680_000, configured: true, normalize: normalizeDetailPageRequest,
+  return {calls, credits: DETAIL_PAGE_PLAN_CREDITS, model: 'gpt-6.2-sol', maxHoldMicros: 680_000, configured: true, normalize: normalizeDetailPageRequest,
     plan: async req => { calls.push(req.requestId); await new Promise(r => setTimeout(r, 5)); return outcome(req); }};
 }
 const settle = async s => { while (s.tasks.size) await Promise.all([...s.tasks]); };
@@ -28,7 +28,7 @@ for (const engine of ['sqlite', 'pg']) test('detail page plan charges 5 credits 
   const credits = async () => (await s.wallet()).credits;
 
   await assert.rejects(async () => s.planDetailPage({request: request('dp-unavailable-1'), expectedCredits: 5}), /DETAIL_PAGE_UNAVAILABLE/);
-  let ok = planner(req => ({page: fakePage(req), issues: [], costMicros: 120_000, model: 'gpt-5.5'}));
+  let ok = planner(req => ({page: fakePage(req), issues: [], costMicros: 120_000, model: 'gpt-6.2-sol'}));
   s.detailPagePlanner = ok;
   assert.equal((await s.status()).detailPagePlan.credits, 5);
   await assert.rejects(async () => s.planDetailPage({request: request('dp-price-0001'), expectedCredits: 4}), /DETAIL_PAGE_PRICE_CHANGED/);
@@ -78,7 +78,7 @@ for (const engine of ['sqlite', 'pg']) test('detail page plan charges 5 credits 
 test('admin test accounts plan without spending credits', async t => {
   const s = new GenerationService({budgetMicros: 5_000_000, enabled: true}); t.after(() => s.close());
   s.adminTestUnlimited = true;
-  s.detailPagePlanner = planner(req => ({page: fakePage(req), issues: [], costMicros: 1, model: 'gpt-5.5'}));
+  s.detailPagePlanner = planner(req => ({page: fakePage(req), issues: [], costMicros: 1, model: 'gpt-6.2-sol'}));
   await s.planDetailPage({request: request('dp-admin-0001'), expectedCredits: 5}); await settle(s);
   const r = s.detailPagePlanStatus('dp-admin-0001');
   assert.equal(r.state, 'completed'); assert.equal(r.charged, false);
@@ -86,11 +86,11 @@ test('admin test accounts plan without spending credits', async t => {
 
 test('planner runner reports usage cost, repairs once and never returns an unreviewed page', async t => {
   const req = normalizeDetailPageRequest(request('dp-runner-001'));
-  assert.equal(detailPageUsageMicros({prompt_tokens: 10_000, completion_tokens: 2_000}), 110_000);
+  assert.equal(detailPageUsageMicros({prompt_tokens: 10_000, completion_tokens: 2_000}), 40_000);
   await assert.rejects(runDetailPagePlan(req, {}), e => e.code === 'PROVIDER_NOT_CONFIGURED');
   let calls = 0;
   const fetchImpl = async () => { calls++; return Response.json({choices: [{message: {content: '{"blocks":{}}'}}], usage: {prompt_tokens: 1000, completion_tokens: 100}}); };
-  await assert.rejects(runDetailPagePlan(req, {apiKey: 'test-only', fetchImpl}), e => e.code === 'DETAIL_PAGE_REVIEW_FAILED' && e.costMicros === 16_000);
+  await assert.rejects(runDetailPagePlan(req, {apiKey: 'test-only', fetchImpl}), e => e.code === 'DETAIL_PAGE_REVIEW_FAILED' && e.costMicros === 6_000);
   assert.equal(calls, 2);
   await assert.rejects(runDetailPagePlan(req, {apiKey: 'test-only', fetchImpl: async () => { throw Error('network'); }}), e => e.code === 'PROVIDER_UNCERTAIN' && e.uncertain);
   await assert.rejects(runDetailPagePlan(req, {apiKey: 'test-only', fetchImpl: async () => new Response('{}', {status: 500})}), e => e.code === 'PROVIDER_FAILED' && !e.uncertain);

@@ -109,7 +109,7 @@ test('a text edit locates disjoint regions, masks the provider and preserves eve
  }});
  const result=await adapter.editRegion({...input,prompt:'가격은 599,000원, 하늘은 화창하게',attemptId:'text-edit-test'});
  const final=await compositeSelectiveEdit(input.source,input.mask,result);
- assert.equal(calls.length,2);assert.equal(result.cost.microUsd,388);assert.equal(final.preservation.maskHash,result.locatedMask.sha256);
+ assert.equal(calls.length,2);assert.equal(result.cost.microUsd,843);assert.equal(final.preservation.maskHash,result.locatedMask.sha256);
  assert.notEqual(final.preservation.maskHash,input.mask.sha256);assert.equal(final.preservation.changedOutsidePixels,0);
  const rgba=await sharp(final.bytes).ensureAlpha().raw().toBuffer(),before=await sharp(original).ensureAlpha().raw().toBuffer();
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -131,7 +131,7 @@ test('ambiguous or whole-canvas proposals never dispatch image editing; supplier
   const before=s.status().budget.spentMicros;
   const a=await s.createSelectiveEdit({...body,mask:{mode:'instruction'}});await s.waitForIdle();
   const job=s.job(a.job.id);assert.equal(job.errorCode,'EDIT_TARGET_UNCLEAR');assert.equal(calls,1);
-  assert.equal(s.status().budget.spentMicros-before,345);assert.equal(job.creditCaptured,false);
+  assert.equal(s.status().budget.spentMicros-before,800);assert.equal(job.creditCaptured,false);
  }
 });
 test('ready and accepted receipts bind to the resolved mask and keep a stable request identity on retry',async t=>{
@@ -176,7 +176,7 @@ for(const prompt of characterInstructions)test('character outline recovered in c
  const result=await adapter.editRegion({...input,prompt,attemptId:'person-test'});
  const final=await compositeSelectiveEdit(input.source,input.mask,result);
  assert.deepEqual(stages,['ad_edit_region','locate_subject','trace_subject','image']);
- assert.equal(result.cost.localizationMicros,3*345);
+ assert.equal(result.cost.localizationMicros,3*800);
  assert.equal(final.preservation.changedOutsidePixels,0);
  assert.ok(final.preservation.changedSelectedPixels>0);
  const actual=await sharp(final.bytes).ensureAlpha().raw().toBuffer();
@@ -196,7 +196,7 @@ test('a missing person or a full-crop rectangle never dispatches an image edit; 
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(proposal)}}],usage:{prompt_tokens:100,completion_tokens:60}});
   }});
   const input=await prepareSelectiveEdit(asset,{mode:'instruction'});
-  await assert.rejects(adapter.editRegion({...input,prompt:characterInstructions[0],attemptId:'unclear'}),e=>e.code==='EDIT_TARGET_UNCLEAR'&&e.knownCostMicros===(identified?3:2)*345);
+  await assert.rejects(adapter.editRegion({...input,prompt:characterInstructions[0],attemptId:'unclear'}),e=>e.code==='EDIT_TARGET_UNCLEAR'&&e.knownCostMicros===(identified?3:2)*800);
   assert.equal(calls,identified?3:2);
  }
 });
@@ -255,7 +255,7 @@ for(const defect of [null,'previousGestureResolved','allOtherRequestedEditsCorre
  await s.waitForIdle();
  const job=s.job(made.job.id);
  assert.deepEqual(stages,['ad_edit_region','audit_pose_mask','image','review_composited_pose']);
- assert.equal(s.status().budget.spentMicros-before,3*345+43);
+ assert.equal(s.status().budget.spentMicros-before,3*800+43);
  if(defect){
   assert.equal(job.state,'failed');assert.equal(job.errorCode,'EDIT_POSE_QUALITY_FAILED');
   assert.deepEqual(job.editReview.failedChecks,[defect]);assert.match(job.editReview.preview,/^data:image\/jpeg;base64,/);

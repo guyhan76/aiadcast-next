@@ -19,10 +19,10 @@ test('Chat Completions request uses a fixed text model, bounded output, structur
  let count=0;
  const output=await assistCopy({request:request(),apiKey:'unit-test-placeholder',fetchImpl:async(url,options)=>{
   count++;assert.equal(url,'https://api.openai.com/v1/chat/completions');assert.equal(options.redirect,'error');
-  const body=JSON.parse(options.body);assert.equal(body.model,TEXT_MODEL);assert.equal(body.store,false);assert.equal(body.max_completion_tokens,1200);assert.equal(body.response_format.json_schema.strict,true);assert.equal(body.response_format.json_schema.schema.additionalProperties,false);
+  const body=JSON.parse(options.body);assert.equal(body.model,TEXT_MODEL);assert.equal(body.store,false);assert.equal(body.max_completion_tokens,5200);assert.equal(body.reasoning_effort,'low');assert.ok(!('n' in body)&&!('temperature' in body));assert.equal(body.response_format.json_schema.strict,true);assert.equal(body.response_format.json_schema.schema.additionalProperties,false);
   assert.deepEqual(JSON.parse(body.messages[1].content).copy,request().copy);return mock(envelope())();
  }});
- assert.equal(count,1);assert.equal(output.review.required,true);assert.equal(output.proposal.title,'새로운 커피, 6,000원');assert.equal(output.cost.microUsd,1650);assert.equal(output.providerRequestId,'provider-req');assert.ok(TEXT_MAX_HOLD_MICROS>output.cost.microUsd);
+ assert.equal(count,1);assert.equal(output.review.required,true);assert.equal(output.proposal.title,'새로운 커피, 6,000원');assert.equal(output.cost.microUsd,4000);assert.equal(output.providerRequestId,'provider-req');assert.ok(TEXT_MAX_HOLD_MICROS>output.cost.microUsd);
 });
 test('only explicitly requested source and target languages control translation',async()=>{
  const data={...request(),kind:'translate',targetLocale:'en'};
@@ -47,15 +47,15 @@ test('incomplete, refused, malformed and overlong outputs stay uncertain instead
  for(const result of invalid)await assert.rejects(assistCopy({request:request(),apiKey:'test',fetchImpl:mock(result)}),error=>error.uncertain===true);
 });
 test('usage is estimated without double-counting reasoning or claiming missing usage is free',async()=>{
- assert.equal(textUsageCost({input_tokens:1000,output_tokens:200,output_tokens_details:{reasoning_tokens:100}}).microUsd,1650);
- assert.equal(textUsageCost({input_tokens:0,output_tokens:1}).microUsd,5);
+ assert.equal(textUsageCost({input_tokens:1000,output_tokens:200,output_tokens_details:{reasoning_tokens:100}}).microUsd,4000);
+ assert.equal(textUsageCost({input_tokens:0,output_tokens:1}).microUsd,10);
  assert.equal(textUsageCost({input_tokens:1000}),null);
  const response=await assistCopy({request:request(),apiKey:'test',fetchImpl:mock(envelope(undefined,{usage:undefined}))});
  assert.equal(response.cost,null);assert.equal(response.usage,null);
 });
 test('chat completion usage includes reasoning once and preserves unknown usage',async()=>{
  const response=await assistCopy({request:request(),apiKey:'test',fetchImpl:mock(envelope(undefined,{usage:{prompt_tokens:1000,completion_tokens:200,completion_tokens_details:{reasoning_tokens:150}}}))});
- assert.equal(response.cost.microUsd,1650);
+ assert.equal(response.cost.microUsd,4000);
  assert.equal(response.usage.output_tokens_details.reasoning_tokens,150);
  const unknown=await assistCopy({request:request(),apiKey:'test',fetchImpl:mock(envelope(undefined,{usage:{prompt_tokens:1000}}))});
  assert.equal(unknown.cost,null);

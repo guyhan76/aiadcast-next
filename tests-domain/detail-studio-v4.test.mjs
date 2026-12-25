@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, sectionPrompt, requiredStrings } from '../server/detail-studio.mjs';
+import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, sectionPrompt, requiredStrings, STUDIO_TEXT_MODEL, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS} from '../server/detail-studio.mjs';
+import {createDetailPagePlanner} from '../server/detail-page-planner.mjs';
+import {MOTION_STILL_HOLD_MICROS} from '../server/motion-ad.mjs';
 
 const tiny = async () => 'data:image/jpeg;base64,' + (await sharp({create: {width: 8, height: 8, channels: 3, background: '#123'}}).jpeg().toBuffer()).toString('base64');
 const hex = '0123456789abcdef0123456789abcdef';
@@ -39,7 +41,7 @@ test('planner keeps faces out of product references when a packshot exists', asy
   assert.deepEqual(out.page.sections[0].refs, ['p1']);
   assert.deepEqual(out.page.sections[1].refs, ['p1']);
   assert.deepEqual(out.page.sections[2].refs, []);
-  assert.equal(out.costMicros, 35000);
+  assert.equal(out.costMicros, 12000);
   assert.equal(out.page.facts[0].source, 'suggested');
 });
 
@@ -138,4 +140,10 @@ test('a passing database error during the detail reservation is retried once and
   assert.throws(() => s.planDetailPage({request: {mode: 'studio-section', requestId: 'dss' + 'b'.repeat(32), section}, expectedCredits: 5}), /CREDIT_RESERVATION_FAILED/);
   assert.equal(logs.length, 3);
   s.tasks.clear();
+});
+
+test('one shared reservation covers every job sent through the detail page order', () => {
+  const planner = createDetailPagePlanner('test-only', {geminiKey: 'test-only'});
+  assert.equal(STUDIO_TEXT_MODEL, planner.model);
+  for (const hold of [STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS, MOTION_STILL_HOLD_MICROS]) assert.ok(planner.maxHoldMicros >= hold);
 });
