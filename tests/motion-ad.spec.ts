@@ -32,7 +32,7 @@ async function setup(page:Page,id:string,options:{credits?:number;proposal?:unkn
  await page.route('**/api/detail-pages/plans',r=>{stillPosts++;calls.stills.push(r.request().postDataJSON());return r.fulfill({status:202,json:{}});});
  await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:options.stillFails&&stillPosts===1?{state:'failed',error:'MOTION_POSTER_FAILED'}:{state:'completed',page:page0}}));
  const clip=await readFile('tests/fixtures/motion-clip.mp4');
- await page.route('**/api/videos',r=>{const b=r.request().postDataJSON();calls.videos.push(b);return r.fulfill({status:202,json:{id:b.requestId}});});
+ await page.route('**/api/videos',r=>{if(r.request().method()==='GET')return r.fulfill({json:{videos:calls.videos.map(v=>({id:v.requestId,expires_at:Date.now()+80_000_000}))}});const b=r.request().postDataJSON();calls.videos.push(b);return r.fulfill({status:202,json:{id:b.requestId}});});
  await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
  await page.route('**/api/videos/*/file*',r=>r.fulfill({contentType:'video/mp4',body:clip}));
  // 시험용 크롬은 MP4를 만들지 못해 서버 변환 경로를 탄다. 변환 결과 대신 받은 영상을 그대로 돌려준다.
@@ -106,8 +106,7 @@ test('motion ad: tapping another idea shows at once that it was picked, even whe
  await page.goto('/#feed-motion');await fill(page);await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();await page.getByRole('button',{name:'다른 연출로 새로 만들기'}).click();
  // 입력 칸이 비어도 지금 제안의 사진과 정보로 바꾼다.
- await page.getByRole('button',{name:'정보 고치기'}).click();await page.getByRole('textbox',{name:'상품명',exact:true}).fill('');await page.getByRole('button',{name:/이어서 만들기/}).click();
- const back=page.getByRole('button',{name:'다른 연출로 새로 만들기'});await back.click();
+ await page.getByRole('button',{name:'정보 고치기'}).click();await page.getByRole('textbox',{name:'상품명',exact:true}).fill('');await history(page).back.click();
  let release=()=>{};const held=new Promise<void>(r=>{release=r;});
  await page.route('**/api/motion-ads/proposals',async r=>{await held;await r.fallback();});
  await page.getByRole('button',{name:'다른 연출 보기'}).click();await page.getByRole('button',{name:'숫자를 크게 보여 주기'}).click();
@@ -348,6 +347,78 @@ test('motion ad: the published app 124 orders the film, then saves and shares it
  const all=await sent();expect(all.filter(m=>m.op==='begin').map(m=>m.mode)).toEqual(['save','share']);
  const files=all.filter(m=>m.op==='file');expect(files).toHaveLength(2);for(const f of files)expect(f.name).toMatch(/^aiadcast-[0-9a-f]{8}-[0-9]{2}\.mp4$/);
 });
+
+async function makeFilm(page:Page){
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});
+}
+const history=(page:Page)=>{const nav=page.getByRole('navigation',{name:'화면 이동'});return {back:nav.getByRole('button',{name:'뒤로',exact:true}),forward:nav.getByRole('button',{name:'앞으로',exact:true})};};
+const menu=(page:Page,name:string)=>page.locator('nav').getByRole('link',{name,exact:true}).last();
+
+test('motion ad: a finished film is never hidden behind an earlier step',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-return');await makeFilm(page);
+ const film=page.locator('.fm-result video'),{back,forward}=history(page);
+ // 다른 연출을 보러 갔다가 앱을 다시 열어도 이미 만든 영상이 나온다.
+ await page.getByRole('button',{name:'다른 연출로 새로 만들기'}).click();await expect(page.getByRole('button',{name:'만든 영상으로 돌아가기'})).toBeVisible();
+ await page.reload();await page.goto('/#home');await page.goto('/#feed-motion');await expect(film).toBeVisible();
+ // 다른 화면에 갔다가 뒤로·앞으로 가기.
+ await menu(page,'이용권 안내').click();await expect(film).toHaveCount(0);await back.click();await expect(film).toBeVisible();
+ await expect(forward).toBeEnabled();await forward.click();await expect(film).toHaveCount(0);
+ await page.evaluate(()=>window.dispatchEvent(new Event('aiadcast-native-back',{cancelable:true})));await expect(film).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(1);
+});
+test('motion ad: the arrows alone lead back to the film after opening the first form',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-arrows');await makeFilm(page);
+ const film=page.locator('.fm-result video'),{back,forward}=history(page),edit=page.getByRole('button',{name:'정보 고치기'}),name=page.getByRole('textbox',{name:'상품명',exact:true});
+ await edit.click();await expect(name).toBeVisible();await expect(page.getByRole('button',{name:/이어서 만들기/})).toHaveCount(0);
+ await back.click();await expect(film).toBeVisible();
+ await edit.click();await expect(name).toBeVisible();await expect(forward).toBeEnabled();await forward.click();await expect(film).toBeVisible();
+ // 앱을 다시 열어 방문 기록이 없어도 앞으로 가기가 완성 화면으로 간다.
+ await edit.click();await expect(name).toBeVisible();await page.reload();await expect(name).toBeVisible();await forward.click();await expect(film).toBeVisible();
+ // 홈에서 모션으로 다시 들어가도 완성 화면이 바로 열린다.
+ await edit.click();await expect(name).toBeVisible();await page.goto('/#home');await page.goto('/#feed-motion');await expect(film).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(1);
+});
+test('motion ad: back and forward walk through the steps that were made',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-steps');await makeFilm(page);const {back,forward}=history(page);
+ await back.click();await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ await back.click();await expect(page.getByRole('button',{name:'만든 영상으로 돌아가기'})).toBeVisible();
+ await back.click();await expect(page.getByRole('textbox',{name:'상품명',exact:true})).toHaveValue('소가죽 토트백');
+ await forward.click();await forward.click();await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ await forward.click();await expect(page.locator('.fm-result video')).toBeVisible();await expect(forward).toBeDisabled();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(1);
+});
+test('motion ad: every paid result stays in My projects and reopens where it can be edited and saved',async({page})=>{
+ test.setTimeout(150_000);
+ const calls=await setup(page,'motion-library');await makeFilm(page);
+ page.on('dialog',d=>{throw Error('새 작업은 앞의 결과를 지우지 않으므로 묻지 않는다: '+d.message());});
+ await menu(page,'내 프로젝트').click();
+ const cards=page.getByRole('list',{name:'내 모션 광고'}).getByRole('listitem');
+ await expect(page.getByRole('button',{name:'영상',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(cards).toHaveCount(1);await expect(cards).toContainText('영상 완성');await expect(cards.locator('img')).toBeVisible();await shot(page,'9-library');
+ await cards.getByRole('link').click();await expect(page.locator('.fm-result video')).toBeVisible();await expect(page.getByRole('button',{name:/글자·버튼 고치기/})).toBeVisible();
+ // 새 광고를 시작해도 앞의 영상은 남는다.
+ await page.getByRole('button',{name:'새 광고',exact:true}).click();await expect(page.getByRole('textbox',{name:'상품명',exact:true})).toHaveValue('');
+ await history(page).back.click();await expect(page.locator('.fm-result video')).toBeVisible();
+ // 배경을 바꾼 새 이미지는 따로 남고, 앞의 영상도 그대로다.
+ await page.getByRole('button',{name:/배경·사진 바꾸기/}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('밝은 욕실');await page.getByRole('button',{name:/이미지 고치기/}).click();
+ await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();expect(calls.stills).toHaveLength(2);
+ await menu(page,'내 프로젝트').click();await expect(cards).toHaveCount(2);await expect(cards.filter({hasText:'영상 완성'})).toHaveCount(1);await expect(cards.filter({hasText:'이미지 완성'})).toHaveCount(1);
+ expect(calls.videos).toHaveLength(1);
+});
+test('motion ad: a failed change gives the earlier film back',async({page})=>{
+ test.setTimeout(120_000);
+ await setup(page,'motion-give-back');await makeFilm(page);
+ await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:{state:'failed',error:'MOTION_POSTER_FAILED'}}));
+ await page.getByRole('button',{name:/배경·사진 바꾸기/}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('밝은 욕실');await page.getByRole('button',{name:/이미지 고치기/}).click();
+ await expect(page.getByRole('alert')).toContainText('차감되지 않았으니');await expect(page.locator('.fm-result video')).toBeVisible();
+ await menu(page,'내 프로젝트').click();await expect(page.getByRole('list',{name:'내 모션 광고'}).getByRole('listitem')).toHaveCount(1);
+});
 test('motion ad: the app saves the finished image under a name it accepts, and a failed save never blames the video',async({page})=>{
  await setup(page,'motion-app-image');
  await page.goto('/#feed-motion');await fill(page);
@@ -358,8 +429,9 @@ test('motion ad: the app saves the finished image under a name it accepts, and a
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
  await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
- await expect(page.getByText('이미지 저장을 요청했어요.')).toBeVisible();expect(await page.evaluate(()=>(window as any).sent)).toHaveLength(1);
+ // 크롬은 바쁠 때 PNG 만들기를 뒤로 미룬다. 7초까지 걸린 적이 있어 넉넉히 기다린다.
+ await expect(page.getByText('이미지 저장을 요청했어요.')).toBeVisible({timeout:20_000});expect(await page.evaluate(()=>(window as any).sent)).toHaveLength(1);
  await page.evaluate(()=>{(window as any).refuse=true;});
  await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
- await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요');await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
+ await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요',{timeout:20_000});await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
 });
