@@ -51,7 +51,7 @@ test('상세페이지 섹션의 글자를 크레딧 없이 직접 고친다', as
   await editor.getByRole('button', {name: 'BASS'}).click();
   await editor.getByRole('application').press('ArrowUp');
   await page.screenshot({path: test.info().outputPath('editor.png')});
-  await editor.getByRole('button', {name: '저장'}).click();
+  await editor.getByRole('button', {name: '완료'}).click();
   await expect(editor).toHaveCount(0);
   await expect(image).not.toHaveAttribute('src', before!);
   await expect(first.locator('.dst-history button')).toHaveCount(1);

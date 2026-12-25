@@ -332,10 +332,10 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    {oldAppNote}
    <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||oldApp&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
    {changes}
-   <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지로 저장 · 무료','Save as image · free')}</button>
+   <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button>
   </div>}
-  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
-   <div className="ma-actions">{changes}</div>
+  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('영상 저장','Save video')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
+   <div className="ma-actions">{changes}<button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button></div>
    {copy?.cta&&<p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>}
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}
   {notice&&<p role="status" className="fm-hint ma-notice">{notice}</p>}
