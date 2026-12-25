@@ -40,15 +40,18 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  }
  await page.goto('/#projects');
  await expect(page.getByRole('heading',{name:'내 프로젝트',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'영상',exact:true})).toHaveCount(imageFirst?0:1);
+ await expect(page.getByRole('button',{name:'영상',exact:true})).toHaveCount(1);
  for(const route of ['checkout','plans']){
   await page.goto('/#'+route);
   const actions=page.locator('.checkout-creator-actions');
   await expect(actions.getByRole('link',{name:'광고 이미지 만들기',exact:true})).toHaveAttribute('href','#create');
   const videoLink=actions.getByRole('link',{name:'광고 영상 만들기',exact:true});
-  if(imageFirst)await expect(videoLink).toHaveCount(0);
-  else await expect(videoLink).toHaveAttribute('href','#video');
+  await expect(videoLink).toHaveAttribute('href',imageFirst?'#feed-motion':'#video');
  }
+ // 크레딧 화면의 영상 버튼도 열려 있는 화면으로 간다.
+ await page.goto('/#credits');
+ await page.locator('.wallet-actions').getByRole('link',{name:'광고 영상 만들기',exact:true}).click();
+ await expect(page.getByRole('heading',{name:imageFirst?'원페이지 모션 광고 만들기':'광고 영상 만들기',exact:true})).toBeVisible();
  expect(writes).toEqual([]);
 });
 

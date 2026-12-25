@@ -1,4 +1,4 @@
-import {detailHistoryEnabled,detailHistoryHash,imageFirstRelease} from './release-channel';
+import {detailHistoryEnabled,detailHistoryHash,feedMotionEnabled} from './release-channel';
 import {DetailProjectHistory} from './DetailProjectHistory';
 import {VideoProjectHistory} from './VideoProjectHistory';
 import {projectVideoBrief} from './video-brief';
@@ -54,7 +54,7 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
  useEffect(()=>{const lifetime=new AbortController();controller.current=lifetime;return ()=>lifetime.abort();},[]);
  const hash=useSyncExternalStore(watchProjectRoute,()=>location.hash);
  const params=new URLSearchParams(hash.split('?')[1]);
- const video=showDownloads&&!imageFirstRelease;
+ const video=showDownloads&&feedMotionEnabled;
  const tab=params.get('media');
  const media=detailHistoryEnabled&&tab==='detail'?'detail':video&&tab==='video'?'video':'image';
  const savedId=media==='detail'?params.get('open'):null;

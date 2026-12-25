@@ -8,6 +8,8 @@ export const detailPageEnabled=imageFirstRelease?import.meta.env.VITE_AIADCAST_D
 export const detailHistoryEnabled=import.meta.env.VITE_AIADCAST_DETAIL_PAGE!=='off';
 // 원페이지 모션은 출시 화면에 연다(대표 지시 2026-12-24). 숨기려면 VITE_AIADCAST_FEED_MOTION=off.
 export const feedMotionEnabled=!imageFirstRelease||import.meta.env.VITE_AIADCAST_FEED_MOTION!=='off';
+// 출시 화면에서 '광고 영상 만들기'는 열려 있는 원페이지 모션으로 간다.
+export const videoCreationHash=!imageFirstRelease?'#video':feedMotionEnabled?'#feed-motion':undefined;
 const deferredRoutes=new Set([...(detailPageEnabled?[]:['detail-page']),...(feedMotionEnabled?[]:['feed-motion']),'shortform','carousel-media','video']);
 export function releaseRoute(route:string){
  if(imageFirstRelease&&route==='carousel')return 'image-carousel';
