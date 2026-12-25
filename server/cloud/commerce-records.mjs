@@ -217,11 +217,12 @@ export class CommerceRecords {
     if(held&&!quoted.items.length){
      const open=await this.db.prepare(`SELECT c.receipt_no FROM protected_complaints c JOIN complaint_member_links l USING(case_id)
       WHERE l.account_id=? AND c.category='refund' AND c.resolution IS NULL AND c.erase_at>now() AND c.description=?
-      ORDER BY c.received_at DESC LIMIT 1`).get(user.id,description.trim());
+       AND (?::text IS NULL OR EXISTS(SELECT 1 FROM commerce_withdrawals w WHERE w.case_id=c.case_id AND w.order_no=?))
+      ORDER BY c.received_at DESC LIMIT 1`).get(user.id,description.trim(),orderNo??null,orderNo??null);
      if(open)return {caseId:open.receipt_no};
      fail('REFUND_ALREADY_REQUESTED',409);
     }
-    const quote=body.balanceRefund===true?quoted:null;
+    const quote=assessment&&body.balanceRefund===true?quoted:null;
     if(quote&&(orderNo||bank||amount!==null))fail('INVALID_CASE',400);
     if(quote){
      const duplicate=await this.db.prepare(`SELECT c.receipt_no FROM protected_complaints c JOIN complaint_member_links l USING(case_id)

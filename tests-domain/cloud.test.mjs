@@ -1453,6 +1453,9 @@ test('a bank refund of the unused balance also ends the refunded credits',async 
  // One purchase cannot be requested twice, and the wallet page says why.
  const twice=await api(token,'cases',{balanceRefund:true,category:'refund',description:'또 환불',requestId:randomUUID()});
  assert.equal(twice.status,409);assert.equal(twice.data.error.code,'REFUND_ALREADY_REQUESTED');
+ assert.equal((await api(token,'cases',{category:'refund',orderNo:order_no,description:'주문 환불',requestId:randomUUID()})).data.error.code,'REFUND_ALREADY_REQUESTED');
+ assert.equal((await api(token,'cases',{category:'refund',orderNo:order_no,description:'다시 환불',requestId:randomUUID()})).data.caseId,again.data.caseId);
+ assert.equal((await api(token,'cases',{category:'complaint',balanceRefund:true,description:'일반 문의',requestId:randomUUID()})).status,200);
  const held=(await api(token,'mine')).data.refundBalance;assert.equal(held.held,true);assert.deepEqual(held.items,[]);
  const special=await api(token,'cases',{balanceRefund:true,category:'refund',refundReason:'exception',description:'결제 오류',requestId:randomUUID()});
  assert.equal(special.status,200);
