@@ -689,3 +689,35 @@ test('six ordered clinic uploads and an eight-card description reach the image c
  expect(plans[0].references.map((r:{id:string})=>r.id)).toEqual(inputs.map(input=>createHash('sha256').update(input.buffer).digest('hex')));
  expect(submissions).toHaveLength(0);
 });
+
+// 만든 결과는 다른 화면에 갔다 와도, 앱을 다시 열어도, 내 프로젝트에서도 다시 주문하지 않고 열린다.
+for(const kind of ['image','carousel'] as const)test(`a finished ${kind} is always one arrow or one project card away and never ordered twice`,async({page})=>{
+  test.setTimeout(90_000);
+  const {submissions}=await carouselFixture(page),count=kind==='image'?1:2;
+  if(kind==='carousel'){
+    const form=await openCarousel(page);
+    await form.getByRole('combobox',{name:'캐러셀 장수',exact:true}).selectOption('2');
+    await form.getByRole('button',{name:'캐러셀 구성 만들기'}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'캐러셀 2장 생성',exact:true}).click();
+  }else{
+    await page.goto('/#create');const form=page.locator('.consumer-create');
+    await form.getByRole('button',{name:'서비스',exact:true}).click();
+    await form.getByLabel('분야',{exact:true}).selectOption('logistics');await form.getByLabel('세부 업종',{exact:true}).selectOption('parcel');
+    await form.getByLabel('서비스명',{exact:true}).fill('택배');await form.getByLabel('상세설명',{exact:true}).fill('지역 택배 배송 서비스');
+    await form.getByRole('button',{name:'1',exact:true}).click();await form.getByRole('button',{name:'광고 생성',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'확인',exact:true}).click();
+  }
+  const result=page.locator('.batch-results img:visible'),nav=page.getByRole('navigation',{name:'화면 이동'});
+  const back=nav.getByRole('button',{name:'뒤로',exact:true}),forward=nav.getByRole('button',{name:'앞으로',exact:true});
+  const menu=(name:string)=>page.locator('nav').getByRole('link',{name,exact:true}).last();
+  const done=()=>expect.poll(()=>result.count(),{timeout:15_000}).toBeGreaterThanOrEqual(count);
+  await done();
+  await menu('이용권 안내').click();await expect(result).toHaveCount(0);await back.click();await done();
+  await back.click();await expect(page.locator('.consumer-create:visible')).toBeVisible();await forward.click();await done();
+  await menu('홈').click();await expect(result).toHaveCount(0);await page.evaluate(()=>window.dispatchEvent(new Event('aiadcast-native-back',{cancelable:true})));await done();
+  await page.reload();await done();
+  await menu('내 프로젝트').click();
+  await page.screenshot({path:`/tmp/return-${kind}.png`});
+  await page.locator('.projects-page').getByRole('button',{name:/열기|보기|택배|피자/}).first().click();await done();
+  expect(submissions).toHaveLength(1);
+});
