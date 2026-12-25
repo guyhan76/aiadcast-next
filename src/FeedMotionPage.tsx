@@ -54,6 +54,8 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
    VIDEO_WAIT:['AI 영상 요청이 아직 완료되지 않았습니다. 다시 확인하면 같은 요청을 이어갑니다.','The video request is not finished. Retry to check the same request.'],
    VIDEO_SUBMISSION_UNCERTAIN:['영상 접수를 확인하지 못했습니다. 기존 요청만 다시 확인합니다.','Could not confirm submission. Retry to check the same request.'],
    VIDEO_FAILED:['AI 영상 제작이 실패했습니다. 같은 요청을 재접수하지 않습니다.','AI video creation failed. The same request is not charged again.'],
+   EXPORT_FAILED:['기기에 저장하거나 공유하지 못했습니다. 만든 영상은 이 화면에 남아 있습니다. 다시 눌러 주세요.','Could not save or share. Your video is still here. Try again.'],
+   EXPORT_TIMEOUT:['기기가 응답하지 않았습니다. 만든 영상은 이 화면에 남아 있습니다. 다시 눌러 주세요.','The device did not respond. Your video is still here. Try again.'],
    SHORTFORM_TEXT_OVERFLOW:['제목을 조금 줄여주세요.','Shorten the title to fit the page.'],
    SESSION_CHANGED:['계정이 변경되었습니다. 다시 열어주세요.','The account changed. Reopen this page.'],
   };
