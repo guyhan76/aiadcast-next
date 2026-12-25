@@ -1,0 +1,329 @@
+import {test,expect,type Page} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import sharp from 'sharp';
+import {protectedScreen,mockSession} from './helpers/authenticated-session';
+
+const shots=process.env.MOTION_SHOTS;
+const shot=async(page:Page,name:string)=>{if(shots)await page.screenshot({path:`${shots}/${name}.png`,fullPage:true});};
+const proposal={version:2,direction:'zoom',reason:'가죽 결과 금속 버클이 이 가방의 매력이라 가까이 보여 주면 눈길을 끌어요.',second:'number',title:['노트북까지 넣었는데','소가죽 가방이라고요?'],hooks:[['회의 갈 때도','장 보러 갈 때도'],['버클 하나로','출근 준비 끝']],
+ eyebrow:'소가죽 토트백',sub:'13인치 노트북 수납',badge:'',points:[{label:'소재',value:'',text:'부드러운 소가죽'},{label:'잠금',value:'',text:'금색 버클'}],
+ parts:[],scenes:['가방 전체가 보여요','빛이 가죽을 스쳐요','가격과 버튼이 나와요'],ask:{kind:'price',question:'가격을 알려 주시면 화면에 크게 넣을게요.'},
+ cta:'buy',art:{idea:'bag',scene:'studio',layout:'top',type:'serif',palette:'#b5651d',film:'Soft daylight shifts across the leather.'},planned:'ai'};
+const width=576,height=1024;
+const plate=()=>sharp({create:{width,height,channels:3,background:'#c9a27a'}}).composite([{input:{create:{width:288,height:340,channels:3,background:'#6b3f1d'}},left:144,top:350}]).jpeg({quality:92});
+/** 광고의 글자 자리: 제목 두 줄, 가격, 버튼 */
+const blocks=[{role:'headline',x:.08,y:.1,w:.6,h:.06},{role:'headline',x:.08,y:.18,w:.6,h:.06},{role:'price',x:.08,y:.78,w:.36,h:.05},{role:'cta',x:.55,y:.78,w:.36,h:.05}];
+const poster=async(printed=blocks)=>sharp(await plate().toBuffer()).composite(printed.map(b=>({input:{create:{width:Math.round(b.w*width),height:Math.round(b.h*height),channels:3 as const,background:'#101010'}},left:Math.round(b.x*width),top:Math.round(b.y*height)}))).jpeg({quality:92}).toBuffer();
+const photo=()=>sharp({create:{width:600,height:600,channels:3,background:'#6b3f1d'}}).jpeg().toBuffer();
+const url=(b:Buffer)=>'data:image/jpeg;base64,'+b.toString('base64');
+
+async function setup(page:Page,id:string,options:{credits?:number;proposal?:unknown;proposalError?:string;stillFails?:boolean;composeFails?:boolean;review?:boolean;buttonless?:boolean}={}){
+ const printed=options.buttonless?blocks.filter(b=>b.role!=='cta'):blocks;
+ const calls={proposals:[] as any[],stills:[] as any[],videos:[] as any[],renders:0};let stillPosts=0,composeFails=options.composeFails===true;
+ await protectedScreen(page,mockSession(id));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true},wallet:{available:0,reserved:0,credits:{available:options.credits??100}},budget:{limitMicros:0},assistant:{available:false},feedMotionVideo:{available:true,credits:16},motionAd:{available:true,stillCredits:5}}}));
+ await page.route('**/api/motion-ads/proposals',r=>{
+  const b=r.request().postDataJSON();calls.proposals.push(b);
+  if(options.proposalError)return r.fulfill({status:options.proposalError==='MOTION_PROPOSAL_LIMIT'?429:503,json:{error:{code:options.proposalError}}});
+  return r.fulfill({json:{requestId:b.requestId,proposal:{...(options.proposal??proposal) as object,...(b.direction?{direction:b.direction}:{})}}});
+ });
+ const page0={poster:url(await poster(printed)),plate:url(await plate().toBuffer()),width,height,blocks:printed,film:'A hand strokes the real leather.',review:options.review===true};
+ await page.route('**/api/detail-pages/plans',r=>{stillPosts++;calls.stills.push(r.request().postDataJSON());return r.fulfill({status:202,json:{}});});
+ await page.route('**/api/detail-pages/plans/*',r=>r.fulfill({json:options.stillFails&&stillPosts===1?{state:'failed',error:'MOTION_POSTER_FAILED'}:{state:'completed',page:page0}}));
+ const clip=await readFile('tests/fixtures/motion-clip.mp4');
+ await page.route('**/api/videos',r=>{const b=r.request().postDataJSON();calls.videos.push(b);return r.fulfill({status:202,json:{id:b.requestId}});});
+ await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
+ await page.route('**/api/videos/*/file*',r=>r.fulfill({contentType:'video/mp4',body:clip}));
+ // 시험용 크롬은 MP4를 만들지 못해 서버 변환 경로를 탄다. 변환 결과 대신 받은 영상을 그대로 돌려준다.
+ await page.route('**/api/shortform/render',async r=>{calls.renders++;if(composeFails){composeFails=false;return r.fulfill({status:503,json:{error:{code:'SHORTFORM_BUSY'}}});}const b=r.request().postDataJSON();await r.fulfill({contentType:'video/mp4',body:Buffer.from(b.sources[0].dataUrl.split(',')[1],'base64')});});
+ return calls;
+}
+async function fill(page:Page){
+ await page.locator('.reference-photos input[type=file]').setInputFiles({name:'bag.jpg',mimeType:'image/jpeg',buffer:await photo()});
+ await expect(page.locator('.reference-item')).toHaveCount(1);
+ await page.getByRole('textbox',{name:'상품명',exact:true}).fill('소가죽 토트백');
+ await page.getByRole('textbox',{name:'상세설명',exact:true}).fill('부드러운 소가죽\n금색 버클\n13인치 노트북 수납');
+}
+
+test('one-page ad keeps the same input when switching between image and motion',async({page})=>{
+ await setup(page,'motion-switch');
+ await page.goto('/#create');await fill(page);
+ await page.getByRole('textbox',{name:'추가 요청',exact:true}).fill('고급스럽게');
+ await page.getByRole('navigation',{name:'피드 광고 형식'}).getByRole('link',{name:'8초 모션 영상',exact:true}).click();
+ await expect(page.getByRole('heading',{level:1,name:'원페이지 모션 광고 만들기'})).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'상품명',exact:true})).toHaveValue('소가죽 토트백');
+ await expect(page.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('부드러운 소가죽\n금색 버클\n13인치 노트북 수납');
+ await expect(page.getByRole('textbox',{name:'추가 요청',exact:true})).toHaveValue('고급스럽게');
+ await expect(page.locator('.reference-item')).toHaveCount(1);
+ await shot(page,'1-info');
+ await page.getByRole('navigation',{name:'피드 광고 형식'}).getByRole('link',{name:'이미지',exact:true}).click();
+ await expect(page.getByRole('heading',{level:1,name:'광고 이미지 만들기'})).toBeVisible();
+ await expect(page.locator('.reference-item')).toHaveCount(1);
+});
+
+test('motion ad: free proposal, designed 5-credit image, 16-credit film that is ordered once',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-flow',{composeFails:true});
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await expect(page.getByRole('heading',{name:'디테일을 크게 보여 주기'})).toBeVisible();
+ expect(calls.proposals).toHaveLength(1);expect(calls.proposals[0].facts).toEqual({name:'소가죽 토트백',points:'부드러운 소가죽\n금색 버클\n13인치 노트북 수납',offer:'',mood:''});expect(calls.proposals[0].photos).toHaveLength(1);
+ await page.getByRole('button',{name:'다른 연출 보기'}).click();
+ // 후기나 할인을 적지 않았으면 그 연출은 아예 보여 주지 않는다.
+ await expect(page.getByRole('button',{name:'숫자를 크게 보여 주기'})).toBeVisible();await expect(page.getByRole('button',{name:/재료를 모아/})).toHaveCount(0);
+ await page.getByRole('button',{name:/나머지 \d+가지도 보기/}).click();await expect(page.getByRole('button',{name:/재료를 모아/})).toBeVisible();
+ await expect(page.getByRole('button',{name:/실제 후기로|혜택과 마감/})).toHaveCount(0);await page.getByRole('button',{name:'다른 연출 보기'}).click();
+ // 첫 문구는 눌러서 고른다.
+ await expect(page.getByRole('button',{name:/노트북까지 넣었는데/})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:/버클 하나로/}).click();await expect(page.getByRole('button',{name:/버클 하나로/})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
+ await expect(page.getByText(/버클 하나로 출근 준비 끝 · .*89,000원/)).toBeVisible();
+ await shot(page,'2-proposal');
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{mode:'motion-still',direction:'zoom',logo:false,copy:{eyebrow:'소가죽 토트백',title:['버클 하나로','출근 준비 끝'],price:'89,000원',cta:''},art:{scene:'studio'}}});
+ await expect.poll(()=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(200,130,1,1).data[0]:255)).toBeLessThan(40);
+ await shot(page,'3-still');
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();
+ const dialog=page.getByRole('dialog',{name:'영상 만들기 전 확인'});await expect(dialog).toContainText('16크레딧');if(shots)await page.screenshot({path:shots+'/4-confirm.png'});
+ await dialog.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ // 영상은 받았고 글자를 올리는 일만 실패했다. 다시 주문하지 않고 마무리만 한다.
+ const finish=page.getByRole('button',{name:'영상 마무리하기 · 무료'}),done=page.getByLabel('완성된 모션 광고 영상');
+ await expect(finish.or(done)).toBeVisible({timeout:180_000});if(await finish.isVisible())await finish.click();
+ await expect(done).toBeVisible({timeout:180_000});
+ expect(calls.videos).toHaveLength(1);expect(calls.videos[0]).toMatchObject({purpose:'feed-motion',seconds:8,expectedCredits:16});
+ expect(calls.videos[0].shots[0]).toContain('[POSTER FILM] A hand strokes the real leather.');expect(calls.videos[0].shots[2]).toContain('10-24% of the height');expect(calls.videos[0].references).toHaveLength(1);
+ await shot(page,'5-done');
+ await page.reload();
+ await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);
+});
+
+test('motion ad: text and buttons are edited free before and after the film, pictures and motion by request',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-edit');await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('textbox',{name:/가격을 알려 주시면/}).fill('89,000원');await page.getByRole('button',{name:'가격 넣기'}).click();
+ // 버튼은 고객이 고를 때만 들어간다.
+ const button=page.getByRole('group',{name:'버튼',exact:true}),own=page.getByRole('textbox',{name:'원하는 문구 직접 적기'});await expect(button.getByRole('button',{name:'넣지 않음'})).toHaveAttribute('aria-pressed','true');
+ await button.getByRole('button',{name:'상담하기'}).click();await expect(own).toHaveValue('상담하기');await own.fill('무료 견적 받기');await expect(button.locator('[aria-pressed=true]')).toHaveCount(0);await shot(page,'2b-button');
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ const pixel=(x:number,y:number)=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,[x,y])=>c.width===576?[...c.getContext('2d')!.getImageData(x,y,1,1).data].slice(0,3):[], [x,y]);
+ await expect.poll(()=>calls.stills[0]?.request.copy.cta).toBe('무료 견적 받기');
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'}),stage=editor.getByRole('application');await expect(editor.getByRole('button',{name:'버튼',exact:true})).toBeVisible();
+ await expect.poll(()=>stage.locator('canvas').evaluate((c:HTMLCanvasElement)=>c.width===576?c.getContext('2d')!.getImageData(400,820,1,1).data[0]:255)).toBeLessThan(40);
+ // 버튼을 눌러 고르고 위로 끌어 옮긴 뒤 색을 바꾼다.
+ const box=(await stage.boundingBox())!,at=(x:number,y:number)=>[box.x+box.width*x,box.y+box.height*y] as const;
+ await page.mouse.move(...at(.73,.805));await page.mouse.down();await page.mouse.move(...at(.73,.76),{steps:4});await page.mouse.move(...at(.73,.705),{steps:4});await page.mouse.up();
+ await expect(editor.getByRole('button',{name:'버튼',exact:true})).toHaveAttribute('aria-pressed','true');await expect(editor.getByRole('textbox',{name:'내용'})).toHaveValue('무료 견적 받기');
+ await editor.getByRole('button',{name:'#e23b2e'}).click();await editor.getByRole('textbox',{name:'내용'}).fill('오늘만 할인');
+ await editor.getByRole('button',{name:'가격',exact:true}).click();await editor.getByRole('textbox',{name:'내용'}).fill('79,000원');
+ await editor.getByRole('button',{name:'제목 2'}).click();await editor.getByRole('button',{name:'숨기기'}).click();
+ if(shots)await page.screenshot({path:shots+'/7-editor.png'});
+ expect(await editor.evaluate(e=>e.scrollWidth<=innerWidth)).toBe(true);
+ await editor.getByRole('button',{name:'저장'}).click();
+ await expect.poll(async()=>(await pixel(330,722))[1]??255).toBeLessThan(100);expect((await pixel(330,722))[0]).toBeGreaterThan(200);
+ expect((await pixel(200,212))[0]).toBeGreaterThan(150);// 숨긴 제목 자리에는 배경이 보인다.
+ expect(calls.stills).toHaveLength(1);
+ // 배경은 말로 고친다. 화면에서 고친 글자가 그대로 이어진다.
+ await page.getByRole('button',{name:'배경·사진 바꾸기 · 5크레딧'}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('배경을 밝은 회색으로');await shot(page,'8-fix');
+ await page.getByRole('button',{name:'이미지 고치기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills.length).toBe(2);
+ expect(calls.stills[1].request).toMatchObject({fix:'배경을 밝은 회색으로',copy:{title:['노트북까지 넣었는데',''],price:'79,000원',cta:'오늘만 할인'}});expect(calls.stills[1].request.base).toMatch(/^data:image\/jpeg/);
+ // 영상을 만든 뒤에도 글자는 무료로 고치고, 움직임만 따로 새로 만든다.
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();const confirm=page.getByRole('dialog',{name:'영상 만들기 전 확인'});
+ await confirm.getByRole('textbox',{name:/원하는 움직임/}).fill('가방이 바람에 흔들리게');await confirm.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ const done=page.getByLabel('완성된 모션 광고 영상');await expect(done).toBeVisible({timeout:90_000});expect(calls.videos[0].shots[0]).toContain('가방이 바람에 흔들리게');
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();await editor.getByRole('button',{name:'가격',exact:true}).click();await editor.getByRole('textbox',{name:'내용'}).fill('69,000원');await editor.getByRole('button',{name:'저장'}).click();
+ await expect(page.getByText('고친 내용으로 영상을 바꿨어요.')).toBeVisible({timeout:90_000});await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);await shot(page,'9-done');
+ await page.getByRole('button',{name:'움직임 바꾸기 · 16크레딧'}).click();await confirm.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ await expect.poll(()=>calls.videos.length,{timeout:30_000}).toBe(2);await expect(done).toBeVisible({timeout:90_000});expect(calls.stills).toHaveLength(2);
+});
+
+test('motion ad: a button can be added free to an ad made without one, before and after the film',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-add-button',{buttonless:true});await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills[0]?.request.copy.cta).toBe('');
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'}),button=editor.getByRole('button',{name:'버튼',exact:true}),add=editor.getByRole('button',{name:'버튼 추가'}),text=editor.getByRole('textbox',{name:'내용'}),open=()=>page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const box=()=>editor.locator('.pe-box').evaluate(e=>['left','top','width','height'].map(k=>parseFloat((e as HTMLElement).style.getPropertyValue(k))/100));
+ const red=(frame:number[])=>page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement,b)=>{if(c.width!==576)return 0;const d=c.getContext('2d')!.getImageData(b[0]*576,b[1]*1024,b[2]*576,b[3]*1024).data;let n=0;for(let p=0;p<d.length;p+=4)if(d[p]>200&&d[p+1]<90&&d[p+2]<80)n++;return n/(d.length/4);},frame);
+ await open();await add.click();await expect(button).toHaveAttribute('aria-pressed','true');await expect(text).toHaveValue('상담하기');await expect(add).toHaveCount(0);
+ await expect(editor.getByText('다른 글자와 겹쳐요')).toHaveCount(0);
+ await text.fill('무료 견적 받기');await editor.getByRole('button',{name:'#e23b2e'}).click();await expect.poll(async()=>(await box())[2]).toBeGreaterThan(.3);
+ await shot(page,'10-add');const first=await box();await editor.getByRole('slider').fill('80');await expect.poll(async()=>(await box())[2]).toBeLessThan(first[2]*.85);
+ await editor.getByRole('application').focus();await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');const at=await box();expect(at[0]).toBeGreaterThan(0);expect(at[1]+at[3]).toBeLessThan(1);
+ await editor.getByRole('button',{name:'저장'}).click();await expect.poll(()=>red(at)).toBeGreaterThan(.5);expect(calls.stills).toHaveLength(1);
+ // 다시 열면 그대로 있고, 빼면 사라진다.
+ await open();await button.click();await expect(text).toHaveValue('무료 견적 받기');await editor.getByRole('button',{name:'버튼 빼기'}).click();await expect(add).toBeVisible();await editor.getByRole('button',{name:'저장'}).click();await expect.poll(()=>red(at)).toBeLessThan(.02);
+ // 영상을 받은 뒤에도 크레딧 없이 얹는다.
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();await page.getByRole('dialog',{name:'영상 만들기 전 확인'}).getByRole('button',{name:'16크레딧 사용하기'}).click();
+ const done=page.getByLabel('완성된 모션 광고 영상');await expect(done).toBeVisible({timeout:90_000});
+ await open();await add.click();await text.fill('예약하기');await editor.getByRole('button',{name:'#e23b2e'}).click();const last=await box();await editor.getByRole('button',{name:'저장'}).click();
+ await expect(page.getByText('고친 내용으로 영상을 바꿨어요.')).toBeVisible({timeout:90_000});expect(calls.videos).toHaveLength(1);expect(calls.stills).toHaveLength(1);
+ const share=await done.evaluate(async(v:HTMLVideoElement,b)=>{await new Promise<void>(r=>{v.onseeked=()=>r();v.currentTime=7.8;});const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d')!;g.drawImage(v,0,0);const d=g.getImageData(b[0]*c.width,b[1]*c.height,b[2]*c.width,b[3]*c.height).data;let n=0;for(let p=0;p<d.length;p+=4)if(d[p]>180&&d[p+1]<110&&d[p+2]<100)n++;return n/(d.length/4);},last);
+ expect(share).toBeGreaterThan(.5);await shot(page,'11-added-film');
+ // 말로 이미지를 고쳐도 얹은 버튼 문구가 이어진다.
+ await page.getByRole('button',{name:'배경·사진 바꾸기 · 5크레딧'}).click();await page.getByRole('textbox',{name:'어떻게 바꿀까요?'}).fill('배경을 밝게');await page.getByRole('button',{name:'이미지 고치기 · 5크레딧'}).click();
+ await expect.poll(()=>calls.stills[1]?.request.copy.cta).toBe('예약하기');
+});
+
+test('motion ad: an added button makes room under the price and gives it back when removed',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/tests/fixtures/dimension-guide.html');
+ const seen=await page.evaluate(async src=>{
+  const path='/src/poster-edits.ts',m=await import(path),i=new Image();i.src=src;await i.decode();
+  const W=576,H=1024,row={block:0,x:.05,y:.72,w:.9,h:.06},price={block:1,x:.05,y:.8,w:.9,h:.18};
+  const full=m.addButton({1:{color:'#e23b2e'}},2,'상담하기',i,[row,price],W,H),open=m.addButton({},1,'상담하기',i,[row],W,H);
+  return {box:m.editedBox(price,full[1]),add:full[2].add,color:full[1].color,back:m.removeButton(full),open,own:m.removeButton({...full,1:{...full[1],text:'9,900원'}})[1].text};
+ },url(await plate().toBuffer()));
+ const top=seen.add.y-.1035*width/height/2;
+ expect(seen.box.y).toBeGreaterThan(.78);expect(seen.box.y+seen.box.h).toBeLessThan(top);expect(seen.color).toBe('#e23b2e');
+ expect(seen.back).toEqual({1:{color:'#e23b2e'}});expect(seen.own).toBe('9,900원');expect(Object.keys(seen.open)).toEqual(['1']);
+});
+
+test('motion ad: copy layers land exactly where the approved ad has them',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/tests/fixtures/dimension-guide.html');// 원본 모듈을 바로 부르는 개발 서버
+ const files=[url(await poster()),url(await plate().toBuffer())];
+ const seen=await page.evaluate(async({files,blocks})=>{
+  const path='/src/motion-poster.ts',m=await import(path),load=async(src:string)=>{const i=new Image();i.src=src;await i.decode();return i;},[poster,plate]=await Promise.all(files.map(load));
+  const layers=m.splitPoster(poster,plate,blocks),c=document.createElement('canvas');c.width=576;c.height=1024;const g=c.getContext('2d')!;
+  const at=(t:number,x:number,y:number)=>{m.drawPoster(g,plate,576,1024,layers,t);return g.getImageData(x,y,1,1).data[0];};
+  const moved=document.createElement('canvas');moved.width=576;moved.height=1024;const h=moved.getContext('2d')!;const pass=(tone:string)=>{h.drawImage(plate,0,0);h.fillStyle=tone;h.fillRect(60,790,300,60);return m.crowded(moved,plate,layers);};
+  return {count:layers.length,first:at(0,200,130),priceEarly:at(1,150,820),priceEnd:at(8,150,820),ground:at(8,30,500),plain:m.crowded(plate,plate,layers),light:pass('#fff'),dark:pass('#181818')};
+ },{files,blocks});
+ // 제목은 첫 장면부터, 가격은 뒤에 나온다. 검은 가격 뒤로 밝은 물체가 지나가면 그대로 읽히지만, 어두운 물체가 들어와 글자가 묻히면 알아챈다.
+ expect(seen.count).toBe(4);expect(seen.first).toBeLessThan(40);expect(seen.priceEarly).toBeGreaterThan(150);expect(seen.priceEnd).toBeLessThan(40);expect(seen.ground).toBeGreaterThan(150);
+ expect(seen.plain).toBe(false);expect(seen.light).toBe(false);expect(seen.dark).toBe(true);
+});
+
+test('motion ad: exploded views need chosen parts, failed images can be retried, offline proposals still work',async({page})=>{
+ const explode={...proposal,direction:'explode',second:undefined,ask:{kind:'none',question:''},parts:[{name:'메모리폼 깔창',text:''},{name:'통기 메시',text:''},{name:'고무 밑창',text:''}]};
+ const calls=await setup(page,'motion-parts',{proposal:explode,stillFails:true});
+ await page.goto('/#feed-motion');
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await expect(page.getByRole('alert')).toContainText('사진을 한 장 이상');
+ await fill(page);await page.getByRole('textbox',{name:'상세설명',exact:true}).fill('메모리폼 깔창\n가벼운 운동화');
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ // 고객이 적은 부품만 미리 골라 둔다.
+ await expect(page.getByRole('button',{name:'메모리폼 깔창'})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('button',{name:'고무 밑창'})).toHaveAttribute('aria-pressed','false');
+ const make=page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'});
+ await make.click();await expect(page.getByRole('alert')).toContainText('두 개 이상');expect(calls.stills).toHaveLength(0);
+ await page.getByRole('button',{name:'고무 밑창'}).click();await shot(page,'6-parts');
+ await make.click();await expect(page.getByRole('alert')).toContainText('글자 검사를 통과하지 못해');
+ await make.click();await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ expect(calls.stills).toHaveLength(2);expect(calls.stills[1].request.parts).toEqual(['메모리폼 깔창','고무 밑창']);expect(calls.stills[1].request.requestId).not.toBe(calls.stills[0].request.requestId);
+});
+
+test('motion ad falls back to the customer\'s own words and stops before spending without credits',async({page})=>{
+ const calls=await setup(page,'motion-local',{proposalError:'MOTION_PROPOSAL_LIMIT',credits:3});
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await expect(page.getByText(/오늘 AI 제안 횟수를 모두 써서/)).toBeVisible();
+ await page.getByText('화면에 나올 글자').click();
+ await expect(page.getByRole('textbox',{name:'1번 내용'})).toHaveValue('부드러운 소가죽');
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect(page.getByRole('alert')).toContainText('크레딧이 부족해요');await expect(page.getByRole('link',{name:'크레딧 충전하기'})).toBeVisible();
+ expect(calls.stills).toHaveLength(0);
+ for(const width of [320,360,768]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
+});
+
+test('motion ad: a finished 4:5 ad is animated as it is, split free and charged only for the film',async({page})=>{
+ const calls=await setup(page,'motion-from-ad'),w=720,h=900;let fails=true;
+ const ground=()=>sharp({create:{width:w,height:h,channels:3,background:'#c9a27a'}}).composite([{input:{create:{width:360,height:300,channels:3,background:'#6b3f1d'}},left:180,top:300}]);
+ const texts=[{role:'headline',text:'가을 신상 가방',x:.1,y:.08,w:.7,h:.08},{role:'price',text:'49,000원',x:.1,y:.82,w:.4,h:.08}];
+ const clean=url(await ground().jpeg({quality:92}).toBuffer());
+ const ad=url(await sharp(await ground().png().toBuffer()).composite(texts.map(b=>({input:{create:{width:Math.round(b.w*w),height:Math.round(b.h*h),channels:3 as const,background:'#101010'}},left:Math.round(b.x*w),top:Math.round(b.y*h)}))).jpeg({quality:92}).toBuffer());
+ await page.route('**/api/motion-ads/proposals',r=>{const b=r.request().postDataJSON();calls.proposals.push(b);if(fails){fails=false;return r.fulfill({status:502,json:{error:{code:'MOTION_PROPOSAL_FAILED'}}});}return r.fulfill({json:{requestId:b.requestId,proposal:{plate:clean,width:w,height:h,blocks:texts,film:'Autumn leaves drift behind the bag.'}}});});
+ await page.goto('http://127.0.0.1:5180/#home');
+ await page.evaluate(async ad=>{const path='/src/motion-ad-create.ts',m=await import(path);await m.startFromAd(ad,{name:'가을 가방',points:'소가죽'},[]);location.hash='feed-motion';},ad);
+ // 나누기가 실패하면 차감 없이 다시 할 수 있다.
+ await expect(page.getByRole('alert')).toContainText('차감되지 않았으니');
+ await page.getByRole('button',{name:'글자와 사진 나누기 · 무료'}).click();
+ await expect(page.getByRole('heading',{name:'이미지 확인'})).toBeVisible();
+ expect(calls.proposals[1]).toMatchObject({mode:'text-split',kind:'ad'});expect(calls.stills).toHaveLength(0);
+ const seen=await page.locator('.fm-preview canvas').evaluate((c:HTMLCanvasElement)=>({w:c.width,h:c.height,price:c.getContext('2d')!.getImageData(150,770,1,1).data[0],box:c.getBoundingClientRect().height/c.getBoundingClientRect().width}));
+ expect([seen.w,seen.h]).toEqual([w,h]);expect(seen.price).toBeLessThan(40);expect(seen.box).toBeCloseTo(1.25,1);
+ await expect(page.getByRole('button',{name:/배경·사진 바꾸기/})).toHaveCount(0);await shot(page,'7-from-ad');
+ // 글자는 그대로 무료로 고칠 수 있고, 이름은 광고 속 글자로 보인다.
+ await page.getByRole('button',{name:'글자·버튼 고치기 · 무료'}).click();
+ const editor=page.getByRole('dialog',{name:'글자·버튼 고치기'});await editor.getByRole('button',{name:'49,000원'}).click();await editor.getByRole('button',{name:'#e23b2e'}).click();await editor.getByRole('button',{name:'저장'}).click();
+ await page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'}).click();
+ await expect(page.getByRole('dialog',{name:'영상 만들기 전 확인'})).toContainText('4:5');
+ await page.getByRole('button',{name:'16크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:20000});
+ expect(calls.videos).toHaveLength(1);expect(JSON.stringify(calls.videos[0])).toContain('Autumn leaves drift');
+ // 영상 AI에는 9:16으로 채운 사진을 보낸다.
+ const sent=JSON.stringify(calls.videos[0]).match(/data:image\/jpeg;base64,([A-Za-z0-9+/=]+)/)![1],meta=await sharp(Buffer.from(sent,'base64')).metadata();
+ expect(meta.height!/meta.width!).toBeCloseTo(16/9,1);
+});
+
+test('motion ad: a solid label stays opaque, takes no scenery with it and lets the film keep moving',async({page})=>{
+ await page.goto('http://127.0.0.1:5180/privacy.html');
+ const seen=await page.evaluate(async()=>{
+  const path='/src/motion-poster.ts',M=await import(path),W=720,H=900;
+  const draw=async(paint:(g:CanvasRenderingContext2D)=>void)=>{const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d')!;g.fillStyle='#e6e2e4';g.fillRect(0,0,W,H);paint(g);const i=new Image();i.src=c.toDataURL();await i.decode();return i;};
+  const poster=await draw(g=>{g.fillStyle='#ffffff';g.beginPath();g.roundRect(60,300,240,60,30);g.fill();g.fillStyle='#101a50';g.fillRect(120,318,120,24);});
+  // 글자를 뺀 사진에 없던 상자가 그려진 경우
+  const plate=await draw(g=>{g.fillStyle='#b98a5a';g.fillRect(40,280,150,200);}),moved=await draw(g=>{g.fillStyle='#203060';g.fillRect(0,250,400,300);});
+  const layers=M.splitPoster(poster,plate,[{role:'benefit',text:'원룸이사',x:60/W,y:300/H,w:240/W,h:60/H}]),l=layers[0],g=l.canvas.getContext('2d')!,alpha=(x:number,y:number)=>g.getImageData(Math.round(x-l.x*W),Math.round(y-l.y*H),1,1).data[3];
+  return {inside:[100,180,270].map(x=>alpha(x,308)),outside:[alpha(54,297),alpha(150,296)],crowded:M.crowded(moved,plate,layers)};
+ });
+ expect(seen).toEqual({inside:[255,255,255],outside:[0,0],crowded:false});
+});
+
+test('motion ad: image and film are made in one go, each ordered once',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-one-go');
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();
+ expect(calls.stills).toHaveLength(0);await expect(page.getByRole('dialog')).toContainText('각각 완성됐을 때만 차감돼요');
+ await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(1);
+ // 영상 지시는 계획이 아니라 실제로 그려진 사진에 맞춘다.
+ expect(JSON.stringify(calls.videos[0])).toContain('A hand strokes the real leather.');
+});
+test('motion ad: one go stops before the film when the image needs a look, and never starts short of credits',async({page})=>{
+ const calls=await setup(page,'motion-one-stop',{review:true});
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.getByText('영상은 아직 만들지 않았어요')).toBeVisible();await expect(page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'})).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(0);
+});
+test('motion ad: one go needs credits for both before anything is ordered',async({page})=>{
+ const calls=await setup(page,'motion-one-short',{credits:20});
+ await page.goto('/#feed-motion');await fill(page);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.getByRole('alert')).toContainText('크레딧이 부족해요');expect(calls.stills).toHaveLength(0);
+});
+test('motion ad: an app that cannot export video says so and never takes a film order',async({page})=>{
+ const calls=await setup(page,'motion-old-app');
+ const app=(code:number)=>page.evaluate(versionCode=>{Object.assign(window,{AiadcastNative:{postMessage(){}},__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode,packageName:'com.selluplabs.aiadcast.next'}});},code);
+ await page.goto('/#feed-motion');await fill(page);await app(123);
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ const note=page.getByText('이 앱 버전에서는 영상을 저장하거나 공유할 수 없어요. 앱을 업데이트한 뒤 만들어 주세요.');
+ await expect(note).toBeVisible();await expect(page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'})).toBeDisabled();
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await expect(page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'})).toBeDisabled();await expect(note).toBeVisible();
+ expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(0);
+});
+test('motion ad: the published app 124 orders the film, then saves and shares it as MP4',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-app-124');
+ await page.goto('/#feed-motion');await fill(page);
+ await page.evaluate(()=>{const w=window as any;w.sent=[];Object.assign(w,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode:124,packageName:'com.selluplabs.aiadcast.next'},
+  AiadcastNative:{postMessage(raw:string){const m=JSON.parse(raw);if(m.type!=='batch-export')return;w.sent.push({op:m.op,mode:m.mode,name:m.name});setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok:true}})),0);}}});});
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});expect(calls.videos).toHaveLength(1);
+ const sent=()=>page.evaluate(()=>(window as any).sent as {op:string;mode?:string;name?:string}[]);
+ await page.getByRole('button',{name:'저장',exact:true}).click();await expect(page.getByText('영상 저장을 요청했어요.')).toBeVisible();
+ await page.getByRole('button',{name:'공유',exact:true}).click();await expect(page.getByText('공유할 앱을 골라 주세요.')).toBeVisible();
+ const all=await sent();expect(all.filter(m=>m.op==='begin').map(m=>m.mode)).toEqual(['save','share']);
+ const files=all.filter(m=>m.op==='file');expect(files).toHaveLength(2);for(const f of files)expect(f.name).toMatch(/^aiadcast-[0-9a-f]{8}-[0-9]{2}\.mp4$/);
+});

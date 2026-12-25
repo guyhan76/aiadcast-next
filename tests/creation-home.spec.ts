@@ -32,10 +32,10 @@ for(const language of ['ko','en'] as const){
    await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
    if(index===0){
     const feed=page.getByRole('navigation',{name:language==='ko'?'피드 광고 형식':'Feed ad format',exact:true});
-    await feed.getByRole('link',{name:language==='ko'?'원페이지 모션':'One-page motion',exact:true}).click();
+    await feed.getByRole('link',{name:language==='ko'?'8초 모션 영상':'8-second video',exact:true}).click();
     await expect(page.getByRole('heading',{name:language==='ko'?'원페이지 모션 광고 만들기':'Create a one-page motion ad',exact:true})).toBeVisible();
     await expect(feed.locator('[aria-current=page]')).toHaveAttribute('href','#feed-motion');
-    await feed.getByRole('link',{name:language==='ko'?'정지 이미지':'Static image',exact:true}).click();
+    await feed.getByRole('link',{name:language==='ko'?'이미지':'Image',exact:true}).click();
     await expect(page.getByRole('heading',{name:headings[index],exact:true})).toBeVisible();
    }
    if(index===2){

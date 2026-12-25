@@ -124,3 +124,12 @@ export function recipeShots(recipe:MotionRecipe,extra=''):VideoShots{
   [recipe.shots[2],loop,extra].filter(Boolean).join(' '),
  ].map(s=>s.slice(0,900)) as VideoShots;
 }
+export type SectionFilm={film:string;still:string;end:string;summary:string;suitable:boolean};
+/** AI가 이 섹션을 보고 정한 장면(server/section-film.mjs)을 같은 3개 장면 형식으로 바꾼다. 변형 방지 지시는 레시피와 같다. */
+export function filmShots(f:SectionFilm,extra=''):VideoShots{
+ return [
+  [f.film,room].join(' '),
+  [motionSteady,f.still&&'Never moves or changes: '+f.still,clear].filter(Boolean).join(' '),
+  [f.end,loop,extra].filter(Boolean).join(' '),
+ ].map(s=>s.slice(0,900)) as VideoShots;
+}

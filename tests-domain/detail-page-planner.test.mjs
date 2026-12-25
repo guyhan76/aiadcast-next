@@ -645,8 +645,8 @@ test('beauty page from originals, with no competitor layout: proof, formula, ben
     const ids=page.blocks.flatMap(b=>pictureFields(b).map(f=>f.image)).filter(id=>id.startsWith('s'));
     assert.deepEqual(ids.sort(),['s0','s1','s2','s3','s4','s5']);
     const html=renderDetailPage(page,{mode:'static'});
-    for(const snippet of ['지금 구매하기','29,000','+1.3%','히알루론산','b-actives','b-response'])assert.ok(html.includes(snippet),snippet);
-    assert.equal(applyFields(blockOf(page,'buy'),{actionText:'구성 선택하기'}).actionText,'구성 선택하기');
+    for(const snippet of ['29,000','+1.3%','히알루론산','b-actives','b-response'])assert.ok(html.includes(snippet),snippet);
+    assert.doesNotMatch(html,/지금 구매하기/);
   }
 });
 

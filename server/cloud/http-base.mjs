@@ -530,6 +530,11 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
                 send(res, 200, await s.detailPagePlanStatus(detailPlan[1]), cors);
                 return;
             }
+            if (req.method === 'POST' && url.pathname === '/api/motion-ads/proposals') {
+                const body = await read(req, 2000000), s = await service(user);
+                send(res, 200, await s.proposeMotion(body), cors);
+                return;
+            }
             if (req.method === 'POST' && ['/api/generations', '/api/assistant'].includes(url.pathname)) {
                 submissionStage('body_read');
                 const body = await read(req, 14100000);

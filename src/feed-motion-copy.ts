@@ -19,7 +19,7 @@ export function feedCopy(input:{title:string;details:string;price?:string;cta?:F
  const found=typed||lines.find(s=>money.test(s)&&s.length<=feedPriceLimit)||'';
  const hook=input.title.trim();
  const benefits=lines.filter(s=>!money.test(s)&&s.length<=benefitLimit&&s!==hook).slice(0,3);
- return {hook,benefits,price:found,cta:ctaLabel(input.cta??'auto',input.service===true,input.language)};
+ return {hook,benefits,price:found,cta:ctaLabel(input.cta??'none',input.service===true,input.language)};
 }
 /** 가격 줄에서 가장 크게 보일 금액과 나머지 조건을 나눈다. 순서는 바꾸지 않는다. */
 export function splitPrice(price:string){

@@ -255,11 +255,19 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   });
   await page.route('**/api/videos/*', r => r.fulfill({json: {state: 'ready'}}));
   await page.route('**/api/videos/*/file', r => r.fulfill({contentType: 'video/mp4', body: clip}));
+  const films: {mode: string; product: string; image: string}[] = [];
+  await page.route('**/api/motion-ads/proposals', r => { films.push(r.request().postDataJSON()); return r.fulfill({json: {proposal: {suitable: true, film: 'Warm water streams from a held kettle into the tumbler.', still: 'The tumbler stays put.', end: 'Steam drifts.', summary: '따뜻한 물이 텀블러에 담겨요'}}}); });
   let balance = 10;
   await page.route('**/api/status', r => r.fulfill({json: {...status, feedMotionVideo: {available: true, credits: 16}, wallet: {...status.wallet, credits: {available: balance, reserved: 0}}}}));
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
   const first = studio.locator('.dst-section').first();
   await expect(first.getByText(/모션 추천/)).toBeVisible();
+  // 영상을 저장하지 못하는 옛 앱에서는 값을 묻기 전에 업데이트를 안내한다.
+  await page.evaluate(() => Object.assign(window, {AiadcastNative: {postMessage() {}}, __AIADCAST_NATIVE_VERSION__: {versionName: '0.2.121', versionCode: 123, packageName: 'com.selluplabs.aiadcast.next'}}));
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
+  await expect(first.getByText(/이 앱 버전에서는 영상을 저장하거나 공유할 수 없어요/)).toBeVisible();
+  await expect(first.getByRole('group', {name: /영상 만들기 확인/})).toHaveCount(0);
+  await page.evaluate(() => { const w = window as unknown as Record<string, unknown>; delete w.AiadcastNative; delete w.__AIADCAST_NATIVE_VERSION__; });
   await first.getByRole('button', {name: '영상으로', exact: true}).click();
   const ask = first.getByRole('group', {name: /영상 만들기 확인/});
   await expect(ask).toContainText('16크레딧');
@@ -269,8 +277,17 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   balance = 100;
   await first.getByRole('button', {name: '영상으로', exact: true}).click();
   await expect(ask).toContainText('지금 100크레딧');
+  await expect(ask).toContainText('영상에는 글자 없이 상품만 나와요.');
   await page.screenshot({path: test.info().outputPath('motion-ask.png')});
   expect(videos).toHaveLength(0);
+  await expect(ask.getByText('따뜻한 물이 텀블러에 담겨요', {exact: true}).last()).toBeVisible();
+  expect(films).toHaveLength(1); // 한 번 정한 장면은 다시 묻지 않는다
+  expect(films[0]).toMatchObject({mode: 'section-film'}); expect(films[0].image).toMatch(/^data:image\/jpeg/);
+  await ask.getByRole('button', {name: '영상 만들기'}).click();
+  await expect(first.locator('video')).toHaveCount(1);
+  expect(videos[0].shots[0]).toContain('Warm water streams'); expect(videos[0].shots[1]).toContain('The tumbler stays put'); expect(videos[0].shots.join(' ')).toContain('Add no text.'); videos.length = 0;
+  await first.getByRole('button', {name: '상세페이지에서 빼기'}).click();
+  await first.getByRole('button', {name: '영상으로', exact: true}).click();
   await ask.getByRole('combobox').selectOption('steam-rise');
   await ask.getByRole('button', {name: '영상 만들기'}).click();
   await expect(first.locator('video')).toHaveCount(1);
@@ -316,7 +333,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
   expect(text).toMatch(/<img src="aiadcast-[0-9a-f]+-02\.jpg"[^>]*>\n<video src="aiadcast-[0-9a-f]+-02-motion\.mp4"[^>]*autoplay muted loop playsinline/);
   await expect(studio.getByText(/움직이는 이미지\(GIF\) 1개/)).toBeVisible();
 
-  // 앱 저장: 빌드 124(사진만 저장 가능)에는 영상을 보내지 않고, 그 뒤 빌드에는 영상을 따로 보낸다.
+  // 앱 저장: 빌드 123(사진만 저장 가능)에는 영상을 보내지 않고, 공개된 앱 124부터는 영상을 따로 보낸다.
   const nativeSave = async (versionCode: number) => {
     await page.evaluate(code => {
       const w = window as unknown as {saved: string[]; AiadcastNative: unknown; __AIADCAST_NATIVE_VERSION__: unknown};
@@ -326,7 +343,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
         const m = JSON.parse(raw);
         if (m.type !== 'batch-export') return;
         const video = m.op === 'file' && /\.(mp4|webm)$/.test(m.name);
-        const ok = m.op !== 'file' || (code > 124 || !video) && /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);
+        const ok = m.op !== 'file' || (code > 123 || !video) && /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);
         if (m.op === 'file' && ok) w.saved.push(m.name);
         if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
       }};
@@ -336,12 +353,12 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
     await expect(studio.getByRole('alert')).toHaveCount(0);
     return page.evaluate(() => (window as unknown as {saved: string[]}).saved);
   };
-  const legacy = await nativeSave(124);
+  const legacy = await nativeSave(123);
   expect(legacy.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg']);
   await expect(studio.locator('.dst-bar').getByRole('status')).toContainText('이 앱 버전은 영상을 사진첩에 저장하지 못해요');
   await expect(studio.getByRole('button', {name: '영상만 저장'})).toHaveCount(0);
   await expect(studio.getByText('이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 저장할 수 있어요.')).toBeVisible();
-  const current = await nativeSave(130);
+  const current = await nativeSave(124);
   expect(current.map(n => n.slice(-6))).toEqual(['00.jpg', '01.jpg', '02.jpg', '01.mp4']);
   await page.evaluate(() => { const w = window as unknown as Record<string, unknown>; delete w.AiadcastNative; delete w.__AIADCAST_NATIVE_VERSION__; });
 

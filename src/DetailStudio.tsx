@@ -1,16 +1,20 @@
 import {readNativeVersion} from './app-version';
 import {useEffect, useRef, useState} from 'react';
 import {AiContentReport} from './AiContentReport';
-import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, X} from 'lucide-react';
+import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, Type, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {canExportVideo} from './native-video-export';
 import {storageNamespace} from './beta-session';
+import {ApiRequestFailure} from './generation-client';
 import {
   deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion, motionWaiting, recommendedMotions} from './DetailStudioMotion';
+import {PosterEditor} from './PosterEditor';
+import type {PosterEdits} from './poster-edits';
+import {bakeSection, sectionSource, splitFor, splitSection} from './detail-studio/section-edit';
 import {motionPageFiles} from './detail-studio/motion-page';
 import './detail-studio.css';
 
@@ -34,6 +38,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [name, setName] = useState('');
   const [nameMode, setNameMode] = useState<'given' | 'ai'>('given');
   const [description, setDescription] = useState('');
+  const [request, setRequest] = useState('');
   const [price, setPrice] = useState('');
   const [style, setStyle] = useState('');
   const [category, setCategory] = useState('');
@@ -44,6 +49,9 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<number>();
+  const [textEdit, setTextEdit] = useState<number>();
+  const [splitting, setSplitting] = useState<number>();
+  const splitBusy = useRef(false);
   const [saving, setSaving] = useState(false);
   // 저장 진행·결과는 저장 버튼 바로 위에 보여 준다(화면 맨 위 알림은 버튼을 누른 위치에서 보이지 않는다).
   const [saveProgress, setSaveProgress] = useState<{done: number; total: number}>();
@@ -120,7 +128,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         ? await recoverSection(requestId, signal)
         : await orderSection(live.current!, i, requestId, sectionCredits, signal, fix);
       const old = live.current!.shots[i];
-      setShot(i, {state: 'done', image: painted.image, textCheck: painted.textCheck, problems: painted.problems,
+      setShot(i, {state: 'done', image: painted.image, textCheck: painted.textCheck, problems: painted.problems, split: undefined,
         history: old.image ? [old.image, ...(old.history ?? [])].slice(0, 3) : old.history});
     } catch (e) {
       if (signal.aborted) return;
@@ -148,7 +156,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     const ctl = new AbortController(); abort.current = ctl;
     const p: StudioProject = {
       id: newProjectId(), scope, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      input: {productName: name.trim(), nameMode, description: [category.trim() && '카테고리: ' + category.trim(), options.trim() && '옵션: ' + options.trim(), description.trim()].filter(Boolean).join('\n'), price: price.trim(), style: style.trim(), sections: count},
+      input: {productName: name.trim(), nameMode, description: [category.trim() && '카테고리: ' + category.trim(), options.trim() && '옵션: ' + options.trim(), description.trim(), request.trim() && '추가 요청: ' + request.trim()].filter(Boolean).join('\n'), price: price.trim(), style: style.trim(), sections: count},
       photos: flatPhotos.slice(0, 12).map((src, i) => ({id: 'p' + (i + 1), src})), shots: [],
       planRequestId: newRequestId('dsp'),
     };
@@ -218,6 +226,38 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
     setShot(i, {image, history: [s.image!, ...(s.history ?? []).filter(h => h !== image)].slice(0, 3)});
   }
 
+  /** 글자를 직접 고치는 화면. 처음 열 때 한 번만 글자를 나누고(무료), 그다음부터는 바로 열린다. */
+  async function openText(i: number) {
+    const shot = live.current?.shots[i];
+    if (!shot?.image || splitBusy.current) return;
+    if (motionWaiting(shot.image, shot.motion)) { setError('이 섹션의 영상을 먼저 받은 뒤 글자를 고쳐 주세요.'); return; }
+    setError(''); setEditing(undefined); setSaveResult(undefined);
+    if (splitFor(shot)) { setTextEdit(i); return; }
+    const image = shot.image, ctl = new AbortController();
+    abort.current = ctl; splitBusy.current = true; setSplitting(i);
+    try {
+      const split = await splitSection(image, ctl.signal);
+      if (ctl.signal.aborted || live.current?.shots[i]?.image !== image) return;
+      await setShot(i, {split}); setTextEdit(i);
+    } catch (e) {
+      if (!ctl.signal.aborted) setError(e instanceof ApiRequestFailure && e.code === 'MOTION_PROPOSAL_LIMIT'
+        ? '오늘 글자를 나눌 수 있는 횟수를 모두 썼어요. 내일 다시 하거나 수정하기로 다시 만들어 주세요.'
+        : '글자를 나누지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤 다시 눌러 주세요.');
+    } finally { splitBusy.current = false; setSplitting(undefined); }
+  }
+  async function saveText(i: number, edits: PosterEdits) {
+    setTextEdit(undefined);
+    const shot = live.current?.shots[i], split = shot && splitFor(shot);
+    if (!shot?.image || !split) return;
+    try {
+      const image = await bakeSection(split, edits);
+      if (live.current?.shots[i]?.image !== shot.image) return;
+      // 고치기 전 이미지는 이전 버전에 남긴다. 다시 고칠 때는 늘 그 원본에서 시작한다.
+      const history = [split.base, ...(shot.history ?? []).filter(h => h !== split.base && h !== image)].slice(0, 3);
+      setShot(i, {image, split: {...split, edits, result: image}, ...(image === split.base ? {} : {history})});
+    } catch { setError('고친 글자를 저장하지 못했어요. 다시 눌러 주세요.'); }
+  }
+
   async function download() {
     const p = live.current;
     if (!p || saving) return;
@@ -240,7 +280,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         // 앱(사진첩) 저장은 이름이 aiadcast-<8자리>-<두 자리>.jpg 꼴인 사진·영상만 받는다. GIF는 저장하지 않고(영상이 대신 저장됨), 긴 이미지는 00번으로 저장한다.
         const nativeFiles = files.map(f => f.name.endsWith('-00-full.jpg') ? new File([f], f.name.replace('-00-full.jpg', '-00.jpg'), {type: f.type}) : f)
           // 영상(-NN-motion.mp4)은 저장 통로가 aiadcast-<8자리>-01.mp4로 이름을 바꿔 한 개씩 보낸다.
-          // 영상 저장을 못 하는 옛 앱(빌드 124 이하)에는 사진만 보낸다.
+          // 영상 저장을 못 하는 옛 앱(빌드 123 이하)에는 사진만 보낸다.
           .filter(f => f.type.startsWith('video/') ? videoOk : NATIVE_NAME.test(f.name));
         const still = nativeFiles.filter(f => !f.type.startsWith('video/')), videos = nativeFiles.filter(f => f.type.startsWith('video/'));
         const total = nativeFiles.length;
@@ -331,6 +371,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
             <div className="dst-tools">
               <span>{i + 1}. {s.title}</span>
               <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>수정하기</button>
+              {shot.state === 'done' && shot.image && (quote?.textEdit || splitFor(shot)) && <button type="button" disabled={splitting !== undefined || editing === i} onClick={() => void openText(i)}><Type size={16}/>{splitting === i ? '글자 나누는 중 · 30초쯤' : '글자 직접 고치기 · 무료'}</button>}
               <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
               {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName} recommended={recommendedMotions(plan.sections).includes(i)}
                 photos={s.refs.map(id => project.photos.find(p => p.id === id)?.src).filter((src): src is string => !!src)}
@@ -342,6 +383,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
             </div>}
             {editing === i && <SectionEditor copy={s.copy} credits={sectionCredits} onCancel={() => setEditing(undefined)}
               onSave={(copy, fix) => { editCopy(i, copy); void redo(i, fix); }}/>}
+            {textEdit === i && splitFor(shot) && <PosterEditor named still={shot.split!} load={() => sectionSource(shot.split!)} texts={shot.split!.blocks.map(b => b.text)}
+              edits={shot.image === shot.split!.result ? shot.split!.edits : undefined} done={false} onSave={edits => void saveText(i, edits)} onClose={() => setTextEdit(undefined)}/>}
           </section>;
         })}
       </div>}
@@ -380,12 +423,19 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       <input ref={file} type="file" accept="image/*" multiple hidden onChange={e => { void addFiles(e.target.files); e.target.value = ''; }}/>
     </section>
     <section className="dst-step">
-      <h2><span>2</span>상품명</h2>
+      <h2><span>2</span>상품 정보</h2>
       <div className="dst-choice" role="group" aria-label="상품명 정하기">
         <button type="button" aria-pressed={nameMode === 'given'} onClick={() => setNameMode('given')}>직접 입력</button>
         <button type="button" aria-pressed={nameMode === 'ai'} onClick={() => setNameMode('ai')}>AI가 짓기</button>
       </div>
       {nameMode === 'given' && <input className="dst-input dst-name" aria-label="상품명" value={name} maxLength={160} placeholder="상품명을 입력해 주세요" onChange={e => { setName(e.target.value); setError(''); }}/>}
+      <label className="dst-field">상세설명
+        <textarea rows={4} maxLength={4500} value={description} onChange={e => setDescription(e.target.value)} placeholder="예: 끈적임 없는 수분 크림, 50ml"/>
+      </label>
+      <p className="dst-field-note">특징·성분·수치를 단어로 적어도 좋아요. 비워 두면 사진을 보고 만들어요.</p>
+      <label className="dst-field">추가 요청
+        <textarea rows={2} maxLength={800} value={request} onChange={e => setRequest(e.target.value)} placeholder="예: 성분을 크게 강조해 주세요"/>
+      </label>
     </section>
     <section className="dst-step">
       <h2><span>3</span>길이</h2>
@@ -405,9 +455,6 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
           <label className="dst-field">카테고리<input className="dst-input" value={category} maxLength={60} placeholder="예: 스킨케어" onChange={e => setCategory(e.target.value)}/></label>
           <label className="dst-field">판매가<input className="dst-input" value={price} maxLength={60} placeholder="예: 29,800원" onChange={e => setPrice(e.target.value)}/></label>
         </div>
-        <label className="dst-field">특징과 요청
-          <textarea rows={4} maxLength={5000} value={description} onChange={e => setDescription(e.target.value)} placeholder="강조할 장점, 성분, 수치"/>
-        </label>
         <div className="dst-row">
           <label className="dst-field">옵션<input className="dst-input" value={options} maxLength={300} placeholder="예: 블랙 / 화이트" onChange={e => setOptions(e.target.value)}/></label>
           <label className="dst-field">분위기<input className="dst-input" value={style} maxLength={600} placeholder="예: 밝고 고급스럽게" onChange={e => setStyle(e.target.value)}/></label>
@@ -427,7 +474,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
 function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; credits: number; onSave: (c: StudioCopy, fix: string) => void; onCancel: () => void}) {
   const [c, setC] = useState(copy);
   const [fix, setFix] = useState('');
-  const field = (key: 'tag' | 'headline' | 'sub' | 'body' | 'footnote' | 'cta', label: string, rows = 1) =>
+  const field = (key: 'tag' | 'headline' | 'sub' | 'body' | 'footnote', label: string, rows = 1) =>
     (copy[key] || key === 'headline' || key === 'sub') && <label className="dst-field">{label}
       {rows > 1 ? <textarea rows={rows} value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/> :
         <input className="dst-input" value={c[key]} onChange={e => setC({...c, [key]: e.target.value})}/>}
@@ -446,7 +493,6 @@ function SectionEditor({copy, credits, onSave, onCancel}: {copy: StudioCopy; cre
         <button type="button" aria-label="항목 빼기" onClick={() => setC({...c, items: c.items.filter((_, j) => j !== k)})}><X size={14}/></button>
       </div>)}
     </div>}
-    {field('cta', '버튼 문구')}
     {field('footnote', '각주', 2)}
     <label className="dst-field">그림 요청 <em>선택</em>
       <input className="dst-input" value={fix} maxLength={600} placeholder="예: 모델 없이 제품만, 배경을 더 밝게" onChange={e => setFix(e.target.value)}/>
