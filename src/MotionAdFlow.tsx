@@ -67,6 +67,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    PROVIDER_SAFETY_REJECTED:['AI가 이 장면을 그리지 않았어요. 문구를 바꾸거나 다른 연출을 골라 주세요.','AI declined this scene. Change the copy or choose another idea.'],
    VIDEO_WAIT:['영상을 아직 만들고 있어요. 다시 누르면 같은 주문을 확인해요.','The clip is still being made. Tap again to check the same order.'],
    VIDEO_SUBMISSION_UNCERTAIN:['접수를 확인하지 못했어요. 다시 누르면 같은 주문만 확인해요.','Submission is unconfirmed. Tap again to check the same order.'],
+   EXPORT_FAILED:['기기에 저장하거나 공유하지 못했어요. 만든 광고는 이 화면에 남아 있어요. 다시 눌러 주세요.','Could not save or share. Your ad is still here. Tap again.'],EXPORT_TIMEOUT:['기기가 응답하지 않았어요. 만든 광고는 이 화면에 남아 있어요. 다시 눌러 주세요.','The device did not respond. Your ad is still here. Tap again.'],
    VIDEO_EXPORT_UNSUPPORTED:[oldAppVideoNotice.ko,oldAppVideoNotice.en],
    VIDEO_FAILED:['AI 영상을 만들지 못했어요. 차감되지 않았으니 다시 눌러 주세요.','The clip failed. You were not charged. Try again.'],
    SHORTFORM_TEXT_OVERFLOW:['제목을 조금 줄여 주세요.','Shorten the title.'],SESSION_CHANGED:['계정이 바뀌었어요. 화면을 다시 열어 주세요.','The account changed. Reopen this page.'],
