@@ -8,14 +8,16 @@ import {normalizeLandmarkRequest,landmarkPayload,normalizeLandmarkProposal} from
 import { ProviderFailure } from './openai-image-adapter.mjs';
 
 // Server-owned, pinned configuration; callers cannot choose a model or a price.
-export const TEXT_MODEL = 'gpt-5.4-mini';
+export const TEXT_MODEL = 'gpt-6.2-sol';
 export const TEXT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
-export const TEXT_PRICE_VERSION = 'openai-text-2026-10-10';
-export const TEXT_MAX_HOLD_MICROS = 30_000;
+export const TEXT_PRICE_VERSION = 'openai-gpt-6.2-sol-2026-12-25';
+export const TEXT_MAX_HOLD_MICROS = 80_000;
 // Detailed review of all ten references and the richer plan have a larger bound.
 // Existing copy/video/legacy carousel requests keep their current reservation.
-export const assistantMaxHoldMicros=request=>(request?.kind==='carousel-plan'&&request.planVersion===3)||['dimension-landmarks','dimension-axis-audit'].includes(request?.kind)?70_000:TEXT_MAX_HOLD_MICROS;
+export const assistantMaxHoldMicros=request=>(request?.kind==='carousel-plan'&&request.planVersion===3)||['dimension-landmarks','dimension-axis-audit'].includes(request?.kind)?180_000:TEXT_MAX_HOLD_MICROS;
 const MAX_OUTPUT_TOKENS = 1_200;
+// The model always reasons and those tokens count against the output limit.
+const REASONING_TOKENS = 4_000;
 const MAX_INPUT_BYTES = 8_000;
 const locales = new Set(['ko', 'en']);
 
@@ -67,7 +69,7 @@ export function textUsageCost(usage) {
   if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0 && n < 100_000_000) || output === 0) return null;
   // Conservative: do not apply cache discounts. Reasoning tokens are already
   // included in output_tokens and must not be charged a second time.
-  const microUsd = Math.ceil(input * 0.75 + output * 4.5);
+  const microUsd = Math.ceil(input * 2 + output * 10);
   return { microUsd, usd: microUsd / 1_000_000, basis: 'provider-usage-estimate', priceVersion: TEXT_PRICE_VERSION, inputTokens: input, outputTokens: output };
 }
 const instructions = `You help a business owner create a concise, premium advertisement. Return only a JSON object with title and description. The title must be at most 180 characters and the description at most 240 characters, including spaces and line breaks.
@@ -102,7 +104,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   const video=request.kind==='video-prompt';
   const input = JSON.stringify({ kind: request.kind, sourceLocale: request.sourceLocale, targetLocale: request.targetLocale, productName: request.productName, description: request.description, copy: request.copy,cta:request.cta });
   const payload = {
-    model, store: false, n: 1, messages: video?videoPromptMessages(request):[{ role: 'developer', content: instructions }, { role: 'user', content: input }],
+    model, store: false, reasoning_effort: 'low', messages: video?videoPromptMessages(request):[{ role: 'developer', content: instructions }, { role: 'user', content: input }],
     max_completion_tokens: video && request.segmented ? 2500 : video && request.references.length ? 1900 : MAX_OUTPUT_TOKENS,
     response_format: { type: 'json_schema', json_schema: video?videoResponseSchema(request):{ name: 'advertising_copy', strict: true, schema: { type: 'object', properties: { title: { type: 'string', maxLength: 180 }, description: { type: 'string', maxLength: 240 } }, required: ['title', 'description'], additionalProperties: false } } },
   };
@@ -114,6 +116,7 @@ export async function assistCopy({ request: raw, fetchImpl = globalThis.fetch, a
   if(request.kind==='carousel-plan')Object.assign(payload,carouselPlanningPayload(request));
   if(request.kind==='dimension-axis-audit')Object.assign(payload,axisAuditPayload(request));
   if(request.kind==='dimension-landmarks')Object.assign(payload,landmarkPayload(request));
+  payload.max_completion_tokens+=REASONING_TOKENS;
   let response;
   try {
     response = await fetchImpl(TEXT_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Client-Request-Id': attemptId ?? request.requestId }, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(requestTimeoutMs) });

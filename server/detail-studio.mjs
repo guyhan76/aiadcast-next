@@ -1,7 +1,7 @@
 // 상세페이지 스튜디오 (AI 완성형, v4)
 //
 // 채팅창에서 만드는 상세페이지와 같은 방식으로 만든다.
-//  1) 아트 디렉터 기획: gpt-5.5가 판매자 사진·캡처·설명을 모두 보고 페이지 전체의 디자인 시스템,
+//  1) 아트 디렉터 기획: gpt-6.2-sol이 판매자 사진·캡처·설명을 모두 보고 페이지 전체의 디자인 시스템,
 //     섹션 구성, 섹션별 문구(수치 포함)와 긴 촬영·디자인 지시서를 한 번에 쓴다.
 //  2) 섹션 제작: gpt-image가 섹션 한 장을 글자까지 포함한 완성 디자인으로 그린다.
 //     상품 사진을 참고 이미지로 넣어 실물 형태와 라벨을 유지한다.
@@ -13,7 +13,7 @@
 
 import sharp from 'sharp';
 
-export const STUDIO_TEXT_MODEL = 'gpt-5.5';
+export const STUDIO_TEXT_MODEL = 'gpt-6.2-sol';
 export const STUDIO_IMAGE_MODEL = 'gpt-image-2.6-sunburst';
 export const STUDIO_PLAN_CREDITS = 5;
 export const STUDIO_SECTION_CREDITS = 5;
@@ -26,13 +26,13 @@ export const STUDIO_SECTION_KINDS = Object.freeze([
   'how-to', 'lifestyle', 'detail-callouts', 'layers', 'comparison', 'reviews', 'lineup', 'spec', 'buy', 'notice',
 ]);
 
-// gpt-5.5 표준 요금: 입력 $5.00 / 1M, 출력 $30.00 / 1M
-const TEXT_IN = 5, TEXT_OUT = 30;
+// gpt-6.2-sol 표준 요금: 입력 $2.00 / 1M, 출력 $10.00 / 1M
+const TEXT_IN = 2, TEXT_OUT = 10;
 // gpt-image 요금 추정: 입력 글자 $5, 입력 이미지 $8, 출력 $30 / 1M 토큰 (기존 이미지 어댑터와 같은 기준)
 const IMG_TEXT_IN = 5, IMG_IMAGE_IN = 8, IMG_OUT = 30;
 const PLAN_MAX_TOKENS = 24_000;
 const CHECK_MAX_TOKENS = 3_000;
-// 보류액: 기획은 사진 12장 고해상도(약 4만 입력) + 추론 포함 출력 2.4만 토큰. 기존 상세페이지 기획 보류액(약 $1) 안에 든다.
+// 보류액: 기획은 사진 12장 고해상도(약 4만 입력) + 추론 포함 출력 2.4만 토큰.
 export const STUDIO_PLAN_HOLD_MICROS = 40_000 * TEXT_IN + PLAN_MAX_TOKENS * TEXT_OUT;
 // 섹션은 최대 두 번 그리기(참고 4장 + 출력 약 8천 토큰) + 글자 검수 두 번.
 export const STUDIO_SECTION_HOLD_MICROS = 2 * (4_000 * IMG_TEXT_IN + 8_000 * IMG_IMAGE_IN + 9_000 * IMG_OUT)

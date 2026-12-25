@@ -246,7 +246,7 @@ test('uncertain text call retains its cost reservation and cannot be silently re
  let calls=0;const {service}=setup(t,{assistantEnabled:true,assistantAdapter:async()=>{calls++;throw new ProviderFailure('TIMEOUT');}});
  const input={requestId:randomUUID(),kind:'suggest',sourceLocale:'ko',targetLocale:'en',productName:'Cafe',copy:{title:'Menu',description:''}};
  await assert.rejects(service.assist(input),/PROVIDER_UNCERTAIN/);await assert.rejects(service.assist(input),/PROVIDER_UNCERTAIN/);
- assert.equal(calls,1);assert.equal(service.ledger.budget(service.period()).held_micros,30000);assert.equal(service.wallet().available,3);
+ assert.equal(calls,1);assert.equal(service.ledger.budget(service.period()).held_micros,80000);assert.equal(service.wallet().available,3);
 });
 
 test('ten references reach creative adapter in order; tampering, duplicates and an eleventh are rejected before reservation',async t=>{
