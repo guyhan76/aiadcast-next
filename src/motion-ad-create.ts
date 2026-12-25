@@ -11,7 +11,7 @@ import {freshFeed,generateFeedMotion} from './feed-motion-create';
 import {feedMotionSeconds,validFeedMotionPlan,type FeedMotionPlan} from './feed-motion-plan';
 import {dealLine,localProposal,motionLimits,posterFilm,readProposal,priceLine,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
 import {drawPoster,logoLayer,posterRoles,splitPoster,type PosterBlock,type PosterLayer} from './motion-poster';
-import {applyEdits,editedCopy,hasEdits,type PosterEdits} from './poster-edits';
+import {applyEdits,blockTexts,editedCopy,hasEdits,type PosterEdits} from './poster-edits';
 import {encodePoster} from './motion-ad-encode';
 
 export type MotionStep='info'|'proposal'|'still'|'done';
@@ -106,7 +106,7 @@ async function logoFor(d:MotionDraft):Promise<PosterLayer[]>{
 }
 /** 확인 화면과 이미지 저장에 쓰는 완성 광고. 로고는 앱이 원본 그대로 얹는다. */
 export async function drawFinishedPoster(canvas:HTMLCanvasElement,d:MotionDraft){
- const edited=hasEdits(d.edits)||!!d.source,poster=await load(edited?d.still!.plate:d.still!.poster),layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height):[])];
+ const edited=hasEdits(d.edits)||!!d.source,poster=await load(edited?d.still!.plate:d.still!.poster),layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height,printed(d)):[])];
  canvas.width=d.still!.width;canvas.height=d.still!.height;
  const c=canvas.getContext('2d');if(!c)throw Error('SHORTFORM_CANVAS');
  drawPoster(c,poster,poster.naturalWidth,poster.naturalHeight,layers,feedMotionSeconds);
@@ -118,6 +118,8 @@ export async function posterFile(d:MotionDraft){
  return new File([blob],'aiadcast-'+crypto.randomUUID().slice(0,8)+'-01.png',{type:'image/png'});
 }
 
+/** 광고에 인쇄된 원래 글자. 고친 글자를 원래 모양에 맞춰 쓸 때 견준다. */
+const printed=(d:MotionDraft)=>d.copy?blockTexts(d.still!.blocks,d.copy):undefined;
 /** 편집 화면이 쓰는 사진과 글자 층. */
 export async function posterLayers(d:MotionDraft){
  const [poster,plate]=await Promise.all([load(d.still!.poster),load(d.still!.plate)]);
@@ -157,7 +159,7 @@ export async function splitAd(d:MotionDraft,language:'ko'|'en',signal:AbortSigna
 export async function clipPlan(d:MotionDraft):Promise<FeedMotionPlan>{
  const p=d.proposal!,tall=await tallPlate(d.still!),reference=await photoJpeg(tall.src,1280,1_150_000);
  // 글자를 늘리거나 옮겼으면 실제로 보이는 자리를 비워 달라고 한다.
- const zones=hasEdits(d.edits)?await applyEdits((await posterLayers(d)).layers,d.edits,d.still!.width,d.still!.height):d.still!.blocks,placed=zones.map(b=>({role:b.role,x:b.x,w:b.w,y:tall.top+b.y*tall.part,h:b.h*tall.part}));
+ const zones=hasEdits(d.edits)?await applyEdits((await posterLayers(d)).layers,d.edits,d.still!.width,d.still!.height,printed(d)):d.still!.blocks,placed=zones.map(b=>({role:b.role,x:b.x,w:b.w,y:tall.top+b.y*tall.part,h:b.h*tall.part}));
  const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,d.still!.film||p.art.film,placed,d.wish),subtitle:'',references:[reference],planningMode:'ai'};
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
  return plan;
@@ -169,7 +171,7 @@ export async function makeClip(d:MotionDraft,credits:number,recover:boolean,sign
 /** 완성된 AI 영상 위에 광고의 글자를 차례로 올린다. 크레딧이 들지 않고, 실패해도 받은 영상으로 다시 할 수 있다. */
 export async function composePoster(d:MotionDraft,signal:AbortSignal,progress:(n:number)=>void):Promise<File>{
  const owner=storageNamespace(),still=d.still!,same=()=>{signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
- const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...await applyEdits(splitPoster(poster,plate,still.blocks),d.edits,still.width,still.height)];same();
+ const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...await applyEdits(splitPoster(poster,plate,still.blocks),d.edits,still.width,still.height,printed(d))];same();
  const file=await encodePoster(d.clip!,layers,plate,{settle:d.proposal!.direction!=='wipe'},signal,progress);same();
  if(file.type==='video/mp4')return file;
  // MP4를 만들지 못하는 브라우저: 서버가 형식만 바꾼다.
