@@ -129,6 +129,16 @@ test('expired ordinary refund keeps credits and allows a documented exception',a
  await submit.click();await expect(panel.locator('.case-confirmation strong')).toHaveText('20261118-0007');
 });
 
+test('a purchase already under refund review cannot be requested again',async({page})=>{
+ await protectedScreen(page,mockSession('expired-refund-member'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const refundBalance={paidOrders:1,items:[],krw:0,held:true};
+ await page.route('**/api/membership/records/mine',r=>r.fulfill({json:{orders:[],cases:[],refundBalance}}));
+ await page.goto('/#credits');const panel=page.locator('details.commerce-records');await panel.locator('summary').first().click();
+ await panel.getByLabel('유형').selectOption('refund');
+ await expect(panel.getByText(/이미 접수한 환불 요청을 처리하고 있습니다/)).toBeVisible();
+ await expect(panel.getByRole('button',{name:'환불 검토 요청하기'})).toBeDisabled();
+});
 test('admin supplements a legacy transfer from a receipt without changing the refund amount',async({page})=>{
  await protectedScreen(page,mockSession('payout-history-admin','admin'));let saved=false;
  const caseId='20261118-0001',at='2026-11-18T07:00:00Z',reference='transfer-legacy';
@@ -158,4 +168,20 @@ test('admin records the actual transfer destination even when it differs from th
  await panel.getByLabel('실제 환불 금액').fill('9900');await panel.getByLabel('환불 실행 일시').fill('2026-11-18T10:00');
  await panel.getByLabel('처리 증빙번호').fill('proof-001');await panel.getByLabel('처리 결과').fill('이체 완료');
  await panel.getByRole('button',{name:'처리 완료 저장'}).click();await expect(panel.locator('.case-state')).toHaveText('처리 완료');
+});
+
+test('member can cancel a refund request before review and use the held credits again',async({page})=>{
+ await protectedScreen(page,mockSession('cancel-refund-member'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const caseId='20261224-0001',at='2026-12-24T02:00:00Z';let state:'received'|'review'|'cancelled'='received';
+ await page.route('**/api/account/credits',r=>r.fulfill({json:{wallet:{available:0,reserved:0},orders:[],grants:[]}}));
+ await page.route('**/api/membership/records/mine',r=>r.fulfill({json:{orders:[],cases:[{case_id:caseId,category:'refund',order_no:null,description:'환불 요청',received_at:at,
+  resolution:state==='cancelled'?'회원이 환불 요청을 취소했습니다.':null,events:state==='received'?[]:[{kind:state==='review'?'review':'closed',at,detail:state==='review'?'확인 중':'회원이 환불 요청을 취소했습니다.'}]}]}}));
+ await page.route('**/api/membership/records/cancel',r=>{expect(r.request().postDataJSON()).toMatchObject({caseId});state='cancelled';return r.fulfill({json:{cancelled:true}});});
+ await page.goto('/#credits');const panel=page.locator('details.commerce-records'),cancel=panel.getByRole('button',{name:'환불 요청 취소하고 크레딧 다시 사용'});
+ await panel.locator('summary').first().click();await cancel.click();
+ await expect(panel.getByText('회원이 환불 요청을 취소했습니다.')).toBeVisible();await expect(cancel).toHaveCount(0);
+ state='review';await page.reload();await panel.locator('summary').first().click();
+ await expect(panel.getByText('확인 중')).toBeVisible();await expect(cancel).toHaveCount(0);
+ await panel.getByLabel('유형').selectOption('refund');await expect(panel.getByText(/처리가 끝날 때까지 해당 구매의 남은 크레딧을 사용할 수 없습니다/)).toBeVisible();
 });

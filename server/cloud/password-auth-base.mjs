@@ -10,8 +10,8 @@ const derive = (password, salt) => scryptSync(password, salt, 32, { N: 16384, r:
 const matches = (password, row) => timingSafeEqual(derive(password, row?.salt ?? 'aiadcast-missing-account'), Buffer.from(row?.password_hash ?? '0'.repeat(64), 'hex'));
 const digest = value => createHash('sha256').update(value).digest('hex');
 export class PasswordAuth {
-    async initialize(store, { enabled = false, adminEmail = 'selluplabs@gmail.com', adminPassword } = {}, now = () => Date.now()) {
-        Object.assign(this, { store, db: store.db, enabled, adminEmail: normalize(adminEmail), adminPassword, now });
+    async initialize(store, { enabled = false, signupEnabled = enabled, adminEmail = 'selluplabs@gmail.com', adminPassword } = {}, now = () => Date.now()) {
+        Object.assign(this, { store, db: store.db, enabled, signupEnabled: enabled && signupEnabled, adminEmail: normalize(adminEmail), adminPassword, now });
         const invalidFields = [];
         if (!validEmail(this.adminEmail))
             invalidFields.push('AIADCAST_TEST_ADMIN_EMAIL');
@@ -37,7 +37,7 @@ export class PasswordAuth {
                 throw Error('TEST_AUTH_OWNER_DISABLED');
             let roleChanged = false;
             if (!user) {
-                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= 20)
+                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= this.store.memberLimit)
                     throw Error('TEST_AUTH_OWNER_LIMIT');
                 const allocated = (await this.db.prepare('SELECT COALESCE(SUM(budget),0) n FROM users').get()).n;
                 // Leave an unallocated test reservation for a new member as well as the owner.
@@ -65,6 +65,8 @@ export class PasswordAuth {
     async signup(body) {
         if (!this.enabled)
             fail('TEST_AUTH_UNAVAILABLE', 503);
+        if (!this.signupEnabled)
+            fail('PASSWORD_SIGNUP_CLOSED', 403);
         const email = normalize(body?.email), password = body?.password, label = typeof body?.name === 'string' ? body.name.trim() : '';
         if (!validEmail(email))
             fail('INVALID_EMAIL');
@@ -77,7 +79,7 @@ export class PasswordAuth {
         return await this.store.transaction(async () => {
             if (await this.db.prepare('SELECT user_id FROM email_identities WHERE email=?').get(email))
                 fail('ACCOUNT_EXISTS', 409);
-            if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= 20)
+            if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= this.store.memberLimit)
                 fail('BETA_ALLOCATION_EXCEEDED', 409);
             const id = randomUUID(), salt = randomBytes(16).toString('hex');
             await this.db.prepare("INSERT INTO users(id,label,budget,credits,role) VALUES(?,?,0,0,'member')").run(id, label || email.slice(0, 80));

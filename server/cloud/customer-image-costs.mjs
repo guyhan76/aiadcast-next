@@ -21,13 +21,46 @@ export async function initializeCustomerAccounting(db) {
    hour TIMESTAMPTZ PRIMARY KEY, reused BIGINT NOT NULL DEFAULT 0);`);
 }
 
+// A customer signed in with a verified identity. Kakao accounts have no email row.
+// Password accounts (including the store reviewer) and invitations stay test traffic.
+export function customerAccountSql(account) {
+ return `(EXISTS(SELECT 1 FROM aiadcast_accounts.email_identities e WHERE e.user_id=${account})
+  OR EXISTS(SELECT 1 FROM aiadcast_accounts.google_identities g WHERE g.user_id=${account})
+  OR EXISTS(SELECT 1 FROM aiadcast_accounts.kakao_identities k WHERE k.user_id=${account}))
+  AND NOT EXISTS(SELECT 1 FROM aiadcast_accounts.test_passwords t WHERE t.user_id=${account})`;
+}
+
+// Purchases made while an account was still classified as test traffic have an order
+// but no customer sale. Record them as restored, so credits already used still count.
+export async function backfillCustomerSales(db,records) {
+ const rows=await db.prepare(`INSERT INTO customer_image_sales(purchase_id,account_id,restored,credits,recorded_at)
+  SELECT l.purchase_key,l.account_id,true,o.ads*10,o.purchased_at FROM commerce_order_links l JOIN commerce_orders o USING(order_no)
+  WHERE ${customerAccountSql('l.account_id')} ON CONFLICT DO NOTHING RETURNING purchase_id`).all();
+ for(const row of rows){
+  const link=await db.prepare('SELECT order_no FROM commerce_order_links WHERE purchase_key=?').get(row.purchase_id);
+  await records.revokeRefunded(link.order_no);
+ }
+}
+
+// Credits of a purchase under refund review cannot be spent until the case closes,
+// because its refund amount was fixed when the member filed it.
+export function refundHoldSql(order) {
+ return `EXISTS(SELECT 1 FROM aiadcast_accounts.commerce_withdrawals hw JOIN aiadcast_accounts.protected_complaints hc USING(case_id)
+  WHERE hw.order_no=${order} AND hc.category='refund' AND hc.resolution IS NULL)`;
+}
+
 // prefix and accountParameter are server-owned identifiers or bound placeholders.
+// available can be negative while a job that started before a refund is still running.
 export function customerBalanceSql(prefix,accountParameter,tagged=true) {
  const isCustomer=tagged?'c.job_id IS NOT NULL':'false';
- return `SELECT GREATEST(0, GREATEST(0,welcome+restored-legacy_used)+paid-customer_used) AS available, held AS reserved
+ return `SELECT GREATEST(0,welcome+restored-legacy_used)+paid-customer_used AS available, held AS reserved
   FROM (SELECT COALESCE(SUM(credits),0) AS welcome FROM ${prefix}credit_events WHERE kind='welcome') w
-  CROSS JOIN (SELECT COALESCE(SUM(credits-revoked_credits) FILTER(WHERE restored),0) AS restored,
-    COALESCE(SUM(credits-revoked_credits) FILTER(WHERE NOT restored),0) AS paid FROM aiadcast_accounts.customer_image_sales WHERE account_id=${accountParameter}) sales
+  CROSS JOIN (SELECT COALESCE(SUM(usable) FILTER(WHERE restored),0) AS restored,COALESCE(SUM(usable) FILTER(WHERE NOT restored),0) AS paid
+   FROM (SELECT s.restored,CASE WHEN l.order_no IS NOT NULL AND ${refundHoldSql('l.order_no')}
+     THEN (SELECT COALESCE(SUM(d.credits),0) FROM aiadcast_accounts.commerce_deliveries d WHERE d.order_no=l.order_no AND d.credit_returned_at IS NULL)
+     ELSE s.credits-s.revoked_credits END AS usable
+    FROM aiadcast_accounts.customer_image_sales s LEFT JOIN aiadcast_accounts.commerce_order_links l ON l.purchase_key=s.purchase_id
+    WHERE s.account_id=${accountParameter}) purchases) sales
   CROSS JOIN (SELECT COALESCE(SUM(j.credits) FILTER(WHERE ${isCustomer}),0) AS customer_used,
    COALESCE(SUM(j.credits) FILTER(WHERE NOT (${isCustomer})),0) AS legacy_used,
    COALESCE(SUM(j.credits) FILTER(WHERE ${isCustomer} AND p.captured=0),0) AS held

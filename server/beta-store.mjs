@@ -9,6 +9,8 @@ const code=()=>randomBytes(32).toString('base64url');
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{8,100}$/.test(id);
 const fail=(message,status=400)=>{throw new ApiFailure(message,status);};
 export class BetaStore {
+ // Total accounts, not a daily rate. Raised only through AIADCAST_MEMBER_LIMIT.
+ memberLimit=20;
  constructor(directory,{monthlyBudgetMicros=0,now=()=>Date.now()}={}) {
   if(!Number.isSafeInteger(monthlyBudgetMicros)||monthlyBudgetMicros<0||monthlyBudgetMicros>100_000_000)throw Error('INVALID_BETA_BUDGET');
   mkdirSync(directory,{recursive:true,mode:0o700});this.directory=directory;this.now=now;
@@ -32,7 +34,7 @@ export class BetaStore {
   if(typeof label!=='string'||!label.trim()||label.length>80||!Number.isSafeInteger(budgetMicros)||budgetMicros<0||!Number.isSafeInteger(credits)||credits<0||credits>30)fail('INVALID_INVITE');
   return this.transaction(()=>{
    const stats=this.db.prepare('SELECT COUNT(*) n,COALESCE(SUM(budget),0) budget FROM users').get();
-   if(stats.n>=20||stats.budget+budgetMicros>this.cap)fail('BETA_ALLOCATION_EXCEEDED',409);
+   if(stats.n>=this.memberLimit||stats.budget+budgetMicros>this.cap)fail('BETA_ALLOCATION_EXCEEDED',409);
    this.validateMonthAllocation(null,budgetMicros);
    const id=randomUUID();this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,?,?)').run(id,label.trim(),budgetMicros,credits);
    return {userId:id,...this.issueInvite(id)};

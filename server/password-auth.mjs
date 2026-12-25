@@ -9,8 +9,8 @@ const derive=(password,salt)=>scryptSync(password,salt,32,{N:16384,r:8,p:1,maxme
 const matches=(password,row)=>timingSafeEqual(derive(password,row?.salt??'aiadcast-missing-account'),Buffer.from(row?.password_hash??'0'.repeat(64),'hex'));
 const digest=value=>createHash('sha256').update(value).digest('hex');
 export class PasswordAuth {
- constructor(store,{enabled=false,adminEmail='selluplabs@gmail.com',adminPassword}={},now=()=>Date.now()){
-  Object.assign(this,{store,db:store.db,enabled,adminEmail:normalize(adminEmail),adminPassword,now});
+ constructor(store,{enabled=false,signupEnabled=enabled,adminEmail='selluplabs@gmail.com',adminPassword}={},now=()=>Date.now()){
+  Object.assign(this,{store,db:store.db,enabled,signupEnabled:enabled&&signupEnabled,adminEmail:normalize(adminEmail),adminPassword,now});
   const invalidFields=[];
   if(!validEmail(this.adminEmail))invalidFields.push('AIADCAST_TEST_ADMIN_EMAIL');
   if(adminPassword!==undefined&&!validPassword(adminPassword,12))invalidFields.push('AIADCAST_TEST_ADMIN_PASSWORD');
@@ -29,7 +29,7 @@ export class PasswordAuth {
    if(user?.disabled)throw Error('TEST_AUTH_OWNER_DISABLED');
    let roleChanged=false;
    if(!user){
-    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=20)throw Error('TEST_AUTH_OWNER_LIMIT');
+    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=this.store.memberLimit)throw Error('TEST_AUTH_OWNER_LIMIT');
     const allocated=this.db.prepare('SELECT COALESCE(SUM(budget),0) n FROM users').get().n;
     // Leave an unallocated test reservation for a new member as well as the owner.
     const id=randomUUID();this.db.prepare("INSERT INTO users(id,label,budget,credits,role) VALUES(?,?,?,3,'admin')").run(id,'셀업랩스 관리자',Math.min(500_000,Math.max(0,this.store.cap-allocated)));
@@ -53,6 +53,7 @@ export class PasswordAuth {
  }
  signup(body){
   if(!this.enabled)fail('TEST_AUTH_UNAVAILABLE',503);
+  if(!this.signupEnabled)fail('PASSWORD_SIGNUP_CLOSED',403);
   const email=normalize(body?.email),password=body?.password,label=typeof body?.name==='string'?body.name.trim():'';
   if(!validEmail(email))fail('INVALID_EMAIL');
   if(!validPassword(password))fail('INVALID_PASSWORD');
@@ -60,7 +61,7 @@ export class PasswordAuth {
   if(label.length>80)fail('INVALID_ACCOUNT_NAME');
   return this.store.transaction(()=>{
    if(this.db.prepare('SELECT user_id FROM email_identities WHERE email=?').get(email))fail('ACCOUNT_EXISTS',409);
-   if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=20)fail('BETA_ALLOCATION_EXCEEDED',409);
+   if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=this.store.memberLimit)fail('BETA_ALLOCATION_EXCEEDED',409);
    const id=randomUUID(),salt=randomBytes(16).toString('hex');
    this.db.prepare("INSERT INTO users(id,label,budget,credits,role) VALUES(?,?,0,0,'member')").run(id,label||email.slice(0,80));
    this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(id);
