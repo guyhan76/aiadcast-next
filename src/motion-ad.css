@@ -60,7 +60,6 @@
 .motion-next p{margin:0;font-size:15px;line-height:1.55;word-break:keep-all}
 .motion-next .motion-next-main{background:#171717;color:#fff}
 .motion-next button{min-height:48px;border:1px solid #171717;border-radius:10px;background:#fff;color:#171717;font:inherit;font-weight:650}
-.ma-own{display:flex;justify-content:center;align-items:center;min-height:44px;font-size:14px;color:#555}
 .studio-shell .motion-ad .fm-section h2,.studio-shell .motion-ad .fm-preview h2{margin:0 0 12px}
 .studio-shell .motion-ad .fm-confirm h2{margin:0 0 12px}
 .motion-ad .ma-list .ma-more{justify-content:center;border-style:dashed;color:#555}

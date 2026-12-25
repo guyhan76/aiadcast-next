@@ -295,7 +295,6 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    <button className="fm-primary" type="button" disabled={blocked} onClick={()=>propose()}><Sparkles size={19}/>{t('AI 제안 받기 · 무료','Get an AI proposal · free')}</button>
    <p className="fm-cost">{t(`제안은 무료예요. 영상까지 완성하면 모두 ${stillCredits+videoCredits}크레딧이에요(이미지 ${stillCredits} + 영상 ${videoCredits}).`,`The proposal is free. A finished video takes ${stillCredits+videoCredits} credits in total (image ${stillCredits} + video ${videoCredits}).`)}</p>
    {p&&<button type="button" className="fm-again" onClick={()=>patch({step:draft.video&&draft.clip?'done':draft.still?'still':'proposal'})}>{t(`‘${draft.facts.name}’ 이어서 만들기`,`Continue ‘${draft.facts.name}’`)}</button>}
-   <a className="ma-own" href="#feed-motion?own=1">{t('직접 찍은 영상으로 만들기','Use my own footage')}</a>
   </>}
 
   {draft.step!=='info'&&<div className="ma-given"><div>{draft.photos[0]&&<img src={draft.photos[0]} alt=""/>}<span><strong>{draft.facts.name}</strong><small>{draft.facts.points.replace(/\n+/g,' · ')}</small></span></div><button type="button" disabled={!!busy} onClick={()=>patch({step:'info'})}>{t('정보 고치기','Edit info')}</button></div>}
