@@ -1,3 +1,4 @@
+import {showFirstFrame} from './video-first-frame';
 import {prepareOpeningStill} from './video-opening-still';
 import {openReviewVideo} from './video-shot-repair';
 import {VideoShotRepair} from './VideoShotRepair';
@@ -292,7 +293,7 @@ export function VideoDurationEditor({draft,change,onNew,aiPrices,admin,omniPilot
     {(result||sources.length>0||textOnly||servicePromptOnly) && <>
       <div className="vd-stage" hidden={!advanced&&!result&&run!=='ai'||servicePromptOnly&&!textOnly&&!result&&run!=='ai'} style={{'--vd-aspect':width/height} as CSSProperties}>
         <canvas width={width} height={height} ref={canvas} hidden={!!result && showResult} aria-label={t('영상 미리보기','Video preview')}/>
-        {result && showResult && finishedUrl && <video key={finishedUrl} src={finishedUrl} controls playsInline aria-label={t('완성한 영상','Finished video')}/>}
+        {result && showResult && finishedUrl && <video key={finishedUrl} src={finishedUrl} controls playsInline onLoadedMetadata={showFirstFrame} aria-label={t('완성한 영상','Finished video')}/>}
         {sources.length>0&&loaded.length!==sources.length&& !bad&&<small className="vd-stage-note">{t('소재 불러오는 중…','Loading media…')}</small>}
       </div>
       {result&&!showResult&&<button type="button" className="vd-library" onClick={()=>setShowResult(true)}>{t('완성 영상 보기','View finished video')}</button>}
