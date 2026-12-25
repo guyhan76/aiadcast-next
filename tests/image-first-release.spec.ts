@@ -19,7 +19,8 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
  }
  await startFromProjects();
  // 상세페이지 만들기가 출시 화면에 포함된다(2026-12-12).
- await expect(choices.getByRole('link')).toHaveCount(3);
+ // 원페이지 모션도 출시 화면에 연다(2026-12-24).
+ await expect(choices.getByRole('link')).toHaveCount(imageFirst?4:3);
  await choices.getByRole('link',{name:imageFirst?'원페이지 광고 이미지 만들기':'피드 광고 만들기',exact:true}).click();
  await expect(page.getByRole('heading',{name:'광고 이미지 만들기',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'피드 광고 형식',exact:true})).toHaveCount(imageFirst?0:1);
@@ -31,8 +32,9 @@ test('launch channel keeps image routes and deliberately defers unreleased creat
   await expect(carousel.getByRole('combobox',{name:'출력 비율'})).toHaveValue('4:5');
   await expect(carousel.getByRole('combobox',{name:'캐러셀 장수'})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'이미지·모션 카드'})).toHaveCount(0);
-  for(const route of ['feed-motion','shortform','carousel-media','video']){
-   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(3);
+  await page.goto('/#feed-motion');await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
+  for(const route of ['shortform','carousel-media','video']){
+   await page.goto('/#'+route);await expect(choices.getByRole('link')).toHaveCount(4);
    await expect(page.locator('.feed-motion,.sf-page,.vd-page')).toHaveCount(0);
   }
  }
@@ -56,7 +58,7 @@ test('Korean home cards keep wide photos and complete captions at mobile and des
  await page.addInitScript(() => localStorage.setItem('aiadcast.ui-language','ko'));
  await page.goto('/#home');
  const choices = page.locator('.creation-choices');
- await expect(choices.locator('img')).toHaveCount(3);
+ await expect(choices.locator('img')).toHaveCount(4);
  await choices.evaluate(nav => Promise.all(Array.from(nav.querySelectorAll('img'), image => image.decode())));
  await page.evaluate(() => document.fonts.ready);
  for (const width of [320, 360, 390, 412, 430, 1280]) {
@@ -65,6 +67,7 @@ test('Korean home cards keep wide photos and complete captions at mobile and des
   for (const [title, detail] of [
    ['원페이지\n광고 이미지 만들기', '사진과 정보로 만드는 1장 이미지'],
    ['캐러셀\n광고 이미지 만들기', '사진과 정보로 만드는 다중 이미지'],
+   ['원페이지\n모션 광고 만들기', '사진 한 장으로 만드는 8초 영상'],
    ['상세페이지\n만들기', '사진과 정보로 만드는 상세페이지'],
   ]) {
    const card = choices.getByRole('link', {name: title.replace('\n',' '), exact: true});

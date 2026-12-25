@@ -8,7 +8,7 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
   await page.goto('/#feed-motion');
   await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
-  await expect(page.getByText('피드 광고 · 4:5 · 한 화면 모션',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('화면 비율',{exact:true})).toHaveValue('9:16');
   await expect(page.getByRole('group',{name:'숏폼 광고 유형',exact:true})).toHaveCount(0);
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('피드 전용 보습 크림');
   const photo=await sharp({create:{width:320,height:240,channels:3,background:'#619ea1'}}).png().toBuffer();

@@ -6,7 +6,9 @@ export const detailPageEnabled=imageFirstRelease?import.meta.env.VITE_AIADCAST_D
 // The full development channel also opens the detail editor directly, even
 // when its home shortcut is hidden. Honour an explicit opt-out on both builds.
 export const detailHistoryEnabled=import.meta.env.VITE_AIADCAST_DETAIL_PAGE!=='off';
-const deferredRoutes=new Set([...(detailPageEnabled?[]:['detail-page']),'feed-motion','shortform','carousel-media','video']);
+// 원페이지 모션은 출시 화면에 연다(대표 지시 2026-12-24). 숨기려면 VITE_AIADCAST_FEED_MOTION=off.
+export const feedMotionEnabled=!imageFirstRelease||import.meta.env.VITE_AIADCAST_FEED_MOTION!=='off';
+const deferredRoutes=new Set([...(detailPageEnabled?[]:['detail-page']),...(feedMotionEnabled?[]:['feed-motion']),'shortform','carousel-media','video']);
 export function releaseRoute(route:string){
  if(imageFirstRelease&&route==='carousel')return 'image-carousel';
  return imageFirstRelease&&deferredRoutes.has(route)?'home':route;

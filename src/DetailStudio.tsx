@@ -10,7 +10,7 @@ import {
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
-import {DetailStudioMotion} from './DetailStudioMotion';
+import {DetailStudioMotion, motionWaiting, recommendedMotions} from './DetailStudioMotion';
 import {motionPageFiles} from './detail-studio/motion-page';
 import './detail-studio.css';
 
@@ -202,6 +202,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   }
 
   async function redo(i: number, fix: string) {
+    const shot = live.current?.shots[i];
+    if (shot?.image && motionWaiting(shot.image, shot.motion) && !window.confirm('이 섹션 영상을 아직 받지 않았어요. 섹션을 다시 만들면 그 영상은 이전 디자인으로 되돌려야 받을 수 있어요. 계속할까요?')) return;
     const ctl = new AbortController(); abort.current = ctl;
     setEditing(undefined); setError(''); setSaveResult(undefined);
     await paint(i, ctl.signal, fix);
@@ -330,7 +332,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
               <span>{i + 1}. {s.title}</span>
               <button type="button" disabled={shot.state === 'running'} onClick={() => setEditing(editing === i ? undefined : i)}><PencilLine size={16}/>수정하기</button>
               <button type="button" disabled={shot.state === 'running' || !!phase && shot.state === 'idle'} onClick={() => void redo(i, '')}><RefreshCw size={16}/>다시 만들기</button>
-              {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName}
+              {shot.state === 'done' && shot.image && <DetailStudioMotion image={shot.image} section={s} productName={plan.productName} recommended={recommendedMotions(plan.sections).includes(i)}
+                photos={s.refs.map(id => project.photos.find(p => p.id === id)?.src).filter((src): src is string => !!src)}
                 motion={shot.motion} onVideo={video => setShot(i, {motion: video})} onRemove={() => setShot(i, {motion: undefined})}/>}
             </div>
             {(shot.history?.length ?? 0) > 0 && <div className="dst-history">

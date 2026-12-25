@@ -1,5 +1,6 @@
 import {omniTurns,omniBudget,omniSceneTiming} from '../src/video-omni.ts';
 import {feedMotionSeconds,legacyFeedMotionSeconds} from '../src/video-duration.ts';
+import {videoCreditsPerSecond} from '../src/pricing.ts';
 import {validVideoShots} from '../src/video-prompt.ts';
 
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -193,7 +194,8 @@ export const geminiFeedVideo={
   revision:'veo/'+model+'/feed-motion-v2',
   singleSubmit:true,
   key:geminiOmni.key,
-  credits:prices=>prices[legacyFeedMotionSeconds],
+  // 초당 2크레딧(대표 확정)으로 실제 영상 길이만큼만 받는다. 영상 상품이 꺼져 있으면(가격표 없음) 팔지 않는다.
+  credits:prices=>prices[legacyFeedMotionSeconds]===undefined?undefined:feedMotionSeconds*videoCreditsPerSecond,
   accepts:body=>body.seconds===feedMotionSeconds&&['16:9','9:16'].includes(body.ratio)&&body.promptMode==='auto'&&
     validVideoShots(body.shots)&&body.manualPrompt===undefined&&body.music===false&&body.voice===false&&
     Array.isArray(body.references)&&body.references.length>=1&&body.references.length<=8,
@@ -216,7 +218,7 @@ export const geminiFeedVideo={
       return {type:'image',mime_type:match[1],data:match[2]};
     });
     if(!images.length)throw Error('INVALID_VIDEO_REFERENCE');
-    const text=direction.text+'\nFilm only the moving scene for a single fixed-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
+    const text=direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. References may have a different shape from the video: rebuild the real set around the subject so the picture is one seamless scene from edge to edge. Never show blurred, flat, mirrored or darker bands, bars, borders or letterboxing at the top, bottom or sides, and no visible seams. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
     return {model,background:true,store:true,input:[...images,{type:'text',text}],
       response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
   },

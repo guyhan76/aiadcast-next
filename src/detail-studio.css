@@ -54,6 +54,12 @@
 .dst-motion button{justify-content:center}
 .dst-motion video{width:100%;border-radius:12px;background:#000}
 .dst-motion-note{width:100%;margin:2px 0 0;font-size:12px;color:var(--muted)}
+.dst-motion-ask{flex-basis:100%;grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+.dst-motion-ask label,.dst-motion-ask p{grid-column:1/-1;margin:0;font-size:14px;line-height:1.5}
+.dst-motion-ask label{display:grid;gap:6px;font-weight:700}
+.dst-motion-ask select{width:100%;min-width:0;height:44px;padding:0 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-size:16px;font-weight:500}
+.dst-tools .dst-motion-ask button{height:44px;justify-content:center}
+.dst-tools .dst-motion-ask .dst-motion-go{background:#171717;border-color:#171717;color:#fff}
 .dst-list-row{display:flex;align-items:center;gap:8px;border:1px solid #eee;border-radius:14px;padding:8px;margin-top:8px}
 .dst-list-row>button:first-child{flex:1;display:flex;align-items:center;gap:10px;border:0;background:transparent;text-align:left;padding:0;min-width:0}
 .dst-list-row img,.dst-list-empty{width:44px;height:60px;object-fit:cover;border-radius:8px;background:#eee;flex:none;display:block}
