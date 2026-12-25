@@ -97,15 +97,17 @@ test('the finished ad is only delivered when every word is printed correctly', a
   assert.doesNotMatch(plain, /864x1536|\nbutton: /);
   assert.match(posterPrompt({...request, copy: {...request.copy, cta: '예약하기'}}), /Use only the explicitly requested CTA[\s\S]*\nbutton: 예약하기/);
   assert.deepEqual(['출장세차', '무선 청소기', '순살 갈비탕', 'spring blanket'].map(name => tradeOf({name})), ['services', 'electronics', 'food', 'other']);
+  // 세로줄은 광고에 그대로 찍힌 적이 있어 지시문에 쓰지 않는다.
+  assert.match(plain, /heading "잠금", then beneath it "금색 버클"/); for (const text of [plain, revisePrompt({...request, fix: '밝게'})]) assert.doesNotMatch(text, / \| /);
   assert.match(posterPrompt({...request, logo: true}), /company logo is placed there later/);
-  const run = async reads => {
+  const run = async (reads, request = normalizeStillRequest(still), people = false) => {
     let drawn = 0; const prompts = [];
     const fetchImpl = async (url, init) => {
       if (url.includes('/images/edits')) { prompts.push(init.body.get('prompt')); return Response.json({data: [{b64_json: png.toString('base64')}], usage: {input_tokens: 100, output_tokens: 100}}); }
       const body = JSON.parse(init.body), text = body.contents[0].parts[0].text;
       if (url.includes('nano-banana')) return Response.json({candidates: [{content: {parts: [{inlineData: {data: png.toString('base64')}}]}}], usageMetadata: {promptTokenCount: 10, candidatesTokenCount: 10}});
       const wanted = JSON.parse(/Blocks: (.*)/.exec(text)[1]), bad = reads[drawn++];
-      return Response.json({candidates: [{content: {parts: [{text: JSON.stringify({blocks: wanted.map(b => ({i: b.i, box_2d: [b.i * 100, 80, b.i * 100 + 60, 700], read: b.role === 'price' && bad ? bad : b.text})), covered: false, changed: false, unreal: false, extra: [], problem: ''})}]}}], usageMetadata: {}});
+      return Response.json({candidates: [{content: {parts: [{text: JSON.stringify({blocks: wanted.map(b => ({i: b.i, box_2d: [b.i * 100, 80, b.i * 100 + 60, 700], read: b.role === 'price' && bad ? bad : b.text})), covered: false, people, changed: false, unreal: false, extra: [], problem: ''})}]}}], usageMetadata: {}});
     };
     const result = await paintMotionStill(request, {apiKey: 'a', geminiKey: 'g', fetchImpl, retryDelays: []}).catch(e => e);
     return {result, prompts};
@@ -116,6 +118,10 @@ test('the finished ad is only delivered when every word is printed correctly', a
   assert.match(good.result.page.plate, /^data:image\/jpeg/); assert.ok(good.result.costMicros > 0);
   const repaired = await run(['98,000원', '']);
   assert.equal(repaired.prompts.length, 2); assert.match(repaired.prompts[1], /print exactly "89,000원" instead of "98,000원"/);
+  // 손을 빼 달라고 했는데 끝까지 남아 있으면 돈을 받지 않는다.
+  const alone = normalizeStillRequest({...still, camera: 'closer', people: 'none', wished: true, art: {idea: 'The bag alone.'}});
+  assert.match(posterPrompt(alone), /believable moment: The bag alone\.\. No hand, finger, arm or person/);
+  assert.equal((await run(['', ''], alone, true)).result.code, 'MOTION_POSTER_FAILED'); assert.equal((await run([''], alone)).result.page.review, false);
   const refused = await run(['98,000원', '98,000원']);
   assert.equal(refused.result.code, 'MOTION_POSTER_FAILED'); assert.ok(refused.result.costMicros > 0);
 });
@@ -125,8 +131,11 @@ test('a change request redraws the current ad and nothing else', () => {
   assert.equal(r.base, JPEG); assert.match(revisePrompt(r), /CHANGE REQUEST.*배경을 \\"흰색\\"으로/); assert.match(revisePrompt(r), /price: 89,000원/);
   assert.equal('fix' in normalizeStillRequest(still), false);
   for (const bad of [{fix: '배경'}, {base: JPEG}, {fix: '', base: JPEG}, {fix: 'x'.repeat(301), base: JPEG}, {fix: '배경', base: 'data:image/png;base64,AA=='}]) assert.throws(() => normalizeStillRequest({...still, ...bad}));
-  const [wished] = posterFilm('zoom', '', [], '가방이 흔들리게');
-  assert.match(wished, /가방이 흔들리게$/); assert.ok(posterFilm('zoom', 'x'.repeat(900), [], '가'.repeat(400)).every(s => s.length <= 900));
+  // 카메라가 움직이는 영상은 카메라 고정 지시를 빼고, 손을 빼 달라고 했으면 다시 적는다.
+  const moving = posterFilm('zoom', 'The camera pushes in.', [], 'closer', 'none');
+  assert.match(moving[0], /No hand, finger or person appears/); assert.match(moving[1], /^The camera moves in this film\./); assert.doesNotMatch(moving[1], /holds the same composition/);
+  assert.match(posterFilm('living', '', [])[1], /holds the same composition/);
+  for (const camera of ['closer', 'hold']) assert.ok(posterFilm('zoom', 'x'.repeat(900), [], camera, 'none').every(s => s.length <= 900));
 });
 
 test('the film order animates only the approved photograph and keeps the copy areas empty', () => {
