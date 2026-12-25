@@ -129,6 +129,16 @@ test('expired ordinary refund keeps credits and allows a documented exception',a
  await submit.click();await expect(panel.locator('.case-confirmation strong')).toHaveText('20261118-0007');
 });
 
+test('a purchase already under refund review cannot be requested again',async({page})=>{
+ await protectedScreen(page,mockSession('expired-refund-member'));
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
+ const refundBalance={paidOrders:1,items:[],krw:0,held:true};
+ await page.route('**/api/membership/records/mine',r=>r.fulfill({json:{orders:[],cases:[],refundBalance}}));
+ await page.goto('/#credits');const panel=page.locator('details.commerce-records');await panel.locator('summary').first().click();
+ await panel.getByLabel('유형').selectOption('refund');
+ await expect(panel.getByText(/이미 접수한 환불 요청을 처리하고 있습니다/)).toBeVisible();
+ await expect(panel.getByRole('button',{name:'환불 검토 요청하기'})).toBeDisabled();
+});
 test('admin supplements a legacy transfer from a receipt without changing the refund amount',async({page})=>{
  await protectedScreen(page,mockSession('payout-history-admin','admin'));let saved=false;
  const caseId='20261118-0001',at='2026-11-18T07:00:00Z',reference='transfer-legacy';
