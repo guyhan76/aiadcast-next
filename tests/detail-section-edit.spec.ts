@@ -51,7 +51,7 @@ test('상세페이지 섹션의 글자를 크레딧 없이 직접 고친다', as
   await editor.getByRole('button', {name: 'BASS'}).click();
   await editor.getByRole('application').press('ArrowUp');
   await page.screenshot({path: test.info().outputPath('editor.png')});
-  await editor.getByRole('button', {name: '저장'}).click();
+  await editor.getByRole('button', {name: '완료'}).click();
   await expect(editor).toHaveCount(0);
   await expect(image).not.toHaveAttribute('src', before!);
   await expect(first.locator('.dst-history button')).toHaveCount(1);
@@ -74,7 +74,7 @@ test('상세페이지 섹션의 글자를 크레딧 없이 직접 고친다', as
   await open.click();
   await editor.getByRole('button', {name: '사운드', exact: true}).click();
   await expect(editor.getByLabel('내용')).toHaveValue('깊은 울림');
-  await editor.getByRole('button', {name: '닫기'}).click();
+  await editor.getByRole('button', {name: '취소'}).click();
   expect(splits).toHaveLength(2);
   expect(orders).toHaveLength(3);
   // 이전 버전으로 되돌려도 다시 고칠 수 있다.
