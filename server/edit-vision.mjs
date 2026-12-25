@@ -3,6 +3,11 @@ import sharp from 'sharp';
 import {cameraViews,selectedCameraView} from '../src/edit-camera.ts';
 import {ProviderFailure} from './openai-image-adapter.mjs';
 
+// 정밀편집의 위치 찾기와 결과 검수에 쓰는 모델. 1M 토큰당 입력 $2, 출력 $10.
+const VISION_MODEL='gpt-6.2-sol',INPUT_MICROS=2,OUTPUT_MICROS=10;
+// 이 모델은 항상 추론하고 그 토큰도 출력 한도에 들어간다. 답이 잘리지 않게 단계별 한도에 더한다.
+const REASONING_TOKENS=4000;
+
 export async function editPreview(bytes){
  return sharp(bytes).resize({width:1536,height:1536,fit:'inside',withoutEnlargement:true}).flatten({background:'white'}).png().toBuffer();
 }
@@ -12,7 +17,7 @@ export function editVisionSession({prompt,apiKey,attemptId,fetchImpl,timeoutMs,r
  const signal=AbortSignal.timeout(timeoutMs);
 
  async function ask(stage,rules,format,images,maxTokens){
-  const payload={model:'gpt-5.4-mini-2026-03-17',store:false,service_tier:'default',reasoning_effort:'low',max_completion_tokens:maxTokens,
+  const payload={model:VISION_MODEL,store:false,service_tier:'default',reasoning_effort:'low',max_completion_tokens:maxTokens+REASONING_TOKENS,
    messages:[{role:'system',content:rules},{role:'user',content:[{type:'text',text:JSON.stringify({requestedChange:prompt})},...images.map(bytes=>({type:'image_url',image_url:{url:'data:image/png;base64,'+bytes.toString('base64'),detail:'high'}}))]}],
    response_format:{type:'json_schema',json_schema:{name:stage,strict:true,schema:format}}};
   let response;
@@ -21,7 +26,7 @@ export function editVisionSession({prompt,apiKey,attemptId,fetchImpl,timeoutMs,r
   if(!response.ok)throw new ProviderFailure('PROVIDER_HTTP',{uncertain:![400,401,403,404,413,422,429].includes(response.status),providerStatus:response.status});
   const data=await readResponse(response,150000),input=data.usage?.prompt_tokens,output=data.usage?.completion_tokens;
   if(![input,output].every(n=>Number.isSafeInteger(n)&&n>0&&n<1000000))throw new ProviderFailure('PROVIDER_USAGE_UNCERTAIN');
-  microUsd+=Math.ceil(input*.75+output*4.5);
+  microUsd+=Math.ceil(input*INPUT_MICROS+output*OUTPUT_MICROS);
   const choice=data.choices?.[0];
   if(choice?.message?.refusal||choice?.finish_reason==='content_filter')throw new ProviderFailure(refusalCode,{uncertain:false});
   if(choice?.finish_reason!=='stop')return null;

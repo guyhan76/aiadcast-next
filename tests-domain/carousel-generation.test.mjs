@@ -146,12 +146,12 @@ test('v3 planning reserves and releases its larger bounded allowance without cha
  t.after(()=>service.close());
  const request={kind:'carousel-plan',requestId:'plan-reservation-fixture',planVersion:3,targetLocale:'ko',brief:'Eight original clinic cards',count:8,style:'auto',references:[]};
  await service.assist(request);await service.assist(request);
- assert.deepEqual(holds,[70000]);assert.equal(service.ledger.budget(service.period()).held_micros,0);
+ assert.deepEqual(holds,[180000]);assert.equal(service.ledger.budget(service.period()).held_micros,0);
  assert.equal(service.ledger.budget(service.period()).spent_micros,2000);
  await assert.rejects(service.assist({...request,requestId:'plan-fail-fixture'}),/PROVIDER_REJECTED/);
  assert.equal(service.ledger.budget(service.period()).held_micros,0);
  await service.assist({kind:'carousel-plan',requestId:'legacy-plan-fixture',targetLocale:'ko',brief:'Legacy',count:4,style:'story'});
- assert.deepEqual(holds,[70000,70000,30000]);
+ assert.deepEqual(holds,[180000,180000,80000]);
 });
 
 test('the initial product diagram receives the original printed pack after generation',async()=>{

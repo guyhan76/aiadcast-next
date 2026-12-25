@@ -41,6 +41,24 @@ test('v3 first pass interprets terse seller requests and considers all product a
   assert.match(campaignShots(direction)[2].brief,/위쪽 양 끝/);
   assert.deepEqual(campaignShots(direction)[2].views,['p3','p1']);
 });
+test('one approved source is enough when the other photos are captures or other models',async()=>{
+  const same=structuredClone(direction);for(const s of same.shots)s.views=['p1'];
+  const mixed=structuredClone(same);mixed.shots[2].views=['p3'];
+  for(const [second,views] of [[same,['p1','p1','p1']],[mixed,['p1','p1','p3']]]){
+    const seen=[];
+    await assert.rejects(runDetailPagePlan(normalize(check()),mock(p=>{seen.push(JSON.parse(p.messages[1].content[0].text));return seen.length===1?same:second;})),e=>{
+      assert.equal(e.code,'AD_CHECK_DONE');
+      assert.deepEqual(e.check.reference.direction.shots.map(s=>s.views[0]),views);
+      return true;
+    });
+    assert.equal(seen.length,2);
+    assert.match(seen[1].correction,/다른 각도 사진/);
+  }
+  // An unrelated first failure does not waive the question about unused photos.
+  let calls=0;const broken=structuredClone(direction);broken.shots[0].views=['p9'];
+  await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>calls++?same:broken)),e=>e.code==='DETAIL_DIRECTION_FAILED');
+  assert.equal(calls,2);
+});
 test('a real product with three photos and three screens survives brand spelling changes without extra direction attempts',async()=>{
   const title='모노테라 베이지 벨트 코트';
   const request=normalize({...check(),productName:title,sourceDescription:'베이지 색상',sellerRequest:'고급스러운 배경과 여성 모델',

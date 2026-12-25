@@ -120,8 +120,8 @@ test('planner schema, pacing and response validation use the requested count for
       assert.equal(cardsSchema.minItems,count);
       assert.equal(cardsSchema.maxItems,count);
       assert.equal(payload.response_format.json_schema.strict,true);
-      assert.ok(payload.max_completion_tokens>=1800&&payload.max_completion_tokens<=4200);
-      if(count>4)assert.ok(payload.max_completion_tokens>1800);
+      assert.ok(payload.max_completion_tokens>=5800&&payload.max_completion_tokens<=8200);
+      if(count>4)assert.ok(payload.max_completion_tokens>5800);
       assert.match(payload.messages[0].content,new RegExp(`exactly ${count} consecutive 4:5`));
       assert.doesNotMatch(payload.messages[0].content,/undefined/);
       assert.match(payload.messages[0].content,/Adapt this pacing to the customer's story: .+close/i);
