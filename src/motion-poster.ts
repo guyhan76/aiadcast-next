@@ -57,7 +57,7 @@ function fillInside(alpha:Float32Array,w:number,h:number){
  for(let i=0;i<alpha.length;i++)if(!open[i])alpha[i]=1;
 }
 /** 한 가지 색으로 칠한 판 위의 글자는 원본만 보고 판을 찾는다. 글자를 뺀 사진에 없던 물건이 그려져도 판이 비치거나 옆에 조각이 남지 않는다. */
-function solidPanel(poster:Uint8ClampedArray,alpha:Float32Array,w:number,h:number,/** 자기 상자: 왼쪽, 위, 오른쪽, 아래 */box:number[]){
+function solidPanel(poster:Uint8ClampedArray,ground:Uint8ClampedArray,alpha:Float32Array,w:number,h:number,/** 자기 상자: 왼쪽, 위, 오른쪽, 아래 */box:number[]){
  const x0=Math.max(0,Math.floor(box[0])),y0=Math.max(0,Math.floor(box[1])),x1=Math.min(w,Math.ceil(box[2])),y1=Math.min(h,Math.ceil(box[3])),bins=new Map<number,number[]>();
  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const p=(y*w+x)*4,k=(poster[p]>>4)<<8|(poster[p+1]>>4)<<4|poster[p+2]>>4,v=bins.get(k)??[0,0,0,0];v[0]++;for(let c=0;c<3;c++)v[c+1]+=poster[p+c];bins.set(k,v);}
  const top=[...bins.values()].sort((a,b)=>b[0]-a[0])[0];if(!top||top[0]<.25*(x1-x0)*(y1-y0))return false;
@@ -72,8 +72,16 @@ function solidPanel(poster:Uint8ClampedArray,alpha:Float32Array,w:number,h:numbe
  // 붓 자국처럼 가장자리가 패인 모양은 글자가 바깥과 이어질 수 있어 판으로 보지 않는다.
  const hull=(rows:boolean)=>{let n=0;for(let a=0;a<(rows?h:w);a++){let first=-1,last=-1;for(let c=0;c<(rows?w:h);c++)if(panel[rows?a*w+c:c*w+a]===1){if(first<0)first=c;last=c;}if(first>=0)n+=last-first+1;}return n;};
  const filled=panel.reduce((n,v)=>n+v,0);if(filled<.97*Math.max(hull(true),hull(false)))return false;
- // 가장자리 한 점은 부드럽게 남기고 그 바깥은 비운다.
- for(let i=0;i<panel.length;i++){const x=i%w,y=Math.floor(i/w);if(panel[i]===1)alpha[i]=1;else{const edge=(x>0&&panel[i-1]===1)||(x<w-1&&panel[i+1]===1)||(y>0&&panel[i-w]===1)||(y<h-1&&panel[i+w]===1);alpha[i]=edge?Math.min(alpha[i],.5):0;}}
+ // 사진 압축 때문에 톱니처럼 들쭉날쭉한 가장자리를 둘레의 평균으로 고르고, 한두 점 너비로 부드럽게 마무리한다.
+ const reach=Math.max(2,Math.min(5,Math.round((b-t)*.05))),soft=(v:Float32Array,step:number,line:number,lines:number,jump:number)=>{
+  const out=new Float32Array(v.length);for(let k=0;k<lines;k++){let sum=0;const at=(n:number)=>n<0||n>=line?0:v[k*jump+n*step];for(let n=-reach;n<reach;n++)sum+=at(n);for(let n=0;n<line;n++){sum+=at(n+reach);out[k*jump+n*step]=sum/(reach*2+1);sum-=at(n-reach);}}return out;
+ };
+ const round=soft(soft(panel,1,w,h,w),w,h,w,1);
+ for(let i=0,p=0;i<panel.length;i++,p+=4){
+  const v=Math.max(0,Math.min(1,(round[i]-.5)*reach*1.4+.5));alpha[i]=v;
+  // 가장자리에는 배경이 섞인 색 대신 판의 색을 쓴다.
+  if(v>0&&(v<1||panel[i]!==1))for(let c=0;c<3;c++)poster[p+c]=v*color[c]+(1-v)*ground[p+c];
+ }
  return true;
 }
 /** 도형에 딸려 온 배경 조각을 지운다. 잘라 낸 테두리에 닿은 곳에서 시작해 비슷한 색으로만 번지고(그림자를 타고 도형 색으로 넘어가지 않게 시작한 색과도 견준다), 도형을 먹을 만큼 넓으면 그대로 둔다. */
@@ -140,7 +148,7 @@ export function splitPoster(poster:HTMLImageElement,plate:HTMLImageElement,block
   const ink=a.getImageData(x,y,w,h),ground=b.getImageData(x,y,w,h);matchGround(ink.data,ground.data,w,h);
   const alpha=inkAlpha(ink.data,ground.data,w,h,q.role==='cta'||q.role==='badge');
   const box=[inner[at][0]-x,inner[at][1]-y,inner[at][2]-x,inner[at][3]-y];
-  if(q.text!==undefined&&!(!cover&&q.role!=='headline'&&solidPanel(ink.data,alpha,w,h,box))){
+  if(q.text!==undefined&&!(!cover&&q.role!=='headline'&&solidPanel(ink.data,ground.data,alpha,w,h,box))){
    const own=!cover&&q.role!=='headline'&&backed(alpha,w,h,box);
    if(own)closeGaps(alpha,w,h,Math.max(4,Math.round(W*.012)));
    if(own||q.role==='price')fillInside(alpha,w,h);

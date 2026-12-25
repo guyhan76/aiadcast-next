@@ -13,10 +13,11 @@
 .ma-given strong,.ma-given small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ma-given strong{font-size:15px}.ma-given small{font-size:13px;color:#626262}
 .motion-ad .ma-given>button{font-size:14px;white-space:nowrap}
-.ma-pick{border:2px solid #171717;border-radius:16px;padding:18px}
+.ma-pick{scroll-margin-top:80px;border:2px solid #171717;border-radius:16px;padding:18px}
 .ma-pick>small{font-size:13px;color:#626262}
 .ma-pick h2{font-size:21px;line-height:1.35;margin:4px 0 6px;word-break:keep-all}
 .ma-pick p{margin:0;font-size:15px;line-height:1.55;color:#3c3c3c;word-break:keep-all}
+.ma-pick progress{display:block;width:100%;height:8px;margin-top:14px;accent-color:#171717}
 .ma-scenes{list-style:none;margin:14px 0;padding:0;display:grid;gap:6px}
 .ma-scenes li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:center;padding:10px 12px;background:#f4f4f4;border-radius:10px;font-size:15px;line-height:1.45;word-break:keep-all}
 .ma-scenes b{font-size:13px;color:#626262}
@@ -71,24 +72,24 @@
 .pe{box-sizing:border-box;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff;color:#171717;overflow:hidden}
 #root dialog.pe{max-width:none;border-radius:0}
 .pe[open]{display:flex;flex-direction:column}
-.pe header{flex:none;display:grid;grid-template-columns:48px 1fr auto;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid #e6e6e6}
+.pe header{flex:none;display:grid;grid-template-columns:72px 1fr 72px;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid #e6e6e6}
 .pe header h2{margin:0;font-size:17px;text-align:center}
 .pe button{box-sizing:border-box;min-height:44px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
 .pe button:disabled{opacity:.4;cursor:default}
 .pe button:focus-visible,.pe input:focus-visible,.pe-stage:focus-visible{outline:3px solid #1d63ed;outline-offset:2px}
 .pe .pe-icon{border:0;display:grid;place-items:center}
-.pe .pe-save{padding:0 18px;background:#171717;color:#fff;border-color:#171717}
+.pe .pe-save{padding:0;font-size:17px;background:#171717;color:#fff;border-color:#171717}
 .pe-body{flex:1;min-height:0;display:flex;flex-direction:column}
 .pe-view{flex:1;min-height:0;display:flex;justify-content:center;background:#efefef;padding:10px;container-type:size;position:relative}
 .pe-stage{position:relative;height:min(100cqh,calc(100cqw*16/9));touch-action:none;user-select:none;cursor:grab}
 .pe-stage canvas{display:block;width:100%;height:100%;border-radius:8px}
-.pe-box{position:absolute;pointer-events:none;outline:2px solid #1d63ed;outline-offset:3px;border-radius:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75)}
+.pe-box{position:absolute;pointer-events:none;outline:2px solid #1d63ed;outline-offset:3px;border-radius:2px}
 .pe-hot{position:absolute;pointer-events:none;outline:1.5px dashed rgba(29,99,237,.8);outline-offset:2px}
 .pe-guide{position:absolute;top:0;bottom:0;left:50%;border-left:2px dashed #1d63ed;pointer-events:none}
 /* 고른 글자에 따라 높이가 바뀌면 끌던 화면이 함께 줄어들어, 높이를 고정한다. */
-.pe-panel{box-sizing:border-box;flex:none;height:calc(268px + env(safe-area-inset-bottom));overflow:auto;display:grid;align-content:start;gap:8px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e6e6e6}
-.pe-chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:2px 16px}
-.pe-chips button{flex:none;border-radius:999px;padding:0 14px}
+.pe-panel{box-sizing:border-box;flex:none;height:calc(284px + env(safe-area-inset-bottom));overflow:auto;display:grid;align-content:start;gap:8px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e6e6e6}
+.pe-chips{display:flex;gap:8px;overflow-x:auto;min-height:50px;box-sizing:border-box;margin:0 -16px;padding:3px 16px}
+.pe-chips button{flex:none;white-space:nowrap;border-radius:999px;padding:0 14px}
 .pe .pe-add{display:flex;align-items:center;gap:4px;border-style:dashed}
 .pe-chips button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
 .pe-chips button[data-hidden]{text-decoration:line-through;opacity:.6}
