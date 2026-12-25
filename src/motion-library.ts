@@ -1,7 +1,7 @@
 import {storageNamespace} from './beta-session';
 import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
 import type {ShortformDraft} from './shortform';
-import type {FeedDraft} from './feed-motion-create';
+import {freshFeed,restoreFeed,type FeedDraft} from './feed-motion-create';
 import {furthestStep,freshMotion,posterFile,restoreMotion,asStored,type MotionDraft} from './motion-ad-create';
 
 /** 모션 작업 보관함. 만드는 화면은 한 작업만 들고 있으므로, 크레딧을 쓴 작업은 여기에 하나씩 따로 남긴다. */
@@ -65,14 +65,14 @@ export async function adoptMotions(scope=storageNamespace()){
  const have=new Set((await listMotions(scope)).map(c=>c.id));
  const ad=restoreMotion(await loadShortformDraft(slotOf('ad',scope)));
  if(paidMotion(ad)&&!have.has(ad.projectId!))await keepMotion(scope,ad);
- const {restoreFeed}=await import('./feed-motion-create'),own=restoreFeed(await loadShortformDraft(slotOf('own',scope)));
+ const own=restoreFeed(await loadShortformDraft(slotOf('own',scope)));
  if(paidOwn(own)&&!have.has(own.projectId!))await keepOwnMotion(scope,own);
 }
 export async function deleteMotion(card:MotionCard){
  // 만드는 화면에 남은 같은 작업이 지운 뒤에 되살아나지 않게 함께 비운다.
  const slot=slotOf(card.kind,card.scope),raw=await loadShortformDraft(slot);
  if(card.kind==='ad'&&raw&&restoreMotion(raw).projectId===card.id)await saveShortformDraft(asStored(freshMotion()),slot);
- if(card.kind==='own'&&raw){const {restoreFeed,freshFeed}=await import('./feed-motion-create');if(restoreFeed(raw).projectId===card.id)await saveShortformDraft(freshFeed() as ShortformDraft,slot);}
+ if(card.kind==='own'&&raw){if(restoreFeed(raw).projectId===card.id)await saveShortformDraft(freshFeed() as ShortformDraft,slot);}
  await dropMotion(card.scope,card.id);
 }
 export const dropMotion=(scope:string,id:string)=>write(tx=>{tx.objectStore('cards').delete([scope,id]);tx.objectStore('drafts').delete([scope,id]);});
