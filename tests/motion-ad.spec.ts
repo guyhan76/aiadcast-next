@@ -99,6 +99,22 @@ test('motion ad: free proposal, designed 5-credit image, 16-credit film that is 
  await expect(done).toBeVisible();expect(calls.videos).toHaveLength(1);
 });
 
+test('motion ad: tapping another idea shows at once that it was picked, even when the form is empty or an image exists',async({page})=>{
+ const calls=await setup(page,'motion-pick');page.on('dialog',d=>void d.accept());
+ await page.goto('/#feed-motion');await fill(page);await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();await page.getByRole('button',{name:'다른 연출로 새로 만들기'}).click();
+ // 입력 칸이 비어도 지금 제안의 사진과 정보로 바꾼다.
+ await page.getByRole('button',{name:'정보 고치기'}).click();await page.getByRole('textbox',{name:'상품명',exact:true}).fill('');await page.getByRole('button',{name:/이어서 만들기/}).click();
+ const back=page.getByRole('button',{name:'다른 연출로 새로 만들기'});await back.click();
+ let release=()=>{};const held=new Promise<void>(r=>{release=r;});
+ await page.route('**/api/motion-ads/proposals',async r=>{await held;await r.fallback();});
+ await page.getByRole('button',{name:'다른 연출 보기'}).click();await page.getByRole('button',{name:'숫자를 크게 보여 주기'}).click();
+ const working=page.getByText('이 연출로 장면과 문구를 새로 짜고 있어요.');await expect(working).toBeInViewport();await expect(page.getByRole('heading',{name:'숫자를 크게 보여 주기'})).toBeInViewport();
+ await shot(page,'2c-picked');release();
+ await expect(working).toHaveCount(0);await expect(page.getByRole('heading',{name:'숫자를 크게 보여 주기'})).toBeInViewport();await expect(page.getByRole('list',{name:'8초 동안 보여 줄 장면'})).toBeVisible();
+ expect(calls.proposals).toHaveLength(2);expect(calls.proposals[1]).toMatchObject({direction:'number',facts:{name:'소가죽 토트백'}});expect(calls.proposals[1].photos).toHaveLength(1);
+});
+
 test('motion ad: text and buttons are edited free before and after the film, pictures and motion by request',async({page})=>{
  test.setTimeout(240_000);
  const calls=await setup(page,'motion-edit');await page.goto('/#feed-motion');await fill(page);

@@ -44,8 +44,9 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  const [draft,setDraft]=useState<MotionDraft>(),latest=useRef<MotionDraft|undefined>(undefined);
  const [access,setAccess]=useState<MotionAccess>(),[busy,setBusy]=useState(''),[progress,setProgress]=useState<number>(),[error,setError]=useState(''),[notice,setNotice]=useState(''),[short,setShort]=useState(false);
  const [answer,setAnswer]=useState(''),[choosing,setChoosing]=useState(false),[everything,setEverything]=useState(false),[confirm,setConfirm]=useState(false),[confirmAll,setConfirmAll]=useState(false),[retry,setRetry]=useState(0);
+ const [picked,setPicked]=useState<MotionDirectionId>();
  const [editing,setEditing]=useState(false),[asking,setAsking]=useState(false),[fix,setFix]=useState('');
- const task=useRef<AbortController|null>(null),alive=useRef(true),queue=useRef<Promise<void>>(Promise.resolve()),dialog=useRef<HTMLDialogElement>(null),dialogAll=useRef<HTMLDialogElement>(null),logoInput=useRef<HTMLInputElement>(null),top=useRef<HTMLDivElement>(null);
+ const task=useRef<AbortController|null>(null),alive=useRef(true),queue=useRef<Promise<void>>(Promise.resolve()),dialog=useRef<HTMLDialogElement>(null),dialogAll=useRef<HTMLDialogElement>(null),logoInput=useRef<HTMLInputElement>(null),top=useRef<HTMLDivElement>(null),pick=useRef<HTMLElement>(null);
  const current=(signal?:AbortSignal)=>{signal?.throwIfAborted();if(!alive.current||storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
 
  function message(cause:unknown){
@@ -113,6 +114,8 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  useEffect(()=>{if(confirm)dialog.current?.showModal();},[confirm]);
  useEffect(()=>{if(confirmAll)dialogAll.current?.showModal();},[confirmAll]);
  const step=draft?.step;
+ const choice=useRef<MotionDirectionId|undefined>(undefined);
+ useEffect(()=>{if(picked||choice.current)pick.current?.scrollIntoView({block:'start'});choice.current=picked;},[picked]);
  const shown=useRef<MotionStep|undefined>(undefined);
  useEffect(()=>{if(shown.current&&step&&shown.current!==step)top.current?.scrollIntoView({block:'start'});shown.current=step;},[step]);
 
@@ -126,17 +129,21 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
 
  function propose(options:{direction?:MotionDirectionId;extra?:string}={}){
   const base=latest.current;if(!base||blocked)return;
-  const facts={name:input.name.trim().slice(0,motionLimits.name),points:[input.points.trim(),options.extra].filter(Boolean).join('\n').slice(0,motionLimits.points),offer:base.facts.offer.trim(),mood:input.mood.trim().slice(0,motionLimits.mood)};
-  const next:MotionDraft={...freshMotion(),facts,photos:input.photos.slice(0,motionLimits.photos),logo:base.logo};
+  // 연출만 바꿀 때는 지금 제안의 정보를 그대로 쓴다. 입력 칸은 비어 있거나 다른 상품일 수 있다.
+  const same=!!options.direction&&!!base.proposal;
+  const facts=same?base.facts:{name:input.name.trim().slice(0,motionLimits.name),points:[input.points.trim(),options.extra].filter(Boolean).join('\n').slice(0,motionLimits.points),offer:base.facts.offer.trim(),mood:input.mood.trim().slice(0,motionLimits.mood)};
+  const next:MotionDraft={...freshMotion(),facts,photos:same?base.photos:input.photos.slice(0,motionLimits.photos),logo:base.logo};
   const issue=motionIssue(next);if(issue){setError(message(Error(issue)));return;}
   if(!mayReplace())return;
+  // 목록 아래의 진행 표시는 화면 밖이라 눌린 줄 모른다. 고른 연출 카드에서 바로 보여 준다.
+  if(same){setPicked(options.direction);setChoosing(false);setEverything(false);}
   void run(t('AI가 문구를 쓰고 광고를 기획하고 있어요. 30초쯤 걸려요.','AI is writing and planning your ad. About 30 seconds.'),async signal=>{
    const {proposal,limited}=await proposeMotionAd(next,language,signal,options.direction);current(signal);
    await persist({...next,step:'proposal',proposal,parts:startParts(proposal),copy:startCopy(proposal,facts,language)});
    setChoosing(false);setEverything(false);setAnswer('');
    if(limited)setNotice(t('오늘 AI 제안 횟수를 모두 써서, 적어 주신 내용으로 기본 제안을 만들었어요.','You used all AI proposals for today, so this one is built from your own words.'));
    else if(proposal.planned==='local')setNotice(t('AI 제안을 받지 못해 적어 주신 내용으로 기본 제안을 만들었어요. 그대로 쓰거나 다시 받을 수 있어요.','AI was unavailable, so this proposal is built from your own words.'));
-  });
+  }).finally(()=>{if(alive.current)setPicked(undefined);});
  }
  function reply(){
   const d=latest.current!,value=answer.trim();if(!value)return;
@@ -295,11 +302,11 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {draft.step!=='info'&&<div className="ma-given"><div>{draft.photos[0]&&<img src={draft.photos[0]} alt=""/>}<span><strong>{draft.facts.name}</strong><small>{draft.facts.points.replace(/\n+/g,' · ')}</small></span></div><button type="button" disabled={!!busy} onClick={()=>patch({step:'info'})}>{t('정보 고치기','Edit info')}</button></div>}
 
   {draft.step==='proposal'&&p&&copy&&direction&&<fieldset disabled={!!busy} className="fm-fields">
-   <section className="ma-pick"><small>{p.planned==='ai'?t('AI 추천 연출','AI recommends'):t('추천 연출','Suggested idea')}</small><h2>{t(direction.ko,direction.en)}</h2><p>{p.reason}</p>
+   <section className="ma-pick" ref={pick}>{picked?<><small>{t('고른 연출','Your choice')}</small><h2>{t(motionDirection(picked)!.ko,motionDirection(picked)!.en)}</h2><p role="status">{t('이 연출로 장면과 문구를 새로 짜고 있어요. 30초쯤 걸려요.','Planning new scenes and copy for this idea. About 30 seconds.')}</p><progress aria-label={t('연출 바꾸는 중','Changing the idea')}/></>:<><small>{p.planned==='ai'?t('AI 추천 연출','AI recommends'):t('추천 연출','Suggested idea')}</small><h2>{t(direction.ko,direction.en)}</h2><p>{p.reason}</p>
     <ol className="ma-scenes" aria-label={t('8초 동안 보여 줄 장면','What appears in 8 seconds')}>{p.scenes.map((s,i)=><li key={i}><b>{['0~3','3~6','6~8'][i]}{t('초','s')}</b>{s}</li>)}</ol>
     <button type="button" aria-expanded={choosing} onClick={()=>setChoosing(v=>!v)}>{t('다른 연출 보기','See other ideas')}</button>
     {choosing&&<div className="ma-list">{others.filter(m=>everything||fits(m.id)).map(m=><button type="button" key={m.id} onClick={()=>propose({direction:m.id})}>{t(m.ko,m.en)}{m.id===p.second&&<em>{t('이것도 어울려요','Also a good fit')}</em>}</button>)}
-     {!everything&&others.some(m=>!fits(m.id))&&<button type="button" className="ma-more" onClick={()=>setEverything(true)}>{t(`나머지 ${others.filter(m=>!fits(m.id)).length}가지도 보기`,`Show ${others.filter(m=>!fits(m.id)).length} more`)}</button>}</div>}
+     {!everything&&others.some(m=>!fits(m.id))&&<button type="button" className="ma-more" onClick={()=>setEverything(true)}>{t(`나머지 ${others.filter(m=>!fits(m.id)).length}가지도 보기`,`Show ${others.filter(m=>!fits(m.id)).length} more`)}</button>}</div>}</>}
    </section>
    <section className="fm-section"><h2>{t('광고 첫 문구','Opening line')}</h2><div className="ma-titles">{titles.map(h=><button type="button" key={h.join()} aria-pressed={h.join()===copy.title.join()} onClick={()=>editCopy({title:[...h]})}>{h[0]}<br/>{h[1]}</button>)}</div></section>
    {p.ask.kind!=='none'&&<section className="ma-ask"><label className="fm-label">{p.ask.question}<input value={answer} maxLength={120} placeholder={t('답하지 않아도 만들 수 있어요','Optional')} onChange={e=>setAnswer(e.target.value)}/></label><button type="button" disabled={!answer.trim()} onClick={reply}>{p.ask.kind==='price'?t('가격 넣기','Add the price'):t('반영해서 다시 제안 받기 · 무료','Update the proposal · free')}</button></section>}
@@ -321,7 +328,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
 
   {draft.step!=='info'&&error&&<p className="fm-error" role="alert">{error}</p>}
   {short&&<a className="ma-charge" href="#credits">{t('크레딧 충전하기','Get credits')}</a>}
-  {busy&&<div className="fm-progress ma-progress" role="status"><span>{busy}{progress!==undefined&&<b>{Math.round(progress*100)}%</b>}</span>{progress!==undefined&&<progress max={1} value={progress} aria-label={t('영상 제작 진행률','Video progress')}/>}</div>}
+  {busy&&!picked&&<div className="fm-progress ma-progress" role="status"><span>{busy}{progress!==undefined&&<b>{Math.round(progress*100)}%</b>}</span>{progress!==undefined&&<progress max={1} value={progress} aria-label={t('영상 제작 진행률','Video progress')}/>}</div>}
   {!busy&&draft.step==='proposal'&&p&&<div className="ma-actions">
    {oldAppNote}
    {draft.stillOrder?<button className="fm-primary" type="button" disabled={!access} onClick={()=>void still()}><Sparkles size={19}/>{t('만들던 이미지 확인하기','Check my image order')}</button>:<>
