@@ -168,6 +168,7 @@ export class GenerationService {
       CREATE TABLE IF NOT EXISTS generation_keys(request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES generation_records(id));
       CREATE TABLE IF NOT EXISTS local_development_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS detail_page_plans(id TEXT PRIMARY KEY REFERENCES jobs(id), request_id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, state TEXT NOT NULL, result_json TEXT, error_code TEXT, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS motion_proposals(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, state TEXT NOT NULL, result_json TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS assistant_requests(request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, period TEXT NOT NULL, held_micros INTEGER NOT NULL, actual_micros INTEGER, state TEXT NOT NULL, response_json TEXT, error_code TEXT, created_at INTEGER NOT NULL);
     `);
     this.db.prepare('UPDATE higgsfield_video_jobs SET images_json=NULL WHERE images_json IS NOT NULL AND id IN (SELECT id FROM jobs WHERE expires_at<=?)').run(this.now());
@@ -423,7 +424,7 @@ export class GenerationService {
     return {state:result.state};
   }
   videoHistory(){
-    return this.db.prepare("SELECT id,expires_at FROM jobs WHERE user_id=? AND kind='video' AND status IN ('ready','accepted') AND expires_at>? ORDER BY expires_at DESC,id DESC").all(LOCAL_USER,this.now());
+    return this.db.prepare("SELECT id,expires_at FROM jobs WHERE user_id=? AND kind='video' AND model_revision<>'motion-canvas-v1' AND status IN ('ready','accepted') AND expires_at>? ORDER BY expires_at DESC,id DESC").all(LOCAL_USER,this.now());
   }
   async videoResult(id,download=false){
     if(!this.adminTestUnlimited&&!this.sharedWalletReady)fail('VIDEO_TRIAL_UNAVAILABLE',403);
@@ -508,7 +509,7 @@ export class GenerationService {
     const wallet=readinessMeasure('wallet',()=>this.wallet());
     const reason = !this.enabled ? 'GENERATION_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : !customer && ((cumulative?.limitMicros??limit) < MODEL_COST_HOLD_MICROS || available < MODEL_COST_HOLD_MICROS) ? 'BUDGET_NOT_AVAILABLE' : !this.adminTestUnlimited && wallet.available < 1 && wallet.credits.available < imageCredits ? 'NO_TEST_CREDITS' : null;
     const assistantReason = customer || !this.assistantEnabled || (this.ledger.sharedBudget && !this.adminTestUnlimited) ? 'ASSISTANT_DISABLED' : !this.providerConfigured ? 'PROVIDER_NOT_CONFIGURED' : (cumulative?.availableMicros??(this.budgetMicros-(budget?.spent_micros??0)-(budget?.held_micros??0))) < TEXT_MAX_HOLD_MICROS ? 'BUDGET_NOT_AVAILABLE' : null;
-    return { mode: 'local-development', commercialReady: false, omniPilot:this.adminTestUnlimited&&!!quotedVideoProvider('gemini').key(), videoTrial:(this.adminTestUnlimited||(this.sharedWalletReady&&this.enabled&&Object.keys(videoDurationPrices()).length>0))&&(activeVideoProvider()==='byteplus'?!!seedanceConfig():!!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider:activeVideoProvider(),videoDurationPrices:videoDurationPrices(),detailPagePlan:{available:Boolean(this.detailPagePlanner?.configured)&&this.enabled&&(this.adminTestUnlimited||this.sharedWalletReady===true),credits:this.detailPagePlanner?.credits??null},feedMotionVideo:{available:Boolean(quotedVideoProvider('veo').key())&&(this.adminTestUnlimited||(this.sharedWalletReady&&this.enabled&&Boolean(quotedVideoProvider('veo').credits(videoDurationPrices())))),credits:quotedVideoProvider('veo').credits(videoDurationPrices())}, generation: { batchVersion:1, selectiveEditProofVersion:1, selectiveEdit: this.selectiveEditingEnabled===true&&this.adapter?.selectiveEditReady===true, creditQuote:this.creditQuote(wallet), enabled: reason === null, exactAdText:false, plannedAdText:false, manualDimensionOverlay:true, coordinateDimensionOverlay:false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer?{scope:'customer-entitlement',limitMicros:0,spentMicros:0,heldMicros:0}:{ currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative?{scope:cumulative.scope,historyMode:cumulative.historyMode,activatedAt:cumulative.activatedAt,limitMicros:cumulative.limitMicros,spentMicros:cumulative.spentMicros,heldMicros:cumulative.heldMicros,availableMicros:cumulative.availableMicros}:{}) }, limitations: ['local-single-user','no-live-payment','no-automatic-quality-approval','no-background-removal','no-region-edit','no-production-auth'] };
+    return { mode: 'local-development', commercialReady: false, omniPilot:this.adminTestUnlimited&&!!quotedVideoProvider('gemini').key(), videoTrial:(this.adminTestUnlimited||(this.sharedWalletReady&&this.enabled&&Object.keys(videoDurationPrices()).length>0))&&(activeVideoProvider()==='byteplus'?!!seedanceConfig():!!quotedVideoProvider(activeVideoProvider())?.key()), videoProvider:activeVideoProvider(),videoDurationPrices:videoDurationPrices(),detailPagePlan:{available:Boolean(this.detailPagePlanner?.configured)&&this.enabled&&(this.adminTestUnlimited||this.sharedWalletReady===true),credits:this.detailPagePlanner?.credits??null},motionAd:{available:this.motionAdReady(),stillCredits:this.detailPagePlanner?.credits??null},feedMotionVideo:{available:Boolean(quotedVideoProvider('veo').key())&&(this.adminTestUnlimited||(this.sharedWalletReady&&this.enabled&&Boolean(quotedVideoProvider('veo').credits(videoDurationPrices())))),credits:quotedVideoProvider('veo').credits(videoDurationPrices())}, generation: { batchVersion:1, selectiveEditProofVersion:1, selectiveEdit: this.selectiveEditingEnabled===true&&this.adapter?.selectiveEditReady===true, creditQuote:this.creditQuote(wallet), enabled: reason === null, exactAdText:false, plannedAdText:false, manualDimensionOverlay:true, coordinateDimensionOverlay:false, aiDimensionDisplay: true, photoPurposes: true, textExamples: true, planarControl: true, dimensionVariants: true, model: IMAGE_MODEL, revision: IMAGE_REVISION, quality: 'high', reason, perRequestReservationUsd: MODEL_COST_HOLD_MICROS / 1e6 }, assistant: { available: assistantReason === null, reason: assistantReason, model: TEXT_MODEL }, wallet, budget: customer?{scope:'customer-entitlement',limitMicros:0,spentMicros:0,heldMicros:0}:{ currency: 'USD', period, limitMicros: limit, spentMicros: budget?.spent_micros ?? 0, heldMicros: budget?.held_micros ?? 0, availableMicros: Math.max(0, available), enforcedByProvider: false, ...(cumulative?{scope:cumulative.scope,historyMode:cumulative.historyMode,activatedAt:cumulative.activatedAt,limitMicros:cumulative.limitMicros,spentMicros:cumulative.spentMicros,heldMicros:cumulative.heldMicros,availableMicros:cumulative.availableMicros}:{}) }, limitations: ['local-single-user','no-live-payment','no-automatic-quality-approval','no-background-removal','no-region-edit','no-production-auth'] };
   }
   storeAsset(asset) {
     this.db.prepare('INSERT INTO generation_assets VALUES (?,?,?,?,?) ON CONFLICT(hash) DO NOTHING').run(asset.sha256, asset.mime, asset.width, asset.height, asset.bytes);
@@ -908,6 +909,48 @@ export class GenerationService {
     const job=this.ledger.job(row.id);
     const state=row.state==='completed'&&job.captured?'completed':row.state==='running'&&!['reserved','running','uncertain'].includes(job.status)?'failed':row.state==='completed'?'running':row.state;
     return {requestId,state,...(state==='completed'?JSON.parse(row.result_json):{}),...(state==='failed'?{error:row.error_code??'DETAIL_PAGE_PLAN_FAILED',...(row.state==='failed'&&row.result_json?JSON.parse(row.result_json):{})}:{}),credits:job.credits,charged:state==='completed'&&!job.creditExempt,wallet:this.wallet()};
+  }
+  motionAdReady() { return Boolean(this.detailPagePlanner?.configured&&this.detailPagePlanner.motion)&&this.enabled&&(this.adminTestUnlimited||this.sharedWalletReady===true); }
+  // 원페이지 모션 제안: 고객에게는 무료다. 운영 비용은 고객 비용 장부(또는 시험 예산)에 남기고, 하루 횟수로 막는다.
+  async proposeMotion(body) {
+    const motion=this.detailPagePlanner?.motion;
+    if(!this.motionAdReady())fail('MOTION_AD_UNAVAILABLE',503);
+    let request;
+    try{request=motion.normalize(body);}catch{fail('INVALID_MOTION_REQUEST');}
+    const id=request.requestId,fingerprint=hashBytes(JSON.stringify(request)),customer=Boolean(this.customerImagesEnabled&&!this.adminTestUnlimited),period=this.period(),hold=motion.maxHoldMicros;
+    const saved=this.ledger.transaction(()=>{
+      const prior=this.db.prepare('SELECT * FROM motion_proposals WHERE id=?').get(id);
+      if(prior){
+        if(prior.fingerprint!==fingerprint)fail('IDEMPOTENCY_CONFLICT',409);
+        if(prior.state==='completed')return JSON.parse(prior.result_json);
+        fail(prior.state==='failed'?'MOTION_PROPOSAL_FAILED':'MOTION_PROPOSAL_RUNNING',409);
+      }
+      const used=this.db.prepare('SELECT count(*) n FROM motion_proposals WHERE created_at>?').get(this.now()-86400000);
+      if(!this.adminTestUnlimited&&Number(used.n)>=motion.perDay)fail('MOTION_PROPOSAL_LIMIT',429);
+      if(customer)this.customerCosts.reserveOperatingCost(id,id,hold);
+      else{
+        const imageLimit=this.budgetLimit(period);
+        const limit=this.ledger.reserveSupplierBudget(period,hold,imageLimit);
+        this.db.prepare('INSERT INTO budgets(period,limit_micros) VALUES (?,?) ON CONFLICT DO NOTHING').run(period,limit);
+        const held=this.db.prepare('UPDATE budgets SET held_micros=held_micros+? WHERE period=? AND spent_micros+held_micros+?<=?').run(hold,period,hold,limit);
+        if(held.changes!==1)fail('BUDGET_NOT_AVAILABLE',503);
+      }
+      this.db.prepare("INSERT INTO motion_proposals(id,fingerprint,state,created_at) VALUES (?,?,'running',?)").run(id,fingerprint,this.now());
+      return null;
+    });
+    if(saved)return saved;
+    let result,failure;
+    try{result=await motion.propose(request);}catch(error){failure=error;}
+    const spent=Math.max(0,Math.round((failure?failure.costMicros:result.costMicros)??0)),answer=failure?null:{requestId:id,proposal:result.proposal};
+    this.ledger.transaction(()=>{
+      if(customer){
+        if(failure?.uncertain)this.customerCosts.flagUncertainCost(id);
+        else this.customerCosts.settleOperatingCost(id,spent,failure?'failed':'completed');
+      }else if(!failure?.uncertain)this.db.prepare('UPDATE budgets SET held_micros=held_micros-?,spent_micros=spent_micros+? WHERE period=?').run(hold,spent,period);
+      this.db.prepare('UPDATE motion_proposals SET state=?,result_json=? WHERE id=?').run(failure?'failed':'completed',answer?JSON.stringify(answer):null,id);
+    });
+    if(failure)fail('MOTION_PROPOSAL_FAILED',502);
+    return answer;
   }
   async assist(body) {
     let request;

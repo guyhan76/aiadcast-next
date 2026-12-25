@@ -99,11 +99,12 @@ test('설득 흐름: 장점보다 문제 해결이 먼저 나오면 경고, 구�
   assert.ok(validatePage(noBuy).some(i => i.code === 'flow.missing' && i.level === 'error'));
 });
 
-test('웹 링크에는 하단 구매 버튼이 있고, 이미지 내보내기에는 없다', () => {
+test('상세페이지에는 구매·상담·예약 버튼을 넣지 않는다', () => {
   const page = load('monitor-49');
   page.product.offer.url = 'https://example.com/p/1';
-  assert.match(renderDetailPage(page), /class="cta-bar"[\s\S]*href="https:\/\/example.com\/p\/1"/);
-  assert.doesNotMatch(renderDetailPage(page, {mode: 'static'}), /class="cta-bar"/);
+  // 예전에 저장한 페이지에 버튼 문구가 남아 있어도 그리지 않는다.
+  page.blocks.find(b => b.type === 'buy').actionText = '지금 구매하기';
+  for (const mode of ['live', 'static']) assert.doesNotMatch(renderDetailPage(page, {mode}), /cta-bar|구매하기|상담하기|예약하기|<button/);
 });
 
 test('첫 화면 효과는 상품 특성에 맞춰 자동 선택되고, 모두 코드로 그린다', async () => {

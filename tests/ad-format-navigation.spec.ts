@@ -6,9 +6,9 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await protectedScreen(page,mockSession('feed-reels-draft-isolation'));
   await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
   await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
-  await page.goto('/#feed-motion');
+  await page.goto('/#feed-motion?own=1');
   await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
-  await expect(page.getByText('피드 광고 · 4:5 · 한 화면 모션',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('화면 비율',{exact:true})).toHaveValue('9:16');
   await expect(page.getByRole('group',{name:'숏폼 광고 유형',exact:true})).toHaveCount(0);
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('피드 전용 보습 크림');
   const photo=await sharp({create:{width:320,height:240,channels:3,background:'#619ea1'}}).png().toBuffer();
@@ -17,7 +17,7 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await expect(page.getByLabel('회사 로고 첨부',{exact:true})).toBeEnabled();
   await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles({name:'brand.png',mimeType:'image/png',buffer:photo});
   await expect(page.locator('.fm-logo')).toContainText('brand.png');
-  const details=page.getByRole('textbox',{name:'강조할 내용',exact:true});
+  const details=page.getByRole('textbox',{name:'상세설명',exact:true});
   await expect(details).toHaveAttribute('maxlength','2000');
   await details.fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n산뜻한 사용감\n30ml\n29,000원');
   for(const name of ['그대로','천천히 확대','옆으로 이동','AI로 새 움직임 만들기','버튼 추가'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
@@ -34,13 +34,13 @@ test('feed motion is 4:5 and its draft survives navigation without overwriting R
   await page.getByRole('textbox',{name:'제목',exact:true}).fill('릴스 전용 구성');
   await page.getByRole('button',{name:'장면 전환형 숏폼',exact:true}).click();
   await expect(page.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');
-  await page.goto('/#feed-motion');
+  await page.goto('/#feed-motion?own=1');
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('cosmetic.png');
   await page.reload();
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('피드 전용 보습 크림');
   await expect(page.locator('.fm-logo')).toContainText('brand.png');
-  await expect(page.getByRole('textbox',{name:'강조할 내용',exact:true})).toHaveValue('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n산뜻한 사용감\n30ml\n29,000원');
+  await expect(page.getByRole('textbox',{name:'상세설명',exact:true})).toHaveValue('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n산뜻한 사용감\n30ml\n29,000원');
   await page.goto('/#shortform');
   await expect(page.getByRole('textbox',{name:'제목',exact:true})).toHaveValue('릴스 전용 구성');
   await expect(page.getByRole('button',{name:'장면 전환형 숏폼',exact:true})).toHaveAttribute('aria-pressed','true');

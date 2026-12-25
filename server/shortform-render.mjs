@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import sharp from 'sharp';
 import {shortformFrameCounts} from '../src/shortform-timing.ts';
-import {shortformLayouts,shortformFormats,shortformOutputSize,shortformMediaRect,shortformBackground} from '../src/shortform.ts';
+import {feedLayoutFormat,shortformLayouts,shortformFormats,shortformOutputSize,shortformMediaRect,shortformBackground} from '../src/shortform.ts';
 
 // These routes only compose uploaded originals. They never call an AI provider,
 // fetch a URL, or initialize a generation service / credit wallet.
@@ -95,10 +95,11 @@ function videoDemuxer(bytes,mime){
 }
 
 export function validateShortformRequest(body){
-  if(!keysWithin(body,['version','layout','motion','sound','sources','overlays','format','showText'])||body.version!==1||!shortformLayouts.includes(body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean'||
+  if(!keysWithin(body,['version','layout','motion','sound','sources','overlays','format','showText','cues'])||body.version!==1||!shortformLayouts.includes(body.layout)||!['still','zoom','pan'].includes(body.motion)||typeof body.sound!=='boolean'||
     (body.format!==undefined&&!shortformFormats.includes(body.format))||(body.showText!==undefined&&typeof body.showText!=='boolean'))invalid();
   if(!Array.isArray(body.sources)||body.sources.length<1||body.sources.length>8||!Array.isArray(body.overlays)||body.overlays.length!==body.sources.length)invalid();
-  if(body.layout.startsWith('feed-')&&(body.format!=='4:5'||body.motion!=='still'||body.showText===false||body.sources.some(s=>s?.kind!=='video')))invalid();
+  if(body.cues!==undefined&&(body.layout!=='feed-full'||!Array.isArray(body.cues)||body.cues.length>5))invalid();
+  if(body.layout.startsWith('feed-')&&(!feedLayoutFormat(body.layout,body.format)||body.motion!=='still'||body.showText===false||body.sources.some(s=>s?.kind!=='video')))invalid();
   let totalBytes=0,totalDuration=0;
   const validatedSources=body.sources.map(source=>{
     if(!keysWithin(source,['kind','dataUrl','start','duration'])||!['image','video'].includes(source.kind)||!Number.isFinite(source.start)||source.start<0||!Number.isFinite(source.duration)||source.duration<1||source.duration>30)invalid();
@@ -124,7 +125,16 @@ export function validateShortformRequest(body){
     if(imageKind(bytes)!=='png')mediaInvalid();
     return bytes;
   });
-  return {layout:body.layout,format:body.format??'9:16',showText:body.showText!==false,motion:body.motion,sound:body.sound,sources,overlays,totalFrames};
+  // Copy that appears over time, already drawn and cropped by the app. Only positions and start times are accepted.
+  const cues=(body.cues??[]).map(cue=>{
+    if(!keysWithin(cue,['dataUrl','x','y','start'])||!Number.isInteger(cue.x)||!Number.isInteger(cue.y)||cue.x<0||cue.y<0||cue.x>=720||cue.y>=1280||!Number.isFinite(cue.start)||cue.start<0||cue.start>6)invalid();
+    const {bytes}=dataBytes(cue.dataUrl,new Set(['image/png']),MiB);
+    overlayBytes+=bytes.length;
+    if(overlayBytes>8*MiB)fail('SHORTFORM_TOO_LARGE',413);
+    if(imageKind(bytes)!=='png')mediaInvalid();
+    return {bytes,x:cue.x,y:cue.y,start:cue.start};
+  });
+  return {cues,layout:body.layout,format:body.format??'9:16',showText:body.showText!==false,motion:body.motion,sound:body.sound,sources,overlays,totalFrames};
 }
 
 function mediaRegion(plan){
@@ -137,12 +147,22 @@ async function probe(path,context,demuxer){
   const args=['-v','error','-max_alloc','67108864','-protocol_whitelist','file,pipe','-format_whitelist','mov,matroska,webm','-probesize','5242880','-analyzeduration','3000000'];
   if(demuxer)args.push('-f',demuxer);
   if(demuxer==='mov')args.push('-enable_drefs','0','-use_absolute_path','0');
-  args.push('-show_entries','format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration,sample_aspect_ratio,nb_frames,r_frame_rate,sample_rate,channels:stream_disposition=attached_pic','-of','json',path);
+  args.push('-show_entries','format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration,sample_aspect_ratio,nb_frames,r_frame_rate,sample_rate,channels:stream_disposition=attached_pic:stream_side_data=rotation','-of','json',path);
   const result=await command('ffprobe',args,{signal:context.signal,timeoutMs:Math.min(10_000,context.deadline-Date.now()),maxOutput:32*1024});
   try{return JSON.parse(result.toString('utf8'));}catch{mediaInvalid();}
 }
 
 function dimensionsAllowed(width,height){return Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=8192&&height<=8192&&width*height<=30_000_000;}
+
+async function prepareCue(cue,path,size,context){
+  check(context);
+  try{
+    const image=sharp(cue.bytes,{limitInputPixels:1_000_000,animated:false,failOn:'error'}),metadata=await image.metadata();
+    if(metadata.format!=='png'||cue.x+metadata.width>size.width||cue.y+metadata.height>size.height)mediaInvalid();
+    await image.png().toFile(path);
+  }catch(error){if(error instanceof ShortformFailure)throw error;mediaInvalid();}
+  check(context);
+}
 
 async function prepareImage(bytes,path,region,context,overlaySize){
   check(context);
@@ -165,7 +185,7 @@ async function prepareSources(plan,directory,context){
   for(let index=0;index<plan.sources.length;index++){
     check(context);
     const source=plan.sources[index],path=join(directory,`source-${index}.${source.kind==='image'?'png':source.encoding==='mov'?'mp4':'webm'}`),overlayPath=join(directory,`overlay-${index}.png`);
-    let videoIndex=0,audioIndex;
+    let videoIndex=0,audioIndex,aspect;
     if(source.kind==='image')await prepareImage(source.bytes,path,region,context);
     else{
       await writeFile(path,source.bytes,{flag:'wx'});
@@ -177,16 +197,52 @@ async function prepareSources(plan,directory,context){
       const containerDuration=Number(metadata.format.duration);
       if(!Number.isFinite(duration)||duration<=0||duration>=60||!Number.isFinite(containerDuration)||containerDuration>=60||source.start+source.duration>duration+0.05)mediaInvalid();
       videoIndex=videos[0].index;
+      const [sarW,sarH]=String(videos[0].sample_aspect_ratio??'').split(':').map(Number),turned=Math.abs(Number(videos[0].side_data_list?.find(item=>item.rotation!==undefined)?.rotation??0))%180===90;
+      aspect=videos[0].width/videos[0].height*(sarW>0&&sarH>0?sarW/sarH:1);
+      if(turned)aspect=1/aspect;
       audioIndex=streams.find(stream=>stream.codec_type==='audio')?.index;
     }
     await prepareImage(plan.overlays[index],overlayPath,region,context,size);
-    prepared.push({...source,bytes:undefined,path,overlayPath,videoIndex,audioIndex});
+    // The timed copy plays once, on the first clip. Later clips carry the finished copy in their overlay.
+    const cues=[];
+    for(const [n,cue] of (index===0?plan.cues:[]).entries()){
+      const cuePath=join(directory,`cue-${n}.png`);await prepareCue(cue,cuePath,size,context);
+      cues.push({path:cuePath,x:cue.x,y:cue.y,start:cue.start});
+    }
+    prepared.push({...source,bytes:undefined,path,overlayPath,videoIndex,audioIndex,aspect,cues});
   }
   return prepared;
 }
 
 const inputGuards=['-protocol_whitelist','file,pipe','-threads','2'];
-const encodingArgs=['-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','2500k','-bufsize','5000k','-pix_fmt','yuv420p','-r',String(FPS),'-threads','2','-c:a','aac','-b:a','128k','-ar',String(SAMPLE_RATE),'-ac','2','-map_metadata','-1','-map_chapters','-1','-movflags','+faststart'];
+// 한 화면 전체 영상은 어두운 그라데이션과 작은 글자가 뭉개지지 않게 화질을 높인다. 60초여도 32MB 안에 든다.
+const encodingArgs=plan=>['-c:v','libx264','-preset','veryfast',...(plan.layout==='feed-full'?['-crf','17','-maxrate','4000k','-bufsize','8000k']:['-crf','21','-maxrate','2500k','-bufsize','5000k']),'-pix_fmt','yuv420p','-r',String(FPS),'-threads','2','-c:a','aac','-b:a','128k','-ar',String(SAMPLE_RATE),'-ac','2','-map_metadata','-1','-map_chapters','-1','-movflags','+faststart'];
+
+// Full-page motion ads fill the frame. A clip whose shape is far from the page is shown whole over a
+// blurred copy of itself, so an uploaded wide video never loses the product at its edges.
+function fullPageGraph(source,plan,{width,height},frames){
+  const page=width/height,kept=Math.min(source.aspect/page,page/source.aspect),sar='if(gt(sar,0),sar,1)';
+  const scale=(w,h,pick,round)=>{const f=`${pick}(${w}/(iw*${sar}),${h}/ih)`;return `scale=w='max(2,${round}(iw*${sar}*${f}/2)*2)':h='max(2,${round}(ih*${f}/2)*2)',setsar=1`;};
+  const trim=`[0:${source.videoIndex}]setpts=PTS-STARTPTS,fps=${FPS},tpad=stop_mode=clone:stop_duration=0.05,trim=end_frame=${frames},setpts=N/(${FPS}*TB)`;
+  const graph=kept>=0.6
+    ? [`${trim},${scale(width,height,'max','ceil')},crop=${width}:${height}[scene]`]
+    : [`${trim},split[back][front]`,`[back]${scale(width/4,height/4,'max','ceil')},crop=${width/4}:${height/4},boxblur=8:2,scale=${width}:${height},setsar=1[blur]`,
+      `[front]${scale(width,height,'min','trunc')}[whole]`,'[blur][whole]overlay=(W-w)/2:(H-h)/2:shortest=1[scene]'];
+  graph.push('[1:v:0]format=rgba[copy]','[scene][copy]overlay=0:0:shortest=1:format=auto[page0]');
+  source.cues.forEach((cue,n)=>{
+    graph.push(`[${n+2}:v:0]format=rgba,fade=t=in:st=${cue.start}:d=0.3:alpha=1[cue${n}]`,
+      `[page${n}][cue${n}]overlay=x=${cue.x}:y='${cue.y}+20*max(0,1-(t-${cue.start})/0.3)':enable='gte(t,${cue.start})':shortest=1:format=auto[page${n+1}]`);
+  });
+  graph.push(`[page${source.cues.length}]format=yuv420p[video]`,audioGraph(source,plan,frames));
+  return graph.join(';');
+}
+
+function audioGraph(source,plan,frames){
+  const samples=frames*(SAMPLE_RATE/FPS);
+  return plan.sound&&source.audioIndex!==undefined
+    ? `[0:${source.audioIndex}]aresample=${SAMPLE_RATE}:async=1:first_pts=0,apad=whole_len=${samples},atrim=end_sample=${samples},asetpts=N/SR/TB,aformat=sample_fmts=fltp:sample_rates=${SAMPLE_RATE}:channel_layouts=stereo[audio]`
+    : `anullsrc=r=${SAMPLE_RATE}:cl=stereo,atrim=end_sample=${samples},asetpts=N/SR/TB[audio]`;
+}
 
 function segmentGraph(source,plan){
   const region=mediaRegion(plan),size=shortformOutputSize(plan.format),frames=source.frames,duration=frames/FPS;
@@ -197,6 +253,7 @@ function segmentGraph(source,plan){
   const scale=`scale=w='max(2,trunc(iw*${aspect}*(${fit})/2)*2)':h='max(2,trunc(ih*(${fit})/2)*2)':eval=frame,setsar=1`;
   const x=pan?`${region.x}+(${region.w}-overlay_w)*min(max(n-1,0)/${frames-1},1)`:`${region.x}+(${region.w}-overlay_w)/2`;
   const y=`${region.y}+(${region.h}-overlay_h)/2`;
+  if(plan.layout==='feed-full')return fullPageGraph(source,plan,size,frames);
   const graph=[
     `color=c=${shortformBackground(plan.layout,plan.showText).replace('#','0x')}:s=${size.width}x${size.height}:r=${FPS}:d=${duration}[base]`,
     `[0:${source.videoIndex}]setpts=PTS-STARTPTS,fps=${FPS},tpad=stop_mode=clone:stop_duration=0.05,trim=end_frame=${frames},setpts=N/(${FPS}*TB),${scale}[media]`,
@@ -204,9 +261,7 @@ function segmentGraph(source,plan){
   ];
   if(plan.showText)graph.push(`[1:v:0]format=rgba[copy]`,`[scene][copy]overlay=0:0:shortest=1:format=auto,format=yuv420p[video]`);
   else graph.push('[scene]format=yuv420p[video]');
-  const samples=frames*(SAMPLE_RATE/FPS);
-  if(plan.sound&&source.audioIndex!==undefined)graph.push(`[0:${source.audioIndex}]aresample=${SAMPLE_RATE}:async=1:first_pts=0,apad=whole_len=${samples},atrim=end_sample=${samples},asetpts=N/SR/TB,aformat=sample_fmts=fltp:sample_rates=${SAMPLE_RATE}:channel_layouts=stereo[audio]`);
-  else graph.push(`anullsrc=r=${SAMPLE_RATE}:cl=stereo,atrim=end_sample=${samples},asetpts=N/SR/TB[audio]`);
+  graph.push(audioGraph(source,plan,frames));
   return graph.join(';');
 }
 
@@ -223,13 +278,15 @@ async function renderSegment(source,plan,destination,context){
     if(source.encoding==='mov')args.push('-enable_drefs','0','-use_absolute_path','0');
     args.push('-ss',String(source.start),'-t',String(source.duration+0.05),'-i',source.path);
   }
-  args.push(...inputGuards,'-loop','1','-framerate',String(FPS),'-f','image2','-pattern_type','none','-i',source.overlayPath,'-filter_complex',segmentGraph(source,plan),'-map','[video]','-map','[audio]',...encodingArgs,'-frames:v',String(source.frames),'-t',String(source.frames/FPS),'-fs',String(MAX_OUTPUT),destination);
+  args.push(...inputGuards,'-loop','1','-framerate',String(FPS),'-f','image2','-pattern_type','none','-i',source.overlayPath);
+  for(const cue of source.cues)args.push(...inputGuards,'-loop','1','-framerate',String(FPS),'-f','image2','-pattern_type','none','-i',cue.path);
+  args.push('-filter_complex',segmentGraph(source,plan),'-map','[video]','-map','[audio]',...encodingArgs(plan),'-frames:v',String(source.frames),'-t',String(source.frames/FPS),'-fs',String(MAX_OUTPUT),destination);
   await encode(args,context);
   const metadata=await probe(destination,context,'mov'),video=metadata.streams?.find(stream=>stream.codec_type==='video');
   if(Number(video?.nb_frames)!==source.frames)mediaInvalid();
 }
 
-async function joinSegments(paths,sources,destination,context){
+async function joinSegments(paths,sources,destination,context,plan){
   const args=[],graph=[],inputs=[];
   for(let i=0;i<paths.length;i++){
     args.push(...inputGuards,'-f','mov','-enable_drefs','0','-use_absolute_path','0','-i',paths[i]);
@@ -239,7 +296,7 @@ async function joinSegments(paths,sources,destination,context){
   }
   graph.push(`${inputs.join('')}concat=n=${paths.length}:v=1:a=1[video][audio]`);
   const totalFrames=sources.reduce((sum,source)=>sum+source.frames,0);
-  args.push('-filter_complex',graph.join(';'),'-map','[video]','-map','[audio]',...encodingArgs,'-frames:v',String(totalFrames),'-t',String(totalFrames/FPS),'-fs',String(MAX_OUTPUT),destination);
+  args.push('-filter_complex',graph.join(';'),'-map','[video]','-map','[audio]',...encodingArgs(plan),'-frames:v',String(totalFrames),'-t',String(totalFrames/FPS),'-fs',String(MAX_OUTPUT),destination);
   await encode(args,context);
 }
 
@@ -257,7 +314,7 @@ async function render(body,{signal,timeoutMs=DEFAULT_TIMEOUT,tempRoot=tmpdir()}=
       await renderSegment(sources[index],plan,destination,context);paths.push(destination);
     }
     const output=paths.length===1?paths[0]:join(directory,'output.mp4');
-    if(paths.length>1)await joinSegments(paths,sources,output,context);
+    if(paths.length>1)await joinSegments(paths,sources,output,context,plan);
     const byteSize=(await stat(output)).size;
     if(byteSize>MAX_OUTPUT)fail('SHORTFORM_TOO_LARGE',413);
     const metadata=await probe(output,context,'mov'),video=metadata.streams?.find(stream=>stream.codec_type==='video'),audio=metadata.streams?.find(stream=>stream.codec_type==='audio');

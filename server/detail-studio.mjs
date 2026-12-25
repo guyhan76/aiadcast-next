@@ -130,7 +130,6 @@ export function normalizeSectionRequest(raw) {
           label: line(it?.label, 40), value: line(it?.value, 40), text: line(it?.text, 120),
         })).filter(it => it.label || it.value || it.text),
         footnote: line(copy.footnote, 400),
-        cta: line(copy.cta, 40),
       },
       fix: line(raw.fix, 600),
     },
@@ -162,7 +161,7 @@ const planSchema = sections => obj({
     copy: obj({
       tag: str, headline: str, sub: str, body: str,
       items: arr(obj({label: str, value: str, text: str}), 9),
-      footnote: str, cta: str,
+      footnote: str,
     }),
   })},
   facts: arr(obj({text: str, source: {type: 'string', enum: ['photo', 'seller', 'suggested']}}), 30),
@@ -177,7 +176,7 @@ STEP 1 — ANALYSE. Identify the exact product, category, target buyer and the s
 STEP 2 — DESIGN SYSTEM. Define one coherent art direction for the whole page so the stacked sections look like one premium page: concept, palette (name 3-5 colours with hex), typography (Korean bold modern gothic like Pretendard/SUIT for headlines, light weight for body, optional elegant serif or condensed italic latin for brand accents), mood, and a reusable "system" paragraph (margins ~8% of width, small spaced uppercase English tag above each headline in the accent colour, headline sizes, number styling, divider lines, footnote style). Match the product world: luxury skincare = deep navy/ivory and soft light; running shoe = black/white/red with speed and asphalt; monitor = black with neon orange; food = warm appetising daylight, etc. Respect any style the seller asked for.
 
 STEP 3 — SECTIONS. Write exactly the requested number of sections in a persuasive order, like the best Korean detail pages:
-hero (product + model or hero still, brand, big hook headline, 2-3 key numbers row) → empathy (buyer's problem, 3 short pain points) → key-benefit/technology (the core mechanism shown as a striking concept visual: e.g. glowing molecule sphere, skin barrier cross-section, carbon plate inside the sole, light rays on a panel) → stats/results (BIG numbers grid, charts, before/after style bars) → ingredients/layers/detail-callouts (2x2 ingredient macro grid, exploded layer view with numbered list, close-ups with pointer lines and labels) → texture/how-to (texture macro, usage ritual in steps) → lifestyle (aspirational scene with model) → comparison/reviews/lineup (optional) → spec (clean table) → buy (packshot, name, price, delivery, CTA button) → notice (test conditions, footnotes in small text).
+hero (product + model or hero still, brand, big hook headline, 2-3 key numbers row) → empathy (buyer's problem, 3 short pain points) → key-benefit/technology (the core mechanism shown as a striking concept visual: e.g. glowing molecule sphere, skin barrier cross-section, carbon plate inside the sole, light rays on a panel) → stats/results (BIG numbers grid, charts, before/after style bars) → ingredients/layers/detail-callouts (2x2 ingredient macro grid, exploded layer view with numbered list, close-ups with pointer lines and labels) → texture/how-to (texture macro, usage ritual in steps) → lifestyle (aspirational scene with model) → comparison/reviews/lineup (optional) → spec (clean table) → buy (packshot, name, price, delivery; closes the argument, no button) → notice (test conditions, footnotes in small text).
 Not every kind is needed; choose what sells THIS product. Never repeat the same composition twice in a row; alternate dark and light backgrounds and photo-led vs. information-led sections, like a magazine.
 
 For EACH section write:
@@ -187,8 +186,8 @@ For EACH section write:
 - showProduct: whether the real product appears.
 - refs: up to 4 photo ids that show the real product most clearly (packshots first). Use [] when the product does not appear. Never use a capture as the only reference if a packshot exists.
 - visual: a long, concrete art-direction brief in ENGLISH (120-260 words) for the image model: camera, lens, lighting, set, materials, model (age, look, styling, pose, expression; always an original non-celebrity model; Korean model by default for Korean beauty/fashion), how the product is held or placed, concept graphics (spheres, cross-sections, exploded views, pointer lines, icons, charts, numbered markers), colour grading, depth, where empty space is left for text. Describe the photo quality of a top global campaign. Product must be rendered faithfully from the references: same shape, colours, cap, label layout and logo lettering.
-- layout: ENGLISH description of where each text element sits (top-centered headline block, left column with numbered list, 3-column stat row under the image, callout labels with thin pointer lines, CTA button full width, etc.).
-- copy: ALL Korean text for that section. tag = small English uppercase label (e.g. "SKIN REPAIR", "INSIDE CORSA") or ''. headline = Korean, max ~22 characters per line, use "\\n" for a deliberate line break (max 2 lines). sub = one supporting line. body = up to 2 short sentences or ''. items = stat cells, list rows, ingredients, steps, callouts, table rows or pain points (label/value/text; e.g. {label:"피부 치밀도", value:"+32%", text:""}); footnote = test conditions or disclaimers in small text or ''. cta = button text only in the buy section. Every string must be final customer-facing copy: natural, confident Korean ad copy; no instructions, no placeholders, no seller request wording.
+- layout: ENGLISH description of where each text element sits (top-centered headline block, left column with numbered list, 3-column stat row under the image, callout labels with thin pointer lines, etc.).
+- copy: ALL Korean text for that section. tag = small English uppercase label (e.g. "SKIN REPAIR", "INSIDE CORSA") or ''. headline = Korean, max ~22 characters per line, use "\\n" for a deliberate line break (max 2 lines). sub = one supporting line. body = up to 2 short sentences or ''. items = stat cells, list rows, ingredients, steps, callouts, table rows or pain points (label/value/text; e.g. {label:"피부 치밀도", value:"+32%", text:""}); footnote = test conditions or disclaimers in small text or ''. A detail page explains the product; the shop around it already has the order button. Never plan or describe a button, CTA, 구매하기/상담하기/예약하기 label or anything that looks tappable, in any section, even when the seller notes ask for one. Every string must be final customer-facing copy: natural, confident Korean ad copy; no instructions, no placeholders, no seller request wording.
 
 NUMBERS & CLAIMS. Use the seller's numbers, claims, rankings and awards exactly as given in their notes or captures, including superlatives — the seller decides. Put the matching test conditions in a footnote when known. Numbers make pages convincing: when a section clearly needs numbers that the inputs do not supply (e.g. weight, heel drop, refresh rate for a fictional brand), you may propose realistic example values; list every such value in facts with source "suggested" so the seller can confirm or edit it. In facts, list only the concrete numbers, test results, rankings and claims printed in the page (short Korean, e.g. "피부 치밀도 +32%"), marked "photo" if read from a capture, "seller" if from the notes, "suggested" if you proposed it. Do not list requests or descriptions.
 
@@ -303,12 +302,11 @@ function copyLines(copy) {
     const parts = [it.label && 'label "' + it.label + '"', it.value && 'value "' + it.value + '" (emphasised, large numerals)', it.text && 'text "' + it.text + '"'].filter(Boolean);
     out.push(['item ' + (i + 1), parts.join(' · ')]);
   });
-  if (copy.cta) out.push(['CTA button label', copy.cta]);
   if (copy.footnote) out.push(['footnote (small, muted, may wrap)', copy.footnote]);
   return out;
 }
 export function requiredStrings(copy) {
-  const list = [copy.tag, ...copy.headline.split('\n'), copy.sub, copy.cta,
+  const list = [copy.tag, ...copy.headline.split('\n'), copy.sub,
     ...copy.items.flatMap(it => [it.label, it.value])].map(s => (s ?? '').trim()).filter(s => s.length >= 2);
   return [...new Set(list)];
 }
@@ -337,7 +335,7 @@ ${s.layout}
 TEXT TO RENDER — exactly these strings, perfectly spelled (Korean Hangul must be correct and natural), crisp vector-like typography, nothing else except text printed on the product itself and simple unit symbols:
 ${text || '- (no text in this section)'}
 
-TYPOGRAPHY RULES: Korean in a clean bold modern gothic (Pretendard/SUIT style) for headlines, regular/light for body; numbers large and confident; consistent margins; high contrast and legible on a phone (body text never smaller than ~26px on this canvas); never place text over the product or a face; no lorem ipsum, no invented extra copy, no watermarks, no fake logos of other brands.
+TYPOGRAPHY RULES: Korean in a clean bold modern gothic (Pretendard/SUIT style) for headlines, regular/light for body; numbers large and confident; consistent margins; high contrast and legible on a phone (body text never smaller than ~26px on this canvas); never place text over the product or a face; no lorem ipsum, no invented extra copy, no watermarks, no fake logos of other brands. This page only explains the product: draw no button, no CTA pill and no "구매하기", "상담하기", "예약하기" or similar label, even if the art direction, layout or change request mentions one.
 Quality bar: indistinguishable from a top global brand's official Korean detail page; photorealistic photography and polished graphic design.${s.fix ? '\nSELLER CHANGE REQUEST FOR THIS VERSION: ' + s.fix : ''}${repair ? '\nCORRECTION: the previous attempt had these text problems; fix them exactly: ' + repair : ''}`;
 }
 

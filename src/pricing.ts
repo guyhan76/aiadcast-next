@@ -4,6 +4,8 @@ export type PricingLanguage = 'ko' | 'en';
 export type PricingCurrency = 'KRW' | 'USD';
 export const imageCredits = 5;
 export const videoCreditsPerSecond = 2;
+// 원페이지 모션 한 편(8초). 바탕 이미지는 imageCredits 를 따로 받는다(대표 결정 2026-12-24).
+export const motionVideoCredits = 8 * videoCreditsPerSecond;
 export const pricingCatalog = {
   version: 'monthly-plans-2026-12-25', status: 'beta', purchasesEnabled: false,
   welcomeCredits: 0,

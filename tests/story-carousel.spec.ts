@@ -401,7 +401,7 @@ test('still image results require saving before separate motion creation and ret
   await expect(saved.getByRole('button',{name:'영상으로 만들기',exact:true})).toBeEnabled();
   await saved.getByRole('button',{name:'영상으로 만들기',exact:true}).click();
   await expect(page).toHaveURL(/#video$/);
-  await page.goto('/#feed-motion');
+  await page.goto('/#feed-motion?own=1');
   await expect(page.getByRole('heading',{name:'원페이지 모션 광고 만들기',exact:true})).toBeVisible();
   await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(savedPaths);
   await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toContainText('saved-card-1.png');

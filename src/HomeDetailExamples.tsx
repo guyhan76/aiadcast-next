@@ -19,13 +19,15 @@ export function HomeDetailExamples() {
   const label = (e: Example) => t(e.label[0], e.label[1]);
   return <section className="home-series home-detail" aria-label={t('상세페이지 예시', 'Detail page examples')}>
     <div className="showcase-heading"><strong>{t('상세페이지 예시', 'Detail page examples')}</strong></div>
-    <ul className="home-series-covers">{examples.map(e => <li key={e.key}>
+    {([[t('모션이 들어간 상세페이지', 'With motion'), examples.filter(e => e.motion.length)], [t('이미지 상세페이지', 'Images only'), examples.filter(e => !e.motion.length)]] as const).filter(([, list]) => list.length).map(([title, list]) => <div key={title}>
+    <h3 className="home-series-group">{title}</h3>
+    <ul className="home-series-covers">{list.map(e => <li key={e.key}>
       <button type="button" aria-haspopup="dialog" onClick={() => setSelected(e)}>
         <img src={file(e.key, '01.webp')} loading="lazy" decoding="async" alt=""/>
         <span>{label(e)}</span>
         <small>{[t(e.tag[0], e.tag[1]), e.count ? t(e.count + '섹션', e.count + ' sections') : '', e.motion.length ? t('모션 ' + e.motion.length, e.motion.length + ' motion') : ''].filter(Boolean).join(' · ')}</small>
       </button>
-    </li>)}</ul>
+    </li>)}</ul></div>)}
     {selected && <ImageReview label={label(selected) + t(' 상세페이지', ' detail page')} onClose={() => setSelected(null)}>
       <div className="home-detail-page">
         {Array.from({length: selected.sections}, (_, i) => i + 1).flatMap(n => [
