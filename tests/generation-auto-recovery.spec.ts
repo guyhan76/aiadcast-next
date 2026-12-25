@@ -49,8 +49,10 @@ for(const status of [401,404])test(`definite ${status} does not loop or clear th
  expect(await page.evaluate(({owner,id})=>JSON.parse(localStorage.getItem(owner+':aiadcast.pending-generation.'+id)!).requestId,{owner:s.owner,id:s.p.id})).toBe(s.pending.requestId);
 });
 test('one network-restored recovery is bounded and cannot restart a paid request',async({page})=>{
- const s=await setup(page);s.state.failures=99;await page.clock.install({time:new Date('2026-10-25T00:00:00Z')});await page.clock.pauseAt(new Date('2026-10-25T00:01:00Z'));const panel=await s.open();
- await expect.poll(()=>s.state.reads).toBe(1);await page.clock.fastForward(1001);await expect.poll(()=>s.state.reads).toBe(2);await page.clock.fastForward(2001);await expect(panel.getByRole('alert')).toBeVisible();expect(s.state.reads).toBe(3);
+ const s=await setup(page);s.state.failures=99;await page.clock.install({time:new Date('2026-10-25T00:00:00Z')});await page.clock.pauseAt(new Date('2026-10-25T00:01:00Z'));await page.addInitScript(()=>{const original=window.setTimeout;(window as any).retryTimers=[];window.setTimeout=((handler:TimerHandler,delay?:number,...args:any[])=>{(window as any).retryTimers.push(delay);return original(handler,delay,...args);}) as typeof window.setTimeout;});const panel=await s.open();
+ // Wait for each failed response to schedule its retry before advancing time.
+ for(const [reads,delay] of [[1,1000],[2,2000]]){await expect.poll(()=>s.state.reads).toBe(reads);await expect.poll(()=>page.evaluate(d=>(window as any).retryTimers.includes(d),delay)).toBe(true);await page.clock.fastForward(delay+1);}
+ await expect(panel.getByRole('alert')).toBeVisible();expect(s.state.reads).toBe(3);
  s.state.failures=0;await page.evaluate(()=>window.dispatchEvent(new Event('online')));await expect(panel.locator('.generation-ad-preview')).toBeVisible();expect(s.state.reads).toBe(4);
  await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'));});await page.clock.fastForward(60000);expect(s.state.reads).toBe(4);expect(s.state.writes).toBe(0);
 });
