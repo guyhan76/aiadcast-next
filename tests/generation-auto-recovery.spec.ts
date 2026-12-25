@@ -501,7 +501,8 @@ for(const end of ['cancel','hidden','leave','expired','account','edit'] as const
  s.state.holdStatus=false;
  if(end!=='leave')await expect(cancel).toHaveCount(0);
  const retry=page.getByRole('button',{name:'상태만 다시 확인',exact:true});
- if(await retry.count()){await retry.click();await expect(page.locator('.generate-button')).toBeEnabled();}
+ // 자동 재확인이 먼저 끝나면 이 버튼은 누르기 전에 사라진다. 어느 쪽이든 준비가 끝난 상태여야 한다.
+ if(await retry.count())await expect(async()=>{if(await retry.count())await retry.click({timeout:1000});await expect(page.locator('.generate-button')).toBeEnabled({timeout:1000});}).toPass({timeout:15000});
  await page.clock.fastForward(60000);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
