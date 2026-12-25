@@ -95,7 +95,7 @@ export class GoogleAuth {
                     await this.db.prepare('UPDATE google_link_requests SET user_id=?,subject=? WHERE state_hash=?').run(existingEmail.user_id, claims.subject, flow.state_hash);
                     return { linkRequired: true, expires: pending.expires };
                 }
-                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= 20)
+                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= this.store.memberLimit)
                     fail('BETA_ALLOCATION_EXCEEDED', 409);
                 const id = randomUUID();
                 await this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(id, claims.email.slice(0, 80));

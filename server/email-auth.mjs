@@ -43,7 +43,7 @@ export class EmailAuth {
    if(!row.approved)return {state:'pending'};
    let user=this.db.prepare('SELECT u.* FROM email_identities e JOIN users u ON u.id=e.user_id WHERE e.email=?').get(row.email);
    if(!user){
-    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=20)fail('BETA_ALLOCATION_EXCEEDED',409);
+    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=this.store.memberLimit)fail('BETA_ALLOCATION_EXCEEDED',409);
     const userId=randomUUID();this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(userId,row.email.slice(0,80));
     this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(userId);
     this.db.prepare('INSERT INTO email_identities VALUES(?,?)').run(row.email,userId);user=this.db.prepare('SELECT * FROM users WHERE id=?').get(userId);

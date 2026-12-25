@@ -7,6 +7,8 @@ const code = () => randomBytes(32).toString('base64url');
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(id);
 const fail = (c, s = 400) => { throw new ApiFailure(c, s); };
 export class BetaStore {
+    // Total accounts, not a daily rate. Raised only through AIADCAST_MEMBER_LIMIT.
+    memberLimit = 20;
     async initialize(db, { monthlyBudgetMicros = 0, now = () => Date.now() } = {}) {
         if (!Number.isSafeInteger(monthlyBudgetMicros) || monthlyBudgetMicros < 0 || monthlyBudgetMicros > 100000000)
             throw Error('INVALID_BETA_BUDGET');
@@ -38,7 +40,7 @@ export class BetaStore {
             fail('INVALID_INVITE');
         return await this.transaction(async () => {
             const stats = await this.db.prepare('SELECT COUNT(*) n,COALESCE(SUM(budget),0) budget FROM users').get();
-            if (stats.n >= 20 || stats.budget + budgetMicros > this.cap)
+            if (stats.n >= this.memberLimit || stats.budget + budgetMicros > this.cap)
                 fail('BETA_ALLOCATION_EXCEEDED', 409);
             await this.validateMonthAllocation(null, budgetMicros);
             const id = randomUUID();
