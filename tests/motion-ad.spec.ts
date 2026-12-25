@@ -351,7 +351,7 @@ test('motion ad: the published app 124 orders the film, then saves and shares it
 async function makeFilm(page:Page){
  await page.goto('/#feed-motion');await fill(page);
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
- await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧으로 만들기'}).click();
  await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});
 }
 const history=(page:Page)=>{const nav=page.getByRole('navigation',{name:'화면 이동'});return {back:nav.getByRole('button',{name:'뒤로',exact:true}),forward:nav.getByRole('button',{name:'앞으로',exact:true})};};
