@@ -76,10 +76,10 @@ test('기획기: 카드 요청은 카드 문구로, 첫 결과가 틀리면 한 
   const req = planner.normalize(body);
   const out = await planner.plan(req);
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].model, 'gpt-5.5');
+  assert.equal(calls[0].model, 'gpt-6.2-sol');
   assert.equal(calls[0].response_format.json_schema.name, 'detail_cards_copy');
   assert.equal(out.page.cards[0].highlight, '오후까지 따뜻하게');
-  assert.equal(out.costMicros, 2 * (1000 * 5 + 200 * 30));
+  assert.equal(out.costMicros, 2 * (1000 * 2 + 200 * 10));
   // 기존 기획 요청은 그대로 기존 경로를 쓴다.
   assert.throws(() => planner.normalize({requestId: 'x'}));
 });

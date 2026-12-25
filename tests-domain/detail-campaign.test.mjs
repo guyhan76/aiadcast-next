@@ -78,7 +78,7 @@ test('a real product with three photos and three screens survives brand spelling
 test('v3 rejects invisible reference ids before drawing, partial, repeated and mixed photos before planning',async()=>{
   const bad=structuredClone(direction);
   bad.shots[1].views=['p2'];
-  await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>bad)),e=>e.code==='DETAIL_DIRECTION_FAILED' && e.costMicros===700);
+  await assert.rejects(runDetailPagePlan(normalize(check()),mock(()=>bad)),e=>e.code==='DETAIL_DIRECTION_FAILED' && e.costMicros===240);
   for(const mutate of [r=>r.photos.pop(),r=>r.photos[0].role='original',r=>r.photos[0].text=true,
     r=>r.photos[2].src=r.photos[0].src,r=>r.campaign.count=11,r=>r.campaign.direction.item=name,r=>r.campaign.direction.look='invalid']){
     const r=structuredClone(finish());mutate(r);assert.throws(()=>normalize(r));
@@ -87,7 +87,7 @@ test('v3 rejects invisible reference ids before drawing, partial, repeated and m
 test('v3 captions are bound to reviewed photos, corrected without another draw, requests never enter export',async()=>{
   let rounds=0;
   const result=await runDetailPagePlan(normalize(finish()),mock(()=>++rounds===1?{...copy,hook:note}:copy));
-  assert.equal(result.costMicros,700);
+  assert.equal(result.costMicros,240);
   const html=renderDetailPage(result.page,{mode:'static'});
   assert.match(html,/TEST MAISON/);assert.match(html,/리본 토트백/);assert.match(html,/folio-atelier/);
   assert.doesNotMatch(html,/첨부 이미지를|가상의 해외|만들어주세요|낮은 대좌/);
@@ -174,7 +174,7 @@ test('image and both source views reach visual QA, one targeted repair includes 
   assert.equal(logs.length,4);
   assert.deepEqual(logs.map(v=>v.pixels??v.size),[2,3,2,3]);
   assert.match(logs[2].prompt,/Repair after inspection: Reconstruct attachment/);
-  assert.equal(cost.microUsd,2*(810+350));assert.equal(cost.draws,2);
+  assert.equal(cost.microUsd,2*(810+120));assert.equal(cost.draws,2);
 });
 test('a pass cannot override the wrong strap path or carrying pose, a missing assessment fails closed',async()=>{
   const wrongStrap={verdict:'pass',attachments:'wrong',usage:'matched'};
@@ -187,9 +187,9 @@ test('a pass cannot override the wrong strap path or carrying pose, a missing as
   assert.equal(missing.length,2);
 });
 test('repeated mismatch or repeated original never delivers a photo, unknown usage never retries',async()=>{
-  for(const [reviews,identical,code,cost,n] of [[['parts','parts'],false,'DETAIL_SHOT_REJECTED',2320,4],[[],true,'DETAIL_SHOT_REJECTED',1620,2],
+  for(const [reviews,identical,code,cost,n] of [[['parts','parts'],false,'DETAIL_SHOT_REJECTED',1860,4],[[],true,'DETAIL_SHOT_REJECTED',1620,2],
     [['balance'],false,'PROVIDER_BALANCE_EXHAUSTED',810,2],
-    [['unexpected'],false,'DETAIL_REVIEW_FAILED',1160,2],[['offline'],false,'PROVIDER_UNCERTAIN',undefined,2]]){
+    [['unexpected'],false,'DETAIL_REVIEW_FAILED',930,2],[['offline'],false,'PROVIDER_UNCERTAIN',undefined,2]]){
     const logs=[];
     await assert.rejects(runPhoto(reviews,logs,identical),e=>{
       assert.ok(e instanceof ProviderFailure);assert.equal(e.code,code);assert.equal(e.knownCostMicros,cost);assert.equal(e.uncertain,cost===undefined);return true;
