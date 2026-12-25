@@ -64,7 +64,7 @@ export class GoogleAuth {
      this.db.prepare('UPDATE google_link_requests SET user_id=?,subject=? WHERE state_hash=?').run(existingEmail.user_id,claims.subject,flow.state_hash);
      return {linkRequired:true,expires:pending.expires};
     }
-    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=20)fail('BETA_ALLOCATION_EXCEEDED',409);
+    if(this.db.prepare('SELECT COUNT(*) n FROM users').get().n>=this.store.memberLimit)fail('BETA_ALLOCATION_EXCEEDED',409);
     const id=randomUUID();this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(id,claims.email.slice(0,80));
     this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(id);
     this.db.prepare('INSERT INTO google_identities VALUES(?,?)').run(claims.subject,id);

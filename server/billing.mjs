@@ -170,9 +170,15 @@ export class BillingLedger {
       return this.job(jobId);
     });
   }
+  // Runs on every status read. Delivered (captured) jobs stay 'ready' for good and never
+  // expire; reading each of them again under the shared transaction lock made every
+  // request slower with each finished section. Take the lock only when work is due.
   expire() {
+    const due = `SELECT * FROM jobs WHERE expires_at<=? AND status IN ('reserved','running','uncertain','ready')
+      AND NOT EXISTS (SELECT 1 FROM job_policies p WHERE p.job_id=jobs.id AND p.captured=1)`;
+    if (!this.db.prepare(due + ' LIMIT 1').get(this.now())) return [];
     return this.transaction(() => {
-      const jobs = this.db.prepare("SELECT * FROM jobs WHERE expires_at<=? AND status IN ('reserved','running','uncertain','ready')").all(this.now());
+      const jobs = this.db.prepare(due).all(this.now());
       return jobs.map(job => {const current=this.job(job.id);return current.captured?current:this.releaseInside(current,'preview_expired');});
     });
   }

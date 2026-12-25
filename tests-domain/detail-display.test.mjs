@@ -66,7 +66,7 @@ test('a screen cover uses wide photography, reviewed copy and seller facts exact
   assert.match(html,/s-display/);
   assert.equal(html.split('>120Hz<').length,2);
   assert.doesNotMatch(html,/기획 내부|240Hz|150cm/);
-  assert.match(html,/화면 크기 고르기/);
+  assert.doesNotMatch(html,/화면 크기 고르기/);
   page.blocks[1].photoLayout='left';
   assert.match(markup(page),/s-panel s-left/);
 });

@@ -248,21 +248,22 @@ const feedStatus={generation:{enabled:true},wallet:{available:0,reserved:0,credi
 test('one-page feed: AI chooses composition, real moving footage is rendered with fixed logo and copy, retry never resubmits paid motion',async({page},testInfo)=>{
  await protectedScreen(page,mockSession('feed-ai-motion'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:true},feedMotionVideo:{available:true,credits:20},videoTrial:false}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:true},feedMotionVideo:{available:true,credits:16},videoTrial:false}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const plans:any[]=[],submissions:any[]=[];
  let jobId='',renders=0;
- const details='가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml\n29,000원';
+ // An unfamiliar subject goes through the AI planner; familiar ones use a tested motion directly.
+ const details='부드러운 필기감\n번짐 없는 잉크\n리필 가능\n1자루\n29,000원';
  await page.route('**/api/assistant',r=>{
   const b=r.request().postDataJSON();plans.push(b);
   expect(b.kind).toBe('video-prompt');expect(b.brief.field).toBe('AIADCAST_ONE_PAGE_MOTION_V1');expect(b.brief.description).toBe(details);
   expect(b.references).toHaveLength(4);expect(b.brief.highlight).toContain('Last reference is the fixed company logo');
-  return r.fulfill({json:{requestId:b.requestId,shots:['연출\n[PAGE:CD:P] 세럼 용기\n제품의 실제 움직임','제형의 질감','제품 마무리'],audio:{musicMood:'Silent',narration:'히알루론산 함유',recommendVoice:false},photoFitsOpening:true}});
+  return r.fulfill({json:{requestId:b.requestId,shots:['연출\n[PAGE:CD:P] 세럼 용기\n제품의 실제 움직임','제형의 질감','제품 마무리'],audio:{musicMood:'Silent',narration:'번짐 없는 잉크',recommendVoice:false},photoFitsOpening:true}});
  });
  await page.route('**/api/videos',r=>{
   if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
   const b=r.request().postDataJSON();submissions.push(b);jobId=b.requestId;
-  expect(b.purpose).toBe('feed-motion');expect(b.seconds).toBe(8);expect(b.expectedCredits).toBe(20);expect(b.ratio).toBe('16:9');expect(b.references).toHaveLength(2);
+  expect(b.purpose).toBe('feed-motion');expect(b.seconds).toBe(8);expect(b.expectedCredits).toBe(16);expect(b.ratio).toBe('9:16');expect(b.references).toHaveLength(2);
   expect(b.shots.join(' ')).not.toContain('[PAGE:');expect(b.voice).toBe(false);expect(b.music).toBe(false);
   // Simulate a lost acknowledgement. The same job is recovered by GET below.
   return r.fulfill({status:503,json:{error:{code:'API_UNAVAILABLE'}}});
@@ -276,11 +277,13 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
   const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70_000});
   try{await r.fulfill({response});}finally{await response.dispose();}
  });
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByLabel('회사 로고 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.locator('.fm-logo')).toContainText('red-product.png');
- await page.getByRole('textbox',{name:'제목',exact:true}).fill('데일리 수분 세럼');
- await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill(details);
+ await page.getByRole('textbox',{name:'제목',exact:true}).fill('손에 익는 볼펜');
+ await page.getByRole('textbox',{name:'상세설명',exact:true}).fill(details);
+ // 버튼은 고객이 고를 때만 들어간다.
+ const closing=page.getByRole('combobox',{name:'마지막 버튼',exact:true});await expect(closing).toHaveValue('none');await closing.selectOption('buy');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles([photo,clip]);
  await expect(page.getByRole('listitem',{name:'2번 장면',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
@@ -293,61 +296,76 @@ test('one-page feed: AI chooses composition, real moving footage is rendered wit
  await expect(page.getByRole('alert')).toBeVisible({timeout:30000});
  for(let i=0;i<2;i++){
   if(await page.getByRole('heading',{name:'완성된 광고 영상'}).count())break;
-  await expect(page.getByRole('button',{name:/제작 이어서 진행/})).toBeEnabled();
-  await page.getByRole('button',{name:/제작 이어서 진행/}).click();
-  await page.getByRole('dialog',{name:'제작 전 확인'}).getByRole('button',{name:'제작 시작',exact:true}).click();
+  // Once the paid clip is kept, only the free composition is left and needs no confirmation.
+  const resume=page.getByRole('button',{name:/제작 이어서 진행|글자 다시 얹기 · 무료/});
+  await expect(resume).toBeEnabled();
+  const paid=/제작 이어서/.test(await resume.innerText());await resume.click();
+  if(paid)await page.getByRole('dialog',{name:'제작 전 확인'}).getByRole('button',{name:'제작 시작',exact:true}).click();
   await expect.poll(async()=>await page.getByRole('heading',{name:'완성된 광고 영상'}).count()||await page.getByRole('alert').count(),{timeout:60000}).toBeGreaterThan(0);
  }
  await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toBeVisible({timeout:60000});
  expect(plans).toHaveLength(1);expect(submissions).toHaveLength(1);expect(renders).toBe(2);
- expect(bodies).toHaveLength(1);expect(bodies[0]).toMatchObject({format:'4:5',layout:'feed-center-dark',motion:'still',sound:true});
+ expect(bodies).toHaveLength(1);expect(bodies[0]).toMatchObject({format:'9:16',layout:'feed-full',motion:'still',sound:true});
+ expect(bodies[0].cues.map((c:any)=>c.start)).toEqual([.8,1.4,2,2.6,3.4]);
  expect(bodies[0].sources.map((s:any)=>s.kind)).toEqual(['video','video']);
- expect(bodies[0].overlays[0]).toBe(bodies[0].overlays[1]);
+ // Later clips carry the finished copy; only the first one reveals it.
+ expect(bodies[0].overlays[0]).not.toBe(bodies[0].overlays[1]);
  const download=page.waitForEvent('download');
  await page.locator('.fm-result').getByRole('button',{name:'저장',exact:true}).click();
  const file=await download,out=testInfo.outputPath('one-page-motion.mp4');await file.saveAs(out);
  const meta=JSON.parse((await command('ffprobe',['-v','error','-show_streams','-show_format','-of','json',out])).stdout);
  const video=meta.streams.find((v:any)=>v.codec_type==='video');
- expect(video.width).toBe(720);expect(video.height).toBe(900);expect(video.codec_name).toBe('h264');
+ expect(video.width).toBe(720);expect(video.height).toBe(1280);expect(video.codec_name).toBe('h264');
  expect(Math.abs(Number(meta.format.duration)-12)).toBeLessThan(.2);
- const a=await frameAt(out,.3),b=await frameAt(out,1.7);
- const fixed=async(f:Buffer)=>sharp(f).extract({left:20,top:20,width:680,height:195}).removeAlpha().raw().toBuffer();
- const moving=async(f:Buffer)=>sharp(f).extract({left:90,top:290,width:540,height:360}).removeAlpha().raw().toBuffer();
- expect(meanDifference(await fixed(a),await fixed(b))).toBeLessThan(3);
- expect(meanDifference(await moving(a),await moving(b))).toBeGreaterThan(5);
+ const early=await frameAt(out,.3),late=await frameAt(out,5);
+ await testInfo.attach('full-page-late.png',{body:late,contentType:'image/png'});
+ const moving=async(f:Buffer)=>sharp(f).extract({left:90,top:480,width:540,height:120}).removeAlpha().raw().toBuffer();
+ expect(meanDifference(await moving(early),await moving(late))).toBeGreaterThan(5);
+ // The white closing button is absent at the start and present at the end.
+ const button=async(f:Buffer)=>(await sharp(f).extract({left:62,top:938,width:16,height:60}).greyscale().raw().toBuffer()).reduce((n,v)=>n+v,0)/960;
+ expect(await button(early)).toBeLessThan(180);expect(await button(late)).toBeGreaterThan(235);
+
+ // Copy, price and format changes reuse the paid clip: no quote, no new order.
+ await page.getByRole('textbox',{name:'가격·혜택',exact:true}).fill('2자루 39,000원');
+ await page.getByLabel('화면 비율',{exact:true}).selectOption('4:5');
+ await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toHaveCount(0);
+ await page.getByRole('button',{name:/글자 다시 얹기 · 무료/}).click();
+ await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toBeVisible({timeout:60000});
+ expect(submissions).toHaveLength(1);expect(plans).toHaveLength(1);
+ expect(bodies).toHaveLength(2);expect(bodies[1]).toMatchObject({format:'4:5',layout:'feed-full'});
 });
 
 test('one-page feed continues with automatic composition when the text assistant is disabled',async({page})=>{
  await protectedScreen(page,mockSession('feed-disabled-planner'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:false,reason:'ASSISTANT_DISABLED'},feedMotionVideo:{available:true,credits:20}}}));
+ await page.route('**/api/status',r=>r.fulfill({json:{...feedStatus,assistant:{available:false,reason:'ASSISTANT_DISABLED'},feedMotionVideo:{available:true,credits:16}}}));
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  let analyses=0,posts=0,id='';
  await page.route('**/api/assistant',r=>{analyses++;return r.fulfill({status:503,json:{error:{code:'ASSISTANT_DISABLED'}}});});
  await page.route('**/api/videos',r=>{
   if(r.request().method()!=='POST')return r.fulfill({json:{videos:[]}});
   posts++;const b=r.request().postDataJSON();id=b.requestId;
-  expect(b.purpose).toBe('feed-motion');expect(b.expectedCredits).toBe(20);expect(b.seconds).toBe(8);expect(b.references).toHaveLength(1);
-  expect(b.brief.description).toContain('30ml 29,000원');expect(b.shots.join(' ')).toContain('Water spray or dew droplets');
+  expect(b.purpose).toBe('feed-motion');expect(b.expectedCredits).toBe(16);expect(b.seconds).toBe(8);expect(b.references).toHaveLength(1);
+  expect(b.brief.description).toContain('30ml 29,000원');expect(b.shots.join(' ')).toContain('clear water already rippling');
   return r.fulfill({json:{id}});
  });
  await page.route('**/api/videos/*',r=>r.fulfill({json:{state:'ready'}}));
  const mockMovie=await readFile(motionClip);
  await page.route('**/api/videos/*/file',r=>{expect(r.request().url()).toContain(id);return r.fulfill({contentType:'video/mp4',body:mockMovie});});
  await page.route('**/api/shortform/render',async r=>{const response=await r.fetch({url:bridgeOrigin+'/render',timeout:70000});try{await r.fulfill({response});}finally{await response.dispose();}});
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('피부에 수분을 채우는 데일리 세럼');
- await page.getByRole('textbox',{name:'강조할 내용',exact:true}).fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원');
+ await page.getByRole('textbox',{name:'상세설명',exact:true}).fill('가볍고 촉촉한 수분 세럼\n히알루론산 함유\n끈적임 없는 산뜻한 사용감\n30ml 29,000원');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/AI 광고 만들기/})).toBeEnabled();
  await page.getByRole('button',{name:/AI 광고 만들기/}).click();
- const dialog=page.getByRole('dialog',{name:'제작 전 확인'});await expect(dialog).toContainText('기본 자동 구성');
+ const dialog=page.getByRole('dialog',{name:'제작 전 확인'});await expect(dialog).toContainText('투명한 물방울이 맺혀요');await expect(dialog).toContainText('16');
  expect(posts).toBe(0);
  await dialog.getByRole('button',{name:'제작 시작',exact:true}).click();
  await expect(page.getByRole('heading',{name:'완성된 광고 영상'})).toBeVisible({timeout:70000});
  expect(analyses).toBe(0);expect(posts).toBe(1);expect(bodies).toHaveLength(1);
- expect(bodies[0]).toMatchObject({format:'4:5',motion:'still'});
+ expect(bodies[0]).toMatchObject({format:'9:16',layout:'feed-full',motion:'still'});
  await expect(page.locator('.fm-result').getByRole('button',{name:'저장',exact:true})).toBeEnabled();
 });
 
@@ -358,7 +376,7 @@ test('one-page feed does not offer TOPVIEW when Gemini is unavailable',async({pa
  await page.route('**/api/shortform/capability',r=>r.fulfill({json:{available:true}}));
  const posts:string[]=[];
  page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/videos')posts.push(r.url());});
- await page.goto('/#feed-motion');
+ await page.goto('/#feed-motion?own=1');
  await page.getByRole('textbox',{name:'제목',exact:true}).fill('세럼');
  await page.getByLabel('사진·영상 첨부',{exact:true}).setInputFiles(photo);
  await expect(page.getByRole('listitem',{name:'1번 장면',exact:true})).toBeVisible();

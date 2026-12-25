@@ -1,3 +1,6 @@
+import {normalizeSplitRequest, splitText} from './text-split.mjs';
+import {normalizeSectionFilm, planSectionFilm} from './section-film.mjs';
+import {normalizeStillRequest, paintMotionStill, proposeMotion, normalizeProposalRequest, MOTION_STILL_HOLD_MICROS, MOTION_PROPOSAL_HOLD_MICROS, MOTION_PROPOSALS_PER_DAY} from './motion-ad.mjs';
 import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, STUDIO_PLAN_CREDITS, STUDIO_SECTION_CREDITS, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS} from './detail-studio.mjs';
 import {providerRateCode} from './provider-http-error.mjs';
 import {photoDocuments,withSizeGuides} from '../src/detail-page/size-guide.ts';
@@ -550,7 +553,7 @@ const PRODUCT_COPY = `
 - 상품을 쓸 사람이 느끼는 구체적인 불편 한 가지를 고른다. hero에는 바로 그 사용 순간과 가장 설득력 있는 이익을 짧고 리듬 있게. lead, badges, icons, chip은 새 정보가 없으면 빈 배열 또는 null. glance에서는 확인된 서로 다른 장점만 짧은 명사구로 보여 준다.
 - empathy.title은 고객이 공감할 한 질문, answer는 실제 장점이 그 고민에 어떻게 도움이 되는지 한 문장으로 답한다. 별도의 불편 목록은 없다.
 - 각 detail은 사진의 해당 부위 하나만 다룬다. 구역 제목은 구매자가 체감하는 이익, 항목명은 사진에 보이는 부분, 설명은 해당 기능의 원리나 선택 기준. 운동화는 착지, 발을 밀어내는 순간, 끈 조절처럼 서로 다른 상황에 연결한다. 보이지 않는 내부, 근거 없는 소재, 접지 성능이나 기록 개선은 추측하지 않는다. 각 scenes에는 서로 다른 활용 상황 또는 착용 확인 사항을 쓴다.
-- buy는 이 제품의 선택을 돕는 한 줄로 끝낸다. 구매 유도 버튼은 앱이 넣는다. CTA, 가격, 혜택을 또 쓰지 않는다.
+- buy는 이 제품의 선택을 돕는 한 줄로 끝낸다. 상세페이지에는 버튼이 없다. CTA, 가격, 혜택을 쓰지 않는다.
 `;
 const DESIGN_COPY = `
 - 판매자의 요청 문장은 출력하지 않는다. suggestName이면 hero.brandName은 유명 브랜드와 무관한 새 영문 대문자 조어, hero.itemName은 짧은 고유 모델명과 사진에서 확인한 품목을 결합한 자연스러운 한글 상품명이다. 브랜드와 상품명을 각각 한 번만 쓴다. 앱이 이름을 표시한다.
@@ -1148,19 +1151,25 @@ export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis
 }
 
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
-export function createDetailPagePlanner(apiKey, options = {}) {
+export function createDetailPagePlanner(apiKey, {geminiKey = process.env.GEMINI_API_KEY?.trim(), ...options} = {}) {
   if (STUDIO_PLAN_CREDITS !== DETAIL_PAGE_PLAN_CREDITS || STUDIO_SECTION_CREDITS !== DETAIL_PAGE_PLAN_CREDITS ||
-    Math.max(STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS) > DETAIL_PAGE_MAX_HOLD_MICROS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
+    Math.max(STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS, MOTION_STILL_HOLD_MICROS) > DETAIL_PAGE_MAX_HOLD_MICROS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
   return {
     campaignVersion: 3, credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
     // 상세페이지 스튜디오(AI 완성형): 기획(studio-plan)과 섹션 한 장(studio-section)도 같은 5크레딧 주문 경로로 받는다.
     normalize: body => (body?.mode === 'cards' ? normalizeCardRequest(body)
       : body?.mode === 'studio-plan' ? {mode: 'studio-plan', ...normalizePlanRequest(body)}
       : body?.mode === 'studio-section' ? {mode: 'studio-section', ...normalizeSectionRequest(body)}
+      // 원페이지 모션의 광고 이미지도 이미지 한 건(5크레딧)으로 받는다.
+      : body?.mode === 'motion-still' ? {mode: 'motion-still', ...normalizeStillRequest(body)}
       : normalizeDetailPageRequest(body)),
     plan: request => (request.mode === 'cards' ? runDetailCardCopy(request, {apiKey, ...options})
       : request.mode === 'studio-plan' ? planStudio(request, {apiKey, ...options})
       : request.mode === 'studio-section' ? paintSection(request, {apiKey, ...options})
+      : request.mode === 'motion-still' ? paintMotionStill(request, {apiKey, geminiKey, ...options})
       : runDetailPagePlan(request, {apiKey, ...options})),
+    // 카피와 검사, 글자를 걷어 내는 일에 Gemini가 필요하다. 키가 없으면 모션 제작을 열지 않는다.
+    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: body => (body?.mode === 'text-split' ? normalizeSplitRequest(body) : body?.mode === 'section-film' ? normalizeSectionFilm(body) : normalizeProposalRequest(body)),
+      propose: request => (request.mode === 'text-split' ? splitText(request, {geminiKey, ...options}) : request.mode === 'section-film' ? planSectionFilm(request, {geminiKey, ...options}) : proposeMotion(request, {apiKey, geminiKey, ...options}))} : undefined,
   };
 }

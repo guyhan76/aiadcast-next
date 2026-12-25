@@ -225,7 +225,7 @@ test('inspect a rejected pose without charging or accepting it, and keep the ins
 test('save a verified device edit and reopen its project without another generation',async({page})=>{
  await protectedScreen(page,mockSession('precision-save'));
  await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));
- const original=await sharp({create:{width:64,height:48,channels:4,background:'#3377aa'}}).png().toBuffer();
+ const original=await sharp({create:{width:64,height:80,channels:4,background:'#3377aa'}}).png().toBuffer();
  const wallet={available:2,reserved:0,credits:{available:30,reserved:0}},quote={unit:'legacy-ticket',amount:1,policy:'legacy-accept-v1'};
  await page.route('**/api/status',r=>r.fulfill({json:{generation:{enabled:true,selectiveEdit:true,selectiveEditProofVersion:1,creditQuote:quote},wallet,budget:{limitMicros:2000000}}}));
  let job:any,posts=0;
@@ -266,6 +266,12 @@ test('save a verified device edit and reopen its project without another generat
  await page.locator('.project-tile').filter({hasText:'Harbor · 수정 사본'}).click();
  await expect(page.getByRole('heading',{name:'사용 확정한 광고'})).toBeVisible();
  expect(posts).toBe(1);
+ // 완성된 광고를 새로 만들지 않고 그대로 모션 화면으로 넘긴다. 글자 나누기만 무료로 요청한다.
+ const splits:any[]=[];await page.route('**/api/motion-ads/proposals',r=>{splits.push(r.request().postDataJSON());return r.fulfill({status:502,json:{error:{code:'MOTION_PROPOSAL_FAILED'}}});});
+ await expect(page.getByRole('button',{name:'새 디자인으로 모션 만들기'})).toBeVisible();
+ await page.getByRole('button',{name:'이 이미지 그대로 움직이기 · 16크레딧'}).click();
+ await expect(page.getByAltText('움직일 광고 이미지')).toBeVisible();await expect(page.getByRole('button',{name:'글자와 사진 나누기 · 무료'})).toBeVisible();
+ expect(splits).toHaveLength(1);expect(splits[0]).toMatchObject({mode:'text-split',kind:'ad'});expect(posts).toBe(1);
 });
 
 test('find sports by group or alias and enter an unlisted industry',async({page})=>{

@@ -1,5 +1,7 @@
 import {apiRequest, ApiRequestFailure} from '../generation-client';
 import {storageNamespace} from '../beta-session';
+import type {PosterBlock} from '../motion-poster';
+import type {PosterEdits} from '../poster-edits';
 
 // 상세페이지 스튜디오(AI 완성형) 화면과 서버 사이의 약속.
 // 기획 1회(5크레딧)와 섹션 1장씩(장당 5크레딧)을 같은 상세페이지 주문 경로로 보낸다.
@@ -7,7 +9,7 @@ import {storageNamespace} from '../beta-session';
 
 export type StudioPhoto = {id: string; src: string; note?: string};
 export type StudioItem = {label: string; value: string; text: string};
-export type StudioCopy = {tag: string; headline: string; sub: string; body: string; items: StudioItem[]; footnote: string; cta: string};
+export type StudioCopy = {tag: string; headline: string; sub: string; body: string; items: StudioItem[]; footnote: string; /** 예전 기획에만 있다. 상세페이지에는 버튼을 넣지 않는다. */cta?: string};
 export type StudioSection = {
   kind: string; title: string; size: string; background: string; showProduct: boolean; refs: string[];
   visual: string; layout: string; copy: StudioCopy;
@@ -18,10 +20,14 @@ export type StudioPlan = {
   design: {concept: string; palette: string; typography: string; mood: string; system: string};
   sections: StudioSection[]; facts: StudioFact[];
 };
+/** base: 고치기 전 이미지, result: 고친 이미지. 지금 이미지가 둘 중 하나일 때만 쓴다. */
+export type SectionSplit = {base: string; plate: string; width: number; height: number; blocks: (PosterBlock & {text: string})[]; edits?: PosterEdits; result?: string};
 export type StudioShot = {
   requestId?: string; state: 'idle' | 'running' | 'done' | 'failed';
   image?: string; textCheck?: 'ok' | 'review'; problems?: string[]; error?: string;
   history?: string[]; video?: {requestId: string; state: 'running' | 'done' | 'failed'; error?: string};
+  /** 직접 고칠 수 있게 글자와 배경으로 나눈 결과. 무료이고 섹션마다 한 번만 받는다. */
+  split?: SectionSplit;
   /** 이 섹션으로 만든 모션 영상(MP4). 상세페이지에서 섹션 바로 아래에 들어간다. */
   motion?: Blob;
 };
@@ -32,14 +38,16 @@ export type StudioProject = {
 };
 export type StudioAvailability = {available: boolean; planCredits: number | null; sectionCredits: number | null; balance: number | null; unlimited: boolean;
   /** ok: 서버가 가능하다고 답함, off: 서버가 꺼져 있다고 답함, login: 로그인 필요, unknown: 상태를 못 읽음(주문은 그대로 보내 본다) */
+  /** 섹션 글자를 직접 고칠 수 있는 서버인지. */
+  textEdit?: boolean;
   reason: 'ok' | 'off' | 'login' | 'unknown'};
 
 async function readAvailability(): Promise<StudioAvailability> {
   try {
     // 스튜디오 기획·섹션은 기존 상세페이지 AI 기획과 같은 주문 경로와 가격(건당 5크레딧)을 쓴다.
-    const s = await apiRequest<{detailPagePlan?: {available: boolean; credits: number | null}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
+    const s = await apiRequest<{detailPagePlan?: {available: boolean; credits: number | null}; motionAd?: {available: boolean}; wallet?: {credits?: {available: number}; unlimited?: boolean}}>('/api/status');
     const d = s.detailPagePlan, available = Boolean(d?.available && d.credits);
-    return {available, reason: available ? 'ok' : 'off', planCredits: d?.credits ?? null, sectionCredits: d?.credits ?? null,
+    return {available, textEdit: s.motionAd?.available === true, reason: available ? 'ok' : 'off', planCredits: d?.credits ?? null, sectionCredits: d?.credits ?? null,
       balance: s.wallet?.unlimited ? null : s.wallet?.credits?.available ?? null, unlimited: Boolean(s.wallet?.unlimited)};
   } catch (e) {
     return {available: false, reason: e instanceof ApiRequestFailure && e.code === 'AUTH_REQUIRED' ? 'login' : 'unknown',
@@ -54,7 +62,7 @@ export async function studioAvailability(): Promise<StudioAvailability> {
   return readAvailability();
 }
 
-const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+export const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
 export const newRequestId = (prefix: 'dsp' | 'dss') => prefix + hex(16);
 export const newProjectId = () => 'studio-' + hex(8);
 
@@ -90,9 +98,10 @@ export async function preparePhoto(file: Blob): Promise<string[]> {
 
 // ───────────── 주문과 결과 확인 ─────────────
 type Status<T> = {requestId: string; state: 'running' | 'completed' | 'failed'; page?: T; error?: string};
-export class StudioError extends Error { constructor(public code: string) { super(code); } }
+/** final: 서버가 주문을 받지 않았거나 실패로 끝냈다. 아니면 결과를 모르는 상태라 같은 번호로 다시 확인해야 한다. */
+export class StudioError extends Error { constructor(public code: string, public final = false) { super(code); } }
 
-async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void): Promise<T> {
+export async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void): Promise<T> {
   const start = Date.now();
   for (;;) {
     signal.throwIfAborted();
@@ -101,12 +110,12 @@ async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: numbe
     catch (e) {
       if (e instanceof ApiRequestFailure && e.status !== 404 && e.status < 500) throw new StudioError(e.code);
       // 주문이 서버에 닿지 않았으면(계속 404) 8분을 기다리지 않고 바로 알려 준다.
-      if (e instanceof ApiRequestFailure && e.status === 404 && Date.now() - start > 45_000) throw new StudioError('ORDER_NOT_RECEIVED');
+      if (e instanceof ApiRequestFailure && e.status === 404 && Date.now() - start > 45_000) throw new StudioError('ORDER_NOT_RECEIVED', true);
       if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
       await new Promise(r => setTimeout(r, 4000)); continue;
     }
     if (status.state === 'completed' && status.page) return status.page;
-    if (status.state === 'failed') throw new StudioError(status.error ?? 'STUDIO_FAILED');
+    if (status.state === 'failed') throw new StudioError(status.error ?? 'STUDIO_FAILED', true);
     if (Date.now() - start > limitMs) throw new StudioError('STUDIO_TIMEOUT');
     onTick?.(Math.round((Date.now() - start) / 1000));
     await new Promise<void>((resolve, reject) => {
@@ -117,12 +126,12 @@ async function waitFor<T>(requestId: string, signal: AbortSignal, limitMs: numbe
   }
 }
 
-async function order<T>(request: object & {requestId: string; mode: 'studio-plan' | 'studio-section'}, expectedCredits: number, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void) {
+export async function order<T>(request: {requestId: string; mode: 'studio-plan' | 'studio-section' | 'motion-still'; [key: string]: unknown}, expectedCredits: number, signal: AbortSignal, limitMs: number, onTick?: (s: number) => void) {
   try { await apiRequest('/api/detail-pages/plans', {request, expectedCredits}, signal); }
   catch (e) {
     // 응답을 못 받았으면 같은 번호로 결과를 확인한다(중복 결제 없음).
-    if (e instanceof ApiRequestFailure && e.status === 413) throw new StudioError('PHOTOS_TOO_LARGE');
-    if (e instanceof ApiRequestFailure && e.status !== 404 && (e.status < 500 || e.code === 'DETAIL_PAGE_UNAVAILABLE')) throw new StudioError(e.code);
+    if (e instanceof ApiRequestFailure && e.status === 413) throw new StudioError('PHOTOS_TOO_LARGE', true);
+    if (e instanceof ApiRequestFailure && e.status !== 404 && (e.status < 500 || e.code === 'DETAIL_PAGE_UNAVAILABLE')) throw new StudioError(e.code, e.status !== 401);
   }
   return waitFor<T>(request.requestId, signal, limitMs, onTick);
 }

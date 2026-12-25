@@ -229,3 +229,29 @@ test('beta HTTP applies authentication, origin and membership before free binary
   const response=await fetch(base+'/api/shortform/render',post(body(),headers));assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'video/mp4');assert.equal(response.headers.get('Cache-Control'),'no-store');assert.equal(response.headers.get('Access-Control-Allow-Origin'),'https://studio.example');
   const bytes=Buffer.from(await response.arrayBuffer());assert.equal(bytes.toString('ascii',4,8),'ftyp');assert.equal(serviceCalls,0);assert.equal(releases,entries-1,'every granted membership lease is released');
 });
+
+test('timed copy is accepted only on the full-page layout with bounded positions and starts',()=>{
+  const cue={dataUrl:photo,x:0,y:0,start:1},full={layout:'feed-full',format:'9:16',sources:[{kind:'video',dataUrl:asData('video/mp4',Buffer.from([0,0,0,24,102,116,121,112,105,115,111,109])),start:0,duration:1}]};
+  assert.equal(validateShortformRequest(body({...full,cues:[cue]})).cues.length,1);
+  assert.deepEqual(validateShortformRequest(body(full)).cues,[]);
+  assert.throws(()=>validateShortformRequest(body({cues:[cue]})),/INVALID_SHORTFORM/);
+  assert.throws(()=>validateShortformRequest(body({...full,format:'1:1'})),/INVALID_SHORTFORM/);
+  for(const change of [{x:-1},{x:720},{y:1280},{x:1.5},{start:7},{start:-1},{start:'0'},{path:'/etc/passwd'}])assert.throws(()=>validateShortformRequest(body({...full,cues:[{...cue,...change}]})),/INVALID_SHORTFORM/);
+  assert.throws(()=>validateShortformRequest(body({...full,cues:Array(6).fill(cue)})),/INVALID_SHORTFORM/);
+});
+
+test('full-page render fills the frame, brings copy in at its start time and shows it at once on later clips',ffmpegTest,async()=>{
+  const cue=asData('image/png',await sharp({create:{width:200,height:100,channels:3,background:'#ff0000'}}).png().toBuffer());
+  const done=asData('image/png',await sharp({create:{width:720,height:1280,channels:4,background:{r:0,g:0,b:0,alpha:0}}}).composite([{input:Buffer.from(cue.split(',')[1],'base64'),left:60,top:900}]).png().toBuffer());
+  const source={kind:'video',dataUrl:clip,start:0,duration:2};
+  const path=await saved(await renderShortform(body({layout:'feed-full',format:'9:16',sources:[source,source],overlays:[overlay,done],cues:[{dataUrl:cue,x:60,y:900,start:1}]})),'full-page.mp4');
+  const meta=await metadata(path),video=meta.streams.find(s=>s.codec_type==='video');
+  assert.equal(video.width,720);assert.equal(video.height,1280);assert.equal(Number(video.nb_frames),96);
+  assert.equal(isRed(pixel(await frame(path,12),150,950)),false);
+  assert.equal(isRed(pixel(await frame(path,40),150,950)),true);
+  assert.equal(isRed(pixel(await frame(path,50),150,950)),true);
+  // The wide clip is kept whole in the middle; its blurred copy, not a black bar, covers the rest.
+  const first=await frame(path,4);let bright=0;for(let x=0;x<720;x+=20)if(pixel(first,x,60).some(v=>v>40))bright++;
+  assert.ok(bright>18);
+  await assert.rejects(renderShortform(body({layout:'feed-full',format:'4:5',sources:[source],overlays:[asData('image/png',await sharp({create:{width:720,height:900,channels:4,background:{r:0,g:0,b:0,alpha:0}}}).png().toBuffer())],cues:[{dataUrl:cue,x:60,y:850,start:1}]})),/SHORTFORM_MEDIA_INVALID/);
+});

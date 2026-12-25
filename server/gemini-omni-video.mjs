@@ -1,6 +1,9 @@
 import {omniTurns,omniBudget,omniSceneTiming} from '../src/video-omni.ts';
 import {feedMotionSeconds,legacyFeedMotionSeconds} from '../src/video-duration.ts';
+import {videoCreditsPerSecond} from '../src/pricing.ts';
+import {readPosterFilm} from '../src/motion-directions.ts';
 import {validVideoShots} from '../src/video-prompt.ts';
+import {checkFilm} from './film-check.mjs';
 
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
 const model='gemini-omni-1.2-flash';
@@ -150,7 +153,7 @@ function movieSeconds(file,start=0,end=file.length,insideMoov=false){
   }
 }
 
-async function readVideo(key,id,download=false,expectedSeconds){
+async function readVideo(key,id,download=false,expectedSeconds,keepInput=false){
     const result=await interaction(key,'/'+encodeURIComponent(id));
     if(['in_progress','queued','processing'].includes(result.status))return {state:'running'};
     if(['failed','cancelled','requires_action','incomplete'].includes(result.status))return {state:'failed'};
@@ -166,7 +169,7 @@ async function readVideo(key,id,download=false,expectedSeconds){
       const duration=movieSeconds(file);
       if(!Number.isFinite(duration)||Math.abs(duration-expectedSeconds)>0.6)return {state:'failed',actualMicros};
     }
-    return {state:'ready',actualMicros,...(download?{file}:{})};
+    return {state:'ready',actualMicros,...(download?{file}:{}),...(keepInput?{input:result.steps.find(step=>step.type==='user_input')?.content}:{})};
 }
 
 
@@ -193,7 +196,8 @@ export const geminiFeedVideo={
   revision:'veo/'+model+'/feed-motion-v2',
   singleSubmit:true,
   key:geminiOmni.key,
-  credits:prices=>prices[legacyFeedMotionSeconds],
+  // 초당 2크레딧(대표 확정)으로 실제 영상 길이만큼만 받는다. 영상 상품이 꺼져 있으면(가격표 없음) 팔지 않는다.
+  credits:prices=>prices[legacyFeedMotionSeconds]===undefined?undefined:feedMotionSeconds*videoCreditsPerSecond,
   accepts:body=>body.seconds===feedMotionSeconds&&['16:9','9:16'].includes(body.ratio)&&body.promptMode==='auto'&&
     validVideoShots(body.shots)&&body.manualPrompt===undefined&&body.music===false&&body.voice===false&&
     Array.isArray(body.references)&&body.references.length>=1&&body.references.length<=8,
@@ -204,25 +208,74 @@ export const geminiFeedVideo={
       const code={401:'VIDEO_PROVIDER_AUTH',403:'VIDEO_PROVIDER_PERMISSION',404:'VIDEO_PROVIDER_MODEL',429:'VIDEO_PROVIDER_LIMIT'}[connection.httpStatus]??'VIDEO_QUOTE_UNAVAILABLE';
       throw Object.assign(Error('GEMINI_FEED_PREFLIGHT'),{videoPreflightCode:code});
     }
-    // Reserve the established Omni allowance of $0.10 per second including input overhead.
-    return parseInt(input.response_format.duration,10)*100000;
+    // Reserve the established Omni allowance of $0.10 per second including input overhead,
+    // twice: a film that fails the check is filmed once more at our cost, plus the two checks.
+    return 2*parseInt(input.response_format.duration,10)*100000+60000;
   },
   input(plan){
     if(plan.duration!==feedMotionSeconds||!['16:9','9:16'].includes(plan.ratio))throw Error('INVALID_VIDEO_DURATION');
-    const [direction,...references]=plan.content;
-    const images=references.slice(0,3).map(({image_url:{url}})=>{
+    const [direction,...references]=plan.content,film=readPosterFilm(direction.text);
+    const images=references.slice(0,film?1:3).map(({image_url:{url}})=>{
       const match=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(url);
       if(!match)throw Error('INVALID_VIDEO_REFERENCE');
       return {type:'image',mime_type:match[1],data:match[2]};
     });
     if(!images.length)throw Error('INVALID_VIDEO_REFERENCE');
-    const text=direction.text+'\nFilm only the moving scene for a single fixed-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
+    // 원페이지 모션의 완성 광고는 글자를 걷어 낸 사진 한 장을 첫 장면 그대로 움직인다.
+    const text=film?'Animate this exact photograph; it is the first frame. Keep its framing, camera position, light and colours for the entire clip. The product keeps its real shape, size and printed label in every frame, with natural material physics and correct hands. No cuts, no new objects, no lettering, captions, logos, graphics, glow or effects are added. Quiet natural location sound only, no music or voice.\n'+film:direction.text+'\nFilm only the moving scene for a single-page ad. Keep important subjects and actions near the center for the final layout. Preserve the supplied subject and its real label in every frame. If a reference is a finished advertisement or page design, use its product and photographic scene only and leave out its lettering, badges, icons and panels. References may have a different shape from the video: rebuild the real set around the subject so the picture is one seamless scene from edge to edge. Never show blurred, flat, mirrored or darker bands, bars, borders or letterboxing at the top, bottom or sides, and no visible seams. The app adds title, caption and logo separately. Do not add on-screen text, a new logo, spoken dialogue, narration or music.';
     return {model,background:true,store:true,input:[...images,{type:'text',text}],
       response_format:{type:'video',aspect_ratio:plan.ratio,resolution:'720p',duration:feedMotionSeconds+'s'}};
   },
-  async submit(key,input){return feedIdPrefix+await submitInteraction(key,input);},
-  async poll(key,id,download=false){
-    if(typeof id!=='string'||!id.startsWith(feedIdPrefix)||!/^[A-Za-z0-9._~=-]{1,1024}$/.test(id.slice(feedIdPrefix.length)))throw Error('GEMINI_INVALID_FEED_ID');
-    return readVideo(key,id.slice(feedIdPrefix.length),download,feedMotionSeconds);
+  async submit(key,input){
+    const id=await submitInteraction(key,input),ratio=input.response_format.aspect_ratio;
+    return feedIdPrefix+JSON.stringify({id,ratio});
+  },
+  // 받은 영상을 검사해 눈에 띄는 결함이 있으면 추가 차감 없이 한 번만 다시 찍는다. 다시 찍어도 결함이 뚜렷하거나 다시 찍지 못하면 실패로 끝내 차감하지 않는다.
+  // 글자뿐인 예전 id는 검사 없이 그대로 받는다. 새 주문은 id 하나에 단계를 함께 적는다: 처음(id, ratio) → 검사 중(claimed) → 다시 주문하는 중(claimed, retaking) → 다시 찍는 중(first) → 끝(done 또는 rejected).
+  async poll(key,saved,download=false,replace){
+    const bad=()=>Error('GEMINI_INVALID_FEED_ID'),valid=id=>typeof id==='string'&&/^[A-Za-z0-9._~=-]{1,1024}$/.test(id);
+    if(typeof saved!=='string'||!saved.startsWith(feedIdPrefix))throw bad();
+    const text=saved.slice(feedIdPrefix.length);
+    const job=text.startsWith('{')?JSON.parse(text):{id:text},pack=next=>feedIdPrefix+JSON.stringify(next);
+    if(!valid(job.id)||job.first&&!valid(job.first.id))throw bad();
+    if(job.rejected)return {state:'failed',actualMicros:job.cost};
+    if(job.claimed){
+      if(Date.now()-job.claimed<150000)return {state:'running'};
+      // 검사하던 서버가 멈췄으면 이미 받은 영상을 보낸다. 결함을 확인하고 다시 주문하던 중이었으면 실패로 끝내고, 주문이 들어갔을 수 있는 비용까지 적는다.
+      const next=pack(job.retaking?{id:job.id,cost:job.cost+feedMotionSeconds*100000,rejected:true}:{id:job.id,cost:job.cost,done:true});
+      return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
+    }
+    if(job.done){
+      const ready=await readVideo(key,job.id,download,feedMotionSeconds);
+      return ready.state==='running'?ready:{...ready,actualMicros:job.cost,artifactId:'gemini-'+job.id.slice(0,120)};
+    }
+    const ready=await readVideo(key,job.id,true,feedMotionSeconds,true),{file,input,...plain}=ready;
+    if(!replace||!text.startsWith('{')||ready.state==='running')return download?{...plain,...(file?{file}:{})}:plain;
+    const spent=(job.cost??0)+(ready.actualMicros??(ready.state==='ready'?feedMotionSeconds*100000:0));
+    if(ready.state!=='ready'){
+      if(!job.first)return plain;
+      // 처음 영상은 결함이 뚜렷했으므로 다시 찍은 영상이 실패하면 보낼 것이 없다.
+      const next=pack({id:job.id,cost:spent,rejected:true});
+      return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
+    }
+    const claim=pack({...job,cost:spent,claimed:Date.now()});
+    if(!await replace(saved,claim))return {state:'running'};
+    const pictures=(Array.isArray(input)?input:[]).filter(p=>p.type==='image'&&typeof p.data==='string'&&p.mime_type==='image/jpeg').map(p=>p.data),plan=(Array.isArray(input)?input:[]).find(p=>p.type==='text')?.text;
+    const check=plan?await checkFilm({film:file,pictures,plan},{geminiKey:key}):{severity:0,costMicros:0},cost=spent+check.costMicros;
+    let next=check.severity===2?{id:job.id,cost,rejected:true}:{id:job.id,cost,done:true},held=claim;
+    if(check.severity===2&&!job.first){
+      // 다시 주문하기 전에 적어 둔다. 여기서 서버가 멈춰도 결함이 있는 영상을 보내거나 비용을 빠뜨리지 않는다.
+      held=pack({id:job.id,cost,claimed:Date.now(),retaking:true});
+      if(!await replace(claim,held))return {state:'running'};
+      try{
+        const id=await submitInteraction(key,{model,background:true,store:true,input:[...input.filter(p=>p.type!=='text').map(({type,mime_type,data})=>({type,mime_type,data})),
+          {type:'text',text:plan+'\nA previous take was rejected for this fault: '+check.problem.slice(0,500)+'. Film it again without that fault; prefer a simpler, calmer version of the same action over a risky one.'}],
+          response_format:{type:'video',aspect_ratio:job.ratio??'9:16',resolution:'720p',duration:feedMotionSeconds+'s'}});
+        next={id,cost,first:{id:job.id,severity:check.severity}};
+      }catch{/* 다시 찍지 못하면 실패로 끝낸다. */}
+    }
+    const stored=pack(next);
+    if(!await replace(held,stored)||next.first)return {state:'running'};
+    return this.poll(key,stored,download,replace);
   }
 };

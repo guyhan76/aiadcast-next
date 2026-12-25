@@ -11,7 +11,7 @@ const reasons=[
  ['혐오·폭력','Hate or violence'],
  ['기타','Other']
 ] as const;
-type Props={area?:'상세페이지'|'캐러셀'|'광고 이미지';reference?:string;count?:number};
+type Props={area?:'상세페이지'|'캐러셀'|'광고 이미지'|'원페이지 모션';reference?:string;count?:number};
 
 // Use the authenticated support inbox, which is also available on older app installs.
 // An AI safety report never requests an order lookup, credit adjustment or refund.

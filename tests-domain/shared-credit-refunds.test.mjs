@@ -10,7 +10,7 @@ test('charges can span packs and a refund restores the exact allocation to each 
  const pool=await pgPool();t.after(()=>pool.end());
  const db=await new PostgresDatabase(pool,'aiadcast_accounts').initialize();
  await initializeCustomerAccounting(db);
- await db.exec('CREATE TABLE protected_complaints(case_id text PRIMARY KEY, erase_at timestamptz, received_at timestamptz)');
+ await db.exec('CREATE TABLE protected_complaints(case_id text PRIMARY KEY, erase_at timestamptz, received_at timestamptz, resolution text)');
  await db.exec(readFileSync(new URL('../server/cloud/commerce-records.sql',import.meta.url),'utf8'));
  const records=new CommerceRecords(db);
  for(const [id,credits,won] of [['first',30,3300],['second',100,9900]]){

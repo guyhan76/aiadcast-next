@@ -59,3 +59,32 @@ test('모션을 더한 텐트·드라이어·네스퀵 사례는 해당 섹션 �
     await expect(dialog).toHaveCount(0);
   }
 });
+
+test('홈에서 모션 광고 예시를 열면 영상이 재생된다', async ({page}) => {
+  const films: string[] = [];
+  page.on('request', r => { if (/\.mp4/.test(r.url()) && !films.includes(r.url())) films.push(r.url()); });
+  await page.goto('/');
+  const region = page.getByRole('region', {name: '모션 광고 예시', exact: true});
+  await expect(region.getByRole('listitem')).toHaveCount(19);
+  await region.scrollIntoViewIfNeeded(); expect(films).toHaveLength(0);
+  await region.getByRole('button', {name: /후라이팬/}).click();
+  const dialog = page.getByRole('dialog', {name: '후라이팬 모션 광고'});
+  // 영상은 눌렀을 때만 받는다.
+  await expect.poll(() => films.length).toBe(1);
+  await expect(dialog.getByLabel('후라이팬 모션 광고 영상')).toHaveAttribute('src', /\.mp4/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('만든 광고를 움직인 예시와 모션이 들어간 상세페이지를 따로 모아 보여 준다', async ({page}) => {
+  await page.goto('/#home');
+  const motion = page.getByRole('region', {name: '모션 광고 예시', exact: true}), detail = page.getByRole('region', {name: '상세페이지 예시', exact: true});
+  await expect(motion.getByRole('heading', {level: 3})).toHaveText(['원페이지 모션', '상세페이지 모션']);
+  // 홈페이지와 같은 목록과 순서다.
+  await expect(motion.locator('ul').nth(0).locator('span')).toHaveText(['순살갈비탕', '후라이팬', '출장세차', '베이커리', '박달홍게']);
+  await expect(motion.locator('ul').nth(1).locator('span')).toHaveText(['드라이어', '러닝화', '코코아', '딸기', '텐트', '구두', '이어폰', '세제', '침구', '사료', '가방', '영양제', '유모차', '모니터']);
+  await expect(detail.getByRole('heading', {level: 3})).toHaveText(['모션이 들어간 상세페이지', '이미지 상세페이지']);
+  await expect(detail.locator('ul').first().getByRole('listitem')).toHaveCount(examples.filter(e => e.motion.length).length);
+  await expect(detail.getByRole('listitem')).toHaveCount(examples.length);
+  await motion.scrollIntoViewIfNeeded(); await motion.screenshot({path: test.info().outputPath('motion.png')}); await detail.screenshot({path: test.info().outputPath('detail.png')});
+});

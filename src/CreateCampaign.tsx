@@ -1,3 +1,4 @@
+import {MotionAdFlow} from './MotionAdFlow';
 import {CarouselEditor} from './CarouselEditor';
 import {planCarousel} from './carousel-planner';
 import {validStoryPlan,validStoryReferences,isCarouselCount,carouselCounts,carouselCount,carouselFormat,type CarouselStyle} from './story-carousel';
@@ -33,14 +34,14 @@ import {campaignFieldExamples} from './campaign-field-examples';
 import {creativeSettings,withCreative} from './creative';
 import {ReferencePhotos} from './ReferencePhotos';
 import {PhotoUsage} from './PhotoUsage';
-import {betaSession} from './beta-session';
+import {betaSession,storageNamespace} from './beta-session';
 import './create-campaign.css';
 
 export {starterProject,prepareCampaign} from './consumer-campaign';
 import {starterProject,prepareCampaign,automaticDimensionDraft} from './consumer-campaign';
 const confirmedCarousel=(project:Project,count:number)=>project.requestedImageCount===count&&validStoryPlan(project.storyPlan,count)&&
  validStoryReferences(project.storyPlan,referenceAssets(project).map(asset=>({id:asset.sha256,purpose:photoRole(project,asset.sha256)})));
-export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;initialCarousel?:boolean;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
+export function CreateCampaign({initialKind,initialCarousel=false,motion=false,onReady,onNew,draft,onDraft,active=true}:{onNew?:()=>void;active?:boolean;initialKind?:IndustryKind;initialCarousel?:boolean;motion?:boolean;onReady:(p:Project,price?:BatchPrice)=>Promise<void>;draft?:WizardDraft;onDraft?:(draft:WizardDraft)=>void}){
  const {language,t,text}=useUiLanguage(),id=useId();
  const [project,setProject]=useState(()=>{
   const input:Project=draft ? {...draft.project,productProfile:restoreDraftProfile(draft.project.productProfile)}
@@ -48,6 +49,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   const routed:Project=initialCarousel?{...input,storyCarousel:true,requestedImageCount:input.storyCarousel&&isCarouselCount(input.requestedImageCount)?input.requestedImageCount:carouselCount,format:carouselFormat}:input.storyCarousel?{...input,storyCarousel:false,storyPlan:undefined,resultSet:undefined,requestedImageCount:1}:input;
   return automaticDimensionDraft(photoGenerationDraft(routed));
  });
+ const motionReset=useRef<(()=>Promise<boolean>)|null>(null);
  const submitting=useRef(false),photoImporting=useRef(false);
  // Creation format follows the route, not a stale state from an older draft.
  useEffect(()=>{setProject(p=>{
@@ -164,23 +166,10 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
   finally{window.clearTimeout(slowNotice);setSubmissionSlow(false);setConfirmation(undefined);submitting.current=false;setSubmittingBusy(false);}
  }
  const companyFields:[FooterField,string,string][]=[['company',t('회사명','Company'),'셀업랩스'],['contact',t('연락처','Phone'),'010-0000-0000'],['email',t('이메일 주소','Email'),'hello@brand.com'],['website',t('홈페이지','Website'),'https://www.brand.com']];
- return <div className="create-page consumer-create">
-  <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('캐러셀 이미지 만들기','Create carousel images'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
-  <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
-   <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
-   {carousel&&<p className="carousel-intro">{t('첫 장은 궁금하게, 마지막 장은 행동으로.','Open with curiosity. Close with a clear next step.')}</p>}
-   <section className="creation-section" data-order="1"><h2><span>1</span>{t('광고할 분야','Your industry')}</h2>
-    <AdFieldPicker id={id+'-industry'} kind={kind} onKind={setKind} project={project} chosen={chosen} onChosen={setChosen} change={change}/>
-    
-    <RegulatoryNotice category={project.productProfile.category} material={noticeContext} confirmed={regulatoryOk} onConfirm={confirmRegulatory}/>
-   </section>
-   <section className="creation-section" data-order="2"><details className="optional-block"><summary><span className="section-title"><b>2</b>{t('회사 정보','Company details')}</span><small>{t('선택','Optional')}</small></summary><p className="help">{t('입력한 정보만 광고에 표시합니다.','Only the details you enter will appear on the ad.')}</p><div className="company-fields">{companyFields.map(([field,label,placeholder])=><div className="field company-field" key={field}><label htmlFor={id+'-'+field}>{label}</label><input id={id+'-'+field} type={field==='email'?'email':field==='contact'?'tel':'text'} maxLength={field==='company'?80:field==='website'?200:100} placeholder={placeholder} value={copy[field]??''} onChange={e=>setCopy(field,e.target.value)}/><label className="company-visible"><input type="checkbox" aria-label={label+t(' 광고에 표시',' shown on ad')} checked={project.footer?.[field]??true} onChange={e=>change(p=>({...p,footer:{company:p.footer?.company??true,contact:p.footer?.contact??true,email:p.footer?.email??true,website:p.footer?.website??true,[field]:e.target.checked}}))}/>{t('광고에 표시','Show on ad')}</label></div>)}</div></details></section>
-   <section className="creation-section" data-order="3" id={id+'-photos'} tabIndex={-1}><h2><span>3</span>{t('사진 첨부','Add photos')}{service&&<small>{t('선택','Optional')}</small>}</h2><div hidden={example}><PhotoUsage project={project} change={change}/><p className="help">{t('한 번에 여러 장 선택 가능','Select several photos at once')}</p><ReferencePhotos project={project} change={change} onBusyChange={photoBusyChanged} onIssueChange={setPhotoImportIssue}/></div></section>
-   {(!carousel||axes.length>0)&&<section className="creation-section" data-order="4"><h2><span>4</span>{t('상품 규격','Product dimensions')}<small>{t('선택','Optional')}</small></h2>
-    {service?<p className="help">{t('서비스 광고는 규격 없이 만듭니다.','Service ads do not need product dimensions.')}</p>:<><div className="simple-choice" role="group" aria-label={t('규격 입력 여부','Use dimensions')}>{[false,true].map(on=><button type="button" key={String(on)} aria-pressed={!!axes.length===on} onClick={()=>setDimensionUse(on)}>{on?t('규격 넣기','Add dimensions'):t('규격 없이','No dimensions')}</button>)}</div>{!!axes.length&&<div className="dimension-form"><label className="field">{t('상품 형태','Product shape')}<select aria-label={t('규격 형식','Dimension type')} value={project.productProfile.specType} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,specType:e.target.value as SpecType},generation:{...p.generation,planarSourceHash:undefined,dimensionBasis:'outer-body'}}))}><option value="rectangular">{t('가로 · 세로 · 높이','Width · Depth · Height')}</option><option value="flat">{t('가로 · 세로','Width · Depth')}</option><option value="cylindrical">{t('지름 · 높이','Diameter · Height')}</option></select></label><DimensionInputs project={project} change={change}/>{aiDimensionChoice&&<DimensionDisplayChoice project={project} change={change} disabled={example}/>}{!example&&project.generation.mode==='creative'&&(new URLSearchParams(location.search).get('dimensionProof')==='1'||project.dimensionControl)&&<DimensionControlChoice project={project} change={change}/>}{!project.dimensionControl&&<label className="check-field"><input type="checkbox" checked={dimensionsVisible} disabled={example} onChange={e=>setDimensionVisibility(e.target.checked)}/>{t('광고에 규격 표시','Show dimensions on ad')}</label>}<p className="help">{t('입력한 규격과 단위로 광고를 만듭니다.','The ad uses the entered dimensions and unit.')}</p></div>}</>}
-   </section>}
-   <section className="creation-section" data-order="5">
-    <h2><span>5</span>{carousel?t('광고 내용','Advertising content'):t('상품·서비스 상세설명','Product or service details')}</h2>
+ // 이미지와 모션이 함께 쓰는 칸. 둘 사이를 오가도 적은 내용과 사진이 그대로 남는다.
+ const photoSection=<section className="creation-section" data-order="3" id={id+'-photos'} tabIndex={-1}><h2><span>{motion?1:3}</span>{t('사진 첨부','Add photos')}{service&&<small>{t('선택','Optional')}</small>}</h2><div hidden={example&&!motion}><PhotoUsage project={project} change={change}/><p className="help">{t('한 번에 여러 장 선택 가능','Select several photos at once')}</p><ReferencePhotos project={project} change={change} onBusyChange={photoBusyChanged} onIssueChange={setPhotoImportIssue}/></div></section>;
+ const detailSection=<section className="creation-section" data-order="5">
+    <h2><span>{motion?2:5}</span>{carousel?t('광고 내용','Advertising content'):t('상품·서비스 상세설명','Product or service details')}</h2>
     <label className="field">{service?t('서비스명','Service name'):t('상품명','Product name')}
      <input id={id+'-name'} maxLength={100} value={project.productName} placeholder={carousel?t('선택','Optional'):examples.name}
        onChange={e=>change(p=>({...p,productName:e.target.value}))}/>
@@ -212,7 +201,25 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
      <option value="seasonal">{t('시즌·선물 연출','Seasonal and gift scenes')}</option>
     </select></label></details>}
     {!carousel&&<InputExampleGuide kind="facts" service={service}/>} 
+   </section>;
+ return <div className="create-page consumer-create">
+  <div className="create-heading"><div className="ad-creation-title"><h1>{carousel?t('캐러셀 이미지 만들기','Create carousel images'):motion?t('원페이지 모션 광고 만들기','Create a one-page motion ad'):t('광고 이미지 만들기','Create an ad image')}</h1>{onNew&&<button type="button" className="fresh-ad-button" disabled={busy} onClick={motion?()=>void motionReset.current?.().then(ok=>{if(ok)onNew();}):onNew}>{t('새 광고','New ad')}</button>}</div><p>{carousel?t('넘겨보는 피드 광고를 하나의 이야기로','Build one story across swipeable feed images'):t('사진과 정보로 만드는 광고','Create ads with photos and details')}</p></div>
+  {motion?<MotionAdFlow key={storageNamespace()} resetRef={motionReset} blocked={busy} input={{name:project.productName,points:project.productProfile.material,mood:settings.note,photos:referenceAssets(project).map(a=>a.data)}}
+   onDetails={line=>change(p=>({...p,productProfile:{...p.productProfile,material:[p.productProfile.material.trim(),line].filter(Boolean).join('\n').slice(0,2000)}}))} form={<>{photoSection}{detailSection}</>}/>:
+  <form aria-busy={busy} onSubmit={e=>{e.preventDefault();void submit();}}>
+   <fieldset disabled={submittingBusy} style={{border:0,padding:0,margin:0,minWidth:0}}>
+   {carousel&&<p className="carousel-intro">{t('첫 장은 궁금하게, 마지막 장은 행동으로.','Open with curiosity. Close with a clear next step.')}</p>}
+   <section className="creation-section" data-order="1"><h2><span>1</span>{t('광고할 분야','Your industry')}</h2>
+    <AdFieldPicker id={id+'-industry'} kind={kind} onKind={setKind} project={project} chosen={chosen} onChosen={setChosen} change={change}/>
+    
+    <RegulatoryNotice category={project.productProfile.category} material={noticeContext} confirmed={regulatoryOk} onConfirm={confirmRegulatory}/>
    </section>
+   <section className="creation-section" data-order="2"><details className="optional-block"><summary><span className="section-title"><b>2</b>{t('회사 정보','Company details')}</span><small>{t('선택','Optional')}</small></summary><p className="help">{t('입력한 정보만 광고에 표시합니다.','Only the details you enter will appear on the ad.')}</p><div className="company-fields">{companyFields.map(([field,label,placeholder])=><div className="field company-field" key={field}><label htmlFor={id+'-'+field}>{label}</label><input id={id+'-'+field} type={field==='email'?'email':field==='contact'?'tel':'text'} maxLength={field==='company'?80:field==='website'?200:100} placeholder={placeholder} value={copy[field]??''} onChange={e=>setCopy(field,e.target.value)}/><label className="company-visible"><input type="checkbox" aria-label={label+t(' 광고에 표시',' shown on ad')} checked={project.footer?.[field]??true} onChange={e=>change(p=>({...p,footer:{company:p.footer?.company??true,contact:p.footer?.contact??true,email:p.footer?.email??true,website:p.footer?.website??true,[field]:e.target.checked}}))}/>{t('광고에 표시','Show on ad')}</label></div>)}</div></details></section>
+   {photoSection}
+   {(!carousel||axes.length>0)&&<section className="creation-section" data-order="4"><h2><span>4</span>{t('상품 규격','Product dimensions')}<small>{t('선택','Optional')}</small></h2>
+    {service?<p className="help">{t('서비스 광고는 규격 없이 만듭니다.','Service ads do not need product dimensions.')}</p>:<><div className="simple-choice" role="group" aria-label={t('규격 입력 여부','Use dimensions')}>{[false,true].map(on=><button type="button" key={String(on)} aria-pressed={!!axes.length===on} onClick={()=>setDimensionUse(on)}>{on?t('규격 넣기','Add dimensions'):t('규격 없이','No dimensions')}</button>)}</div>{!!axes.length&&<div className="dimension-form"><label className="field">{t('상품 형태','Product shape')}<select aria-label={t('규격 형식','Dimension type')} value={project.productProfile.specType} onChange={e=>change(p=>({...p,productProfile:{...p.productProfile,specType:e.target.value as SpecType},generation:{...p.generation,planarSourceHash:undefined,dimensionBasis:'outer-body'}}))}><option value="rectangular">{t('가로 · 세로 · 높이','Width · Depth · Height')}</option><option value="flat">{t('가로 · 세로','Width · Depth')}</option><option value="cylindrical">{t('지름 · 높이','Diameter · Height')}</option></select></label><DimensionInputs project={project} change={change}/>{aiDimensionChoice&&<DimensionDisplayChoice project={project} change={change} disabled={example}/>}{!example&&project.generation.mode==='creative'&&(new URLSearchParams(location.search).get('dimensionProof')==='1'||project.dimensionControl)&&<DimensionControlChoice project={project} change={change}/>}{!project.dimensionControl&&<label className="check-field"><input type="checkbox" checked={dimensionsVisible} disabled={example} onChange={e=>setDimensionVisibility(e.target.checked)}/>{t('광고에 규격 표시','Show dimensions on ad')}</label>}<p className="help">{t('입력한 규격과 단위로 광고를 만듭니다.','The ad uses the entered dimensions and unit.')}</p></div>}</>}
+   </section>}
+   {detailSection}
    {!carousel&&<section className="creation-section" data-order="6"><h2><span>6</span>{t('광고 문구','Advertising copy')}</h2><div className="simple-choice" role="group" aria-label={t('광고 문구 작성 방식','Copy mode')}>{(['ai','manual'] as const).map(mode=><button type="button" key={mode} aria-pressed={copyMode===mode} onClick={()=>change(p=>withCreative(p,{copyMode:mode}))}>{mode==='ai'?(project.dimensionControl?t('문구 초안 사용','Use draft copy'):t('AI가 만들기','Let AI write it')):t('직접 입력','Write my own')}</button>)}</div>{copyMode==='ai'?<p className="help">{project.dimensionControl?t('입력 내용의 문구 초안을 검증용 화면에 사용합니다. AI 문구 생성은 실행하지 않습니다.','Use a draft from your inputs for the proof. AI copy generation is not executed.'):t('상세설명을 바탕으로 AI가 광고 제목과 문구를 함께 만듭니다.','AI writes the headline and supporting copy from your description.')}</p>:<><label className="field">{t('광고 제목','Ad headline')}<textarea id={id+'-headline'} rows={2} maxLength={400} value={copy.title} onChange={e=>setCopy('title',e.target.value)}/></label><InputExampleGuide kind="headline" service={service}/><label className="field">{t('광고 설명','Ad supporting copy')}<textarea rows={3} maxLength={400} value={copy.description} onChange={e=>setCopy('description',e.target.value)}/></label><InputExampleGuide kind="copy" service={service}/></>}</section>
    }
    {!carousel&&<section className="creation-section" data-order="7"><h2><span>7</span>{t('광고 목적','Ad purpose')}<small>{t('선택','Optional')}</small></h2><label className="field">{t('목적 선택','Choose a purpose')}<select value={settings.directionId} onChange={e=>change(p=>withCreative(p,{directionId:e.target.value as 'brand'|'offer'|'trust'}))}><option value="brand">{t('AI가 정하기','Let AI decide')}</option><option value="offer">{t('상품·서비스 홍보','Promote the offer')}</option><option value="trust">{t('브랜드·신뢰 강조','Build brand trust')}</option></select></label></section>
@@ -226,7 +233,7 @@ export function CreateCampaign({initialKind,initialCarousel=false,onReady,onNew,
    {error&&<p className={'wizard-error'+(photoImportIssue&&error===photoImportIssue?' photo-upload-error':'')} role="alert">{error}</p>}
    {!regulatoryOk&&<p className="help">{t('1번 광고할 분야의 법규 안내를 확인하면 광고를 만들 수 있습니다.','Confirm the industry notice in step 1 to generate the ad.')}</p>}
    <div className="wizard-actions"><button className="primary-action" type="submit" disabled={busy||!active||!regulatoryOk}><Sparkles size={18}/>{photosBusy?t('사진 불러오는 중…','Loading photos…'):submittingBusy?t('준비 중…','Preparing…'):carousel?t('캐러셀 구성 만들기','Plan carousel'):project.dimensionControl?t('기하 검증 이미지 만들기','Create geometry proof'):t('광고 생성','Generate ad')}</button></div>{!project.dimensionControl&&creditStatus?.wallet?.unlimited&&<p className="help submit-help">{t('관리자 테스트 · 차감 없음','Administrator test · no charge')}</p>}
-  </form>
+  </form>}
   {confirmation&&active&&<BatchConfirmation price={confirmation.price} carousel={!!confirmation.project.storyCarousel} busy={busy} pending={submissionSlow&&submittingBusy} onConfirm={()=>void confirm()} onClose={()=>setConfirmation(undefined)} canConfirm={!confirmation.project.storyCarousel||confirmedCarousel(confirmation.project,confirmation.price.count)}>
    {confirmation.project.storyPlan&&<CarouselEditor project={confirmation.project} plan={confirmation.project.storyPlan} busy={busy} onChange={storyPlan=>setConfirmation(current=>current?{...current,project:{...current.project,storyPlan}}:current)}/>}
   </BatchConfirmation>}
