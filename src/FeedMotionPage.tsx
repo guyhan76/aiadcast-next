@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ImagePlus,Trash2,Sparkles,Download,Share2} from 'lucide-react';
+import {adoptMotions,keepOwnMotion,readMotion} from './motion-library';
+import {rememberScreen,screenMemory} from './screen-memory';
 import {storageNamespace} from './beta-session';
 import {useUiLanguage} from './ui-language';
 import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
@@ -34,7 +36,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  const [access,setAccess]=useState<FeedAccess>(),[capability,setCapability]=useState<boolean>(),[busy,setBusy]=useState(false),[saved,setSaved]=useState(true);
  const [stage,setStage]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
  const [confirm,setConfirm]=useState<{credits:number;snapshot:FeedDraft;assistantAvailable:boolean}>();
- const alive=useRef(true),task=useRef<AbortController|null>(null),sequence=useRef<Promise<void>>(Promise.resolve()),version=useRef(0),handled=useRef<File|undefined>(undefined);
+ const kept=useRef<FeedDraft|undefined>(undefined),unkept=useRef(false),alive=useRef(true),task=useRef<AbortController|null>(null),sequence=useRef<Promise<void>>(Promise.resolve()),version=useRef(0),handled=useRef<File|undefined>(undefined);
  const logoInput=useRef<HTMLInputElement>(null),mediaInput=useRef<HTMLInputElement>(null),dialog=useRef<HTMLDialogElement>(null);
  const current=(signal?:AbortSignal)=>{signal?.throwIfAborted();if(!alive.current||storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
  function message(cause:unknown){
@@ -62,7 +64,8 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  async function persist(next:FeedDraft){
   current();latest.current=next;setDraft(next);const id=++version.current;setSaved(false);
   const pending=sequence.current.catch(()=>{}).then(()=>{if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');return saveShortformDraft(next,scope);});sequence.current=pending;
-  try{await pending;if(alive.current&&version.current===id)setSaved(true);}
+  const keep=pending.catch(()=>{}).then(async()=>{const before=kept.current;await keepOwnMotion(owner,next,before);kept.current=next;unkept.current=false;}).catch(()=>{unkept.current=true;});
+  try{await pending;if(next.submitted||next.finished)await keep;if(alive.current&&version.current===id)setSaved(true);}
   catch(e){if(alive.current&&version.current===id)setError(t('이 기기에 작업을 보관하지 못했습니다. 저장 공간을 확인해주세요.','Could not keep this work on the device. Check available storage.'));throw e;}
  }
  // 문구·가격·비율·로고는 영상 위에 앱이 얹는다. 이미 만든(또는 만드는 중인) 영상은 그대로 두고 무료로 다시 합성한다.
@@ -74,11 +77,13 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  function leaveClip(){
   const value=latest.current;
   if(!value?.submitted)return true;
-  return window.confirm(value.motionFile?t('지금 만든 움직임 대신 새로 만들게 돼요. 만들 때 크레딧을 다시 써요. 계속할까요?','This replaces the clip you made. Creating a new one uses credits again. Continue?'):t('진행 중인 영상 작업은 별도 요청으로 남습니다. 입력 내용을 변경할까요?','The existing video request remains separate. Change these inputs?'));
+  // 만든 영상은 내 프로젝트에 남으므로, 남기지 못했을 때만 묻는다.
+  return !unkept.current||window.confirm(t('지금 만든 영상을 내 프로젝트에 보관하지 못했어요. 계속하면 사라져요. 계속할까요?','This video could not be kept in My projects and will be lost. Continue?'));
  }
+ const separate=()=>latest.current?.submitted||latest.current?.finished?{projectId:freshFeed().projectId}:{};
  function edit(patch:Partial<FeedDraft>){
   if(task.current||!latest.current||!leaveClip())return;setError('');setNotice('');
-  void persist({...latest.current,...patch,plan:undefined,submitted:undefined,motionSeconds:undefined,motionFile:undefined,finished:undefined}).catch(()=>{});
+  void persist({...latest.current,...patch,...separate(),plan:undefined,submitted:undefined,motionSeconds:undefined,motionFile:undefined,finished:undefined}).catch(()=>{});
  }
  useEffect(()=>{
   alive.current=true;
@@ -89,12 +94,17 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  },[owner]);
  useEffect(()=>{
   const controller=new AbortController();setError('');
-  void loadShortformDraft(scope).then(value=>{if(!controller.signal.aborted&&alive.current&&storageNamespace()===owner){const next=restoreFeed(value);latest.current=next;setDraft(next);}}).catch(()=>{if(!controller.signal.aborted)setError(t('작업을 불러오지 못했습니다.','Could not load the composition.'));});
+  void (async()=>{
+   const value=await loadShortformDraft(scope),id=new URLSearchParams(location.hash.split('?')[1]).get('ad')??screenMemory('feed-motion')?.id;
+   if(id&&restoreFeed(value).projectId!==id){const found=await readMotion(owner,id).catch(()=>undefined);if(found){await adoptMotions(owner);await saveShortformDraft(found as FeedDraft,scope);return found as FeedDraft;}}
+   return value;
+  })().then(value=>{if(!controller.signal.aborted&&alive.current&&storageNamespace()===owner){const next=restoreFeed(value);latest.current=next;setDraft(next);}}).catch(()=>{if(!controller.signal.aborted)setError(t('작업을 불러오지 못했습니다.','Could not load the composition.'));});
   void feedAccess(controller.signal).then(v=>{if(!controller.signal.aborted)setAccess(v);}).catch(()=>{if(!controller.signal.aborted)setAccess({});});
   void shortformCapability(controller.signal).then(v=>{if(!controller.signal.aborted)setCapability(v.available);}).catch(()=>{if(!controller.signal.aborted)setCapability(false);});
   return()=>controller.abort();
  },[scope,retry]);
  useEffect(()=>{if(confirm)dialog.current?.showModal();},[confirm]);
+ useEffect(()=>{if(draft)rememberScreen('feed-motion',draft.projectId!);},[draft?.projectId]);
  function start(label:string){
   if(task.current||!latest.current)return;
   const c=new AbortController();task.current=c;setBusy(true);setStage(label);setError('');setNotice('');return c;
@@ -112,7 +122,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   try{
    const sources=[];for(const file of files){current(c.signal);sources.push(await readShortformSource(file,c.signal));}
    current(c.signal);
-   await persist(logo?{...snapshot,logo:files[0],...(snapshot.submitted?{}:{plan:undefined}),finished:undefined}:{...snapshot,sources:[...snapshot.sources,...sources],plan:undefined,submitted:undefined,motionSeconds:undefined,motionFile:undefined,finished:undefined});
+   await persist(logo?{...snapshot,logo:files[0],...(snapshot.submitted?{}:{plan:undefined}),finished:undefined}:{...snapshot,sources:[...snapshot.sources,...sources],...separate(),plan:undefined,submitted:undefined,motionSeconds:undefined,motionFile:undefined,finished:undefined});
   }catch(e){if(!c.signal.aborted&&alive.current)setError(message(e));}
   finally{finish(c);}
  }
@@ -122,7 +132,7 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
  },[!!draft,imported,busy]);
  function newDraft(){
   if(task.current)return;
-  if(latest.current?.plan&&!window.confirm(latest.current.finished?t('지금 영상은 이 화면에서 사라져요. 저장하셨나요?','This video will leave this page. Have you saved it?'):t('진행 중인 광고 작업을 새로 시작할까요?','Start a new ad instead of the pending one?')))return;
+  if(latest.current?.plan&&(!latest.current.submitted&&!latest.current.finished?!window.confirm(t('진행 중인 광고 작업을 새로 시작할까요?','Start a new ad instead of the pending one?')):!leaveClip()))return;
   setError('');setNotice('');setConfirm(undefined);void persist(freshFeed()).catch(()=>{});
  }
  async function prepare(){
