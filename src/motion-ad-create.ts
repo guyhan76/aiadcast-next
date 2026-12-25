@@ -106,10 +106,11 @@ export async function drawFinishedPoster(canvas:HTMLCanvasElement,d:MotionDraft)
  const c=canvas.getContext('2d');if(!c)throw Error('SHORTFORM_CANVAS');
  drawPoster(c,poster,poster.naturalWidth,poster.naturalHeight,layers,feedMotionSeconds);
 }
+/** 앱은 aiadcast-<16진수 8자리>-<두 자리> 이름의 파일만 사진첩에 넣는다. */
 export async function posterFile(d:MotionDraft){
  const canvas=document.createElement('canvas');await drawFinishedPoster(canvas,d);
  const blob=await new Promise<Blob|null>(done=>canvas.toBlob(done,'image/png'));if(!blob)throw Error('SHORTFORM_CANVAS');
- return new File([blob],'aiadcast-'+(d.stillId??'poster').slice(-8)+'.png',{type:'image/png'});
+ return new File([blob],'aiadcast-'+crypto.randomUUID().slice(0,8)+'-01.png',{type:'image/png'});
 }
 
 /** 편집 화면이 쓰는 사진과 글자 층. */
