@@ -356,9 +356,9 @@ test('motion ad: the app saves the finished image under a name it accepts, and a
    if(m.op!=='cancel')setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok}})),0);}}});});
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
- await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
  await expect(page.getByText('이미지 저장을 요청했어요.')).toBeVisible();expect(await page.evaluate(()=>(window as any).sent)).toHaveLength(1);
  await page.evaluate(()=>{(window as any).refuse=true;});
- await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
  await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요');await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
 });
