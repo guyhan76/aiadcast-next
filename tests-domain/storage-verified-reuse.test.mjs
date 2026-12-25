@@ -10,6 +10,7 @@ function fixture(){
   if(sql.includes('SELECT bytes')){const row=records.get(path);return row&&(!sql.includes('AND user_id')||row.user_id===user)?row:undefined;}
   if(sql.includes('SELECT role'))return {role:'member'};
   if(sql.includes('SUM(bytes)'))return {n:[...records.values()].filter(r=>!sql.includes('WHERE user_id')||r.user_id===path).reduce((n,r)=>n+r.bytes,0)};
+  if(sql.includes('to_regclass'))return {ok:false}; // 완성본 보관을 쓰지 않는 서버
   throw Error('unexpected fixture query');
  },run:async(path,user,bytes)=>{assert.match(sql,/INSERT INTO storage_objects/);assert.equal(records.has(path),false);records.set(path,{user_id:user,bytes});insertions++;}})};
  const storage=new SupabaseStorage({url:'https://sxpzbfapbizlmsuqlrfu.supabase.co',secretKey:'sb_secret_fixture',accountsDb:db,fetchImpl:async(url,options)=>{

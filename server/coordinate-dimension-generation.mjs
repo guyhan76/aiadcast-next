@@ -3,7 +3,7 @@ import {manualPlan,parseManualPlacement} from '../src/manual-dimensions.ts';
 import {proposeDimensionPlacement} from '../src/coordinate-dimension-plan.ts';
 import {markAxisSpans,matchesIndependentAxes} from './dimension-axis-audit.mjs';
 import {validLandmarkProposal} from './dimension-landmark-assistant.mjs';
-export const COORDINATE_ANALYSIS_HOLD_MICROS=70000;
+export const COORDINATE_ANALYSIS_HOLD_MICROS=180000;
 async function reducedJpeg(bytes){
  const image=sharp(bytes,{limitInputPixels:30000000}).rotate().flatten({background:'#fff'}).resize({width:960,height:960,fit:'inside',withoutEnlargement:true});
  for(const quality of [86,72,55]){

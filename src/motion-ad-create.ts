@@ -2,16 +2,16 @@ import {apiRequest,ApiRequestFailure} from './generation-client';
 import {storageNamespace} from './beta-session';
 import {hex,order,waitFor} from './detail-studio/client';
 import {createShortformDraft,type ShortformDraft} from './shortform';
-import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
+import {saveShortformDraft} from './shortform-storage';
 import {readShortformSource} from './shortform-media';
 import {renderShortform} from './shortform-render';
 import {ctaLabel} from './feed-motion-copy';
 import {requestedCallToAction} from './art-direction';
 import {freshFeed,generateFeedMotion} from './feed-motion-create';
 import {feedMotionSeconds,validFeedMotionPlan,type FeedMotionPlan} from './feed-motion-plan';
-import {dealLine,localProposal,motionLimits,posterFilm,readProposal,priceLine,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
+import {readFilmPlan,type FilmPlan,dealLine,localProposal,motionLimits,posterFilm,readProposal,priceLine,type MotionDirectionId,type MotionFacts,type MotionPoint,type MotionProposal} from './motion-directions';
 import {drawPoster,logoLayer,posterRoles,splitPoster,type PosterBlock,type PosterLayer} from './motion-poster';
-import {applyEdits,editedCopy,hasEdits,type PosterEdits} from './poster-edits';
+import {applyEdits,blockTexts,editedCopy,hasEdits,type PosterEdits} from './poster-edits';
 import {encodePoster} from './motion-ad-encode';
 
 export type MotionStep='info'|'proposal'|'still'|'done';
@@ -22,21 +22,26 @@ export type MotionCopy={eyebrow:string;title:[string,string];sub:string;points:M
 /** 글자까지 디자인된 광고(poster)와 글자만 걷어 낸 같은 사진(plate). blocks 는 글자 덩어리의 자리다. */
 export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];/** 실제로 그려진 사진을 보고 다시 쓴 움직임. */film?:string;review:boolean};
 export type MotionDraft={
+ /** 내 프로젝트에 남는 작업 번호. 새 결과를 주문하면 새 번호를 받아 앞의 결과를 지우지 않는다. */
+ projectId?:string;/** 주문이 실패하면 돌아갈 앞 작업의 번호. */fromId?:string;
  version:1;motionVersion:2;sources:[];cta:[];step:MotionStep;photos:string[];logo?:File;facts:MotionFacts;
  proposal?:MotionProposal;parts?:MotionPartChoice[];copy?:MotionCopy;
  /** 주문 번호는 보내기 전에 저장한다. 응답이 끊겨도 같은 번호로만 다시 확인한다. */
- stillOrder?:string;stillId?:string;still?:MotionStill;/** 고객이 직접 고친 글자·버튼. */edits?:PosterEdits;/** 이미지가 나오면 이어서 영상까지 만들기로 한 주문. */auto?:true;/** 이미지를 말로 고쳐 달라고 한 내용. 주문이 끝나면 지운다. */fix?:string;/** 움직임에 대한 바람. */wish?:string;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
+ stillOrder?:string;stillId?:string;still?:MotionStill;/** 고치는 주문이 실패하면 되돌릴 제안. */proposalBefore?:MotionProposal;/** 고객이 직접 고친 글자·버튼. */edits?:PosterEdits;/** 이미지가 나오면 이어서 영상까지 만들기로 한 주문. */auto?:true;/** 이미지를 말로 고쳐 달라고 한 내용. 주문이 끝나면 지운다. */fix?:string;/** '어떻게 보여 줄까요?'에 적은 말. */wish?:string;/** 그중 장면에 이미 반영한 말. wish 와 다르면 아직 반영 전이다. */wished?:string;/** 만든 이미지로는 할 수 없어 이미지부터 다시 만들어야 하는 장면. */remake?:FilmPlan;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
  /** 이미 만든 광고 이미지를 그대로 움직일 때의 그 이미지. 새 이미지는 주문하지 않는다. */source?:string;
  clipPlan?:FeedMotionPlan;clip?:File;/** 움직임을 바꾸는 동안 지키는 이전 영상. */lastClip?:File;video?:File;
 };
 export type MotionAccess={motionAd?:{available:boolean;stillCredits:number|null};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
-export const freshMotion=():MotionDraft=>({version:1,motionVersion:2,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
+export const newMotionId=()=>'motion-'+hex(8);
+export const motionSteps:MotionStep[]=['info','proposal','still','done'];
+/** 자료가 있는 가장 뒤 단계. */
+export const furthestStep=(d:MotionDraft):MotionStep=>d.video&&d.clip&&d.still?'done':d.source&&!d.still||d.still&&d.proposal&&d.copy?'still':d.proposal&&d.copy?'proposal':'info';
+export const freshMotion=():MotionDraft=>({projectId:newMotionId(),version:1,motionVersion:2,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
 export function restoreMotion(raw:unknown):MotionDraft{
  const d=raw as MotionDraft|undefined;
  if(d?.motionVersion!==2||!Array.isArray(d.photos)||!d.facts)return freshMotion();
- // 필요한 자료가 빠진 단계로는 돌아가지 않는다.
- const step:MotionStep=d.step==='done'&&d.video&&d.clip&&d.still?'done':d.source&&!d.still?'still':['still','done'].includes(d.step)&&d.still&&d.proposal&&d.copy?'still':d.proposal&&d.copy?'proposal':'info';
- return {...d,step};
+ // 만든 것이 있으면 마지막에 보던 앞 단계가 아니라 완성된 결과를 연다. 이미 산 것을 다시 만들게 하지 않는다.
+ return {...d,projectId:d.projectId??'motion-kept-'+(d.stillId??d.stillOrder??'draft'),step:furthestStep(d)};
 }
 export const asStored=(d:MotionDraft)=>d as unknown as ShortformDraft;
 export const motionAccess=(signal:AbortSignal)=>apiRequest<MotionAccess>('/api/status',undefined,signal);
@@ -70,6 +75,13 @@ export async function proposeMotionAd(d:MotionDraft,language:'ko'|'en',signal:Ab
  }
  return {proposal:localProposal(d.facts,direction),limited:false};
 }
+/** 고객이 적은 말을 8초 장면으로 푼다. 이미지를 만든 뒤에는 그 이미지를 보고 판단한다. 문구는 바꾸지 않는다. */
+export async function planWish(d:MotionDraft,onImage:boolean,language:'ko'|'en',signal:AbortSignal):Promise<FilmPlan>{
+ const p=d.proposal!,sources=onImage?[d.still!.plate]:d.photos.slice(0,2),photos=await Promise.all(sources.map(s=>photoJpeg(s,768,390_000)));signal.throwIfAborted();
+ const r=await apiRequest<{proposal:unknown}>('/api/motion-ads/proposals',{mode:'film-plan',requestId:'mpr'+hex(16),language,facts:{name:d.facts.name,points:d.facts.points.trim()||d.facts.name},wish:d.wish!.trim(),current:{scenes:p.scenes,film:(onImage&&d.still!.film||p.art.film).slice(0,motionLimits.art)},onImage,photos},AbortSignal.any([signal,AbortSignal.timeout(100_000)]));
+ const plan=readFilmPlan(r.proposal);if(!plan)throw Error('MOTION_WISH_FAILED');
+ return plan;
+}
 export function startCopy(p:MotionProposal,f:MotionFacts,language:'ko'|'en'):MotionCopy{
  const price=priceLine(f)||dealLine(p.direction==='offer'?f:{...f,points:''}),plain=(s:string)=>s.replace(/[^\p{L}\p{N}]/gu,'');
  // 버튼은 고객이 적어서 요청했을 때만 넣는다.
@@ -88,7 +100,7 @@ export async function orderMotionStill(d:MotionDraft,credits:number,signal:Abort
  if(d.fix&&d.still){const c=document.createElement('canvas');await drawFinishedPoster(c,{...d,stillLogo:undefined});revise={fix:d.fix,base:await photoJpeg(c.toDataURL('image/jpeg',.95),2048,3_000_000)};signal.throwIfAborted();}
  const {film,...art}=p.art;
  return order<MotionStill>({mode:'motion-still',requestId:d.stillOrder!,facts:d.facts,direction:p.direction,parts:usesParts(p.direction)?chosenParts(d).map(q=>q.name.trim()):[],
-  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,film,logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
+  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,film,...(p.camera?{camera:p.camera}:{}),...(p.people?{people:p.people}:{}),...(d.wished||d.remake?{wished:true}:{}),logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
 }
 export const recoverMotionStill=(id:string,signal:AbortSignal)=>waitFor<MotionStill>(id,signal,8*60_000);
 export const newStillOrder=()=>'mst'+hex(16);
@@ -101,17 +113,20 @@ async function logoFor(d:MotionDraft):Promise<PosterLayer[]>{
 }
 /** 확인 화면과 이미지 저장에 쓰는 완성 광고. 로고는 앱이 원본 그대로 얹는다. */
 export async function drawFinishedPoster(canvas:HTMLCanvasElement,d:MotionDraft){
- const edited=hasEdits(d.edits)||!!d.source,poster=await load(edited?d.still!.plate:d.still!.poster),layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height):[])];
+ const edited=hasEdits(d.edits)||!!d.source,poster=await load(edited?d.still!.plate:d.still!.poster),layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height,printed(d)):[])];
  canvas.width=d.still!.width;canvas.height=d.still!.height;
  const c=canvas.getContext('2d');if(!c)throw Error('SHORTFORM_CANVAS');
  drawPoster(c,poster,poster.naturalWidth,poster.naturalHeight,layers,feedMotionSeconds);
 }
+/** 앱은 aiadcast-<16진수 8자리>-<두 자리> 이름의 파일만 사진첩에 넣는다. */
 export async function posterFile(d:MotionDraft){
  const canvas=document.createElement('canvas');await drawFinishedPoster(canvas,d);
  const blob=await new Promise<Blob|null>(done=>canvas.toBlob(done,'image/png'));if(!blob)throw Error('SHORTFORM_CANVAS');
- return new File([blob],'aiadcast-'+(d.stillId??'poster').slice(-8)+'.png',{type:'image/png'});
+ return new File([blob],'aiadcast-'+crypto.randomUUID().slice(0,8)+'-01.png',{type:'image/png'});
 }
 
+/** 광고에 인쇄된 원래 글자. 고친 글자를 원래 모양에 맞춰 쓸 때 견준다. */
+const printed=(d:MotionDraft)=>d.copy?blockTexts(d.still!.blocks,d.copy):undefined;
 /** 편집 화면이 쓰는 사진과 글자 층. */
 export async function posterLayers(d:MotionDraft){
  const [poster,plate]=await Promise.all([load(d.still!.poster),load(d.still!.plate)]);
@@ -136,7 +151,6 @@ export async function startFromAd(image:string,facts:{name:string;points:string}
  const next:MotionDraft={...freshMotion(),step:'still',source:image,photos:photos.slice(0,motionLimits.photos),facts:{name:facts.name.trim().slice(0,motionLimits.name),points:facts.points.trim().slice(0,motionLimits.points),offer:'',mood:''}};
  await saveShortformDraft(asStored(next),storageNamespace()+'::motion-ad');
 }
-export async function unfinishedMotion(){const d=restoreMotion(await loadShortformDraft(storageNamespace()+'::motion-ad'));return !!(d.still||d.stillOrder);}
 /** 광고 이미지를 글자와 사진으로 나눈다. 크레딧은 들지 않는다. */
 export async function splitAd(d:MotionDraft,language:'ko'|'en',signal:AbortSignal):Promise<Pick<MotionDraft,'still'|'proposal'|'copy'>>{
  const image=await photoJpeg(d.source!,1920,1_850_000);signal.throwIfAborted();
@@ -152,8 +166,8 @@ export async function splitAd(d:MotionDraft,language:'ko'|'en',signal:AbortSigna
 export async function clipPlan(d:MotionDraft):Promise<FeedMotionPlan>{
  const p=d.proposal!,tall=await tallPlate(d.still!),reference=await photoJpeg(tall.src,1280,1_150_000);
  // 글자를 늘리거나 옮겼으면 실제로 보이는 자리를 비워 달라고 한다.
- const zones=hasEdits(d.edits)?await applyEdits((await posterLayers(d)).layers,d.edits,d.still!.width,d.still!.height):d.still!.blocks,placed=zones.map(b=>({role:b.role,x:b.x,w:b.w,y:tall.top+b.y*tall.part,h:b.h*tall.part}));
- const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,d.still!.film||p.art.film,placed,d.wish),subtitle:'',references:[reference],planningMode:'ai'};
+ const zones=hasEdits(d.edits)?await applyEdits((await posterLayers(d)).layers,d.edits,d.still!.width,d.still!.height,printed(d)):d.still!.blocks,placed=zones.map(b=>({role:b.role,x:b.x,w:b.w,y:tall.top+b.y*tall.part,h:b.h*tall.part}));
+ const plan:FeedMotionPlan={version:1,requestId:crypto.randomUUID(),layout:'feed-center-light',kind:p.cta==='book'?'service':'product',shots:posterFilm(p.direction,d.still!.film||p.art.film,placed,p.camera,p.people),subtitle:'',references:[reference],planningMode:'ai'};
  if(!validFeedMotionPlan(plan))throw Error('FEED_PLAN_INVALID');
  return plan;
 }
@@ -164,8 +178,8 @@ export async function makeClip(d:MotionDraft,credits:number,recover:boolean,sign
 /** 완성된 AI 영상 위에 광고의 글자를 차례로 올린다. 크레딧이 들지 않고, 실패해도 받은 영상으로 다시 할 수 있다. */
 export async function composePoster(d:MotionDraft,signal:AbortSignal,progress:(n:number)=>void):Promise<File>{
  const owner=storageNamespace(),still=d.still!,same=()=>{signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
- const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...await applyEdits(splitPoster(poster,plate,still.blocks),d.edits,still.width,still.height)];same();
- const file=await encodePoster(d.clip!,layers,plate,{settle:d.proposal!.direction!=='wipe'},signal,progress);same();
+ const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...await applyEdits(splitPoster(poster,plate,still.blocks),d.edits,still.width,still.height,printed(d))];same();
+ const file=await encodePoster(d.clip!,layers,plate,{settle:d.proposal!.direction!=='wipe',camera:!!d.proposal!.camera&&d.proposal!.camera!=='hold'},signal,progress);same();
  if(file.type==='video/mp4')return file;
  // MP4를 만들지 못하는 브라우저: 서버가 형식만 바꾼다.
  const tall=still.height/still.width>1.5,source=await readShortformSource(file,signal),blank=()=>{const c=document.createElement('canvas');c.width=720;c.height=tall?1280:900;return c;};

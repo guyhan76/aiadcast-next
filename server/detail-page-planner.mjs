@@ -1,5 +1,6 @@
 import {normalizeSplitRequest, splitText} from './text-split.mjs';
 import {normalizeSectionFilm, planSectionFilm} from './section-film.mjs';
+import {normalizeFilmPlan, planFilm} from './film-plan.mjs';
 import {normalizeStillRequest, paintMotionStill, proposeMotion, normalizeProposalRequest, MOTION_STILL_HOLD_MICROS, MOTION_PROPOSAL_HOLD_MICROS, MOTION_PROPOSALS_PER_DAY} from './motion-ad.mjs';
 import {normalizePlanRequest, normalizeSectionRequest, planStudio, paintSection, STUDIO_PLAN_CREDITS, STUDIO_SECTION_CREDITS, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS} from './detail-studio.mjs';
 import {providerRateCode} from './provider-http-error.mjs';
@@ -16,7 +17,7 @@ import {pickActionFx, pickHeroMotion} from '../src/detail-page/motion.ts';
 import {isActionEffect, isHeroEffect} from '../src/detail-page/effects.ts';
 import {normalizeCardRequest, runCardCopy} from './detail-card-writer.mjs';
 
-export const DETAIL_PAGE_MODEL = 'gpt-5.5';
+export const DETAIL_PAGE_MODEL = 'gpt-6.2-sol';
 const ROLES = ['original', 'scene', 'cutout'];
 // Keep this runtime enum in sync with IconName in schema.ts.
 const ICONS = [
@@ -814,13 +815,15 @@ export function normalizeDetailPagePlan(request, modelJson) {
 // ───────────── 서버 실행: 기획 호출 + 검수·자동 수정(1회) ─────────────
 // 서버가 정한 모델·가격만 쓴다(요청이 바꿀 수 없다). 비용은 제공사 사용량으로 계산해 운영 비용 장부에 정산한다.
 export const DETAIL_PAGE_PLAN_CREDITS = 5;
-export const DETAIL_PAGE_PRICE_VERSION = 'openai-gpt-5.5-2026-12-11';
-// gpt-5.5 표준 요금: 입력 $5.00 / 1M, 출력 $30.00 / 1M (developers.openai.com/api/docs/models/gpt-5.5, 2026-12-11 확인)
-const INPUT_MICROS_PER_TOKEN = 5, OUTPUT_MICROS_PER_TOKEN = 30;
+export const DETAIL_PAGE_PRICE_VERSION = 'openai-gpt-6.2-sol-2026-12-25';
+// gpt-6.2-sol 표준 요금: 입력 $2.00 / 1M, 출력 $10.00 / 1M (developers.openai.com/api/docs/models/gpt-6.2-sol, 2026-12-25 확인)
+const INPUT_MICROS_PER_TOKEN = 2, OUTPUT_MICROS_PER_TOKEN = 10;
 const MAX_CALLS = 2, MAX_COMPLETION_TOKENS = 8_000;
 // 참고 이미지 읽기 1번(고해상도 최대 8장, 입력 약 1.5만) + 기획 2번(기획 + 자동 수정 1회, 입력 약 2만) × 출력 최대 8천 토큰을 덮는 보류액
-export const DETAIL_PAGE_MAX_HOLD_MICROS = (15_000 * INPUT_MICROS_PER_TOKEN + MAX_COMPLETION_TOKENS * OUTPUT_MICROS_PER_TOKEN)
+const COPY_HOLD_MICROS = (15_000 * INPUT_MICROS_PER_TOKEN + MAX_COMPLETION_TOKENS * OUTPUT_MICROS_PER_TOKEN)
   + MAX_CALLS * (20_000 * INPUT_MICROS_PER_TOKEN + MAX_COMPLETION_TOKENS * OUTPUT_MICROS_PER_TOKEN);
+// 같은 주문 경로로 스튜디오 기획·섹션 그림·모션 광고 이미지도 받으므로 그중 가장 큰 보류액을 쓴다.
+export const DETAIL_PAGE_MAX_HOLD_MICROS = Math.max(COPY_HOLD_MICROS, STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS, MOTION_STILL_HOLD_MICROS);
 
 export class DetailPagePlanFailure extends Error {
   constructor(code, {costMicros = 0, uncertain = false, issues = [], check = null} = {}) { super(code); this.code = code; this.costMicros = costMicros; this.uncertain = uncertain; this.issues = issues; this.check = check; }
@@ -836,7 +839,7 @@ function providerCaller(apiKey, fetchImpl, timeoutMs) {
       res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
         method: 'POST', signal: AbortSignal.timeout(timeoutMs),
         headers: {authorization: `Bearer ${apiKey}`, 'content-type': 'application/json'},
-        body: JSON.stringify({model: DETAIL_PAGE_MODEL, ...payload, max_completion_tokens: MAX_COMPLETION_TOKENS}),
+        body: JSON.stringify({model: DETAIL_PAGE_MODEL, reasoning_effort: 'medium', ...payload, max_completion_tokens: MAX_COMPLETION_TOKENS}),
       });
       body = await res.json();
     } catch { throw new DetailPagePlanFailure('PROVIDER_UNCERTAIN', {costMicros: state.costMicros, uncertain: true}); }
@@ -1152,8 +1155,7 @@ export async function runDetailCardCopy(request, {apiKey, fetchImpl = globalThis
 
 /** 서버(생성 서비스)에 넣는 기획기. 키는 앱 전용 서버 설정에서만 받는다. */
 export function createDetailPagePlanner(apiKey, {geminiKey = process.env.GEMINI_API_KEY?.trim(), ...options} = {}) {
-  if (STUDIO_PLAN_CREDITS !== DETAIL_PAGE_PLAN_CREDITS || STUDIO_SECTION_CREDITS !== DETAIL_PAGE_PLAN_CREDITS ||
-    Math.max(STUDIO_PLAN_HOLD_MICROS, STUDIO_SECTION_HOLD_MICROS, MOTION_STILL_HOLD_MICROS) > DETAIL_PAGE_MAX_HOLD_MICROS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
+  if (STUDIO_PLAN_CREDITS !== DETAIL_PAGE_PLAN_CREDITS || STUDIO_SECTION_CREDITS !== DETAIL_PAGE_PLAN_CREDITS) throw Error('DETAIL_STUDIO_PRICE_MISMATCH');
   return {
     campaignVersion: 3, credits: DETAIL_PAGE_PLAN_CREDITS, model: DETAIL_PAGE_MODEL, maxHoldMicros: DETAIL_PAGE_MAX_HOLD_MICROS, configured: Boolean(apiKey),
     // 상세페이지 스튜디오(AI 완성형): 기획(studio-plan)과 섹션 한 장(studio-section)도 같은 5크레딧 주문 경로로 받는다.
@@ -1169,7 +1171,7 @@ export function createDetailPagePlanner(apiKey, {geminiKey = process.env.GEMINI_
       : request.mode === 'motion-still' ? paintMotionStill(request, {apiKey, geminiKey, ...options})
       : runDetailPagePlan(request, {apiKey, ...options})),
     // 카피와 검사, 글자를 걷어 내는 일에 Gemini가 필요하다. 키가 없으면 모션 제작을 열지 않는다.
-    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: body => (body?.mode === 'text-split' ? normalizeSplitRequest(body) : body?.mode === 'section-film' ? normalizeSectionFilm(body) : normalizeProposalRequest(body)),
-      propose: request => (request.mode === 'text-split' ? splitText(request, {geminiKey, ...options}) : request.mode === 'section-film' ? planSectionFilm(request, {geminiKey, ...options}) : proposeMotion(request, {apiKey, geminiKey, ...options}))} : undefined,
+    motion: geminiKey ? {maxHoldMicros: MOTION_PROPOSAL_HOLD_MICROS, perDay: MOTION_PROPOSALS_PER_DAY, normalize: body => (body?.mode === 'text-split' ? normalizeSplitRequest(body) : body?.mode === 'section-film' ? normalizeSectionFilm(body) : body?.mode === 'film-plan' ? normalizeFilmPlan(body) : normalizeProposalRequest(body)),
+      propose: request => (request.mode === 'text-split' ? splitText(request, {geminiKey, ...options}) : request.mode === 'section-film' ? planSectionFilm(request, {geminiKey, ...options}) : request.mode === 'film-plan' ? planFilm(request, {apiKey, ...options}) : proposeMotion(request, {apiKey, geminiKey, ...options}))} : undefined,
   };
 }

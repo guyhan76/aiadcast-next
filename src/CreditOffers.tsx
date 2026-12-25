@@ -1,4 +1,4 @@
-import {imageFirstRelease} from './release-channel';
+import {feedMotionEnabled} from './release-channel';
 import {useId} from 'react';
 import {Check} from 'lucide-react';
 import {checkoutOffers,formatPrice,imageCredits,videoCreditsPerSecond,type BillingPeriod} from './pricing';
@@ -7,7 +7,7 @@ import './credit-offers.css';
 
 export function CreditRates(){
  const {t}=useUiLanguage();
- return <p className="credit-rates"><span>{t('이미지 1장 '+imageCredits+'크레딧',imageCredits+' credits per image')}</span>{!imageFirstRelease&&<span>{t('AI 영상 1초 '+videoCreditsPerSecond+'크레딧',videoCreditsPerSecond+' credits per second of AI video')}</span>}</p>;
+ return <p className="credit-rates"><span>{t('이미지 1장 '+imageCredits+'크레딧',imageCredits+' credits per image')}</span>{feedMotionEnabled&&<span>{t('AI 영상 1초 '+videoCreditsPerSecond+'크레딧',videoCreditsPerSecond+' credits per second of AI video')}</span>}</p>;
 }
 
 type CreditOffersProps = {
@@ -41,7 +41,7 @@ export function CreditOffers({value,change,playPrice,playPlanPrice,currentCredit
       <span className="offer-choice-mark" aria-hidden="true"><Check size={15} strokeWidth={3}/></span>
      </span>
      <span><strong>{o.period==='topup'?t(o.credits+'크레딧',o.credits+' credits'):t(o.ko,o.en)}</strong>{o.period==='monthly'&&o.credits===currentCredits&&<em className="plan-current">{t('이용 중','Current')}</em>}
-     {o.period!=='topup'&&<small>{t('매월 '+o.credits+'크레딧',o.credits+' credits each month')}<br/>{imageFirstRelease?t('이미지 '+o.credits/imageCredits+'장',o.credits/imageCredits+' images'):t('이미지 '+o.credits/imageCredits+'장 또는 영상 '+o.credits/videoCreditsPerSecond+'초',o.credits/imageCredits+' images or '+o.credits/videoCreditsPerSecond+' seconds of video')}</small>}</span>
+     {o.period!=='topup'&&<small>{t('매월 '+o.credits+'크레딧',o.credits+' credits each month')}<br/>{!feedMotionEnabled?t('이미지 '+o.credits/imageCredits+'장',o.credits/imageCredits+' images'):t('이미지 '+o.credits/imageCredits+'장 또는 영상 '+o.credits/videoCreditsPerSecond+'초',o.credits/imageCredits+' images or '+o.credits/videoCreditsPerSecond+' seconds of video')}</small>}</span>
      <span className="offer-amount"><b>{price||t('준비 중','Unavailable')}{price&&o.period!=='topup'&&t(' / 월',' / mo')}</b></span>
     </label>;
    })}

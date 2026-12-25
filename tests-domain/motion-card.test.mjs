@@ -76,11 +76,11 @@ async function run({product=true,first=body,second={product:item},brief='모델�
 test('production adapter accepts both confirmed shoe faces and bills both reviews',async()=>{
  const calls=[];const result=await run({calls});
  assert.deepEqual(calls,['image','review_generated_action','review_generated_action_product']);
- assert.equal(result.cost.microUsd,43+120*2);
+ assert.equal(result.cost.microUsd,43+300*2);
 });
 test('the distant shoe alone can hold an image, without retrying the supplier',async()=>{
  const calls=[];const second={product:{...item,shoeFaces:[item.shoeFaces[0],{expected:'inner',observed:'outer'}]}};
- await assert.rejects(run({calls,second}),e=>e.code==='MOTION_PRODUCT_HELD'&&e.knownCostMicros===283);
+ await assert.rejects(run({calls,second}),e=>e.code==='MOTION_PRODUCT_HELD'&&e.knownCostMicros===643);
  assert.equal(calls.filter(c=>c==='image').length,1);
 });
 test('two shoes cannot belong to the same leg and independent camera-side checks must agree',async()=>{
@@ -88,7 +88,7 @@ test('two shoes cannot belong to the same leg and independent camera-side checks
  await assert.rejects(run({calls:[],first:{...body,wornFeet:[body.wornFeet[0],{...body.wornFeet[1],face:'outer'}]}}),{code:'MOTION_PRODUCT_HELD'});
 });
 test('broken pose stops before the detail review; failed inspection never passes',async()=>{
- const calls=[];await assert.rejects(run({calls,first:{...body,handsAndFeetCoherent:false}}),e=>e.code==='MOTION_POSE_HELD'&&e.knownCostMicros===163);
+ const calls=[];await assert.rejects(run({calls,first:{...body,handsAndFeetCoherent:false}}),e=>e.code==='MOTION_POSE_HELD'&&e.knownCostMicros===343);
  assert.deepEqual(calls,['image','review_generated_action']);
  await assert.rejects(run({calls:[],first:{}}),{code:'MOTION_REVIEW_UNAVAILABLE'});
 });

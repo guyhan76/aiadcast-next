@@ -18,6 +18,8 @@ import type {BatchPrice} from './batch-price';
 import {submitAdBatch} from './submit-ad-batch';
 import {createResultSet} from './result-set';
 import {useWorkspaceHistory} from './workspace-history';
+import {useNextScreen} from './next-screen';
+import {usePrecisionReturn} from './precision-return';
 import {KakaoBoundary} from './KakaoSignIn';
 import {GoogleGate} from './GoogleSignIn';
 import {PreviewLeaveGuard,requestPreviewLeave} from './PreviewLeaveGuard';
@@ -52,7 +54,8 @@ import {ImageCarouselCampaign} from './ImageCarouselCampaign';
 import {submitCarouselBatch} from './submit-carousel-batch';
 import {CreateCampaign} from './CreateCampaign';
 import {newProject,referenceAssets} from './model';
-import {movable,startFromAd,unfinishedMotion} from './motion-ad-create';
+import {movable,startFromAd} from './motion-ad-create';
+import {adoptMotions} from './motion-library';
 import {motionVideoCredits} from './pricing';
 import {render} from './render';
 import {manualBaseExport} from './dimension-annotation';
@@ -175,6 +178,8 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  async function preserve(){await saveWorkspace({...snapshot,wizard:storedWizard},workspaceScope);}
  // Persist every committed edit immediately: a debounce discarded photos on quick reloads.
  useLayoutEffect(()=>{let active=true;setDraftSaving(true);void saveWorkspace({wizard:storedWizard,editor:current,returnPage},workspaceScope).then(()=>{if(active){setDraftSaving(false);setDraftError(false);}}).catch(()=>{if(active){setDraftSaving(false);setDraftError(true);}});return()=>{active=false;};},[storedWizard,current,returnPage,workspaceScope]);
+ usePrecisionReturn();
+ const nextScreen=useNextScreen(),headerHistory={...screenHistory,canForward:screenHistory.canForward||!!nextScreen,forward:()=>{if(nextScreen&&(nextScreen.first||!screenHistory.canForward))nextScreen.open();else screenHistory.forward();}};
  useEffect(()=>{const onHash=()=>{const next=currentPage();setOwnMotion(location.hash.startsWith('#feed-motion?own=1'));if(next!=='studio')setGenerationIntent(undefined);if(next==='credits'&&priorPage.current!=='credits')creditsBack.current=priorPage.current;if(next==='checkout'||next==='plans')videoCheckout.current=priorPage.current==='video'||(priorPage.current==='credits'&&creditsBack.current==='video');priorPage.current=next;setPage(next);window.scrollTo(0,0);};window.addEventListener('hashchange',onHash);return()=>window.removeEventListener('hashchange',onHash);},[]);
  useEffect(()=>{
   if(page!=='projects')return;
@@ -202,7 +207,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   window.addEventListener('aiadcast-native-back',back);
   return()=>window.removeEventListener('aiadcast-native-back',back);
  },[page,current,seed,language,screenHistory.canBack]);
- async function begin(target:'home'|'create'|'feed-motion'|'carousel'|'image-carousel'='create'){screenHistory.checkpoint();try{if(current.presentation==='campaign'||current.generated||JSON.stringify(current)!==JSON.stringify(seed))await saveProject({...current,updatedAt:new Date().toISOString()});setGenerationIntent(undefined);submittedWizard.current=undefined;setWizardSeed(undefined);setWizard(undefined);setWizardKey(k=>k+1);setSwitchError('');go(target);}catch{setSwitchError(text('현재 광고를 보관하지 못해 전환하지 않았습니다. 다시 시도해주세요.'));}}
+ async function begin(target:'home'|'create'|'feed-motion'|'carousel'|'image-carousel'='create'){screenHistory.checkpoint();try{if(current.presentation==='campaign'||current.generated||JSON.stringify(current)!==JSON.stringify(seed))await saveProject({...current,updatedAt:new Date().toISOString()});setGenerationIntent(undefined);submittedWizard.current=undefined;setWizardSeed(undefined);setWizard(undefined);setWizardKey(k=>k+1);setSwitchError('');if(target==='feed-motion'){location.hash='feed-motion?new='+Date.now().toString(36);setPage(target);window.scrollTo(0,0);}else go(target);}catch{setSwitchError(text('현재 광고를 보관하지 못해 전환하지 않았습니다. 다시 시도해주세요.'));}}
  function homeNavigation(event:React.MouseEvent<HTMLAnchorElement>){
   if(page==='home'){
    event.preventDefault();
@@ -234,7 +239,8 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
   try{
    const owner=storageNamespace(),canvas=document.createElement('canvas');
    if((await render(canvas,p,undefined,manualBaseExport(p))).length)throw Error('RENDER');
-   if(await unfinishedMotion()&&!window.confirm(t('만들던 모션 작업이 새 작업으로 바뀌어요. 계속할까요?','Your current motion project will be replaced. Continue?')))return;
+   // 만들던 모션 작업은 내 프로젝트에 남긴다. 남기지 못했을 때만 묻는다.
+   if(!await adoptMotions(owner).then(()=>true,()=>false)&&!window.confirm(t('만들던 모션 작업이 새 작업으로 바뀌어요. 계속할까요?','Your current motion project will be replaced. Continue?')))return;
    if(storageNamespace()!==owner)return;
    await startFromAd(canvas.toDataURL('image/jpeg',.94),{name:p.productName||t('내 광고','My ad'),points:p.productProfile.material},referenceAssets(p).map(a=>a.data));
    makeMotion({...p,productName:p.productName||t('내 광고','My ad')});
@@ -293,7 +299,7 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
 
  return <OpenMixedCarousel.Provider value={imageFirstRelease?null:input=>{setCarouselImport(undefined);rememberCarouselTarget();setCarouselImageImport(input);go('carousel-media');}}><OpenVideoDraft.Provider value={imageFirstRelease?null:(sources,brief)=>{rememberCarouselTarget();setVideo(videoDraft(sources,brief));go('video');}}><div className={`studio-shell ${(page==='editor'||page==='studio'&&!simpleStudio)?'editor-route':''}`}>
   <aside className="app-sidebar"><a href="#home" onClick={homeNavigation} className="app-brand" aria-label={text("aiadcast 홈")}><Brand/><small>{language==='ko'?'내 브랜드의 광고 제작 파트너':'YOUR CREATIVE PARTNER'}</small></a><nav aria-label={text("주 메뉴")}>{navigation.filter(([id])=>id!=='plans').map(([id,label,Icon])=><a href={'#'+id} onClick={id==='home'?homeNavigation:undefined} key={id} aria-current={(page===id)?'page':undefined}><Icon size={19}/><span>{text(label)}</span></a>)}</nav><div className="sidebar-bottom"><div className="studio-mark"><ShieldCheck size={20}/><span>{text("당신의 상품.")}<br/><strong>{text("당신의 브랜드.")}</strong></span></div><span>aiadcast Studio<br/>by selluplabs</span></div></aside>
-  <div className="app-content"><WorkspaceHeader onHome={homeNavigation} preserve={async()=>{await preserve();await saveProject(current);}} history={screenHistory}/><DemoNotice/>{page==='guide'&&new URLSearchParams(location.search).get('support')==='1'&&<details className="account-drawer"><summary>{language==='ko'?'테스트 계정 · 서버 연결':'Test account & connection'}</summary><OfflineDemoControls preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>{!offlineDemo()&&<TestConnection preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>}{!offlineDemo()&&<BetaAccount current={current} onOpen={p=>open(p,true)}/>}</details>}
+  <div className="app-content"><WorkspaceHeader onHome={homeNavigation} preserve={async()=>{await preserve();await saveProject(current);}} history={headerHistory}/><DemoNotice/>{page==='guide'&&new URLSearchParams(location.search).get('support')==='1'&&<details className="account-drawer"><summary>{language==='ko'?'테스트 계정 · 서버 연결':'Test account & connection'}</summary><OfflineDemoControls preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>{!offlineDemo()&&<TestConnection preserve={preserve} beforeChange={async()=>{await preserve();await saveWorkspace(snapshot,'guest');}}/>}{!offlineDemo()&&<BetaAccount current={current} onOpen={p=>open(p,true)}/>}</details>}
 
    {draftError&&<p className="wizard-error" role="alert">{text('입력 내용을 기기에 보관하지 못했습니다. 저장 공간을 확인해주세요.')}</p>}
    {switchError&&<p className="wizard-error" role="alert">{switchError}</p>}

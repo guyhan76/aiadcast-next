@@ -32,6 +32,6 @@ export async function bakeSection(split: SectionSplit, edits: PosterEdits): Prom
   c.width = split.width; c.height = split.height;
   const g = c.getContext('2d');
   if (!g) throw Error('SHORTFORM_CANVAS');
-  drawEdited(g, base, layers, await applyEdits(layers, edits, c.width, c.height), edits);
+  drawEdited(g, base, layers, await applyEdits(layers, edits, c.width, c.height, split.blocks.map(b => b.text)), edits);
   return c.toDataURL('image/jpeg', .94);
 }

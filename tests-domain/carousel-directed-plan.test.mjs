@@ -95,7 +95,7 @@ test('v3 rejects invented skills, foreign evidence, duplicate IDs, unsafe or spl
 
 test('all-photo normalization is bounded, idempotent and rejects unrecognized or duplicated references',()=>{
   assert.deepEqual(normalizeCarouselPlanning(normalizeCarouselPlanning(raw)),normalizeCarouselPlanning(raw));
-  assert.equal(assistantMaxHoldMicros(raw),70000);assert.equal(assistantMaxHoldMicros({kind:'carousel-plan'}),TEXT_MAX_HOLD_MICROS);
+  assert.equal(assistantMaxHoldMicros(raw),180000);assert.equal(assistantMaxHoldMicros({kind:'carousel-plan'}),TEXT_MAX_HOLD_MICROS);
   const invalid=[{...raw,planVersion:4},{...raw,photo:inputs[0].image},{...raw,style:undefined},
     {...raw,references:[inputs[0],inputs[0]]},{...raw,references:[{...inputs[0],id:'not-a-hash'}]},
     {...raw,references:[{...inputs[0],purpose:'identity'}]},{...raw,references:[{...inputs[0],image:'https://example.test/photo.jpg'}]},

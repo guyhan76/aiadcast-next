@@ -113,7 +113,7 @@ function brandFromTitle(title,suggestion) {
   }
   return '';
 }
-function directionFor(raw,r,ids) {
+function directionFor(raw,r,ids,needAngles=true) {
   requireValue(raw && typeof raw.makeName==='boolean' && typeof raw.referenceOnly==='boolean' && typeof raw.category==='string' && Object.hasOwn(defaultThemeFor,raw.category) && looks.includes(raw.look),'분야와 스타일 확인');
   const category=r.campaign.auto ? raw.category : r.category;
   const makeName=!!(r.suggestName || (!raw.concept && raw.makeName));
@@ -198,7 +198,7 @@ function directionFor(raw,r,ids) {
   requireValue(raw.story===undefined || stories.includes(raw.story),'상품에 맞는 전개 확인');
   const story=storyFor(category,makeName?subject:item,raw.story);
   const keepOrder=/순서|먼저|번째|순으로|차례|단계|순차|처음에|마지막에/.test([r.sellerRequest,r.sourceDescription].join(' '));
-  if(ids?.size>1)requireValue(new Set(shots.flatMap(s=>s.views)).size>1,'다른 각도의 상품 사진도 사용','angles');
+  if(needAngles && ids?.size>1)requireValue(new Set(shots.flatMap(s=>s.views)).size>1,'같은 상품의 다른 각도 사진이 있으면 적어도 한 컷의 views를 그 사진 번호로 바꾸고 그 사진에 보이는 면으로 장면을 다시 쓴다. 나머지가 광고 캡처나 다른 상품이면 그대로 둔다','angles');
   requireValue(raw.palette===undefined || palettes.includes(raw.palette),'지원하는 색 조합을 고르세요');
   return {category,makeName,referenceOnly,subject,brand,item,identity,lighting,look:raw.look,
     ...(press?{publication:{finish:finishes.includes(finish)?finish:'stone'}}:{}),...(sourceViews?{sourceViews}:{}),
@@ -285,7 +285,7 @@ export async function planDirection(r,call) {
   const docs=r.campaign.readSpecs?r.photos.filter(p=>p.text):[];
   const schema=directionSchema(ids,r.campaign.count,r.campaign.studio);
   if(press)addPressSchema(schema,docs);
-  let correction;
+  let correction,askedAngles=false;
   for(let pass=0;pass<2;pass++){
     const text=await call(payload('detail_direction',schema,art+(r.campaign.count>6?extendedArt:'')+(r.campaign.studio?studioPlan:'')+
       (press?pressBrief:'')+(docs.length?specBrief:''),{
@@ -295,7 +295,8 @@ export async function planDirection(r,call) {
     },[...photos,...docs]));
     try{
       const raw=JSON.parse(text);
-      const result=directionFor(raw,r,ids);
+      // The model may rightly skip captures and other models, so ask about unused photos only once.
+      const result=directionFor(raw,r,ids,!askedAngles);
       if(docs.length)result.specs=confirmedSpecs(raw.transcript,docs,r);
       return result;
     }
@@ -303,6 +304,7 @@ export async function planDirection(r,call) {
       // Only fixed validation codes reach logs. A parser error can contain seller data.
       const reason=e instanceof CampaignValidationError ? e.reason : e instanceof SyntaxError ? 'json' : 'structure';
       console.warn(JSON.stringify({event:'detail_direction_rejected',pass:pass+1,reason}));
+      if(reason==='angles')askedAngles=true;
       correction=e instanceof CampaignValidationError ? e.message : '형식 확인';
     }
   }

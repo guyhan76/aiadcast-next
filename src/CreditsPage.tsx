@@ -1,3 +1,4 @@
+import {videoCreationHash} from './release-channel';
 import {KakaoButton} from './KakaoSignIn';
 import {CommerceRecords} from './CommerceRecords';
 import {MonthlyPlanCard,useMonthlyPlan} from './MonthlyPlan';
@@ -66,7 +67,7 @@ export function CreditsPage({returnPage}:{returnPage:string}){
   <MonthlyPlanCard plan={plan}/>
   {!session||expired?<a className="wallet-button wallet-primary" href="#login" onClick={()=>{if(expired)setBetaSession(null,'login');}}>{expired?t('같은 계정으로 로그인','Sign in with the same account'):t('로그인','Sign in')}</a>:null}
   <div className="wallet-actions"><a className="wallet-button wallet-primary" href="#checkout">{t('크레딧 충전','Top up credits')}</a>
-   {session&&<a className="wallet-button wallet-secondary" href="#create"><ImagePlus size={20} aria-hidden="true"/>{t('광고 이미지 만들기','Create an ad image')}</a>}{session&&<a className="wallet-button wallet-secondary" href="#video">{t('광고 영상 만들기','Create an ad video')}</a>}</div>
+   {session&&<a className="wallet-button wallet-secondary" href="#create"><ImagePlus size={20} aria-hidden="true"/>{t('광고 이미지 만들기','Create an ad image')}</a>}{session&&!expired&&videoCreationHash&&<a className="wallet-button wallet-secondary" href={videoCreationHash}>{t('광고 영상 만들기','Create an ad video')}</a>}</div>
   <h2>{t('최근 구매 내역','Recent purchases')}</h2>
   {!data?<p>{t('구매 내역 미조회','Purchases not checked')}</p>:data.sales?.length?<ul className="wallet-history">{data.sales.map(s=><li key={s.id}>
    <strong>{t(`${s.ads*10}크레딧`,`${s.ads*10} credits`)}</strong><span className="wallet-state">{s.restored?t('구매 복원','Restored'):t('구매 확인','Verified')}</span><time>{shortDate(s.verified)}</time></li>)}</ul>

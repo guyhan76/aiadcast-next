@@ -14,14 +14,14 @@ import {createFeedMotionOverlay,type FeedFormat} from './feed-motion-overlay';
 import {createShortformDraft,shortformLimits,type ShortformDraft} from './shortform';
 import {feedMotionField,feedMotionSeconds,legacyFeedMotionSeconds,feedMotionBriefLimit,parseFeedMotionPlan,validFeedMotionPlan,feedMotionSources,type FeedMotionPlan} from './feed-motion-plan';
 
-export type FeedDraft=ShortformDraft & {feedVersion:1;logo?:File;price?:string;ctaChoice?:FeedCta;style?:string;plan?:FeedMotionPlan;submitted?:true;motionSeconds?:typeof feedMotionSeconds;motionFile?:File;finished?:File};
+export type FeedDraft=ShortformDraft & {/** 내 프로젝트에 남는 작업 번호. */projectId?:string;feedVersion:1;logo?:File;price?:string;ctaChoice?:FeedCta;style?:string;plan?:FeedMotionPlan;submitted?:true;motionSeconds?:typeof feedMotionSeconds;motionFile?:File;finished?:File};
 export type FeedAccess={assistant?:{available:boolean;reason?:string};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
-export const freshFeed=():FeedDraft=>({...createShortformDraft('9:16'),feedVersion:1,motion:'still',cta:[]});
+export const freshFeed=():FeedDraft=>({projectId:'own-'+crypto.randomUUID(),...createShortformDraft('9:16'),feedVersion:1,motion:'still',cta:[]});
 export function restoreFeed(raw:ShortformDraft|undefined):FeedDraft{
  if(!raw)return freshFeed();
  const next=raw as FeedDraft;
  return {...freshFeed(),title:typeof raw.title==='string'?raw.title.slice(0,80):'',highlights:typeof raw.highlights==='string'?raw.highlights.slice(0,feedMotionBriefLimit):'',sources:Array.isArray(raw.sources)?raw.sources:[],
- ...(next.feedVersion===1?{format:feedFormat(next),price:typeof next.price==='string'?next.price.slice(0,feedPriceLimit):undefined,ctaChoice:feedCtas.includes(next.ctaChoice!)?next.ctaChoice:undefined,style:motionRecipe(next.style)?next.style:undefined,logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,submitted:next.submitted===true&&validFeedMotionPlan(next.plan)?true:undefined,motionSeconds:next.motionSeconds===feedMotionSeconds?feedMotionSeconds:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
+ ...(next.feedVersion===1?{projectId:typeof next.projectId==='string'?next.projectId:'own-kept-'+(validFeedMotionPlan(next.plan)?next.plan.requestId:'draft'),format:feedFormat(next),price:typeof next.price==='string'?next.price.slice(0,feedPriceLimit):undefined,ctaChoice:feedCtas.includes(next.ctaChoice!)?next.ctaChoice:undefined,style:motionRecipe(next.style)?next.style:undefined,logo:next.logo instanceof File?next.logo:undefined,plan:validFeedMotionPlan(next.plan)?next.plan:undefined,submitted:next.submitted===true&&validFeedMotionPlan(next.plan)?true:undefined,motionSeconds:next.motionSeconds===feedMotionSeconds?feedMotionSeconds:undefined,motionFile:next.motionFile instanceof File?next.motionFile:undefined,finished:next.finished instanceof File?next.finished:undefined}: {})};
 }
 export function feedIssue(d:FeedDraft){
  if(!d.title.trim())return 'FEED_TITLE_REQUIRED';

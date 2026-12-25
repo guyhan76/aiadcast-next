@@ -4,11 +4,12 @@ import {AiContentReport} from './AiContentReport';
 import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, Type, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {canExportVideo} from './native-video-export';
+import {forgetScreen,rememberScreen,screenMemory} from './screen-memory';
 import {storageNamespace} from './beta-session';
 import {ApiRequestFailure} from './generation-client';
 import {
-  deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
-  recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine,
+  dataUrlBlob, deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine, stitch,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
 import {DetailStudioMotion, motionWaiting, recommendedMotions} from './DetailStudioMotion';
@@ -16,6 +17,9 @@ import {PosterEditor} from './PosterEditor';
 import type {PosterEdits} from './poster-edits';
 import {bakeSection, sectionSource, splitFor, splitSection} from './detail-studio/section-edit';
 import {motionPageFiles} from './detail-studio/motion-page';
+import {small} from './motion-library';
+import {KeptNotice} from './ServerResults';
+import {savedToPhone} from './server-results';
 import './detail-studio.css';
 
 // 상세페이지 스튜디오(AI 완성형)
@@ -25,6 +29,8 @@ import './detail-studio.css';
 // 길이는 세 가지만. 우리 섹션 1장은 제목·사진·수치가 다 들어간 완성 화면이라 다른 앱의 2~3섹션 분량이다.
 const LENGTHS = [{label: '짧게', sections: 6}, {label: '기본', sections: 10}, {label: '길게', sections: 14}];
 const PARALLEL = 3;
+/** 섹션 이미지가 하나라도 바뀌면 달라지는 표시. */
+const pageMark = (p: StudioProject) => p.shots.map(x => (x.image?.length ?? 0) + (x.image?.slice(-24) ?? '')).join('|');
 const NATIVE_NAME = /^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/;
 const MAX_FILES = 12; // 서버 한도(STUDIO_MAX_PHOTOS)와 같게
 
@@ -68,12 +74,17 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         if (found) open(found); else setError('이 상세페이지를 찾지 못했어요. 다른 기기나 브라우저에서 만든 것일 수 있어요.');
         return;
       }
+      // 다른 화면에 갔다가 돌아오면 빈 입력 칸이 아니라 만들던(만든) 상세페이지를 다시 연다.
+      const before = screenMemory('detail-page'), left = before && list.find(p => p.id === before.id);
+      if (left) { open(left); if (before.view === 'page' || before.view === 'edit') setView(before.view); return; }
       const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
       if (unfinished) void resume(unfinished);
     }).catch(() => undefined);
     return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+
+  useEffect(() => { if (project && !openId) rememberScreen('detail-page', project.id, view); }, [project?.id, view, openId]);
 
   // 항상 최신 프로젝트를 저장한다(여러 섹션이 동시에 끝나도 덮어쓰지 않게 live ref 사용).
   function update(change: (p: StudioProject) => StudioProject) {
@@ -202,7 +213,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       if (!live.current?.plan && ['NO_TEST_CREDITS', 'INSUFFICIENT_CREDITS', 'INVALID_DETAIL_PAGE_REQUEST', 'DETAIL_PAGE_PRICE_CHANGED', 'DETAIL_PAGE_UNAVAILABLE',
         'AUTH_REQUIRED', 'PHOTOS_TOO_LARGE', 'ORDER_NOT_RECEIVED', 'CREDIT_RESERVATION_FAILED', 'IDEMPOTENCY_CONFLICT'].includes(code)) {
         void deleteProject(live.current!).catch(() => undefined);
-        setProject(undefined); live.current = undefined;
+        setProject(undefined); live.current = undefined; forgetScreen('detail-page');
       }
     } finally {
       setPhase('');
@@ -302,6 +313,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       const text = motions
         ? `모션 상세페이지를 ${native ? '사진첩에 저장했어요' : '압축 파일로 받았어요'}. 섹션 ${sections}장 + 움직이는 이미지(GIF) ${motions}개${native ? (videoOk ? ' + 영상' : ' (이 앱 버전은 영상을 사진첩에 저장하지 못해요. 앱을 업데이트하면 영상도 저장돼요)') : ', 영상이 재생되는 웹페이지(detail-page.html)와 올리는 순서 안내(upload-guide.txt)'}가 들어 있어요.`
         : `쇼핑몰용 긴 이미지 1장과 섹션 ${sections}장을 ${native ? '사진첩에 저장했어요.' : '압축 파일로 받았어요.'}`;
+      savedToPhone(p.id, pageMark(p));
       setSaveResult({ok: true, text: native ? text + ' 갤러리의 aiadcast 앨범에서 볼 수 있어요.' : text});
     } catch (e) {
       setPhase('');
@@ -316,7 +328,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   }
 
   function reset() {
-    abort.current?.abort();
+    abort.current?.abort(); forgetScreen('detail-page');
     setProject(undefined); live.current = undefined; setEditing(undefined);
     setError(''); setNotice(''); setPhase(''); setView('edit'); setSaveResult(undefined);
     onBack?.();
@@ -326,6 +338,8 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   if (project) {
     const plan = project.plan;
     const done = project.shots.filter(s => s.state === 'done').length;
+    // 모든 섹션이 완성됐을 때만 긴 이미지를 서버에 맡긴다. 이미지가 바뀌면 새 완성본으로 본다.
+    const finishedMark = plan && done === plan.sections.length && !phase ? pageMark(project) : '';
     const suggested = plan?.facts.filter(f => f.source === 'suggested') ?? [];
     return <div className="dst">
       <div className="dst-top">
@@ -391,8 +405,10 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       {plan && done > 0 && <AiContentReport area="상세페이지" reference={project.id} count={plan.sections.length}/>}
       {plan && done > 0 && <div className="dst-bar">
         <button type="button" className="dst-primary" disabled={saving || !!phase} onClick={() => void download()}>
-          <Download size={18}/>{saving ? (saveProgress ? `사진첩에 저장하는 중 ${saveProgress.done}/${saveProgress.total}` : '저장 준비 중') : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : hasNativeExport() ? '사진첩에 저장하기' : '이미지로 받기'}
+          <Download size={18}/>{saving ? (saveProgress ? `사진첩에 저장하는 중 ${saveProgress.done}/${saveProgress.total}` : '저장 준비 중') : hasNativeExport() ? '휴대폰에 저장' : project.shots.some(x => x.state === 'done' && x.motion) ? '모션 상세페이지 받기' : '이미지로 받기'}
         </button>
+        {finishedMark && <KeptNotice made={{id: project.id, kind: 'detail', name: plan.productName, mark: finishedMark,
+          file: () => stitch(project.shots.map(x => x.image!)), thumb: () => dataUrlBlob(project.shots[0].image!).then(small)}}/>}
         {saveResult && !saving && <p role={saveResult.ok ? 'status' : 'alert'} className={saveResult.ok ? 'dst-save-ok' : 'dst-save-fail'}>{saveResult.text}</p>}
       </div>}
     </div>;

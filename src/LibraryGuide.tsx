@@ -1,5 +1,8 @@
-import {detailHistoryEnabled,detailHistoryHash,imageFirstRelease} from './release-channel';
+import {detailHistoryEnabled,detailHistoryHash,feedMotionEnabled} from './release-channel';
 import {DetailProjectHistory} from './DetailProjectHistory';
+import {adoptMotions,listMotions} from './motion-library';
+import {listProjects as listDetailPages} from './detail-studio/client';
+import {storageNamespace} from './beta-session';
 import {VideoProjectHistory} from './VideoProjectHistory';
 import {projectVideoBrief} from './video-brief';
 import {VideoDraftAction} from './VideoDraftAction';
@@ -12,6 +15,7 @@ import {readCloudProject,useCloudAds} from './Membership';
 import {AcceptedAdEdit} from './AcceptedAdEdit';
 import {isEditableReferencedProduct} from './selective-source';
 import {PrecisionEditAction} from './PrecisionEditAction';
+import {PrecisionEdits} from './PrecisionEdits';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {ArrowUpRight,ChevronDown,FolderOpen,Plus,Search} from 'lucide-react';
 import type {Project} from './model';
@@ -54,9 +58,20 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
  useEffect(()=>{const lifetime=new AbortController();controller.current=lifetime;return ()=>lifetime.abort();},[]);
  const hash=useSyncExternalStore(watchProjectRoute,()=>location.hash);
  const params=new URLSearchParams(hash.split('?')[1]);
- const video=showDownloads&&!imageFirstRelease;
+ const video=showDownloads&&feedMotionEnabled;
  const tab=params.get('media');
- const media=detailHistoryEnabled&&tab==='detail'?'detail':video&&tab==='video'?'video':'image';
+ // 고르지 않고 들어오면 가장 최근에 만든 종류를 먼저 보여 준다. 방금 만든 것이 비어 있는 다른 목록에 가려지지 않게 한다.
+ const [recent,setRecent]=useState<{kind:'detail'|'video';at:string}>();
+ useEffect(()=>{
+  let live=true;const scope=storageNamespace();
+  void Promise.all([video?adoptMotions(scope).catch(()=>{}).then(()=>listMotions(scope)).catch(()=>[]):[],detailHistoryEnabled?listDetailPages(scope).catch(()=>[]):[]]).then(([motions,pages])=>{
+   const found=[...motions.slice(0,1).map(m=>({kind:'video' as const,at:m.updatedAt})),...pages.slice(0,1).map(p=>({kind:'detail' as const,at:p.updatedAt}))].sort((a,b)=>b.at.localeCompare(a.at))[0];
+   if(live&&scope===storageNamespace())setRecent(found);
+  });
+  return()=>{live=false;};
+ },[video]);
+ const newest=recent&&!items.some(p=>p.updatedAt>recent.at)?recent.kind:'image';
+ const chosen=tab??newest,media=detailHistoryEnabled&&chosen==='detail'?'detail':video&&chosen==='video'?'video':'image';
  const savedId=media==='detail'?params.get('open'):null;
  const cards=libraryCards(items,cloud.downloads,cloud.backups);
  const query=filter.trim().toLocaleLowerCase();
@@ -81,12 +96,12 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
  return <>
   {!savedId&&<div className="projects-heading"><h1>{t('내 프로젝트','My projects')}</h1><button className="primary-action" onClick={onNew}><Plus size={18}/>{t('새 광고','New ad')}</button></div>}
   {!savedId&&(video||detailHistoryEnabled)&&<div className="project-media-switch" role="group" aria-label={t('광고 종류','Ad type')}>
-   <button type="button" aria-pressed={media==='image'} onClick={()=>{location.hash='projects';}}>{t('이미지','Images')}</button>
+   <button type="button" aria-pressed={media==='image'} onClick={()=>{location.hash=newest==='image'?'projects':'projects?media=image';}}>{t('이미지','Images')}</button>
    {detailHistoryEnabled&&<button type="button" aria-pressed={media==='detail'} onClick={()=>{location.hash=detailHistoryHash;}}>{t('상세페이지','Detail pages')}</button>}
    {video&&<button type="button" aria-pressed={media==='video'} onClick={()=>{location.hash='projects?media=video';}}>{t('영상','Videos')}</button>}
   </div>}
   {media==='detail'?<DetailProjectHistory savedId={savedId}/>:media==='video'?<VideoProjectHistory/>:<>
-  <div className="project-import"><PrecisionEditAction label={t('사진·백업 불러와 정밀 편집','Open a photo or backup to edit')}/></div>
+  <PrecisionEdits/>
   <section className="download-library" aria-label={t('광고 목록','Ads')}>
    {cards.length>0&&<>
     <label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>

@@ -120,7 +120,7 @@ test('uses the fixed model and strict schema; only attached photos go to vision'
   input.photos[0].src = PNG;
   const request = normalizeDetailPageRequest(input);
   const payload = detailPagePlanPayload(request);
-  assert.equal(DETAIL_PAGE_MODEL, 'gpt-5.5');
+  assert.equal(DETAIL_PAGE_MODEL, 'gpt-6.2-sol');
   assert.equal(payload.model, DETAIL_PAGE_MODEL);
   assert.equal(payload.max_completion_tokens, 6000);
   assert.equal(payload.response_format.type, 'json_schema');
@@ -219,7 +219,7 @@ test('banned wording, fabricated numbers and broken markup still fail and reach 
     assert.ok(issues.some(issue => issue.level === 'error' && issue.code === code), code);
   }
   const repair = detailPageRepairPayload(request, model, issues);
-  assert.equal(repair.model, 'gpt-5.5');
+  assert.equal(repair.model, 'gpt-6.2-sol');
   assert.equal(repair.max_completion_tokens, 6000);
   assert.deepEqual(repair.response_format, detailPagePlanPayload(request).response_format);
   const feedback = JSON.parse(repair.messages[1].content.at(-1).text);
@@ -598,7 +598,7 @@ test('beauty campaign plans on product photos alone and applies compatible catal
     return {ok:true,json:async()=>({usage:{prompt_tokens:200,completion_tokens:100},choices:[{message:{content:JSON.stringify(mock)}}]})};
   }}),e=>{
     reference=e.check?.reference;
-    return e.code==='AD_CHECK_DONE' && e.costMicros===4000;
+    return e.code==='AD_CHECK_DONE' && e.costMicros===1400;
   });
   assert.equal(calls,1);
   assert.deepEqual(reference.facts,[]);
@@ -794,7 +794,7 @@ test('fashion 10 + 4: retry only rejected section with one image, never replace 
     calls.push(payload);
     return calls.length===1 ? copy : {blocks:{empathy:{...copy.blocks.empathy,answer:['끈으로 핏을 조절해요']},hero:{brandName:'IGNORED'}}};
   }));
-  assert.equal(calls.length,2);assert.equal(costMicros,400);
+  assert.equal(calls.length,2);assert.equal(costMicros,140);
   assert.deepEqual(calls.map(p=>p.messages[1].content.filter(c=>c.type==='image_url').length),[12,1]);
   assert.deepEqual(getBrief(calls[1]).slots.map(s=>s.id),['empathy']);
   assert.deepEqual(calls[1].response_format.json_schema.schema.properties.blocks.required,['empathy']);

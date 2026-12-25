@@ -1214,7 +1214,7 @@ test('cloud upload reviews the composited pose and delivers the same artifact af
  await s.restart();
  assert.equal((await s.call(interruptedPath,{token})).data.job.errorCode,'EDIT_NOT_DELIVERED');
  assert.equal((await s.call('/api/selective-edits/upload',{token,body:interrupted})).data.job.id,ended.id);
- assert.equal((await s.call('/api/status',{token})).data.budget.heldMicros,580000);
+ assert.equal((await s.call('/api/status',{token})).data.budget.heldMicros,700000);
  assert.equal(steps.filter(stage=>stage==='image').length,2);
 });
 

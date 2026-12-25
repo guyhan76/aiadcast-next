@@ -23,7 +23,7 @@ async function elementClip(file:File,signal:AbortSignal):Promise<Clip>{
  const at=async(time:number)=>{const target=Math.min(time+.001,Math.max(0,end-.02));if(Math.abs(video.currentTime-target)>.0005)await event('seeked',()=>{video.currentTime=target;});return {image:video,width:video.videoWidth,height:video.videoHeight,time,duration:1/fps};};
  return {at,close,async *frames(){for(let i=0;i<Math.round(end*fps);i++)yield await at(i/fps);}};
 }
-export async function encodePoster(clip:File,layers:PosterLayer[],plate:HTMLImageElement,options:{settle:boolean},signal:AbortSignal,onProgress:(done:number)=>void):Promise<File>{
+export async function encodePoster(clip:File,layers:PosterLayer[],plate:HTMLImageElement,options:{settle:boolean;/** 카메라가 다가갔다 돌아오는 영상은 다 돌아온 뒤에만 살핀다. */camera?:boolean},signal:AbortSignal,onProgress:(done:number)=>void):Promise<File>{
  const {ALL_FORMATS,BlobSource,BufferTarget,CanvasSink,CanvasSource,EncodedAudioPacketSource,EncodedPacketSink,Input,Mp4OutputFormat,Output,WebMOutputFormat}=await import('mediabunny');
  // 광고 비율 그대로 만든다. 9:16 영상은 가운데를 쓴다.
  const height=Math.min(1920,Math.round(width*plate.naturalHeight/plate.naturalWidth/2)*2),codec=await videoCodec(height);signal.throwIfAborted();
@@ -41,7 +41,7 @@ export async function encodePoster(clip:File,layers:PosterLayer[],plate:HTMLImag
   }else reader=await elementClip(clip,signal);
   // 후반부에 물체가 글자 자리로 들어왔으면, 확인한 광고 사진으로 부드럽게 돌아와 마무리한다.
   let still=false;
-  if(options.settle)for(const time of [5,6.2,7.4]){const f=await reader.at(time);if(f&&crowded(f.image,plate,layers)){still=true;break;}}
+  if(options.settle)for(const time of options.camera?[7.1,7.6]:[5,6.2,7.4]){const f=await reader.at(time);if(f&&crowded(f.image,plate,layers)){still=true;break;}}
   const source=new CanvasSource(canvas,{codec,bitrate,keyFrameInterval:2});output.addVideoTrack(source,{frameRate:24});
   const sound=mp4?await input.getPrimaryAudioTrack():null,audio=sound?.codec==='aac'?new EncodedAudioPacketSource('aac'):undefined;
   if(audio)output.addAudioTrack(audio);
@@ -54,7 +54,7 @@ export async function encodePoster(clip:File,layers:PosterLayer[],plate:HTMLImag
   let n=0;
   for await(const f of reader.frames()){
    signal.throwIfAborted();
-   const back=still?Math.max(0,Math.min(1,(f.time-settleAt)/settleFor)):0;
+   const back=still?Math.max(0,Math.min(1,(f.time-(options.camera?6.6:settleAt))/settleFor)):0;
    drawPoster(ctx,back<1?f.image:plate,back<1?f.width:plate.naturalWidth,back<1?f.height:plate.naturalHeight,layers,f.time,back>0&&back<1?{image:plate,width:plate.naturalWidth,height:plate.naturalHeight,alpha:back}:undefined);
    await source.add(f.time,f.duration);
    // 화면이 멈춘 것처럼 보이지 않게 한 번씩 쉰다.
