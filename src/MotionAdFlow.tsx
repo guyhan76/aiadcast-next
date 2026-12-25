@@ -29,10 +29,15 @@ function PosterPreview({draft,onError}:{draft:MotionDraft;onError:(e:unknown)=>v
  useEffect(()=>{let live=true;void(async()=>{try{const made=document.createElement('canvas');await drawFinishedPoster(made,draft);const c=canvas.current;if(!live||!c)return;c.width=made.width;c.height=made.height;c.getContext('2d')?.drawImage(made,0,0);}catch(e){if(live)onError(e);}})();return()=>{live=false;};},[draft.stillId,draft.edits]);
  return <canvas ref={canvas} style={{aspectRatio:`${draft.still!.width}/${draft.still!.height}`}} role="img" aria-label={[copy.eyebrow,...copy.title,copy.sub,...copy.points.map(p=>p.label),copy.price,copy.badge,copy.cta].filter(Boolean).join(', ')}/>;
 }
-function Finished({file}:{file:File}){
- const {t}=useUiLanguage(),[url,setUrl]=useState('');
- useEffect(()=>{const value=URL.createObjectURL(file);setUrl(value);return()=>URL.revokeObjectURL(value);},[file]);
- return url?<video src={url} controls playsInline loop preload="metadata" aria-label={t('완성된 모션 광고 영상','Finished motion ad')}/>:null;
+/** 재생 전에는 완성 광고를 보여 준다. 안드로이드 앱은 표지가 없으면 회색 재생 그림을 늘려 놓는다. */
+function Finished({file,draft}:{file:File;draft:MotionDraft}){
+ const {t}=useUiLanguage(),[media,setMedia]=useState<{url:string;cover?:string}>();
+ useEffect(()=>{
+  const made=[URL.createObjectURL(file)];let live=true;setMedia(undefined);
+  void posterFile(draft).then(image=>{if(live)made.push(URL.createObjectURL(image));}).catch(()=>{}).then(()=>{if(live)setMedia({url:made[0],cover:made[1]});});
+  return()=>{live=false;made.forEach(url=>URL.revokeObjectURL(url));};
+ },[file]);
+ return media?<video src={media.url} poster={media.cover} controls playsInline loop preload="metadata" aria-label={t('완성된 모션 광고 영상','Finished motion ad')}/>:null;
 }
 
 /** 정보 → AI 제안(무료) → 이미지 확인(5크레딧) → 8초 영상(16크레딧).
@@ -267,6 +272,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  </div>;
 
  const waiting=!!draft.clipPlan&&!draft.clip;
+ const wish=<label className="fm-label ma-wish"><span>{t('원하는 움직임','Motion you want')} <small>{t('(선택)','(optional)')}</small></span><textarea rows={2} maxLength={motionLimits.wish} value={draft.wish??''} placeholder={t('예: 머리카락이 바람에 세게 날리게','Example: Hair blowing strongly in the wind')} onChange={e=>patch({wish:e.target.value})}/></label>;
  const changes=draft.stillOrder?<button type="button" onClick={()=>void still(false)}>{t('고치던 이미지 확인하기','Check my image update')}</button>:<>
   <button type="button" onClick={()=>setEditing(true)}><Type size={18}/>{t('글자·버튼 고치기 · 무료','Edit text and buttons · free')}</button>
   {!waiting&&!draft.source&&<button type="button" aria-expanded={asking} onClick={()=>setAsking(v=>!v)}><Wand2 size={18}/>{t('배경·사진 바꾸기','Change the background or photo')} · {cost(stillCredits)}</button>}
@@ -314,8 +320,8 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {draft.step==='still'&&draft.source&&!draft.still&&<><section className="fm-preview"><h2>{t('이 광고를 움직여요','Bring this ad to life')}</h2><img src={draft.source} alt={t('움직일 광고 이미지','The ad to animate')}/></section>{!busy&&<button className="fm-primary" type="button" onClick={splitNow}>{t('글자와 사진 나누기 · 무료','Separate text and photo · free')}</button>}</>}
 
   {(draft.step==='still'||draft.step==='done')&&p&&copy&&draft.still&&<>
-   {draft.step==='done'&&draft.video?<section className="fm-result"><Finished file={draft.video}/></section>
-    :<section className="fm-preview" aria-label={t('이미지 확인','Check the image')}><h2>{t('이미지 확인','Check the image')}</h2><PosterPreview draft={draft} onError={report}/><p className="fm-hint">{t('영상 마지막에 보이는 완성 광고예요. 영상에서는 사진이 실제처럼 움직이고 글자가 차례로 나와요.','This is the finished ad shown at the end. In the video the photo comes to life and the copy appears in sequence.')}</p></section>}
+   {draft.step==='done'&&draft.video?<section className="fm-result"><Finished file={draft.video} draft={draft}/></section>
+    :<section className="fm-preview" aria-label={t('이미지 확인','Check the image')}><h2>{t('이미지 확인','Check the image')}</h2><PosterPreview draft={draft} onError={report}/><p className="fm-hint">{t('영상 마지막에 보이는 완성 광고예요.','This is the finished ad shown at the end of the video.')}</p></section>}
    {draft.step==='still'&&<p className="fm-hint" role="note">{draft.source?t('글자와 사진을 나눠 다시 맞춘 화면이에요. 원래 광고와 달라 보이면 영상도 똑같이 나오니 만들지 마세요.','This is your ad put back together from separate text and photo. If it looks different from your ad, the video will too.'):draft.still.review?t('AI 검사에서 확인이 필요하다고 나왔어요. 상품 모양과 글자를 꼭 살펴봐 주세요.','Our check flagged this image. Please look closely at the product and copy.'):t('상품 모양과 글자가 맞는지 한 번 확인해 주세요.','Please check the product and copy once.')}</p>}
   </>}
 
@@ -330,6 +336,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    <p className="fm-cost">{t(`이미지만 먼저 보면, 마음에 들 때 영상(${videoCredits}크레딧)을 만들 수 있어요.`,`If you see the image first, you can add the video later (${videoCredits} credits).`)}</p></div>}
   {!busy&&draft.step==='still'&&p&&<div className="ma-actions">
    {oldAppNote}
+   {!paid&&!draft.clipPlan&&wish}
    <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||oldApp&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
    {changes}
    <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지로 저장 · 무료','Save as image · free')}</button>
@@ -341,13 +348,10 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {notice&&<p role="status" className="fm-hint ma-notice">{notice}</p>}
 
   {editing&&draft.still&&copy&&<PosterEditor addable named={!!draft.source} still={draft.still} load={()=>posterLayers(draft)} texts={blockTexts(draft.still.blocks,copy)} edits={draft.edits} done={paid} onSave={saveEdits} onClose={()=>setEditing(false)}/>}
-  {confirmAll&&p&&<dialog className="fm-confirm" ref={dialogAll} aria-label={t('한 번에 만들기 전 확인','Confirm image and video')} onClose={()=>setConfirmAll(false)}><h2>{admin?t('영상까지 한 번에 만들까요?','Create the finished video?'):t(`${stillCredits+videoCredits}크레딧으로 영상까지 만들까요?`,`Use ${stillCredits+videoCredits} credits for the finished video?`)}</h2><p>{t(direction!.ko,direction!.en)} · {t('8초','8 seconds')} · 9:16</p><strong>{cost(stillCredits+videoCredits)}</strong><p>{t(`이미지 ${stillCredits}크레딧과 영상 ${videoCredits}크레딧은 각각 완성됐을 때만 차감돼요. AI 검사에서 이미지에 확인할 점이 나오면 영상은 만들지 않고 먼저 보여 드려요.`,`The image (${stillCredits}) and the video (${videoCredits}) are each charged only when finished. If our check flags the image, we show it to you before making the video.`)}</p>
-   <p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p>
-   <div className="fm-output-actions"><button type="button" onClick={()=>setConfirmAll(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void still(true,'',true)}>{admin?t('한 번에 만들기','Create'):t(`${stillCredits+videoCredits}크레딧 사용하기`,`Use ${stillCredits+videoCredits} credits`)}</button></div></dialog>}
-  {confirm&&p&&<dialog className="fm-confirm" ref={dialog} aria-label={t('영상 만들기 전 확인','Confirm the video')} onClose={()=>setConfirm(false)}><h2>{admin?t('이대로 영상을 만들까요?','Create the video?'):t(`${videoCredits}크레딧으로 영상을 만들까요?`,`Use ${videoCredits} credits for the video?`)}</h2><p>{draft.source?t('만든 광고 그대로','Your finished ad'):t(direction!.ko,direction!.en)} · {t('8초','8 seconds')} · {draft.still&&draft.still.height/draft.still.width<1.5?'4:5':'9:16'}</p><strong>{cost(videoCredits)}</strong><p>{t('영상이 완성됐을 때만 차감되고, 실패하면 차감되지 않아요. 글자와 버튼은 영상을 만든 뒤에도 무료로 고칠 수 있어요. 배경이나 상품을 바꾸려면 영상도 다시 만들어야 하니 지금 이미지를 확인해 주세요.','You are charged only when the video is finished. Text and buttons stay editable for free. Changing the background or product needs a new video, so check the image now.')}</p>
-   <label className="fm-label">{t('원하는 움직임','Motion you want')} <small>{t('선택','Optional')}</small><textarea maxLength={motionLimits.wish} value={draft.wish??''} placeholder={t('예: 머리카락이 바람에 세게 날리게','Example: Hair blowing strongly in the wind')} onChange={e=>patch({wish:e.target.value})}/></label>
-   <p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p>
-   <div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={paid?newMotion:video}>{admin?t('영상 만들기','Create video'):t(`${videoCredits}크레딧 사용하기`,`Use ${videoCredits} credits`)}</button></div></dialog>}
+  {confirmAll&&p&&<dialog className="fm-confirm" ref={dialogAll} aria-label={t('한 번에 만들기 전 확인','Confirm image and video')} onClose={()=>setConfirmAll(false)}><h2>{admin?t('영상까지 한 번에 만들까요?','Create the finished video?'):t(`${stillCredits+videoCredits}크레딧으로 영상까지 만들까요?`,`Use ${stillCredits+videoCredits} credits for the finished video?`)}</h2><p>{t('완성됐을 때만 차감돼요.','You are charged only when it is finished.')}</p>
+   <div className="fm-output-actions"><button type="button" onClick={()=>setConfirmAll(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void still(true,'',true)}>{admin?t('만들기','Create'):t(`${stillCredits+videoCredits}크레딧으로 만들기`,`Create · ${stillCredits+videoCredits} credits`)}</button></div></dialog>}
+  {confirm&&p&&<dialog className="fm-confirm" ref={dialog} aria-label={t('영상 만들기 전 확인','Confirm the video')} onClose={()=>setConfirm(false)}><h2>{admin?t('이대로 영상을 만들까요?','Create the video?'):t(`${videoCredits}크레딧으로 영상을 만들까요?`,`Use ${videoCredits} credits for the video?`)}</h2>{paid&&wish}<p>{t('완성됐을 때만 차감돼요.','You are charged only when it is finished.')}</p>
+   <div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={paid?newMotion:video}>{admin?t('만들기','Create'):t(`${videoCredits}크레딧으로 만들기`,`Create · ${videoCredits} credits`)}</button></div></dialog>}
  </div>;
 }
 

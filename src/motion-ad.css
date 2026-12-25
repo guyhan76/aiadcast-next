@@ -109,7 +109,9 @@
 .pe-tip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:90%;margin:0;padding:8px 14px;border-radius:999px;background:#171717;color:#fff;font-size:14px;pointer-events:none}
 @media(min-width:900px){.pe-body{flex-direction:row}.pe-view{padding:24px}.pe-panel{width:360px;height:auto;border-top:0;border-left:1px solid #e6e6e6;align-content:start;padding:24px 20px;gap:16px}.pe-chips{flex-wrap:wrap}}
 .ma-fix{margin-top:4px;padding:14px;background:#f4f4f4;border-radius:14px;display:grid;gap:10px}
-.ma-fix textarea,.fm-confirm textarea{box-sizing:border-box;width:100%;min-height:72px;margin-top:7px;padding:10px 12px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:16px;resize:vertical}
+.ma-wish small{display:inline}
+.motion-ad .fm-confirm .fm-output-actions{display:grid;grid-template-columns:1fr 2fr}
+.ma-fix textarea,.ma-wish textarea{box-sizing:border-box;width:100%;min-height:72px;margin-top:7px;padding:10px 12px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:16px;resize:vertical}
 
 .ma-cta>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .motion-ad .ma-cta>div button{min-height:48px;padding:8px 4px;font-size:15px;font-weight:600;word-break:keep-all}
