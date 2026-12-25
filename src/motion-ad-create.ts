@@ -2,7 +2,7 @@ import {apiRequest,ApiRequestFailure} from './generation-client';
 import {storageNamespace} from './beta-session';
 import {hex,order,waitFor} from './detail-studio/client';
 import {createShortformDraft,type ShortformDraft} from './shortform';
-import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
+import {saveShortformDraft} from './shortform-storage';
 import {readShortformSource} from './shortform-media';
 import {renderShortform} from './shortform-render';
 import {ctaLabel} from './feed-motion-copy';
@@ -22,6 +22,8 @@ export type MotionCopy={eyebrow:string;title:[string,string];sub:string;points:M
 /** 글자까지 디자인된 광고(poster)와 글자만 걷어 낸 같은 사진(plate). blocks 는 글자 덩어리의 자리다. */
 export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];/** 실제로 그려진 사진을 보고 다시 쓴 움직임. */film?:string;review:boolean};
 export type MotionDraft={
+ /** 내 프로젝트에 남는 작업 번호. 새 결과를 주문하면 새 번호를 받아 앞의 결과를 지우지 않는다. */
+ projectId?:string;/** 주문이 실패하면 돌아갈 앞 작업의 번호. */fromId?:string;
  version:1;motionVersion:2;sources:[];cta:[];step:MotionStep;photos:string[];logo?:File;facts:MotionFacts;
  proposal?:MotionProposal;parts?:MotionPartChoice[];copy?:MotionCopy;
  /** 주문 번호는 보내기 전에 저장한다. 응답이 끊겨도 같은 번호로만 다시 확인한다. */
@@ -30,13 +32,16 @@ export type MotionDraft={
  clipPlan?:FeedMotionPlan;clip?:File;/** 움직임을 바꾸는 동안 지키는 이전 영상. */lastClip?:File;video?:File;
 };
 export type MotionAccess={motionAd?:{available:boolean;stillCredits:number|null};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
-export const freshMotion=():MotionDraft=>({version:1,motionVersion:2,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
+export const newMotionId=()=>'motion-'+hex(8);
+export const motionSteps:MotionStep[]=['info','proposal','still','done'];
+/** 자료가 있는 가장 뒤 단계. */
+export const furthestStep=(d:MotionDraft):MotionStep=>d.video&&d.clip&&d.still?'done':d.source&&!d.still||d.still&&d.proposal&&d.copy?'still':d.proposal&&d.copy?'proposal':'info';
+export const freshMotion=():MotionDraft=>({projectId:newMotionId(),version:1,motionVersion:2,sources:[],cta:[],step:'info',photos:[],facts:{name:'',points:'',offer:'',mood:''}});
 export function restoreMotion(raw:unknown):MotionDraft{
  const d=raw as MotionDraft|undefined;
  if(d?.motionVersion!==2||!Array.isArray(d.photos)||!d.facts)return freshMotion();
- // 필요한 자료가 빠진 단계로는 돌아가지 않는다.
- const step:MotionStep=d.step==='done'&&d.video&&d.clip&&d.still?'done':d.source&&!d.still?'still':['still','done'].includes(d.step)&&d.still&&d.proposal&&d.copy?'still':d.proposal&&d.copy?'proposal':'info';
- return {...d,step};
+ // 만든 것이 있으면 마지막에 보던 앞 단계가 아니라 완성된 결과를 연다. 이미 산 것을 다시 만들게 하지 않는다.
+ return {...d,projectId:d.projectId??'motion-kept-'+(d.stillId??d.stillOrder??'draft'),step:furthestStep(d)};
 }
 export const asStored=(d:MotionDraft)=>d as unknown as ShortformDraft;
 export const motionAccess=(signal:AbortSignal)=>apiRequest<MotionAccess>('/api/status',undefined,signal);
@@ -137,7 +142,6 @@ export async function startFromAd(image:string,facts:{name:string;points:string}
  const next:MotionDraft={...freshMotion(),step:'still',source:image,photos:photos.slice(0,motionLimits.photos),facts:{name:facts.name.trim().slice(0,motionLimits.name),points:facts.points.trim().slice(0,motionLimits.points),offer:'',mood:''}};
  await saveShortformDraft(asStored(next),storageNamespace()+'::motion-ad');
 }
-export async function unfinishedMotion(){const d=restoreMotion(await loadShortformDraft(storageNamespace()+'::motion-ad'));return !!(d.still||d.stillOrder);}
 /** 광고 이미지를 글자와 사진으로 나눈다. 크레딧은 들지 않는다. */
 export async function splitAd(d:MotionDraft,language:'ko'|'en',signal:AbortSignal):Promise<Pick<MotionDraft,'still'|'proposal'|'copy'>>{
  const image=await photoJpeg(d.source!,1920,1_850_000);signal.throwIfAborted();

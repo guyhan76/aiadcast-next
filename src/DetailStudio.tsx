@@ -4,6 +4,7 @@ import {AiContentReport} from './AiContentReport';
 import {ArrowLeft, Download, ImagePlus, Minus, PencilLine, Plus, RefreshCw, Sparkles, Type, X} from 'lucide-react';
 import {exportBatch, hasNativeExport} from './batch-export';
 import {canExportVideo} from './native-video-export';
+import {forgetScreen,rememberScreen,screenMemory} from './screen-memory';
 import {storageNamespace} from './beta-session';
 import {ApiRequestFailure} from './generation-client';
 import {
@@ -68,12 +69,17 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         if (found) open(found); else setError('이 상세페이지를 찾지 못했어요. 다른 기기나 브라우저에서 만든 것일 수 있어요.');
         return;
       }
+      // 다른 화면에 갔다가 돌아오면 빈 입력 칸이 아니라 만들던(만든) 상세페이지를 다시 연다.
+      const before = screenMemory('detail-page'), left = before && list.find(p => p.id === before.id);
+      if (left) { open(left); if (before.view === 'page' || before.view === 'edit') setView(before.view); return; }
       const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
       if (unfinished) void resume(unfinished);
     }).catch(() => undefined);
     return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
+
+  useEffect(() => { if (project && !openId) rememberScreen('detail-page', project.id, view); }, [project?.id, view, openId]);
 
   // 항상 최신 프로젝트를 저장한다(여러 섹션이 동시에 끝나도 덮어쓰지 않게 live ref 사용).
   function update(change: (p: StudioProject) => StudioProject) {
@@ -202,7 +208,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       if (!live.current?.plan && ['NO_TEST_CREDITS', 'INSUFFICIENT_CREDITS', 'INVALID_DETAIL_PAGE_REQUEST', 'DETAIL_PAGE_PRICE_CHANGED', 'DETAIL_PAGE_UNAVAILABLE',
         'AUTH_REQUIRED', 'PHOTOS_TOO_LARGE', 'ORDER_NOT_RECEIVED', 'CREDIT_RESERVATION_FAILED', 'IDEMPOTENCY_CONFLICT'].includes(code)) {
         void deleteProject(live.current!).catch(() => undefined);
-        setProject(undefined); live.current = undefined;
+        setProject(undefined); live.current = undefined; forgetScreen('detail-page');
       }
     } finally {
       setPhase('');
@@ -316,7 +322,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
   }
 
   function reset() {
-    abort.current?.abort();
+    abort.current?.abort(); forgetScreen('detail-page');
     setProject(undefined); live.current = undefined; setEditing(undefined);
     setError(''); setNotice(''); setPhase(''); setView('edit'); setSaveResult(undefined);
     onBack?.();
