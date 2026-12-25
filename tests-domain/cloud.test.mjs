@@ -1450,6 +1450,12 @@ test('a bank refund of the unused balance also ends the refunded credits',async 
  assert.equal(await balance(),25);
  const again=await api(token,'cases',{balanceRefund:true,category:'refund',description:'다시 환불',requestId:randomUUID()});
  assert.notEqual(again.data.caseId,filed.data.caseId);assert.equal(await balance(),0);
+ // One purchase cannot be requested twice, and the wallet page says why.
+ const twice=await api(token,'cases',{balanceRefund:true,category:'refund',description:'또 환불',requestId:randomUUID()});
+ assert.equal(twice.status,409);assert.equal(twice.data.error.code,'REFUND_ALREADY_REQUESTED');
+ const held=(await api(token,'mine')).data.refundBalance;assert.equal(held.held,true);assert.deepEqual(held.items,[]);
+ const special=await api(token,'cases',{balanceRefund:true,category:'refund',refundReason:'exception',description:'결제 오류',requestId:randomUUID()});
+ assert.equal(special.status,200);
  assert.equal((await api(admin,'note',{caseId:again.data.caseId,resolution:'확인 중',requestId:randomUUID()})).status,200);
  assert.equal((await api(token,'cancel',{caseId:again.data.caseId,requestId:randomUUID()})).data.error.code,'REFUND_IN_PROGRESS');
  const other=await emailCustomer(s,mails,'other-member@example.com');
@@ -1459,6 +1465,9 @@ test('a bank refund of the unused balance also ends the refunded credits',async 
  const closed=await api(admin,'resolve',{caseId:filed.data.caseId,outcome:'transfer',transferPayout:{bank:'테스트은행',holder:'예시회원',number:'0123456789'},resolution:'은행 이체 확인',amountKrw:8250,reference:'case-transfer',requestId:randomUUID(),processedAt:at,allocations:quote.items});
  assert.equal(closed.status,200,JSON.stringify(closed.data));assert.equal(await balance(),0);
  const mine=(await api(token,'mine')).data;assert.equal(mine.orders[0].remaining,0);assert.equal(mine.refundBalance.krw,0);
+ // The second case on the same order cannot pay out more than was paid.
+ const over=await api(admin,'resolve',{caseId:special.data.caseId,outcome:'original',resolution:'결제 취소',amountKrw:8250,reference:'over',requestId:randomUUID()});
+ assert.equal(over.status,409);assert.equal(over.data.error.code,'REFUND_EXCEEDS_PAYMENT');
  const next=generation();next.request.copy.title='환불 뒤 새 광고';
  const denied=await s.call('/api/generations',{token,body:{...next,creditQuote:(await s.call('/api/status',{token})).data.generation.creditQuote}});
  assert.equal(denied.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),1);

@@ -4,7 +4,7 @@ import {Check,Copy} from 'lucide-react';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 
 type Order={order_no:string;refund_policy?:string|null;refund_deadline?:string|null;product:string;ads:number;purchased_at:string;erase_at:string;currency:string|null;paid:string|null;refunded:string|null;estimated:string|null;delivered:number;returned:number;remaining:number|null;on_hold?:boolean;checked_at:string|null;refunds:{at:string;nanos:string}[]|null;refund_requests:string[];recorded_refunds?:{method:string;amount:number;at:string|null;recorded:string;reference:string}[]};
-type Balance={reason?:'exception';expired?:{orderNo:string;deadline:string}[];paidOrders:number;krw:number|null;items:{orderNo:string;amountKrw:number|null}[]};
+type Balance={held?:boolean;reason?:'exception';expired?:{orderNo:string;deadline:string}[];paidOrders:number;krw:number|null;items:{orderNo:string;amountKrw:number|null}[]};
 type CaseEvent={event_key?:string;bank?:string|null;last4?:string|null;has_account?:boolean;at:string;kind:string;detail:string;actor:string|null;outcome:string|null;amount:number|null;reference:string|null;processed_at?:string|null};
 type Case={case_id:string;category:string;order_no:string|null;received_at:string;description:string;resolution:string|null;resolved_at:string|null;erase_at:string;
  refund_quote?:Balance|null;balance_review?:Balance|null;bank_requested?:boolean;requested_krw?:number|null;payout_bank?:string|null;payout_last4?:string|null;member_id?:string|null;member_name?:string|null;member_email?:string|null;
@@ -48,6 +48,8 @@ function BalanceAmount({balance}:{balance:Balance}){
 }
 function BalanceReason({balance}:{balance:Balance}){
  if(balance.reason==='exception')return <>접수 사유와 결제 내역을 확인해 처리 결과를 알려드립니다.</>;
+ if(balance.held&&!balance.items.length)return <>이미 접수한 환불 요청을 처리하고 있습니다. 아래 접수 내역에서 진행 상황을 확인해 주세요.</>;
+ if(balance.held)return <>이미 환불을 요청한 구매를 제외한 미사용분입니다.</>;
  if(balance.expired?.length&&!balance.items.length)return <>단순 변심 환불 기한이 지났습니다. 남은 이용권은 계속 사용할 수 있습니다.</>;
  if(balance.expired?.length)return <>기한이 지난 구매 {balance.expired.length}건을 제외한 미사용분입니다.</>;
  if(!balance.paidOrders)return <>확인된 실결제 내역이 없습니다. 무료·테스트 이용권은 환불액에 포함되지 않습니다.</>;
@@ -90,7 +92,7 @@ function CaseCard({c,orders,admin,refresh}:{c:Case;orders:Order[];admin:boolean;
  const needsAccountProof=transfer&&!transfer.has_account&&!events.some(e=>e.kind==='transfer_account')&&transfer.reference;
  const [addProof,setAddProof]=useState(false),[prefill,setPrefill]=useState<Bank>();
  useEffect(()=>{if(bank){const t=setTimeout(()=>setBank(undefined),30000);return()=>clearTimeout(t);}},[bank]);
- async function perform(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof ApiRequestFailure&&e.code==='TRANSFER_REFERENCE_MISMATCH'?'이체확인증의 증빙번호가 기존 처리 기록과 일치하는지 확인해 주세요.':'저장 또는 조회하지 못했습니다. 입력 내용과 최신 처리 상태를 확인해 주세요.');}finally{setBusy(false);lock.current=false;}}
+ async function perform(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof ApiRequestFailure&&e.code==='TRANSFER_REFERENCE_MISMATCH'?'이체확인증의 증빙번호가 기존 처리 기록과 일치하는지 확인해 주세요.':e instanceof ApiRequestFailure&&e.code==='REFUND_EXCEEDS_PAYMENT'?'이미 환불한 금액을 더하면 결제 금액보다 많습니다. 이전 환불 기록을 확인해 주세요.':'저장 또는 조회하지 못했습니다. 입력 내용과 최신 처리 상태를 확인해 주세요.');}finally{setBusy(false);lock.current=false;}}
  async function save(route:string,body:Record<string,unknown>){
   const input=JSON.stringify([route,body]);if(request.current?.input!==input)request.current={input,id:crypto.randomUUID()};
   await apiRequest(path+'/'+route,{caseId:c.case_id,...body,requestId:request.current.id});await refresh();request.current=undefined;
@@ -154,7 +156,7 @@ export function CommerceRecords({admin=false}:{admin?:boolean}){
  const [data,setData]=useState<Result>(),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
  const [kind,setKind]=useState('complaint'),[receipt,setReceipt]=useState(''),[copied,setCopied]=useState(false);
  const [reason,setReason]=useState<'change'|'exception'>('change');
- const expiredOnly=Boolean(data?.refundBalance?.expired?.length&&!data.refundBalance.items.length);
+ const nothingToRequest=Boolean((data?.refundBalance?.expired?.length||data?.refundBalance?.held)&&!data.refundBalance.items.length);
  const receiptBox=useRef<HTMLDivElement>(null),request=useRef(crypto.randomUUID()),lock=useRef(false),search=useRef('');
  useEffect(()=>{if(receipt)receiptBox.current?.focus();},[receipt]);
  async function lookup(){const result=admin?await apiRequest<Result>(path+'/lookup',{key:search.current,by:'receipt'}):await apiRequest<Result>(path+'/mine');setData(result);}
@@ -162,6 +164,7 @@ export function CommerceRecords({admin=false}:{admin?:boolean}){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');setMessage('');
   try{await fn();}catch(e){
    if(e instanceof ApiRequestFailure&&e.code==='REFUND_WINDOW_ENDED'){setError('단순 변심 환불 기한이 지났습니다.');await lookup().catch(()=>undefined);}
+   else if(e instanceof ApiRequestFailure&&e.code==='REFUND_ALREADY_REQUESTED'){setError('이미 접수한 환불 요청이 있습니다. 접수 내역에서 진행 상황을 확인해 주세요.');await lookup().catch(()=>undefined);}
    else setError('처리 결과를 확인할 수 없습니다. 다시 조회해 주세요.');
   }finally{lock.current=false;setBusy(false);}
  }
@@ -187,5 +190,5 @@ export function CommerceRecords({admin=false}:{admin?:boolean}){
  <p>카드로 결제했다면 카드 결제를 취소합니다. 계좌가 필요한 경우 접수 내역에서 안내합니다.</p>
  <p>요청하면 처리가 끝날 때까지 해당 구매의 남은 크레딧을 사용할 수 없습니다. 담당자가 처리를 시작하기 전에는 요청을 취소할 수 있습니다.</p></section>:<PurchaseChoice orders={data?.orders??[]}/>}
  <label>{kind==='refund'&&reason==='change'?'추가로 알릴 내용 (선택)':'접수 내용'}<textarea required={kind!=='refund'||reason==='exception'} name="description" maxLength={800} placeholder={kind==='refund'&&reason==='exception'?'문제가 생긴 날짜와 상황을 적어 주세요.':kind==='refund'?'구매 내역이 보이지 않으면 결제일과 금액을 적어 주세요.':'문의 내용을 입력해 주세요.'}/></label>
- <button className="wallet-button wallet-primary" disabled={busy||(kind==='refund'&&reason==='change'&&(!data?.refundBalance||expiredOnly))}>{kind==='refund'?'환불 검토 요청하기':'접수하기'}</button></form>)}</details>;
+ <button className="wallet-button wallet-primary" disabled={busy||(kind==='refund'&&reason==='change'&&(!data?.refundBalance||nothingToRequest))}>{kind==='refund'?'환불 검토 요청하기':'접수하기'}</button></form>)}</details>;
 }
