@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {checkFilm} from '../server/film-check.mjs';
 import {geminiFeedVideo} from '../server/gemini-omni-video.mjs';
 
 const box = (type, body) => { const b = Buffer.alloc(8 + body.length); b.writeUInt32BE(b.length); b.write(type, 4); body.copy(b, 8); return b; };
@@ -66,4 +67,9 @@ test('polls at the same moment order one retake, and an interrupted check still 
 test('films ordered before the check existed keep their id, cost and record', async t => {
   const w = world(t, []); w.set('omni-feed:first');
   assert.deepEqual(await w.poll(), {state: 'ready', actualMicros: film}); assert.equal(w.read(), 'omni-feed:first'); assert.equal(w.calls.checks, 0);
+});
+
+test('a second blurred copy of the product is always a clear flaw, even when the checker rates it as small', async () => {
+  const look = kind => checkFilm({film: Buffer.from('film'), pictures: ['AAAA'], plan: 'x'}, {geminiKey: 'k', fetchImpl: async () => Response.json({candidates: [{content: {parts: [{text: JSON.stringify({faults: [{kind, second: 3, what: 'blurred stripes at the bottom'}], severity: 1})}]}}], usageMetadata: {}})});
+  assert.equal((await look('echo')).severity, 2); assert.equal((await look('product')).severity, 1);
 });

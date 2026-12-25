@@ -60,6 +60,15 @@ test('AI 완성형 상세페이지를 섹션별로 만들고 한 섹션만 고�
   // 다 만들어지면 완성본(섹션을 이어 붙인 한 페이지)을 먼저 보여 준다.
   await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
   await expect(studio.getByText('완성됐어요. 내 프로젝트 → 상세페이지에 저장돼 있어요.')).toBeVisible();
+  // 다른 화면에 갔다가 뒤로 가거나 앱을 다시 열어도 만든 상세페이지가 그대로 나온다(다시 주문하지 않는다).
+  const back = page.getByRole('navigation', {name: '화면 이동'}).getByRole('button', {name: '뒤로', exact: true});
+  await page.locator('nav').getByRole('link', {name: '이용권 안내', exact: true}).last().click();
+  await expect(studio).toHaveCount(0);
+  await back.click();
+  await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
+  await page.reload();
+  await expect(studio.getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
+  expect(orders).toHaveLength(3);
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
   await expect(studio.locator('.dst-section img')).toHaveCount(2);
   await expect(studio.getByText('AI가 제안한 수치예요')).toBeVisible();
