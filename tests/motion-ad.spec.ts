@@ -399,3 +399,18 @@ test('motion ad: a failed change gives the earlier film back',async({page})=>{
  await expect(page.getByRole('alert')).toContainText('차감되지 않았으니');await expect(page.locator('.fm-result video')).toBeVisible();
  await menu(page,'내 프로젝트').click();await expect(page.getByRole('list',{name:'내 모션 광고'}).getByRole('listitem')).toHaveCount(1);
 });
+test('motion ad: the app saves the finished image under a name it accepts, and a failed save never blames the video',async({page})=>{
+ await setup(page,'motion-app-image');
+ await page.goto('/#feed-motion');await fill(page);
+ // 안드로이드 ExportPolicy.batchMime 과 같은 규칙으로 받거나 거절한다.
+ await page.evaluate(()=>{const w=window as any;w.sent=[];w.refuse=false;Object.assign(w,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode:124,packageName:'com.selluplabs.aiadcast.next'},
+  AiadcastNative:{postMessage(raw:string){const m=JSON.parse(raw);if(m.type!=='batch-export')return;const ok=m.op!=='file'||!w.refuse&&/^aiadcast-[0-9a-f]{8}-[0-9]{2}\.(png|jpg|webp|mp4|webm)$/.test(m.name);if(m.op==='file'&&ok)w.sent.push(m.name);
+   if(m.op!=='cancel')setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok}})),0);}}});});
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
+ await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await expect(page.getByText('이미지 저장을 요청했어요.')).toBeVisible();expect(await page.evaluate(()=>(window as any).sent)).toHaveLength(1);
+ await page.evaluate(()=>{(window as any).refuse=true;});
+ await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요');await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
+});
