@@ -8,7 +8,7 @@ import {restoreOwnedWorkspace} from './helpers/owned-workspace';
 const bytes=await sharp({create:{width:864,height:1536,channels:3,background:'#6485a6'}}).png().toBuffer(),hash=createHash('sha256').update(bytes).digest('hex');
 const owner='export-owner-a',other='export-owner-b';
 async function setup(page:Page){
- await protectedScreen(page,mockSession(owner));let posts=0;page.on('request',r=>{if(r.method()==='POST')posts++;});
+ await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','en'));await protectedScreen(page,mockSession(owner));let posts=0;page.on('request',r=>{if(r.method()==='POST')posts++;});
  let p=starterProject('other');p.productName='Private owner A ad';p.productProfile.material='Fixture cream';p.product={name:'original.png',data:'data:image/png;base64,'+bytes.toString('base64'),sha256:hash,width:864,height:1536};p=prepareCampaign(p);const req=buildGenerationRequest(p);p.generated={jobId:'export-boundary',mode:'creative',sourceHash:hash,asset:structuredClone(p.product!),role:'creative',model:'mock',createdAt:'2026-10-26T00:00:00Z',acceptedAt:'2026-10-26T00:01:00Z',specificationKey:generatedCompatibilityKey(p),composition:'complete-ad',compositionKey:req.output.compositionKey};
  await restoreOwnedWorkspace(page,p,owner);await expect(page.locator('.accepted-ad .result-actions > .primary-action')).toBeEnabled();
  await page.evaluate(()=>{(window as any).exportMessages=[];(window as any).AiadcastNative={postMessage(raw:string){(window as any).exportMessages.push(JSON.parse(raw));}};});
