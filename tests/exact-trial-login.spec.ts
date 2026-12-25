@@ -18,7 +18,9 @@ async function setup(page:Page,allowed=true){
 test('same-tab Google sign-in returns to trial once, without generation; back/forward do not resubmit',async({page})=>{
  const s=await setup(page);await page.goto('/exact-text-trial');await expect(page.getByRole('button',{name:'로그인하고 시험으로 돌아오기'})).toBeVisible();expect(s.counts().trialReads).toBe(0);
  await page.getByRole('button',{name:'로그인하고 시험으로 돌아오기'}).evaluate((b:HTMLButtonElement)=>{b.click();b.click();});await expect(page).toHaveURL(/\/#login$/);await s.google();await expect(page).toHaveURL(/\/exact-text-trial$/);await expect(page.locator('input[type=file]')).toBeVisible();expect(s.counts().finishes).toBe(1);
- await page.getByRole('link',{name:'앱으로 돌아가기'}).click();await page.goBack();await expect(page.locator('input[type=file]')).toBeVisible();await page.goForward();expect(s.counts().finishes).toBe(1);expect(s.counts().generations).toBe(0);
+ await page.getByRole('link',{name:'앱으로 돌아가기'}).click();
+ // 앱 화면이 다 열린 뒤에 뒤로 간다. 페이지가 바뀌는 도중에는 브라우저가 뒤로 가기를 받지 못한다.
+ await page.waitForURL(url=>url.pathname==='/');await page.goBack();await expect(page.locator('input[type=file]')).toBeVisible();await page.goForward();expect(s.counts().finishes).toBe(1);expect(s.counts().generations).toBe(0);
  expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.login-destination'))).toBeNull();
 });
 test('server 401 clears expired session and offers same-tab login, never loops automatically',async({page})=>{

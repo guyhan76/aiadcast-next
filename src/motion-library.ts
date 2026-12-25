@@ -31,7 +31,7 @@ async function read<T>(store:'cards'|'drafts',ask:(s:IDBObjectStore)=>IDBRequest
 export const listMotions=async(scope=storageNamespace())=>(await read<MotionCard[]>('cards',s=>s.index('scope').getAll(scope))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
 export const readMotion=(scope:string,id:string)=>read<unknown>('drafts',s=>s.get([scope,id]));
 
-async function small(file:Blob):Promise<string|undefined>{
+export async function small(file:Blob):Promise<string|undefined>{
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();img.src=url;await img.decode();

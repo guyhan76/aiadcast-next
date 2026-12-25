@@ -1,4 +1,6 @@
 import {offerNextScreen} from './next-screen';
+import {KeptNotice} from './ServerResults';
+import {fileMark,onPhone,savedToPhone} from './server-results';
 import {Children,Fragment,isValidElement,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Clapperboard,Download,Image as ImageIcon,ImagePlus,Plus,Share2,Sparkles,Trash2,Type} from 'lucide-react';
 import {storageNamespace} from './beta-session';
@@ -14,7 +16,7 @@ import {StudioError} from './detail-studio/client';
 import {motionLimits,withFilmPlan,type MotionPoint} from './motion-directions';
 import {drawFinishedPoster,posterFile,motionAccess,asStored,restoreMotion,freshMotion,motionIssue,proposeMotionAd,planWish,startCopy,startParts,chosenParts,usesParts,orderMotionStill,recoverMotionStill,newStillOrder,
  splitAd,clipPlan,copyForFix,posterLayers,newMotionId,motionSteps,furthestStep,makeClip,composePoster,type MotionAccess,type MotionCopy,type MotionDraft,type MotionStep} from './motion-ad-create';
-import {adoptMotions,dropMotion,keepMotion,readMotion} from './motion-library';
+import {listMotions,adoptMotions,dropMotion,keepMotion,readMotion} from './motion-library';
 import {rememberScreen,screenMemory} from './screen-memory';
 import {videoCodec} from './motion-ad-encode';
 import {PosterEditor} from './PosterEditor';
@@ -302,7 +304,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  const savePoster=()=>void run(t('이미지를 준비하고 있어요.','Preparing the image.'),async(signal,d)=>{await exportBatch([await posterFile(d)],'save',signal);current(signal);setNotice(t('이미지 저장을 요청했어요.','Image save requested.'));});
  const deliver=(mode:'save'|'share')=>{
   if(oldApp){setError(t('이 앱 버전은 영상을 저장하거나 공유하지 못해요. 앱을 업데이트하면 할 수 있어요.','Update the app to save or share videos.'));return;}
-  void run(t('영상을 준비하고 있어요.','Preparing the video.'),async(signal,d)=>{await exportBatch([d.video!],mode,signal);current(signal);setNotice(mode==='save'?t('영상 저장을 요청했어요.','Video save requested.'):t('공유할 앱을 골라 주세요.','Choose an app to share.'));});
+  void run(t('영상을 준비하고 있어요.','Preparing the video.'),async(signal,d)=>{await exportBatch([d.video!],mode,signal);current(signal);if(mode==='save')savedToPhone(d.projectId!,fileMark(d.video!));setNotice(mode==='save'?t('영상 저장을 요청했어요.','Video save requested.'):t('공유할 앱을 골라 주세요.','Choose an app to share.'));});
  };
  function pickLogo(file?:File){
   if(!file)return;
@@ -422,7 +424,8 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    {changes}
    <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button>
   </div>}
-  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('영상 저장','Save video')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
+  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary fm-save-phone" type="button" onClick={()=>deliver('save')}><Download size={21}/>{onPhone()?t('휴대폰에 저장','Save to phone'):t('영상 저장','Save video')}</button><button className="fm-share" type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
+   <KeptNotice made={{id:draft.projectId!,kind:'motion',name:draft.facts.name,mark:fileMark(draft.video),file:()=>draft.video!,thumb:async()=>(await listMotions(owner)).find(c=>c.id===draft.projectId)?.thumb}}/>
    <div className="ma-actions">{!draft.stillOrder&&unreadNote}{changes}<button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button></div>
    {copy?.cta&&<p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>}
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}

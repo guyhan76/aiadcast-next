@@ -69,7 +69,8 @@ async function imageBatch(page:Page,enabled=true,admin=false){
  await page.route('**/api/account/credits',r=>r.fulfill({json:{wallet,sales:[],orders:[],grants:[]}}));
  return state;
 }
-async function confirmImage(page:Page,state:Awaited<ReturnType<typeof imageBatch>>,resultTimeout=5000){
+// 결과 그림은 PNG로 바꾼 뒤에 보인다. 크롬은 바쁠 때 이 변환을 몇 초 미루므로 5초로는 모자랄 때가 있다.
+async function confirmImage(page:Page,state:Awaited<ReturnType<typeof imageBatch>>,resultTimeout=20_000){
  const consent=page.getByRole('dialog',{name:/^(광고 생성 확인|Confirm generation)$/});
  await expect(consent.locator('dd')).toHaveText(['30','5','25']);
  expect(state.posts).toBe(0);

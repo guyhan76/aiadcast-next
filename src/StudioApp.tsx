@@ -19,6 +19,7 @@ import {submitAdBatch} from './submit-ad-batch';
 import {createResultSet} from './result-set';
 import {useWorkspaceHistory} from './workspace-history';
 import {useNextScreen} from './next-screen';
+import {usePrecisionReturn} from './precision-return';
 import {KakaoBoundary} from './KakaoSignIn';
 import {GoogleGate} from './GoogleSignIn';
 import {PreviewLeaveGuard,requestPreviewLeave} from './PreviewLeaveGuard';
@@ -177,7 +178,8 @@ function StudioWorkspace({restored}:{restored?:WorkspaceDraft}){
  async function preserve(){await saveWorkspace({...snapshot,wizard:storedWizard},workspaceScope);}
  // Persist every committed edit immediately: a debounce discarded photos on quick reloads.
  useLayoutEffect(()=>{let active=true;setDraftSaving(true);void saveWorkspace({wizard:storedWizard,editor:current,returnPage},workspaceScope).then(()=>{if(active){setDraftSaving(false);setDraftError(false);}}).catch(()=>{if(active){setDraftSaving(false);setDraftError(true);}});return()=>{active=false;};},[storedWizard,current,returnPage,workspaceScope]);
- const nextScreen=useNextScreen(),headerHistory={...screenHistory,canForward:screenHistory.canForward||!!nextScreen,forward:()=>{if(screenHistory.canForward)screenHistory.forward();else nextScreen?.();}};
+ usePrecisionReturn();
+ const nextScreen=useNextScreen(),headerHistory={...screenHistory,canForward:screenHistory.canForward||!!nextScreen,forward:()=>{if(nextScreen&&(nextScreen.first||!screenHistory.canForward))nextScreen.open();else screenHistory.forward();}};
  useEffect(()=>{const onHash=()=>{const next=currentPage();setOwnMotion(location.hash.startsWith('#feed-motion?own=1'));if(next!=='studio')setGenerationIntent(undefined);if(next==='credits'&&priorPage.current!=='credits')creditsBack.current=priorPage.current;if(next==='checkout'||next==='plans')videoCheckout.current=priorPage.current==='video'||(priorPage.current==='credits'&&creditsBack.current==='video');priorPage.current=next;setPage(next);window.scrollTo(0,0);};window.addEventListener('hashchange',onHash);return()=>window.removeEventListener('hashchange',onHash);},[]);
  useEffect(()=>{
   if(page!=='projects')return;
