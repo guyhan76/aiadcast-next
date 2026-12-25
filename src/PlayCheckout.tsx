@@ -125,7 +125,7 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   const currentPlan=planOf(current?.product);
   // One member keeps one plan: buying beside a plan with a payment problem could bill twice later.
   const planBlocked=current===undefined||Boolean(currentPlan&&(['grace','hold','paused'].includes(current!.state)||currentPlan.credits===monthly?.credits));
-  // 앱 124(0.2.122)는 예전 상품(credits_100)만 판다. 앱이 알려 준 상품 목록으로 판단한다.
+  // 앱 버전에 따라 topup_* 대신 예전 상품(credits_100)을 팔 수 있다. 앱이 알려 준 상품 목록으로 판단한다.
   const playProduct=(credits:number)=>products?.find(p=>p.id==='topup_'+credits)??(credits===100?products?.find(p=>p.id===LEGACY_PLAY_PRODUCT):undefined);
   const playPrice=(credits:number)=>playProduct(credits)?.price;
   const price=monthly?planPrice(monthly.credits):playPrice(topup.credits);

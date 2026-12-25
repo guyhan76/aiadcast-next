@@ -272,7 +272,7 @@ test('a silent native restore releases the retry button without claiming an empt
   await expect(status).toContainText('구매 내역을 확인하지 못했습니다');
 });
 
-test('build 124 sells only its catalog product credits_100 and buys it by that id',async({page})=>{
+test('an app that lists only credits_100 sells it and buys it by that id',async({page})=>{
   await protectedScreen(page,mockSession('play-legacy-member'));
   const policyAccount='b'.repeat(64);
   await page.route('**/api/checkout/play/account',route=>route.fulfill({json:{enabled:true,accountId:'a'.repeat(64),policyAccountId:policyAccount}}));
