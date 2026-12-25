@@ -410,10 +410,10 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    {oldAppNote}
    <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||(oldApp||unread)&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
    {changes}
-   <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지로 저장 · 무료','Save as image · free')}</button>
+   <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button>
   </div>}
-  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('저장','Save')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
-   <div className="ma-actions">{!draft.stillOrder&&unreadNote}{changes}</div>
+  {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('영상 저장','Save video')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
+   <div className="ma-actions">{!draft.stillOrder&&unreadNote}{changes}<button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button></div>
    {copy?.cta&&<p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>}
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}
   {!busy&&draft.still&&(draft.step==='still'||draft.step==='done')&&(keepError?<p className="fm-error" role="alert">{t('저장 공간이 부족해 내 프로젝트에 보관하지 못했어요. 지금 저장 버튼으로 휴대폰에 저장해 주세요.','Not enough space to keep this in My projects. Save it to your device now.')}</p>:<p className="fm-hint">{t('내 프로젝트에 자동으로 보관했어요.','Kept in My projects automatically.')} <a href="#projects?media=video">{t('보기','View')}</a></p>)}

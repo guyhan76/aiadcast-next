@@ -1,7 +1,7 @@
 // 완성 광고의 글자·버튼을 고객이 직접 고친 내용. 사진은 그대로 두고 글자 층만 다시 그리므로 크레딧이 들지 않는다.
-import {adFonts} from './feed-motion-overlay';
 import type {MotionCopy} from './motion-ad-create';
 import type {PosterBlock,PosterLayer} from './motion-poster';
+import {typeFonts,writeLike} from './poster-type';
 
 /** dx·dy 는 화면 크기에 대한 비율. text 가 있으면 앱 글꼴로 다시 쓴다. */
 export type PosterEdit={/** 이미지에 없던 버튼을 새로 얹는다. x·y 는 버튼 가운데 자리. 번호는 마지막 덩어리 다음이다. */add?:{x:number;y:number;fill:string;/** 버튼 자리를 내려고 옮긴 글자의 전과 후. 버튼을 빼면 되돌린다. */room?:Record<number,{from?:PosterEdit;to:PosterEdit}>};dx?:number;dy?:number;scale?:number;color?:string;text?:string;hide?:boolean};
@@ -51,7 +51,14 @@ function recolor(l:PosterLayer,color:string):PosterLayer{
  }else for(let p=0;p<d.length;p+=4)for(let i=0;i<3;i++)d[p+i]=next[i];
  g.putImageData(data,0,0);return {...l,canvas:c};
 }
-/** 내용을 바꾼다. 원래 글자의 높이·색·자리를 따르고, 버튼·스티커는 판을 그대로 두고 안의 글자만 다시 쓴다. */
+/** 내용을 바꾼다. 원래 글자를 알면 기울기·굵기·색 나눔·글꼴을 재서 따라 쓰고, 알아보지 못한 글자만 앱 글꼴로 쓴다. */
+function rewrite(l:PosterLayer,text:string,W:number,H:number,printed:string|undefined,others:PosterLayer[]):PosterLayer{
+ // 길어진 글자가 옆 글자를 덮지 않게, 같은 높이에 있는 이웃 앞에서 멈춘다.
+ const beside=others.filter(o=>o!==l&&Math.min(o.y+o.h,l.y+l.h)-Math.max(o.y,l.y)>.25*Math.min(o.h,l.h)),right=Math.min(.97,...beside.filter(o=>o.x+o.w/2>l.x+l.w).map(o=>o.x-.008)),left=Math.max(.03,...beside.filter(o=>o.x+o.w/2<l.x).map(o=>o.x+o.w+.008));
+ const own=(l.x+l.w/2),px=(l.role==='headline'?.02:.014)*W,py=(l.role==='headline'?.008:.006)*H,like=printed?.trim()?writeLike(l.canvas,printed,text,{left:(left-l.x)*W,right:(right-l.x)*W,middle:Math.abs(own-.5)<.035,core:{x:px*.6,y:py*.6,w:l.w*W-px*1.2,h:l.h*H-py*1.2}}):undefined;
+ return like?{...l,canvas:like.canvas,x:l.x+like.dx/W,y:l.y+like.dy/H,w:like.canvas.width/W,h:like.canvas.height/H}:retype(l,text,W,H);
+}
+/** 앱 글꼴로 다시 쓴다. 원래 글자의 높이·색·자리를 따르고, 버튼·스티커는 판을 그대로 두고 안의 글자만 다시 쓴다. */
 function retype(l:PosterLayer,text:string,W:number,H:number):PosterLayer{
  const {c,g,data}=copyOf(l),d=data.data,box=inkBox(d,c.width,c.height),lines=text.split('\n').map(s=>s.trim()).filter(Boolean);
  if(!lines.length)return l;
@@ -108,13 +115,13 @@ export function removeButton(edits:PosterEdits):PosterEdits{
  return next;
 }
 /** 층마다 수정 내용을 입힌다. 층 순서는 blocks 순서를 따른다. */
-export async function applyEdits(layers:PosterLayer[],edits:PosterEdits|undefined,width:number,height:number):Promise<PosterLayer[]>{
+export async function applyEdits(layers:PosterLayer[],edits:PosterEdits|undefined,width:number,height:number,/** blocks 순서의 원래 글자 */printed?:(string|undefined)[]):Promise<PosterLayer[]>{
  if(!hasEdits(edits))return layers;
- if(Object.values(edits!).some(e=>e.text!==undefined))await Promise.all([adFonts(),...[700,900].map(w=>document.fonts.load(`${w} 40px "Noto Sans KR Variable"`,Object.values(edits!).map(e=>e.text??'').join('')))]);
+ if(Object.values(edits!).some(e=>e.text!==undefined))await typeFonts(Object.values(edits!).map(e=>e.text??'').concat(printed?.map(t=>t??'')??[]).join(''));
  const at=addedAt(edits),all=at===undefined||gone(edits![at])?layers:[...layers,newButton(edits![at],at,width,height)];
  return all.flatMap(l=>{
   const e=l.block===undefined?undefined:edits![l.block];if(emptyEdit(e))return [l];if(gone(e))return [];if(e!.add)return [editedBox(l,e)];
-  let next=e!.text!==undefined?retype(l,e!.text,width,height):l;if(e!.color)next=recolor(next,e!.color);
+  let next=e!.text!==undefined?rewrite(l,e!.text,width,height,printed?.[l.block!],layers):l;if(e!.color)next=recolor(next,e!.color);
   return [editedBox(next,e)];
  });
 }
