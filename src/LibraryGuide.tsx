@@ -15,6 +15,7 @@ import {readCloudProject,useCloudAds} from './Membership';
 import {AcceptedAdEdit} from './AcceptedAdEdit';
 import {isEditableReferencedProduct} from './selective-source';
 import {PrecisionEditAction} from './PrecisionEditAction';
+import {PrecisionEdits} from './PrecisionEdits';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {ArrowUpRight,ChevronDown,FolderOpen,Plus,Search} from 'lucide-react';
 import type {Project} from './model';
@@ -100,7 +101,7 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
    {video&&<button type="button" aria-pressed={media==='video'} onClick={()=>{location.hash='projects?media=video';}}>{t('영상','Videos')}</button>}
   </div>}
   {media==='detail'?<DetailProjectHistory savedId={savedId}/>:media==='video'?<VideoProjectHistory/>:<>
-  <div className="project-import"><PrecisionEditAction label={t('사진·백업 불러와 정밀 편집','Open a photo or backup to edit')}/></div>
+  <PrecisionEdits/>
   <section className="download-library" aria-label={t('광고 목록','Ads')}>
    {cards.length>0&&<>
     <label className="project-search"><Search size={20}/><input aria-label={t('프로젝트 검색','Search projects')} placeholder={t('광고 이름 검색','Search ad names')} value={filter} onChange={e=>{setFilter(e.target.value);setLimit(5);}}/></label>

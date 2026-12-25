@@ -1,0 +1,7 @@
+.precision-edits{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:10px}
+.precision-edits li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border:1px solid #ddd;border-radius:12px}
+.precision-edits img{width:64px;height:80px;object-fit:cover;border-radius:8px}
+.precision-edits div{display:grid;gap:4px;min-width:0}
+.precision-edits strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.precision-edits small{color:#626262;font-size:13px;word-break:keep-all}
+.precision-edits p[role=alert]{grid-column:1/-1;margin:0}
