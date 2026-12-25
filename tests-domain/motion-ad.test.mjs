@@ -100,18 +100,23 @@ test('the finished ad is only delivered when every word is printed correctly', a
   // 세로줄은 광고에 그대로 찍힌 적이 있어 지시문에 쓰지 않는다.
   assert.match(plain, /heading "잠금", then beneath it "금색 버클"/); for (const text of [plain, revisePrompt({...request, fix: '밝게'})]) assert.doesNotMatch(text, / \| /);
   assert.match(posterPrompt({...request, logo: true}), /company logo is placed there later/);
-  const run = async (reads, request = normalizeStillRequest(still), people = false) => {
+  const run = async (reads, request = normalizeStillRequest(still), people = false, flags = {}) => {
     let drawn = 0; const prompts = [];
     const fetchImpl = async (url, init) => {
       if (url.includes('/images/edits')) { prompts.push(init.body.get('prompt')); return Response.json({data: [{b64_json: png.toString('base64')}], usage: {input_tokens: 100, output_tokens: 100}}); }
       const body = JSON.parse(init.body), text = body.contents[0].parts[0].text;
       if (url.includes('nano-banana')) return Response.json({candidates: [{content: {parts: [{inlineData: {data: png.toString('base64')}}]}}], usageMetadata: {promptTokenCount: 10, candidatesTokenCount: 10}});
       const wanted = JSON.parse(/Blocks: (.*)/.exec(text)[1]), bad = reads[drawn++];
-      return Response.json({candidates: [{content: {parts: [{text: JSON.stringify({blocks: wanted.map(b => ({i: b.i, box_2d: [b.i * 100, 80, b.i * 100 + 60, 700], read: b.role === 'price' && bad ? bad : b.text})), covered: false, people, changed: false, unreal: false, extra: [], problem: ''})}]}}], usageMetadata: {}});
+      return Response.json({candidates: [{content: {parts: [{text: JSON.stringify({blocks: wanted.map(b => ({i: b.i, box_2d: [b.i * 100, 80, b.i * 100 + 60, 700], read: b.role === 'price' && bad ? bad : b.text})), covered: false, people, changed: false, unreal: false, extra: [], problem: '', ...flags})}]}}], usageMetadata: {}});
     };
     const result = await paintMotionStill(request, {apiKey: 'a', geminiKey: 'g', fetchImpl, retryDelays: []}).catch(e => e);
     return {result, prompts};
   };
+  // 직접 찍은 영상은 상품이 화면을 채워 글자가 닿기 쉽다. 글자가 맞으면 한 번에 끝내고, 오타는 여전히 다시 그린다.
+  const own = normalizeStillRequest({...still, footage: true, base: JPEG}), tight = {covered: true, touching: true, changed: true};
+  const filmed = await run([''], own, false, tight); assert.equal(filmed.prompts.length, 1); assert.equal(filmed.result.page.review, false);
+  assert.equal((await run(['98,000원', ''], own, false, tight)).prompts.length, 2);
+  assert.equal((await run(['', ''], undefined, false, tight)).result.page.review, true);
   const good = await run(['']);
   assert.equal(good.prompts.length, 1); assert.equal(good.result.page.review, false);
   assert.deepEqual(good.result.page.blocks.map(b => b.role), ['eyebrow', 'headline', 'headline', 'sub', 'benefit', 'price', 'cta']);

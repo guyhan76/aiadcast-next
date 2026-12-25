@@ -266,6 +266,8 @@ Return JSON {"blocks":[{"i":0,"box_2d":[0,0,0,0],"read":""}],"covered":false,"to
   const top = t => ['eyebrow', 'headline', 'sub'].includes(t.role), clash = found.some((a, i) => found.some((b, j) => i !== j && a.box && b.box && across(a.box, b.box) > (top(a) && top(b) ? .75 : .35)));
   const extra = (Array.isArray(raw.extra) ? raw.extra : []).filter(v => typeof v === 'string' && letters(v) && !wanted.some(t => letters(t.text).includes(letters(v)))).slice(0, 5);
   // 고객이 손이나 사람을 빼 달라고 했는데 남아 있으면 돈을 받고 내보내지 않는다.
+  // 직접 찍은 영상은 화면이 꽉 차 있고 그림은 버리고 글자만 쓴다. 글자가 맞고 서로 겹치지 않으면 다시 그리지 않는다.
+  if (request.footage) raw = {...raw, covered: false, touching: false, changed: false, unreal: false};
   const unwanted = request.wished && request.people === 'none' && raw.people === true;
   const notes = [...wrong.map(t => `print exactly "${t.text}"${t.read ? ` instead of "${t.read.slice(0, 40)}"` : ', it is missing'}`), ...(raw.covered ? ['lettering covers the product, move it to a calm area'] : []), ...(clash ? ['text blocks overlap each other'] : raw.touching && !raw.covered ? ['leave clear space between separate groups (price, discount, badge, title) and around the product'] : []),
     ...(request.people === 'none' && raw.people ? ['remove every hand, finger and person; the product stands alone'] : []), ...(extra.length ? [`remove the extra words ${JSON.stringify(extra)}`] : []), ...(raw.changed || raw.unreal ? [String(raw.problem ?? '').slice(0, 200) || 'the product must match the reference photos'] : [])];
