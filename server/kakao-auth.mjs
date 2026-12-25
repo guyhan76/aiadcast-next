@@ -169,7 +169,7 @@ export class KakaoAuth {
         userId = owner.id;
       } else if (!userId) {
         if (flow.intent !== 'signup') fail('KAKAO_ACCOUNT_UNKNOWN',409);
-        if (this.db.prepare('SELECT COUNT(*) n FROM users').get().n >= 20) fail('BETA_ALLOCATION_EXCEEDED',409);
+        if (this.db.prepare('SELECT COUNT(*) n FROM users').get().n >= this.store.memberLimit) fail('BETA_ALLOCATION_EXCEEDED',409);
         userId = randomUUID();
         this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(userId,'카카오 회원');
         this.db.prepare('INSERT INTO welcome_ad_eligibility(user_id) VALUES(?)').run(userId);

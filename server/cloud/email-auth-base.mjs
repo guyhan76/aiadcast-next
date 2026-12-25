@@ -65,7 +65,7 @@ export class EmailAuth {
                 return { state: 'pending' };
             let user = await this.db.prepare('SELECT u.* FROM email_identities e JOIN users u ON u.id=e.user_id WHERE e.email=?').get(row.email);
             if (!user) {
-                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= 20)
+                if ((await this.db.prepare('SELECT COUNT(*) n FROM users').get()).n >= this.store.memberLimit)
                     fail('BETA_ALLOCATION_EXCEEDED', 409);
                 const userId = randomUUID();
                 await this.db.prepare('INSERT INTO users(id,label,budget,credits) VALUES(?,?,0,0)').run(userId, row.email.slice(0, 80));

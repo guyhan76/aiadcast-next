@@ -4,13 +4,15 @@ import {refundDeadline} from './refund-window.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 import {playOrderEvidence} from '../play-order.mjs';
 import {casePayout} from './case-payout.mjs';
+import {refundHoldSql} from './customer-image-costs.mjs';
 import {randomUUID} from 'node:crypto';
 
 const fail=(code,status)=>{throw new ApiFailure(code,status);};
 const base='/api/membership/records';
 const uuid=/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const selectOrders=`SELECT o.order_no,o.product,o.ads,o.purchased_at,o.erase_at,o.currency,o.paid_nanos::text AS paid,
- o.refunds,o.checked_at,o.restored,o.refund_policy,o.refund_notice_received_at,
+ o.refunds,o.checked_at,(SELECT coalesce(sum(s.revoked_credits),0) FROM commerce_order_links k JOIN customer_image_sales s ON s.purchase_id=k.purchase_key WHERE k.order_no=o.order_no) AS revoked,
+ ${refundHoldSql('o.order_no')} AS on_hold,o.restored,o.refund_policy,o.refund_notice_received_at,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('method',w.refund_method,'amount',w.amount_krw,'at',w.processed_at,
  'recorded',w.recorded_at,'reference',w.refund_reference) ORDER BY w.recorded_at),'[]'::jsonb) FROM commerce_withdrawals w
  WHERE w.order_no=o.order_no AND w.refund_method IS NOT NULL) AS recorded_refunds,
@@ -47,7 +49,7 @@ function summary(row) {
  const fullyRefunded=row.refunds?.length>0 && row.paid!==null && refunded===BigInt(row.paid);
  const deadline=row.refund_policy===refundPolicyVersion&&row.refund_notice_received_at
   ?refundDeadline(Math.max(new Date(row.purchased_at).getTime(),new Date(row.refund_notice_received_at).getTime())):null;
- return {...row,refund_deadline:deadline,remaining:fullyRefunded?0:row.restored?null:remaining,refunded:refunded?.toString()??null,
+ return {...row,refund_deadline:deadline,remaining:fullyRefunded?0:row.restored?null:Math.max(0,remaining-Number(row.revoked)),refunded:refunded?.toString()??null,
   estimated:unused===null?null:String(unused>0n?unused:0n)};
 }
 export class CommerceRecords {
@@ -80,7 +82,7 @@ export class CommerceRecords {
   const rows=await this.db.prepare(selectOrders+` JOIN commerce_order_links l USING(order_no)
    WHERE l.account_id=? AND o.erase_at>now() AND (?::timestamptz IS NULL OR o.purchased_at<=?::timestamptz)
     AND (?::text IS NULL OR o.order_no=?) ORDER BY o.purchased_at,o.order_no`).all(accountId,before,before,onlyOrder,onlyOrder);
-  const items=[],expired=[];
+  const items=[],expired=[];let held=false;
   const requestedAt=before?new Date(before).getTime():this.now();
   for(const row of rows){
    const o=summary(row);
@@ -88,11 +90,13 @@ export class CommerceRecords {
     expired.push({orderNo:o.order_no,deadline:o.refund_deadline});continue;
    }
    if(o.remaining===0||o.estimated==='0')continue;
+   // An open request already fixed this purchase's refund. Quoting it again could pay it twice.
+   if(!before&&reason==='change'&&o.on_hold){held=true;continue;}
    const calendarNeedsReview=o.refund_policy===refundPolicyVersion&&o.refund_notice_received_at&&!o.refund_deadline;
    const amount=!calendarNeedsReview&&o.currency==='KRW'&&o.estimated!==null?Number(BigInt(o.estimated)/1000000000n):null;
    if(amount!==0)items.push({orderNo:o.order_no,amountKrw:amount});
   }
-  return {items,paidOrders:rows.length,...(expired.length?{expired}:{}),...(reason==='exception'?{reason}:{}),krw:reason==='exception'||items.some(i=>i.amountKrw===null)?null:items.reduce((sum,i)=>sum+i.amountKrw,0)};
+  return {items,paidOrders:rows.length,...(held?{held}:{}),...(expired.length?{expired}:{}),...(reason==='exception'?{reason}:{}),krw:reason==='exception'||items.some(i=>i.amountKrw===null)?null:items.reduce((sum,i)=>sum+i.amountKrw,0)};
  }
  async boundOrder(orderNo,accountId){
   if(orderNo&&!await this.db.prepare(`SELECT 1 FROM commerce_orders o JOIN commerce_order_links l USING(order_no)
@@ -109,11 +113,22 @@ export class CommerceRecords {
     erase_at=greatest(erase_at,?::timestamptz+interval '5 years')
     WHERE order_no=? AND (provider_event_at IS NULL OR provider_event_at<=?::timestamptz)`)
    .run(e.currency,e.paid,JSON.stringify(e.refunds),e.lastEvent,e.purchasedAt,e.fullyRefunded,e.lastEvent,orderNo,e.lastEvent);
-  if(e.fullyRefunded){
-   await this.db.prepare(`UPDATE customer_image_sales s SET revoked_credits=greatest(s.revoked_credits,
-     s.credits-(SELECT coalesce(sum(credits),0) FROM commerce_deliveries WHERE order_no=l.order_no AND credit_returned_at IS NULL))
-     FROM commerce_order_links l WHERE s.purchase_id=l.purchase_key AND l.order_no=?`).run(orderNo);
-  }
+  await this.revokeRefunded(orderNo);
+ }
+ // Money returned takes back the same share of the order's credits, never more than
+ // are left unused. Safe to repeat: it is computed from the cumulative refund.
+ // A bank transfer adds to provider refunds; a noted original-method refund is the
+ // same money the provider reports, so only the larger of those two counts.
+ async revokeRefunded(orderNo){
+  await this.db.prepare(`UPDATE customer_image_sales s SET revoked_credits=greatest(s.revoked_credits,least(
+    s.credits-(SELECT coalesce(sum(credits),0) FROM commerce_deliveries WHERE order_no=o.order_no AND credit_returned_at IS NULL),
+    ceil(s.credits*(greatest(r.provider,r.original)+r.transfer)/o.paid_nanos)))
+    FROM commerce_order_links l JOIN commerce_orders o USING(order_no) CROSS JOIN LATERAL (SELECT
+     (SELECT coalesce(sum((value->>'nanos')::numeric),0) FROM jsonb_array_elements(coalesce(o.refunds,'[]'::jsonb))) AS provider,
+     (SELECT coalesce(sum(w.amount_krw::numeric*1000000000) FILTER(WHERE w.refund_method='original'),0) FROM commerce_withdrawals w WHERE w.order_no=o.order_no AND o.currency='KRW') AS original,
+     (SELECT coalesce(sum(w.amount_krw::numeric*1000000000) FILTER(WHERE w.refund_method='transfer'),0) FROM commerce_withdrawals w WHERE w.order_no=o.order_no AND o.currency='KRW') AS transfer) r
+    WHERE s.purchase_id=l.purchase_key AND l.order_no=? AND o.paid_nanos>0
+     AND greatest(r.provider,r.original)+r.transfer>0`).run(orderNo);
  }
  async recordSale(receipt,accountId,restored) {
   const number=receipt.orderNo??receipt.purchaseId;
@@ -130,12 +145,14 @@ export class CommerceRecords {
   });
  }
  async capture(accountId,jobId,remainingCredits,charge=imageCredits) {
-  const orders=await this.db.prepare(`SELECT o.order_no,
+  // Work that started before a refund request may finish on a held purchase, but
+  // purchases that are still spendable are charged first, as in the wallet.
+  const orders=await this.db.prepare(`SELECT o.order_no,${refundHoldSql('o.order_no')} AS on_hold,
    greatest(0,o.ads*10-coalesce(s.revoked_credits,0)-(SELECT coalesce(sum(d.credits),0) FROM commerce_deliveries d
    WHERE d.order_no=o.order_no AND d.credit_returned_at IS NULL)) AS available
    FROM commerce_orders o JOIN commerce_order_links l USING(order_no) LEFT JOIN customer_image_sales s ON s.purchase_id=l.purchase_key
-   WHERE l.account_id=? AND o.erase_at>now() ORDER BY o.purchased_at,o.order_no`).all(accountId);
-  let needed=charge-Math.max(0,remainingCredits-orders.reduce((n,r)=>n+Number(r.available),0));
+   WHERE l.account_id=? AND o.erase_at>now() ORDER BY on_hold,o.purchased_at,o.order_no`).all(accountId);
+  let needed=charge-Math.max(0,remainingCredits-orders.filter(o=>!o.on_hold).reduce((n,r)=>n+Number(r.available),0));
   for(const order of orders){
    const used=Math.min(needed,Number(order.available));
    if(used<=0)continue;
@@ -150,10 +167,7 @@ export class CommerceRecords {
   const rows=await this.db.prepare('UPDATE commerce_deliveries SET credit_returned_at=now() WHERE (job_key=? OR source_job=?) AND credit_returned_at IS NULL AND order_no IN (SELECT order_no FROM commerce_order_links WHERE account_id=?) RETURNING order_no,credits').all(jobId,jobId,accountId);
   for(const row of rows){
    await this.db.prepare("UPDATE commerce_orders SET erase_at=greatest(erase_at,now()+interval '5 years') WHERE order_no=?").run(row.order_no);
-   await this.db.prepare(`UPDATE customer_image_sales s SET revoked_credits=least(s.credits,s.revoked_credits+?)
-    FROM commerce_order_links l JOIN commerce_orders o USING(order_no) WHERE s.purchase_id=l.purchase_key AND l.order_no=?
-    AND o.refunds IS NOT NULL AND jsonb_array_length(o.refunds)>0 AND
-    (SELECT sum((value->>'nanos')::numeric) FROM jsonb_array_elements(o.refunds))=o.paid_nanos`).run(row.credits,row.order_no);
+   await this.revokeRefunded(row.order_no);
   }
  }
  async reconcileDue(){
@@ -199,7 +213,16 @@ export class CommerceRecords {
     }
     const assessment=category==='refund'?await this.refundBalance(user.id,null,orderNo,refundReason):null;
     if(assessment?.expired?.length&&!assessment.items.length)fail('REFUND_WINDOW_ENDED',409);
-    const quote=body.balanceRefund===true?assessment:null;
+    const {held,...quoted}=assessment??{};
+    if(held&&!quoted.items.length){
+     const open=await this.db.prepare(`SELECT c.receipt_no FROM protected_complaints c JOIN complaint_member_links l USING(case_id)
+      WHERE l.account_id=? AND c.category='refund' AND c.resolution IS NULL AND c.erase_at>now() AND c.description=?
+       AND (?::text IS NULL OR EXISTS(SELECT 1 FROM commerce_withdrawals w WHERE w.case_id=c.case_id AND w.order_no=?))
+      ORDER BY c.received_at DESC LIMIT 1`).get(user.id,description.trim(),orderNo??null,orderNo??null);
+     if(open)return {caseId:open.receipt_no};
+     fail('REFUND_ALREADY_REQUESTED',409);
+    }
+    const quote=assessment&&body.balanceRefund===true?quoted:null;
     if(quote&&(orderNo||bank||amount!==null))fail('INVALID_CASE',400);
     if(quote){
      const duplicate=await this.db.prepare(`SELECT c.receipt_no FROM protected_complaints c JOIN complaint_member_links l USING(case_id)
@@ -218,6 +241,22 @@ export class CommerceRecords {
     }
     await this.db.prepare('INSERT INTO complaint_member_links VALUES(?,?)').run(id,user.id);
     return {caseId:receipt.receipt_no};
+   });
+  }
+  if(method==='POST'&&path===base+'/cancel'){
+   if(typeof body?.caseId!=='string'||!uuid.test(body.requestId??''))fail('INVALID_CASE',400);
+   return this.db.transaction(async()=>{
+    const row=await this.db.prepare(`SELECT c.* FROM protected_complaints c JOIN complaint_member_links l USING(case_id)
+     WHERE receipt_no=? AND l.account_id=? AND category='refund' AND erase_at>now() FOR UPDATE OF c`).get(body.caseId,user.id);
+    if(!row)fail('CASE_NOT_FOUND',404);
+    if(await this.db.prepare("SELECT 1 FROM complaint_events WHERE case_id=? AND request_id=? AND kind='closed'").get(row.case_id,body.requestId))return {cancelled:true};
+    // Once an operator has started, money may already be on its way.
+    if(row.resolution||row.bank_requested||await this.db.prepare("SELECT 1 FROM complaint_events WHERE case_id=? AND kind='review'").get(row.case_id))fail('REFUND_IN_PROGRESS',409);
+    const detail='회원이 환불 요청을 취소했습니다.';
+    await this.db.prepare("INSERT INTO complaint_events(case_id,request_id,kind,detail,actor_label) VALUES(?,?,'closed',?,'회원')").run(row.case_id,body.requestId,detail);
+    await this.db.prepare('UPDATE complaint_events SET payout_secret=NULL WHERE case_id=? AND payout_secret IS NOT NULL').run(row.case_id);
+    await this.db.prepare("UPDATE protected_complaints SET resolution=?,resolved_at=now(),erase_at=now()+interval '3 years',payout_secret=NULL WHERE case_id=?").run(detail,row.case_id);
+    return {cancelled:true};
    });
   }
   if(method==='GET' && path===base+'/mine'){
@@ -342,9 +381,16 @@ export class CommerceRecords {
       amounts.reduce((n,i)=>n+i.amountKrw,0)!==amount)fail('INVALID_REFUND_ALLOCATION',400);
     }else if(paid&&numbers.length===1){amounts=[{orderNo:numbers[0],amountKrw:amount}];}
     for(const part of amounts.filter(i=>i.amountKrw>0)){
+     // Two cases may cover one order, so their refunds together must not exceed its payment.
+     const paidOrder=await this.db.prepare(selectOrders+' WHERE o.order_no=?').get(part.orderNo);
+     const recorded=method=>paidOrder.recorded_refunds.filter(e=>e.method===method).reduce((n,e)=>n+BigInt(e.amount)*1000000000n,0n);
+     const provider=(paidOrder.refunds??[]).reduce((n,e)=>n+BigInt(e.nanos),0n),amountNanos=BigInt(part.amountKrw)*1000000000n;
+     const original=recorded('original')+(outcome==='original'?amountNanos:0n),transfer=recorded('transfer')+(outcome==='transfer'?amountNanos:0n);
+     if(paidOrder.currency==='KRW'&&paidOrder.paid!==null&&(original>provider?original:provider)+transfer>BigInt(paidOrder.paid))fail('REFUND_EXCEEDS_PAYMENT',409);
      await this.db.prepare(`UPDATE commerce_withdrawals SET refund_method=?,amount_krw=?,processed_at=?::timestamptz,
       recorded_at=now(),refund_reference=? WHERE case_id=? AND order_no=?`).run(outcome,part.amountKrw,processed??null,ref,row.case_id,part.orderNo);
      await this.db.prepare("UPDATE commerce_orders SET erase_at=greatest(erase_at,now()+interval '5 years') WHERE order_no=?").run(part.orderNo);
+     await this.revokeRefunded(part.orderNo);
     }
     await this.db.prepare(`INSERT INTO complaint_events(case_id,request_id,kind,detail,actor_label,outcome,amount_krw,reference,processed_at)
      VALUES(?,?,?,?,?,?,?,?,?::timestamptz)`).run(row.case_id,requestId,kind,resolution,user.label||'관리자',outcome,amount,ref||null,processed??null);

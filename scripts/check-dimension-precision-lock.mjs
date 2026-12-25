@@ -8,6 +8,8 @@
 // the uncharged failed plan row); updates generation-service and its generated cloud variant generation-base.
 // Owner-approved 2026-12-18 (CEO, project chat): detail-page reservation only — log the real failure reason and retry the
 // atomic reservation once on a non-API error; prices and capture/refund unchanged. Updates generation-service and generation-base.
+// Owner-approved 2026-12-24 (CEO decision card, PR 305): sales readiness only — member limit setting, Kakao members counted
+// as customers and one-time sales backfill; dimension and precision code unchanged. Updates cloud/beta only.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -18,7 +20,7 @@ export const approvedFiles=Object.freeze({
   "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "0f2f71177882e9276913e207af0e373008117916",
-  "server/cloud/beta.mjs": "8466baa6d4a08515d13d94a2571d3fc6455ce7d0",
+  "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
   "server/cloud/generation-base.mjs": "d9a4cabb975c81236942d181c9547631205641a7",
   "server/cloud/http-base.mjs": "2fc036a4351ceb19f5ee3fcbfb8c60c7d49ce71b",
   "server/coordinate-dimension-generation.mjs": "30830bfb4324ba1502d3481b63b59d46ffb0a221",
