@@ -13,7 +13,7 @@ export const motionDirections:readonly MotionDirection[]=[
  d('living','살아있는 장면으로 보여 주기','Make the scene come alive','steam, water, light, fabric or a hand in real use around the subject. Hot food, drinks, skincare, wearing and using, places where mood sells',
   'the most appetising or desirable moment of real use, caught mid-action','that same action continues naturally once and settles'),
  d('zoom','디테일을 크게 보여 주기','Zoom in on the details','two or three visible details are the reason to buy. Bags, clothes, jewellery, finishes and materials',
-  'the whole product very large and close, raking light that reveals material and hardware','a hand slowly strokes along the material to the hardware and plays with it while a soft band of light travels across the texture; the product keeps its place and form'),
+  'the whole product very large and close, raking light that reveals material and hardware','the camera pushes in to the most beautiful detail and glides along it while a soft band of light travels across the texture, then eases back to the opening view; nobody touches the product'),
  d('wipe','전후를 비교해 보여 주기','Show before and after','a dirty or worn state is turned into the finished state. Cleaning, car wash, repair, construction. Never medical, beauty, diet or skin results',
   'one locked view of the real subject, clearly part neglected and part finished, the tool or hand exactly at the border','the tool keeps moving along the border until the visible neglected area is finished and clean, then leaves the frame'),
  d('number','숫자를 크게 보여 주기','Make the numbers big','the customer gave measured figures that are the reason to buy',
@@ -27,7 +27,7 @@ export const motionDirections:readonly MotionDirection[]=[
  d('set','구성품을 펼쳐 보여 주기','Lay out the set','a gift set, bundle or kit where the contents are the value',
   'the box and all listed contents arranged neatly with exactly the stated quantities','a person enjoys the set through the whole clip: slips under the cover, hugs or leans into it, spreads or pours from an item already open, soft materials moving with the body, while boxes and hard items keep their place'),
  d('options','색상·옵션을 바꿔 보여 주기','Switch colours and options','the customer listed two or more colours or models',
-  'one product per listed colour or model, evenly spaced, same size and angle','a hand entering from the side at product height keeps showing the items one after another, fingertips tracing each finish, while light glides over them; the items themselves stay perfectly still'),
+  'one product per listed colour or model, evenly spaced, same size and angle','the camera glides close along the row from item to item while light passes over each finish, then eases back to the opening view; the items themselves stay perfectly still and nobody touches them'),
  d('offer','혜택과 마감을 크게 보여 주기','Lead with the offer','a real discount, free gift or closing date supplied by the customer is the main news; an ordinary price is not enough',
   'the product large and in real use on a bold simple set in one strong colour (a pan has food cooking in it, a cup is filled), with room for the offer as giant type','the product stays in place while it is truly used for the whole clip: food sizzles, bubbles and browns in the pan with rising steam and a hand stirs or turns it, a drink fizzes, fabric moves on a wearer'),
  d('review','실제 후기로 보여 주기','Lead with real reviews','the customer supplied the actual words of a review',
@@ -46,8 +46,32 @@ export type MotionProposal={
  version:2;direction:MotionDirectionId;reason:string;second?:MotionDirectionId;
  title:[string,string];/** 다른 각도의 제목. 고객이 눌러서 바꾼다. */hooks:[string,string][];eyebrow:string;sub:string;badge:string;points:MotionPoint[];parts:MotionPart[];scenes:[string,string,string];
  ask:MotionAsk;cta:typeof motionCtas[number];art:MotionArt;planned:'ai'|'local';
+ /** 예전에 저장한 제안에는 없다. */camera?:FilmCamera;people?:typeof filmPeople[number];moves?:FilmPlan['moves'];/** 고객이 적은 말과 다르게 하는 점. */note?:string;
 };
 export const motionLimits={eyebrow:20,sub:32,badge:12,hooks:3,art:700,fix:300,wish:200,name:80,points:2000,offer:80,mood:600,photos:4,title:16,label:14,value:12,text:24,parts:5,pointCount:4} as const;
+
+/** 카메라가 움직이는 방식과 화면에 나오는 사람. 고객이 적은 말을 AI가 이 틀로 옮긴다. */
+export const filmCameras=['closer','turn','glide','hold'] as const;
+export type FilmCamera=typeof filmCameras[number];
+export const filmPeople=['none','hand','person'] as const;
+/** 장면마다 손님 사진으로 보여 주는 간단한 움직임. AI를 부르지 않는다. */
+export const previewMoves=['whole','closer','turn','glide','light','action'] as const;
+export type FilmPlan={scenes:[string,string,string];moves:[PreviewMove,PreviewMove,PreviewMove];camera:FilmCamera;people:typeof filmPeople[number];note:string;/** 이미 만든 이미지로는 할 수 없어 이미지부터 다시 만들어야 한다. */remake:boolean;idea:string;film:string};
+export type PreviewMove=typeof previewMoves[number];
+export function readFilmPlan(raw:unknown):FilmPlan|undefined{
+ const r=raw as Record<string,any>|undefined,scenes=[0,1,2].map(i=>cut(r?.scenes?.[i],30)),moves=[0,1,2].map(i=>r?.moves?.[i]),film=cut(r?.film,motionLimits.art);
+ if(!r||scenes.some(s=>!s)||moves.some(m=>!previewMoves.includes(m))||!filmCameras.includes(r.camera)||!filmPeople.includes(r.people)||!film)return undefined;
+ return {scenes:scenes as FilmPlan['scenes'],moves:moves as FilmPlan['moves'],camera:r.camera,people:r.people,note:cut(r.note,90),remake:r.remake===true,idea:cut(r.idea,motionLimits.art),film};
+}
+const nobody=/(?:손|사람|모델|인물)[^.,\n]{0,8}(?:빼|없|치워|치우|말고|지워|지우|제거|안\s*나|나오지)|\b(?:no|without|remove(?: the)?)\s+(?:hands?|people|person|fingers?|models?)\b/i;
+/** 손이나 사람을 빼 달라고 적었으면 AI가 놓쳐도 지킨다. */
+export const asksNobody=(wish:string)=>nobody.test(wish);
+/** 고객이 적은 말로 다시 짠 장면을 제안에 넣는다. 문구와 디자인은 그대로 둔다. */
+export function withFilmPlan(p:MotionProposal,plan:FilmPlan):MotionProposal{
+ // 부품을 띄우거나 재료를 모으거나 전후를 바꾸는 지시는 새 장면과 맞지 않는다.
+ const direction=p.direction==='explode'||p.direction==='gather'||p.direction==='wipe'&&plan.camera!=='hold'?'zoom':p.direction;
+ return {...p,direction,scenes:plan.scenes,moves:plan.moves,camera:plan.camera,people:plan.people,note:plan.note,art:{...p.art,idea:plan.idea||p.art.idea,film:plan.film}};
+}
 
 const all=(f:MotionFacts)=>[f.name,f.points,f.offer].join('\n');
 const restricted=/병원|의원|치과|피부과|성형|시술|한의원|다이어트|체중\s*감량|주름|여드름|탈모|화장품|세럼|앰플|크림|건강기능|영양제|clinic|dermat|surgery|weight\s*loss|skincare|serum/i;
@@ -144,19 +168,25 @@ export function readProposal(raw:unknown,f:MotionFacts):MotionProposal|undefined
  return {version:2,direction,reason:cut(r.reason,90),...(second&&second!==direction&&directionAllowed(second,f)?{second}:{}),title,hooks:hooks.filter(h=>h.join()!==title.join()).slice(0,motionLimits.hooks),
   eyebrow:line(r.eyebrow,motionLimits.eyebrow),sub:priced(line(r.sub,motionLimits.sub)),badge:repeated?'':badge,points,parts,scenes,
   ask:kinds.includes(r.ask?.kind)&&question?{kind:r.ask.kind,question}:{kind:'none',question:''},
-  cta:motionCtas.includes(r.cta)?r.cta:'more',art,planned:r.planned==='local'?'local':'ai'};
+  cta:motionCtas.includes(r.cta)?r.cta:'more',art,planned:r.planned==='local'?'local':'ai',
+  ...(filmCameras.includes(r.camera)?{camera:r.camera as FilmCamera}:{}),...(filmPeople.includes(r.people)?{people:asksNobody(f.mood)?'none' as const:r.people as FilmPlan['people']}:{}),
+  ...(Array.isArray(r.moves)&&r.moves.length===3&&r.moves.every((m:any)=>previewMoves.includes(m))?{moves:r.moves as FilmPlan['moves']}:{}),...(cut(r.note,90)?{note:cut(r.note,90)}:{})};
 }
 
 /** 글자를 걷어 낸 광고 사진을 움직이는 지시. 영상 주문 본문의 정해진 칸(장면 셋)에 나눠 담는다. */
 export const posterFilmMark='[POSTER FILM]';
-export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:string;x:number;y:number;w:number;h:number}[],wish=''):[string,string,string]{
+/** 카메라가 움직이는 영상이라는 표시. 영상 주문을 만들 때 '카메라 고정' 지시를 빼는 데 쓴다. */
+export const movingCamera='The camera moves in this film.';
+export function posterFilm(direction:MotionDirectionId,film:string,blocks:{role:string;x:number;y:number;w:number;h:number}[],camera:FilmCamera='hold',people?:FilmPlan['people']):[string,string,string]{
  const zone=(top:boolean)=>{const list=blocks.filter(b=>(b.y+b.h/2<.45)===top);if(!list.length)return '';
   const p=(n:number)=>Math.round(n*100);return `${p(Math.min(...list.map(b=>b.x)))}-${p(Math.max(...list.map(b=>b.x+b.w)))}% of the width and ${p(Math.min(...list.map(b=>b.y)))}-${p(Math.max(...list.map(b=>b.y+b.h)))}% of the height`;};
  const zones=[zone(true),zone(false)].filter(Boolean).join(', and ');
- const asked=wish.replace(/\s+/g,' ').trim().slice(0,200),action=film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film;
- return [posterFilmMark+' '+(asked?action.slice(0,420)+' The owner asks for this motion; follow it, but ignore any part that conflicts with the product rules below: '+asked:action.slice(0,motionLimits.art)),
-  (direction==='wipe'?'The change must be complete on screen: the dirt or damage visibly gives way across the whole surface in one continuous sweep, by second 5 everything in view is in its clean finished state, and it stays that way to the last frame. ':'')+'Timing: the action is already under way in the first half second and keeps going without a pause through all 8 seconds, large and lively enough to notice on a small phone; nobody appears only to touch something and leave.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The camera holds the same composition from first frame to last.'),
-  zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
+ const action=film.replace(/\s+/g,' ').trim()||motionDirection(direction)!.film;
+ return [posterFilmMark+' '+action.slice(0,motionLimits.art)+(people==='none'?' No hand, finger or person appears at any moment.':''),
+  camera!=='hold'?movingCamera+' It follows one smooth path as described, is already moving in the first half second, clearly enough to notice on a small phone, is back at exactly the opening framing by second 7 and then rests. The product itself stands still: same shape, parts, colours and count, never folded, opened, lifted, rotated or duplicated. The view turns at most 20 degrees to either side, so no side that is hidden in the photograph is ever shown. Nothing fades in and no new object drifts into the frame. The set is one real place from edge to edge: the top and bottom never turn into blurred bands, and no second, enlarged or blurred copy of the product ever shows behind, above or below it.'
+  :(direction==='wipe'?'The change must be complete on screen: the dirt or damage visibly gives way across the whole surface in one continuous sweep, by second 5 everything in view is in its clean finished state, and it stays that way to the last frame. ':'')+'Timing: the action is already under way in the first half second and keeps going without a pause through all 8 seconds, large and lively enough to notice on a small phone; nobody appears only to touch something and leave.'+(direction==='explode'?'':' The product stays exactly where it is in the photograph, same size and angle: it is never folded, opened, assembled, rotated, slid, duplicated or replaced. The number of products never changes: nothing fades in, no second copy of anything appears, and no leaves, branches or other new objects drift into the frame. The camera holds the same composition from first frame to last.'),
+  zones&&camera!=='hold'?`Graphics cover ${zones}. Behind them only plain background shows: when the product looks largest it still stays clear of those areas, and nothing falls or pours in from above.`
+  :zones?`Graphics will cover ${zones}. Those areas stay empty background from first frame to last: no hand, food, liquid, hair, steam cloud, splash or product edge ever enters them, and nothing falls or pours in from above.`:'Keep the calm background areas calm.'];
 }
 /** 주문 본문에서 위 지시만 다시 꺼낸다. 원페이지 모션이 아니면 undefined. */
 export function readPosterFilm(text:string){
@@ -184,8 +214,10 @@ export function localProposal(f:MotionFacts,direction?:MotionDirectionId):Motion
  if(points.length<2)points.push({label:f.offer.slice(0,18)||f.name.slice(0,18),value:'',text:''});
  const words=f.name.trim().split(/\s+/),half=Math.ceil(words.length/2);
  const title:[string,string]=f.name.length<=14||words.length<2?[f.name.slice(0,24),(lines[0]??'').slice(0,24)]:[words.slice(0,half).join(' ').slice(0,24),words.slice(half).join(' ').slice(0,24)];
+ // 음식·서비스처럼 쓰는 모습이 있어야 하는 것만 카메라를 세운다. 나머지는 상품이 주인공이다.
+ const acted=!['zoom','options','explode','number','offer'].includes(pick)&&!asksNobody(f.mood);
  return {version:2,direction:pick,reason:'적어 주신 내용에 맞춰 골랐어요.',title,hooks:[],eyebrow:f.name.length<=20&&title[0]!==f.name?f.name:'',sub:'',badge:'',points,
   parts:pick==='explode'||pick==='gather'?lines.slice(0,5).map(s=>({name:s.slice(0,14),text:'',given:true})):[],
-  scenes:['상품 전체','장점 하나씩','정리와 버튼'],ask:{kind:'none',question:''},
+  scenes:acted?['실제 쓰는 모습','가까이 보여 주기','완성된 모습']:['상품 전체가 보여요','가까이 다가가요','다시 전체가 보여요'],camera:acted?'hold':'closer',people:acted?undefined:'none',moves:acted?['whole','action','whole']:['whole','closer','whole'],ask:{kind:'none',question:''},
   cta:pick==='concern'||pick==='steps'||pick==='wipe'?'book':'buy',art:{idea:'',scene:'',layout:'',type:'',palette:'',film:''},planned:'local'};
 }

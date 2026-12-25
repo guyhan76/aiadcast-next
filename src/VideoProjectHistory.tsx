@@ -1,3 +1,4 @@
+import {showFirstFrame} from './video-first-frame';
 import {imageFirstRelease} from './release-channel';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {MotionLibrary} from './MotionLibrary';
@@ -40,7 +41,7 @@ function VideoOriginal({id}:{id:string}){
  if(failed)return <p role="alert">{t('영상 원본을 열지 못했습니다.','Could not open the original video.')} <button onClick={()=>retry(v=>v+1)}>{t('다시 시도','Retry')}</button></p>;
  if(!media)return <p role="status">{t('영상을 불러오는 중…','Loading video…')}</p>;
  return <div className="video-project-player">
-  <video controls playsInline preload="metadata" src={media.url} aria-label={t('영상 원본','Original video')}/>
+  <video controls playsInline preload="metadata" onLoadedMetadata={showFirstFrame} src={media.url} aria-label={t('영상 원본','Original video')}/>
   <button type="button" disabled={saveState==='saving'} onClick={()=>void save()}>{t('원본 저장','Save original')}</button>
   {saveState==='saved'&&<span role="status">{t('저장을 요청했습니다.','Save requested.')}</span>}
   {saveState==='error'&&<span role="alert">{t('저장하지 못했습니다. 다시 시도해 주세요.','Could not save. Please retry.')}</span>}
