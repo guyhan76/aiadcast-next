@@ -230,18 +230,19 @@ export const geminiFeedVideo={
     const id=await submitInteraction(key,input),ratio=input.response_format.aspect_ratio;
     return feedIdPrefix+JSON.stringify({id,ratio});
   },
-  // 받은 영상을 검사해 눈에 띄는 결함이 있으면 추가 차감 없이 한 번만 다시 찍고, 둘 중 나은 것을 보낸다.
-  // 글자뿐인 예전 id는 검사 없이 그대로 받는다. 새 주문은 id 하나에 단계를 함께 적는다: 처음(id, ratio) → 검사 중(claimed) → 다시 찍는 중(first) → 끝(done).
+  // 받은 영상을 검사해 눈에 띄는 결함이 있으면 추가 차감 없이 한 번만 다시 찍는다. 다시 찍어도 결함이 뚜렷하거나 다시 찍지 못하면 실패로 끝내 차감하지 않는다.
+  // 글자뿐인 예전 id는 검사 없이 그대로 받는다. 새 주문은 id 하나에 단계를 함께 적는다: 처음(id, ratio) → 검사 중(claimed) → 다시 주문하는 중(claimed, retaking) → 다시 찍는 중(first) → 끝(done 또는 rejected).
   async poll(key,saved,download=false,replace){
     const bad=()=>Error('GEMINI_INVALID_FEED_ID'),valid=id=>typeof id==='string'&&/^[A-Za-z0-9._~=-]{1,1024}$/.test(id);
     if(typeof saved!=='string'||!saved.startsWith(feedIdPrefix))throw bad();
     const text=saved.slice(feedIdPrefix.length);
     const job=text.startsWith('{')?JSON.parse(text):{id:text},pack=next=>feedIdPrefix+JSON.stringify(next);
     if(!valid(job.id)||job.first&&!valid(job.first.id))throw bad();
+    if(job.rejected)return {state:'failed',actualMicros:job.cost};
     if(job.claimed){
       if(Date.now()-job.claimed<150000)return {state:'running'};
-      // 검사하던 서버가 멈췄다. 다시 주문됐는지 알 수 없으므로 이미 받은 영상을 보낸다.
-      const next=pack({id:job.id,cost:job.cost,done:true});
+      // 검사하던 서버가 멈췄으면 이미 받은 영상을 보낸다. 결함을 확인하고 다시 주문하던 중이었으면 실패로 끝내고, 주문이 들어갔을 수 있는 비용까지 적는다.
+      const next=pack(job.retaking?{id:job.id,cost:job.cost+feedMotionSeconds*100000,rejected:true}:{id:job.id,cost:job.cost,done:true});
       return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
     }
     if(job.done){
@@ -253,26 +254,28 @@ export const geminiFeedVideo={
     const spent=(job.cost??0)+(ready.actualMicros??(ready.state==='ready'?feedMotionSeconds*100000:0));
     if(ready.state!=='ready'){
       if(!job.first)return plain;
-      // 다시 찍은 영상이 실패하면 처음 영상을 보낸다.
-      const next=pack({id:job.first.id,cost:spent,done:true});
+      // 처음 영상은 결함이 뚜렷했으므로 다시 찍은 영상이 실패하면 보낼 것이 없다.
+      const next=pack({id:job.id,cost:spent,rejected:true});
       return await replace(saved,next)?this.poll(key,next,download,replace):{state:'running'};
     }
     const claim=pack({...job,cost:spent,claimed:Date.now()});
     if(!await replace(saved,claim))return {state:'running'};
     const pictures=(Array.isArray(input)?input:[]).filter(p=>p.type==='image'&&typeof p.data==='string'&&p.mime_type==='image/jpeg').map(p=>p.data),plan=(Array.isArray(input)?input:[]).find(p=>p.type==='text')?.text;
     const check=plan?await checkFilm({film:file,pictures,plan},{geminiKey:key}):{severity:0,costMicros:0},cost=spent+check.costMicros;
-    let next={id:job.id,cost,done:true};
-    if(job.first){if(check.severity>job.first.severity)next={id:job.first.id,cost,done:true};}
-    else if(check.severity===2){
+    let next=check.severity===2?{id:job.id,cost,rejected:true}:{id:job.id,cost,done:true},held=claim;
+    if(check.severity===2&&!job.first){
+      // 다시 주문하기 전에 적어 둔다. 여기서 서버가 멈춰도 결함이 있는 영상을 보내거나 비용을 빠뜨리지 않는다.
+      held=pack({id:job.id,cost,claimed:Date.now(),retaking:true});
+      if(!await replace(claim,held))return {state:'running'};
       try{
         const id=await submitInteraction(key,{model,background:true,store:true,input:[...input.filter(p=>p.type!=='text').map(({type,mime_type,data})=>({type,mime_type,data})),
           {type:'text',text:plan+'\nA previous take was rejected for this fault: '+check.problem.slice(0,500)+'. Film it again without that fault; prefer a simpler, calmer version of the same action over a risky one.'}],
           response_format:{type:'video',aspect_ratio:job.ratio??'9:16',resolution:'720p',duration:feedMotionSeconds+'s'}});
         next={id,cost,first:{id:job.id,severity:check.severity}};
-      }catch{/* 다시 찍지 못하면 처음 영상을 보낸다. */}
+      }catch{/* 다시 찍지 못하면 실패로 끝낸다. */}
     }
     const stored=pack(next);
-    if(!await replace(claim,stored)||next.first)return {state:'running'};
+    if(!await replace(held,stored)||next.first)return {state:'running'};
     return this.poll(key,stored,download,replace);
   }
 };

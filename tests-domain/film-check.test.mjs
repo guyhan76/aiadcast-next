@@ -35,7 +35,7 @@ test('a clean film is delivered at once and later polls neither check nor cost a
   assert.equal(again.actualMicros, film + look); assert.deepEqual(again.file, movie('first'));
   assert.equal(w.calls.checks, 1); assert.equal(w.calls.orders.length, 0);
 });
-test('a clearly broken film is shot once more with the fault named, and the better take is sent', async t => {
+test('a clearly broken film is shot once more with the fault named, and the good retake is sent', async t => {
   const w = world(t, [2, 0]);
   assert.equal((await w.poll()).state, 'running');
   assert.equal(w.calls.orders.length, 1);
@@ -44,10 +44,11 @@ test('a clearly broken film is shot once more with the fault named, and the bett
   const done = await w.poll(true);
   assert.deepEqual(done.file, movie('second')); assert.equal(done.actualMicros, 2 * (film + look));
 });
-test('never a third take, and the first film is kept when the second one fails or cannot be ordered', async t => {
-  await t.test('both flawed', async t => { const w = world(t, [2, 2]); await w.poll(); assert.deepEqual((await w.poll(true)).file, movie('second')); assert.equal(w.calls.orders.length, 1); });
-  await t.test('second fails', async t => { const w = world(t, [2], {failSecond: true}); await w.poll(); const r = await w.poll(true); assert.equal(r.state, 'ready'); assert.deepEqual(r.file, movie('first')); assert.equal(r.actualMicros, film + look); });
-  await t.test('order refused', async t => { const w = world(t, [2], {refuse: true}); const r = await w.poll(true); assert.deepEqual(r.file, movie('first')); });
+test('never a third take, and a clearly broken film is never sent or charged', async t => {
+  await t.test('both flawed', async t => { const w = world(t, [2, 2]); await w.poll(); const bad = {state: 'failed', actualMicros: 2 * (film + look)}; assert.deepEqual(await w.poll(true), bad); assert.deepEqual(await w.poll(true), bad); assert.equal(w.calls.orders.length, 1); });
+  await t.test('small flaw in the retake', async t => { const w = world(t, [2, 1]); await w.poll(); assert.deepEqual((await w.poll(true)).file, movie('second')); });
+  await t.test('second fails', async t => { const w = world(t, [2], {failSecond: true}); await w.poll(); assert.deepEqual(await w.poll(true), {state: 'failed', actualMicros: film + look}); });
+  await t.test('order refused', async t => { const w = world(t, [2], {refuse: true}); assert.deepEqual(await w.poll(true), {state: 'failed', actualMicros: film + look}); });
   await t.test('check unavailable', async t => { const w = world(t, ['down']); assert.deepEqual((await w.poll(true)).file, movie('first')); });
 });
 test('polls at the same moment order one retake, and an interrupted check still delivers', async t => {
@@ -58,6 +59,9 @@ test('polls at the same moment order one retake, and an interrupted check still 
   assert.equal((await w.poll()).state, 'running');
   w.set('omni-feed:' + JSON.stringify({id: 'first', cost: 5, claimed: Date.now() - 200000}));
   const r = await w.poll(true); assert.deepEqual(r.file, movie('first')); assert.equal(r.actualMicros, 5);
+  // 다시 주문하던 중에 멈췄으면 결함이 확인된 영상이므로 보내지 않는다.
+  w.set('omni-feed:' + JSON.stringify({id: 'first', cost: 5, claimed: Date.now() - 200000, retaking: true}));
+  assert.deepEqual(await w.poll(true), {state: 'failed', actualMicros: 800005});
 });
 test('films ordered before the check existed keep their id, cost and record', async t => {
   const w = world(t, []); w.set('omni-feed:first');

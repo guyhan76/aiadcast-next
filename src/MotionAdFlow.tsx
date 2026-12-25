@@ -66,6 +66,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    PROVIDER_SAFETY_REJECTED:['AI가 이 장면을 그리지 않았어요. 문구를 바꾸거나 다른 연출을 골라 주세요.','AI declined this scene. Change the copy or choose another idea.'],
    VIDEO_WAIT:['영상을 아직 만들고 있어요. 다시 누르면 같은 주문을 확인해요.','The clip is still being made. Tap again to check the same order.'],
    VIDEO_SUBMISSION_UNCERTAIN:['접수를 확인하지 못했어요. 다시 누르면 같은 주문만 확인해요.','Submission is unconfirmed. Tap again to check the same order.'],
+   VIDEO_EXPORT_UNSUPPORTED:[oldAppVideoNotice.ko,oldAppVideoNotice.en],
    VIDEO_FAILED:['AI 영상을 만들지 못했어요. 차감되지 않았으니 다시 눌러 주세요.','The clip failed. You were not charged. Try again.'],
    SHORTFORM_TEXT_OVERFLOW:['제목을 조금 줄여 주세요.','Shorten the title.'],SESSION_CHANGED:['계정이 바뀌었어요. 화면을 다시 열어 주세요.','The account changed. Reopen this page.'],
   };
@@ -196,6 +197,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    let next=start;
    if(!next.clip){
     const recover=!!next.clipPlan;
+    if(!recover&&!canExportVideo())throw Error('VIDEO_EXPORT_UNSUPPORTED');
     // 이 기기에서 완성할 수 있는지 먼저 보고 주문한다.
     if(!await videoCodec(next.still&&next.still.height/next.still.width<1.5?1350:1920))throw Error('MOTION_ENCODER_UNAVAILABLE');
     if(!recover){const status=await refresh(signal);if(!status.feedMotionVideo?.available)throw Error('MOTION_AD_UNAVAILABLE');enough(videoCredits);next={...next,clipPlan:await clipPlan(next)};current(signal);await persist(next);}

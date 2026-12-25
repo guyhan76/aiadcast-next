@@ -16,7 +16,7 @@ Return JSON {"faults":[{"kind":"product","second":0,"what":"short English descri
 severity: 0 = nothing noticeable, 1 = a small flaw most viewers miss, 2 = a clear flaw that would embarrass the shop. Use 2 only when you can name the second and the thing that is wrong; if in doubt use 1. A demanded before-to-after change that is not visible at the end is always 2.`;
 const kinds = ['product', 'body', 'physics', 'added', 'still', 'cut'];
 
-/** severity 2만 다시 만든다. 답을 읽지 못하면 통과로 본다(고객이 영상을 못 받는 일은 없게 한다). */
+/** severity 2는 한 번만 다시 만들고, 그래도 2면 보내지 않는다. 답을 읽지 못하면 통과로 본다(고객이 영상을 못 받는 일은 없게 한다). */
 export async function checkFilm({film, pictures, plan}, {geminiKey, fetchImpl = fetch, timeoutMs = 45_000}) {
   const state = {costMicros: 0};
   try {
