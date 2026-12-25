@@ -129,6 +129,14 @@ test('a change request redraws the current ad and nothing else', () => {
   assert.match(wished, /가방이 흔들리게$/); assert.ok(posterFilm('zoom', 'x'.repeat(900), [], '가'.repeat(400)).every(s => s.length <= 900));
 });
 
+test('lettering for the owner footage keeps the filmed scene and never mixes with a change request', () => {
+  const r = normalizeStillRequest({...still, footage: true, base: JPEG}), text = posterPrompt(r);
+  assert.deepEqual([r.footage, r.base, 'fix' in r], [true, JPEG, false]);
+  assert.match(text, /REAL FOOTAGE \(binding/); assert.match(text, /PRICE.*: 89,000원/); assert.doesNotMatch(text, /MOTION PREPARATION/);
+  assert.doesNotMatch(posterPrompt(normalizeStillRequest(still)), /REAL FOOTAGE/);
+  for (const bad of [{footage: true}, {footage: 1, base: JPEG}, {footage: true, fix: '배경', base: JPEG}]) assert.throws(() => normalizeStillRequest({...still, ...bad}));
+});
+
 test('the film order animates only the approved photograph and keeps the copy areas empty', () => {
   const shots = posterFilm('zoom', 'Light moves.\nSlowly.', [{role: 'headline', x: .1, y: .1, w: .5, h: .1}, {role: 'cta', x: .1, y: .8, w: .3, h: .05}]);
   const body = {purpose: 'feed-motion', promptMode: 'auto', seconds: 8, ratio: '9:16', music: false, voice: false, musicStyle: '', voiceStyle: '', narration: '', brief: {kind: 'product', style: 'product', title: '토트백', description: '소가죽', emphasis: ''}, shots, references: [JPEG, JPEG]};

@@ -42,10 +42,11 @@ export function normalizeProposalRequest(raw) {
   if (raw.direction !== undefined && (!direction || !directionAllowed(direction, f))) throw invalid();
   return {requestId: id(raw.requestId, 'mpr'), language: raw.language === 'en' ? 'en' : 'ko', facts: f, photos: photos(raw.photos, 400_000), ...(direction ? {direction} : {})};
 }
-/** 지금 광고(base)를 바탕으로 고객이 말한 것만 고치는 주문. 둘은 함께 있어야 한다. */
+/** 지금 광고(base)를 바탕으로 고객이 말한 것만 고치는 주문, 또는 직접 찍은 영상의 한 장면(base)에 글자만 얹는 주문(footage). */
 const revision = raw => {
-  if (raw.fix === undefined && raw.base === undefined) return {};
+  if (raw.fix === undefined && raw.base === undefined && raw.footage === undefined) return {};
   if (typeof raw.base !== 'string' || raw.base.length > 4_500_000 || !JPEG.test(raw.base)) throw invalid();
+  if (raw.footage !== undefined) { if (raw.footage !== true || raw.fix !== undefined) throw invalid(); return {footage: true, base: raw.base}; }
   return {fix: clean(raw.fix, motionLimits.fix, true), base: raw.base};
 };
 const artKeys = ['idea', 'scene', 'layout', 'type', 'palette'];
@@ -169,6 +170,9 @@ const trades = [
   ['food', /탕|국밥|빵|피자|치킨|고기|갈비|홍게|대게|꽃게|과일|감귤|김치|반찬|커피|초콜릿|케이크|떡|만두|사료|bread|pizza|coffee|cake|fruit|chocolate|food/i],
 ];
 export const tradeOf = f => trades.find(([, words]) => words.test(f.name))?.[0] ?? 'other';
+/** 손님이 찍은 영상 위에 얹을 글자 디자인. 뒤에서 영상이 움직이므로 장면은 그대로 두고 글자만 스스로 읽히게 한다. */
+const footageRules = `REAL FOOTAGE (binding, overrides every rule above about the photograph, scene, props or product placement): the FIRST image is one frame of the owner's own video, already cropped to 9:16. It IS the photograph of this page. Keep it exactly: the same crop, scale, light, colours, background, people and position of every object. Never restage, redraw, move, resize, retouch or replace anything in it and add no props, hands or effects. The later images only show what the product is.
+LETTERING ON VIDEO: only lay the approved text over that frame, as a finished designed advertisement. The video keeps moving behind it, so every text group carries its own contrast: a solid brush stroke, a panel, or a thick clean outline, readable over both light and dark pictures. Put the title block in the upper part starting at 7% of the height and the price or last line so that it ends by 93%, choosing the calmest areas and keeping the main product in view. Each group stays one compact unit with at least 2% of the width of clear space to the next.`;
 /** 모션 광고의 이미지는 원페이지 광고와 같은 지시문으로 그린다. 모션 때문에 더하는 것은 확정된 문구와 움직일 장면뿐이다. */
 export function posterPrompt(r) {
   const c = r.logo ? {...r.copy, eyebrow: ''} : r.copy, d = motionDirection(r.direction), category = tradeOf(r.facts), service = ['services', 'education'].includes(category);
@@ -182,8 +186,8 @@ export function posterPrompt(r) {
 APPROVED TEXT (print every line below once, letter for letter, and no other advertising word; a vertical bar only marks a small heading and its main words and is never printed):
 ${posterTexts(c).map(t => `${says[t.role]}: ${t.text}`).join('\n')}
 ${r.logo ? 'Keep the strip from 7% to 60% of the width and 7% to 12% of the height completely empty calm background: the company logo is placed there later. Start the title below it.\n' : ''}
-MOTION PREPARATION: this finished page comes alive as an 8-second film, so its photograph must already hold one believable moment: ${d.shot}.${r.parts.length ? ` Parts in order: ${r.parts.join(', ')}.` : ''}${category === 'food' ? ' Chopsticks, a spoon or a hand is already lifting one generous, appetising piece just above the dish, clear of all lettering, with steam rising.' : ''}${r.art.idea ? ` Suggested moment (adapt it, the page design comes first): ${r.art.idea}` : ''}
-PAGE LAYOUT (binding, from top to bottom): the title block starts at 7% of the height; ${c.points.length ? `the ${c.points.length} features form ONE horizontal row of equal icon-and-label groups, either directly under the title block or on the open surface between the product and the ${c.price ? 'price' : 'bottom'}, never a column beside or over the product` : 'the product follows it'}; the complete product stands free between these groups, made smaller if they would meet it; ${c.price ? 'the price ends' : 'the last lettering ends'} at 93% of the height. No lettering, icon, label or brush stroke lies on any part of the product, not even on its rim, base or handle. Set each text group with its own brush stroke, panel, label or icon as one separate compact group. Clear space of at least 2% of the width stays between the price and any discount label, badge or button, between every other pair of groups, and between lettering and the product, including its handle and rim. A discount and the price it belongs to may share ONE single panel, never two panels that touch. The photograph continues behind the groups to all four edges. Hands, food and liquids are physically real.`;
+${r.footage ? footageRules : `MOTION PREPARATION: this finished page comes alive as an 8-second film, so its photograph must already hold one believable moment: ${d.shot}.${r.parts.length ? ` Parts in order: ${r.parts.join(', ')}.` : ''}${category === 'food' ? ' Chopsticks, a spoon or a hand is already lifting one generous, appetising piece just above the dish, clear of all lettering, with steam rising.' : ''}${r.art.idea ? ` Suggested moment (adapt it, the page design comes first): ${r.art.idea}` : ''}
+PAGE LAYOUT (binding, from top to bottom): the title block starts at 7% of the height; ${c.points.length ? `the ${c.points.length} features form ONE horizontal row of equal icon-and-label groups, either directly under the title block or on the open surface between the product and the ${c.price ? 'price' : 'bottom'}, never a column beside or over the product` : 'the product follows it'}; the complete product stands free between these groups, made smaller if they would meet it; ${c.price ? 'the price ends' : 'the last lettering ends'} at 93% of the height. No lettering, icon, label or brush stroke lies on any part of the product, not even on its rim, base or handle. Set each text group with its own brush stroke, panel, label or icon as one separate compact group. Clear space of at least 2% of the width stays between the price and any discount label, badge or button, between every other pair of groups, and between lettering and the product, including its handle and rim. A discount and the price it belongs to may share ONE single panel, never two panels that touch. The photograph continues behind the groups to all four edges. Hands, food and liquids are physically real.`}`;
 }
 /** 고쳐 달라는 주문: 첫 사진이 지금 광고이고, 말한 것만 바꾼다. */
 export function revisePrompt(r) {
@@ -288,11 +292,11 @@ export async function matchTone(poster, plate, width, height, blocks) {
 export async function paintMotionStill(request, {apiKey, geminiKey, fetchImpl = fetch, timeoutMs = 300_000, retryDelays} = {}) {
   const state = {costMicros: 0}, deps = {apiKey, geminiKey, fetchImpl, timeoutMs}, prompt = request.fix ? revisePrompt(request) : posterPrompt(request);
   const refs = request.photos.map(p => Buffer.from(p.slice(p.indexOf(',') + 1), 'base64'));
-  const drawn = request.fix ? [Buffer.from(request.base.slice(request.base.indexOf(',') + 1), 'base64'), ...refs] : refs;
+  const drawn = request.base ? [Buffer.from(request.base.slice(request.base.indexOf(',') + 1), 'base64'), ...refs] : refs;
   let best, repair = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const png = await retryLimited(() => draw(deps, prompt + repair, drawn, state), retryDelays), jpeg = await sharp(png).jpeg({quality: 93, chromaSubsampling: '4:4:4'}).toBuffer();
-    const check = await retryLimited(() => inspect(request, jpeg, refs, deps, state), retryDelays);
+    const check = await retryLimited(() => inspect(request, jpeg, request.footage ? drawn : refs, deps, state), retryDelays);
     if (!best || check.score < best.check.score || check.usable && !best.check.usable) best = {jpeg, check};
     if (check.ok) break;
     repair = '\n\nCORRECTION: a previous attempt was rejected. ' + (check.problem || 'Follow the text and layout rules exactly.');

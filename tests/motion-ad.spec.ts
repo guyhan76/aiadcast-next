@@ -340,9 +340,45 @@ test('motion ad: the app saves the finished image under a name it accepts, and a
    if(m.op!=='cancel')setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok}})),0);}}});});
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
- await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
  await expect(page.getByText('이미지 저장을 요청했어요.')).toBeVisible();expect(await page.evaluate(()=>(window as any).sent)).toHaveLength(1);
  await page.evaluate(()=>{(window as any).refuse=true;});
- await page.getByRole('button',{name:'이미지로 저장 · 무료'}).click();
+ await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
  await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요');await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
+});
+
+test('motion ad: the customer picks 8 seconds of their own video and pays for the image only',async({page})=>{
+ test.setTimeout(240_000);
+ const calls=await setup(page,'motion-own');await page.goto('/#feed-motion');await fill(page);
+ const input=page.getByLabel('영상 첨부 (선택)'),footage=await readFile('tests/fixtures/own-footage.webm');
+ await expect(page.locator('.own-clip-add')).toContainText('1개, 1분 이하, 200MB 이하');await shot(page,'20-attach');
+ // 길이와 용량을 넘으면 까닭과 다음 할 일을 알려 준다.
+ await page.evaluate(()=>{const p=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'duration')!;Object.assign(window,{realDuration:p});Object.defineProperty(HTMLMediaElement.prototype,'duration',{configurable:true,get:()=>130});});
+ await input.setInputFiles({name:'long.webm',mimeType:'video/webm',buffer:footage});
+ const refused=page.getByRole('alert');await expect(refused).toContainText('고른 영상은 2분 10초예요. 1분 이하 영상을 넣어 주세요.');await shot(page,'21-too-long');
+ await page.evaluate(()=>Object.defineProperty(HTMLMediaElement.prototype,'duration',(window as unknown as {realDuration:PropertyDescriptor}).realDuration));
+ await refused.getByRole('button',{name:'사진만으로 만들기'}).click();await expect(page.locator('.own-clip-add')).toBeVisible();
+ await input.setInputFiles({name:'own.webm',mimeType:'video/webm',buffer:footage});
+ const pick=page.getByRole('dialog',{name:'광고에 쓸 8초 고르기'}),range=pick.getByRole('slider',{name:'시작하는 때'});
+ await expect(pick.getByText('0초부터 8초까지')).toBeVisible();
+ // 파란 네모를 손가락으로 민 만큼 고른 때가 바뀐다.
+ const bar=(await range.boundingBox())!;await page.mouse.move(bar.x+bar.width*.2,bar.y+36);await page.mouse.down();await page.mouse.move(bar.x+bar.width*.8,bar.y+36,{steps:6});await page.mouse.up();
+ await expect(pick.getByText('12초부터 20초까지')).toBeVisible();expect(await pick.evaluate(e=>e.scrollWidth<=innerWidth)).toBe(true);
+ await expect.poll(()=>pick.locator('video').evaluate((v:HTMLVideoElement)=>Math.round(v.currentTime))).toBe(12);
+ await expect(pick.locator('.own-clip-strip span[style]')).toHaveCount(8);if(shots)await page.screenshot({path:shots+'/22-pick.png'});
+ await pick.getByRole('button',{name:'고른 8초 보기'}).click();await expect(pick.getByRole('button',{name:'멈추기'})).toBeVisible();await pick.getByRole('button',{name:'멈추기'}).click();
+ await pick.getByRole('button',{name:'이 8초 쓰기'}).click();await expect(page.getByText('영상 8초를 넣었어요')).toBeVisible({timeout:90_000});await expect(pick).toHaveCount(0);await shot(page,'23-attached');
+ await expect(page.getByText('내 영상으로 만들면 모두 5크레딧이에요.')).toBeVisible();
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await expect(page.getByRole('heading',{name:'내 영상에 광고 글자를 얹어요'})).toBeVisible();expect(calls.proposals[0].direction).toBe('living');
+ await expect(page.getByRole('button',{name:/다른 연출 보기|영상까지 한 번에|이미지만 먼저/})).toHaveCount(0);await shot(page,'24-proposal');
+ await page.getByRole('button',{name:'내 영상으로 광고 만들기 · 5크레딧'}).click();
+ const done=page.getByLabel('완성된 모션 광고 영상');await expect(done).toBeVisible({timeout:180_000});await shot(page,'25-done');
+ expect(calls.stills).toHaveLength(1);expect(calls.stills[0]).toMatchObject({expectedCredits:5,request:{footage:true,base:expect.stringMatching(/^data:image\/jpeg/)}});expect(calls.stills[0].request.fix).toBeUndefined();
+ expect(calls.videos).toHaveLength(0);
+ // 완성 영상에는 고른 구간(초록)이 그대로 나오고 글자가 올라가 있다.
+ const pixels=await done.evaluate(async(v:HTMLVideoElement)=>{await new Promise<void>(r=>{v.addEventListener('seeked',()=>r(),{once:true});v.currentTime=6;});const c=document.createElement('canvas');c.width=576;c.height=1024;const g=c.getContext('2d')!;g.drawImage(v,0,0,576,1024);return {length:v.duration,scene:[...g.getImageData(40,520,1,1).data],text:[...g.getImageData(200,130,1,1).data]};});
+ expect(pixels.length).toBeGreaterThan(7.8);expect(pixels.length).toBeLessThan(8.3);expect(pixels.scene[1]).toBeGreaterThan(pixels.scene[0]+50);expect(Math.max(...pixels.text.slice(0,3))).toBeLessThan(60);
+ await expect(page.getByRole('button',{name:/움직임 바꾸기|배경·사진 바꾸기/})).toHaveCount(0);await expect(page.getByRole('button',{name:'글자·버튼 고치기 · 무료'})).toBeVisible();
+ await page.reload();await expect(done).toBeVisible();expect(calls.videos).toHaveLength(0);
 });
