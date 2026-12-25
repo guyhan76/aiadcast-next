@@ -74,7 +74,7 @@ test('상세페이지 섹션의 글자를 크레딧 없이 직접 고친다', as
   await open.click();
   await editor.getByRole('button', {name: '사운드', exact: true}).click();
   await expect(editor.getByLabel('내용')).toHaveValue('깊은 울림');
-  await editor.getByRole('button', {name: '닫기'}).click();
+  await editor.getByRole('button', {name: '취소'}).click();
   expect(splits).toHaveLength(2);
   expect(orders).toHaveLength(3);
   // 이전 버전으로 되돌려도 다시 고칠 수 있다.
