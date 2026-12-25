@@ -22,9 +22,6 @@
 .ma-scenes li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:center;padding:10px 12px;background:#f4f4f4;border-radius:10px;font-size:15px;line-height:1.45;word-break:keep-all}
 .ma-scenes b{font-size:13px;color:#626262}
 .motion-ad .ma-pick>button{width:100%}
-.ma-list{display:grid;gap:8px;margin-top:10px}
-.motion-ad .ma-list button{justify-content:space-between;text-align:left;width:100%}
-.ma-list em{font-style:normal;font-size:12px;color:#8a4b00}
 .ma-ask{margin-top:16px;padding:4px 14px 14px;background:#fff7e8;border-radius:14px}
 .motion-ad .ma-ask button{width:100%}
 .motion-ad .fm-section{margin-top:20px}
@@ -63,7 +60,6 @@
 .motion-next button{min-height:48px;border:1px solid #171717;border-radius:10px;background:#fff;color:#171717;font:inherit;font-weight:650}
 .studio-shell .motion-ad .fm-section h2,.studio-shell .motion-ad .fm-preview h2{margin:0 0 12px}
 .studio-shell .motion-ad .fm-confirm h2{margin:0 0 12px}
-.motion-ad .ma-list .ma-more{justify-content:center;border-style:dashed;color:#555}
 .motion-ad .fm-preview canvas,.motion-ad .fm-preview img{display:block;width:100%;height:auto;aspect-ratio:9/16;border-radius:14px}
 .ma-titles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .motion-ad .ma-titles button{display:block;min-height:64px;padding:12px;text-align:left;font-size:15px;line-height:1.4;font-weight:600;word-break:keep-all}
@@ -108,12 +104,27 @@
 .pe-hint{margin:0;font-size:14px;line-height:1.5;color:#5c5c5c;font-weight:400}
 .pe-tip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:90%;margin:0;padding:8px 14px;border-radius:999px;background:#171717;color:#fff;font-size:14px;pointer-events:none}
 @media(min-width:900px){.pe-body{flex-direction:row}.pe-view{padding:24px}.pe-panel{width:360px;height:auto;border-top:0;border-left:1px solid #e6e6e6;align-content:start;padding:24px 20px;gap:16px}.pe-chips{flex-wrap:wrap}}
-.ma-fix{margin-top:4px;padding:14px;background:#f4f4f4;border-radius:14px;display:grid;gap:10px}
-.ma-wish small{display:inline}
 .motion-ad .fm-confirm .fm-output-actions{display:grid;grid-template-columns:1fr 2fr}
-.ma-fix textarea,.ma-wish textarea{box-sizing:border-box;width:100%;min-height:72px;margin-top:7px;padding:10px 12px;border:1px solid #d1d1d1;border-radius:10px;background:#fff;color:#171717;font:inherit;font-size:16px;resize:vertical}
 
 .ma-cta>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .motion-ad .ma-cta>div button{min-height:48px;padding:8px 4px;font-size:15px;font-weight:600;word-break:keep-all}
 .motion-ad .ma-cta>div button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
 @media(max-width:359px){.ma-cta>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.ma-wish-box{display:grid;gap:10px;margin:0 0 18px}
+.ma-wish-box .fm-label strong{display:block;font-size:20px;line-height:1.35}
+.ma-wish-box textarea{box-sizing:border-box;width:100%;min-height:96px;margin-top:10px;padding:12px;border:1px solid #bdbdbd;border-radius:12px;background:#fff;color:#171717;font:inherit;font-size:16px;line-height:1.5;resize:vertical}
+.ma-wish-box .fm-hint{margin:0}
+.motion-ad .ma-wish-box .ma-chips button{min-height:44px;padding:8px 14px;font-size:14px;text-align:left}
+.motion-ad .ma-apply{width:100%}
+.motion-ad .ma-apply[data-ready]{border:2px solid #171717;font-weight:700}
+.motion-ad .ma-note{margin:10px 0;padding:10px 12px;border-radius:10px;background:#fff7e8;font-size:14px;line-height:1.55;color:#3c3c3c;word-break:keep-all}
+.motion-ad .ma-pick .ma-info{background:#eef4ff}
+.motion-ad .ma-pick>.ma-preview{position:relative;display:block;box-sizing:border-box;width:100%;height:230px;margin-top:10px;padding:0;overflow:hidden;border:1px solid #e0e0e0;border-radius:12px;background:#fff;perspective:700px}
+.ma-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;will-change:transform}
+.ma-preview span{position:absolute;left:10px;top:10px;padding:5px 10px;border-radius:99px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;font-weight:600}
+.ma-preview-light{position:absolute;inset:0;transform:translateX(-130%);background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%)}
+.ma-scenes li[data-now]{background:#171717;color:#fff}
+.ma-scenes li[data-now] b{color:#dcdcdc}
+.motion-ad .ma-pick>.ma-keep{border-color:transparent;background:none;text-decoration:underline;color:#555}
+.ma-pick .fm-primary+.fm-hint{margin-top:10px}
