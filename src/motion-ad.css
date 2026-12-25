@@ -13,10 +13,11 @@
 .ma-given strong,.ma-given small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ma-given strong{font-size:15px}.ma-given small{font-size:13px;color:#626262}
 .motion-ad .ma-given>button{font-size:14px;white-space:nowrap}
-.ma-pick{border:2px solid #171717;border-radius:16px;padding:18px}
+.ma-pick{scroll-margin-top:80px;border:2px solid #171717;border-radius:16px;padding:18px}
 .ma-pick>small{font-size:13px;color:#626262}
 .ma-pick h2{font-size:21px;line-height:1.35;margin:4px 0 6px;word-break:keep-all}
 .ma-pick p{margin:0;font-size:15px;line-height:1.55;color:#3c3c3c;word-break:keep-all}
+.ma-pick progress{display:block;width:100%;height:8px;margin-top:14px;accent-color:#171717}
 .ma-scenes{list-style:none;margin:14px 0;padding:0;display:grid;gap:6px}
 .ma-scenes li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:center;padding:10px 12px;background:#f4f4f4;border-radius:10px;font-size:15px;line-height:1.45;word-break:keep-all}
 .ma-scenes b{font-size:13px;color:#626262}
