@@ -1,3 +1,4 @@
+import {showFirstFrame} from './video-first-frame';
 import {useEffect,useRef,useState} from 'react';
 import {ImagePlus,Trash2,Sparkles,Download,Share2} from 'lucide-react';
 import {storageNamespace} from './beta-session';
@@ -26,7 +27,7 @@ function MediaThumb({file,video=false}:{file:File;video?:boolean}){
 function Finished({file}:{file:File}){
  const [url,setUrl]=useState('');
  useEffect(()=>{const value=URL.createObjectURL(file);setUrl(value);return()=>URL.revokeObjectURL(value);},[file]);
- return url?<video src={url} controls playsInline preload="metadata" aria-label="완성된 원페이지 모션 영상"/>:null;
+ return url?<video src={url} controls playsInline preload="metadata" onLoadedMetadata={showFirstFrame} aria-label="완성된 원페이지 모션 영상"/>:null;
 }
 export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:()=>void}){
  const {language,t}=useUiLanguage(),[owner]=useState(storageNamespace),scope=owner+'::feed-motion';
@@ -224,6 +225,6 @@ export function FeedMotionPage({imported,onImported}:{imported?:File;onImported:
   </section>}
   {notice&&<p role="status" className="fm-hint">{notice}</p>}
   <p className="fm-hint" role="status">{saved?t('입력한 구성과 자료는 이 기기에 자동 보관됩니다.','Your composition and source files are kept on this device.'):t('이 기기에 구성을 보관하는 중…','Keeping this composition on your device…')}</p>
-  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2>{feedNeedsMotion(confirm.snapshot)&&<p>{t('움직임','Motion')}: {(r=>r?t(r.ko,r.en):t('사진을 보고 AI가 정해요','AI decides from your photo'))(draftRecipe(confirm.snapshot))}</p>}<strong>{confirm.snapshot.submitted?t('추가 ','Additional '):''}{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedClipSeconds(confirm.snapshot)}초`,`${feedClipSeconds(confirm.snapshot)}s AI-generated clip`)}{confirm.snapshot.sources.some(s=>s.kind==='video')?t(' · 첨부 영상은 원본 활용',' · uploaded video reused'):''}</p>}<p><a href="/video-privacy.html" target="_blank" rel="noreferrer">{t('영상 자료 처리 안내','Video data policy')}</a></p><div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
+  {confirm&&<dialog className="fm-confirm" ref={dialog} aria-label={t('제작 전 확인','Confirm creation')} onCancel={()=>setConfirm(undefined)}><h2>{t('제작 전 확인','Confirm creation')}</h2>{feedNeedsMotion(confirm.snapshot)&&<p>{t('움직임','Motion')}: {(r=>r?t(r.ko,r.en):t('사진을 보고 AI가 정해요','AI decides from your photo'))(draftRecipe(confirm.snapshot))}</p>}<strong>{confirm.snapshot.submitted?t('추가 ','Additional '):''}{confirm.credits}{t('크레딧',' credits')}</strong>{feedNeedsMotion(confirm.snapshot)&&<p>{t(`AI 생성 영상 ${feedClipSeconds(confirm.snapshot)}초`,`${feedClipSeconds(confirm.snapshot)}s AI-generated clip`)}{confirm.snapshot.sources.some(s=>s.kind==='video')?t(' · 첨부 영상은 원본 활용',' · uploaded video reused'):''}</p>}<div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(undefined)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void create(confirm)}>{t('제작 시작','Start creation')}</button></div></dialog>}
  </section>;
 }
