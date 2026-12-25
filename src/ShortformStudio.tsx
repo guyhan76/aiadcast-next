@@ -1,3 +1,4 @@
+import {showFirstFrame} from './video-first-frame';
 import {useEffect,useId,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ArrowDownToLine,Copy,ImagePlus,Plus,Sparkles,Trash2,X} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
@@ -209,7 +210,7 @@ export function ShortformStudio({draft,change,onNew,onAi,variant='reels'}:Props)
     {notice&&<p className="shortform-notice" role="status">{notice}</p>}
     {!busy&&capability?.available===false&&<p className="shortform-inline-error" role="status">{capability.reason?problemText(capability.reason):t('현재 MP4 제작을 사용할 수 없습니다.','MP4 creation is currently unavailable.')} <button type="button" onClick={()=>setCapabilityAttempt(value=>value+1)}>{t('다시 확인','Check again')}</button></p>}
     <div className="shortform-actions">{busy?<button type="button" disabled={cancelling} onClick={cancel}>{t('취소','Cancel')}</button>:<button type="button" className="primary-action" disabled={!!issue||!capability?.available} onClick={()=>void makeVideo()}>{capability===undefined?t('제작 준비 확인 중…','Checking availability…'):t('MP4 만들기','Create MP4')}</button>}</div>
-    {result&&<section className="shortform-result" aria-labelledby={id+'-result'}><h2 id={id+'-result'}>{variant==='feed'?t('완성한 피드 모션 광고','Finished feed motion ad'):t('완성한 숏폼','Finished video')}</h2><video src={result.url} controls playsInline preload="metadata" aria-label={t('완성한 숏폼','Finished video')}/><div className="shortform-result-actions"><button type="button" disabled={busy} onClick={()=>void save()}><ArrowDownToLine size={18} aria-hidden="true"/>{t('영상 저장','Save video')}</button><button type="button" disabled={busy} onClick={()=>void copyPublishing()}><Copy size={18} aria-hidden="true"/>{t('게시 정보 복사','Copy publishing details')}</button></div></section>}
+    {result&&<section className="shortform-result" aria-labelledby={id+'-result'}><h2 id={id+'-result'}>{variant==='feed'?t('완성한 피드 모션 광고','Finished feed motion ad'):t('완성한 숏폼','Finished video')}</h2><video src={result.url} controls playsInline onLoadedMetadata={showFirstFrame} preload="metadata" aria-label={t('완성한 숏폼','Finished video')}/><div className="shortform-result-actions"><button type="button" disabled={busy} onClick={()=>void save()}><ArrowDownToLine size={18} aria-hidden="true"/>{t('영상 저장','Save video')}</button><button type="button" disabled={busy} onClick={()=>void copyPublishing()}><Copy size={18} aria-hidden="true"/>{t('게시 정보 복사','Copy publishing details')}</button></div></section>}
     {manual!==undefined&&<label className="shortform-field">{t('직접 복사할 게시 정보','Publishing details to copy')}<textarea ref={manualCopy} readOnly rows={7} value={manual}/></label>}
   </div>;
 }

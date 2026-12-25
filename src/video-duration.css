@@ -88,8 +88,6 @@
 .vd-credit-summary dt {font-weight:650;}
 .vd-credit-summary dt small {display:block;margin-top:3px;color:#555;font-size:12px;font-weight:400;}
 .vd-credit-summary dd {font-size:1.35em;white-space:nowrap;}
-.vd-confirm .vd-data-policy {margin:0 0 16px;font-size:14px;}
-.vd-data-policy a {color:inherit;text-decoration:underline;}
 .vd-confirm footer {display:grid;grid-template-columns:1fr 1.6fr;gap:8px;}
 .vd-confirm footer button {border-radius:9px;min-height:44px;border:1px solid #d4d5d6;background:white;color:#212326;font-weight:650;}
 .vd-confirm footer .vd-primary {background:#242521;color:white;border-color:#242521;}
