@@ -256,6 +256,10 @@ export async function createBetaServer({ store, publicUrl, serviceFactory, overv
                     send(res, 200, await store.membership.route(user, req.method, url.pathname, body, service), cors);
                     return;
                 }
+                if (/^\/api\/results(?:\/|$)/.test(url.pathname)) {
+                    await store.membership.results.handle({ user, req, res, path: url.pathname, send, cors });
+                    return;
+                }
             }
             if (req.method === 'GET' && url.pathname === '/api/shortform/capability') {
                 send(res, 200, await shortformCapability(), cors);

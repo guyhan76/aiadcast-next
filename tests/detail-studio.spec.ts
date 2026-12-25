@@ -126,6 +126,14 @@ test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴
     return r.fulfill({json: {requestId: id, state: 'completed', charged: true, credits: 5,
       page: {image: images[Math.min(n, 2)], width: 1024, height: 1024, textCheck: 'ok', problems: []}}});
   });
+  const uploads: {meta: {kind: string; id: string}; file: Buffer}[] = [];
+  await page.route('**/api/results**', r => {
+    if (r.request().method() === 'GET') return r.fulfill({json: {results: [], days: 7}});
+    if (r.request().url().endsWith('/saved')) return r.fulfill({json: {}});
+    const b = r.request().postDataBuffer()!, n = b.readUInt32BE(0), meta = JSON.parse(b.subarray(4, 4 + n).toString());
+    uploads.push({meta, file: b.subarray(4 + n)});
+    return r.fulfill({json: {state: 'kept', result: {...meta, saved: false, expiresAt: new Date(Date.now() + 7 * 86_400_000 - 60_000).toISOString()}}});
+  });
   await page.goto('/#detail-page');
   const studio = page.locator('.dst');
   await expect(studio.getByRole('heading', {name: '상세페이지 만들기'})).toBeVisible();
@@ -160,8 +168,14 @@ test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴
       if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
     }};
   });
+  // 완성된 긴 이미지는 서버에 한 번 올라가고, 저장하기 전에는 며칠 남았는지 알려 준다.
+  await expect(studio.locator('.kept-notice')).toContainText('서버의 긴 이미지는 7일 뒤에 지워져요.');
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0].meta).toMatchObject({kind: 'detail', id: expect.stringMatching(/^studio-/)});
+  expect([...uploads[0].file.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
   await studio.getByRole('button', {name: '섹션 고치기'}).click();
-  await studio.getByRole('button', {name: '사진첩에 저장하기'}).click();
+  await studio.getByRole('button', {name: '휴대폰에 저장'}).click();
+  await expect(studio.locator('.kept-notice')).toContainText('저장했어요.');
   // 결과는 저장 버튼 바로 위(아래 고정 막대)에 보여 준다. 버튼을 누른 자리에서 바로 보이도록.
   const bar = studio.locator('.dst-bar');
   await expect(bar.getByRole('status')).toContainText('사진첩에 저장했어요');
@@ -181,11 +195,11 @@ test('앱(사진첩) 저장은 안드로이드가 받는 파일 이름으로 긴
       if (m.op === 'file' && m.index === 1) w.hold = answer; else setTimeout(answer, 0);
     }};
   });
-  await studio.getByRole('button', {name: '사진첩에 저장하기'}).click();
+  await studio.getByRole('button', {name: '휴대폰에 저장'}).click();
   await expect(studio.getByRole('button', {name: '사진첩에 저장하는 중 1/3'})).toBeDisabled();
   await page.evaluate(() => (window as unknown as {hold: () => void}).hold());
   await expect(bar.getByRole('alert')).toHaveText('저장하지 못했어요. 다시 눌러 주세요. (코드: EXPORT_FAILED · 앱 버전 없음 · 연결 없음)');
-  await expect(studio.getByRole('button', {name: '사진첩에 저장하기'})).toBeEnabled();
+  await expect(studio.getByRole('button', {name: '휴대폰에 저장'})).toBeEnabled();
 });
 
 test('상태 확인이 "꺼짐"이거나 실패해도 버튼은 주문을 보내고, 서버가 거절하면 이유와 코드를 보여 준다', async ({page}) => {
@@ -357,7 +371,7 @@ test('섹션 모션 영상을 보관하고 GIF·영상·웹페이지가 들어�
         if (m.op !== 'cancel') setTimeout(() => window.dispatchEvent(new CustomEvent('aiadcast-batch-export', {detail: {id: m.id, ok}})), 0);
       }};
     }, versionCode);
-    await studio.getByRole('button', {name: /사진첩에 저장하기|모션 상세페이지 받기/}).click();
+    await studio.getByRole('button', {name: /휴대폰에 저장|모션 상세페이지 받기/}).click();
     await expect(studio.locator('.dst-bar').getByRole('status')).toContainText('사진첩에 저장했어요');
     await expect(studio.getByRole('alert')).toHaveCount(0);
     return page.evaluate(() => (window as unknown as {saved: string[]}).saved);

@@ -345,9 +345,22 @@ test('motion ad: an app that cannot export video says so and never takes a film 
  await expect(page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'})).toBeDisabled();await expect(note).toBeVisible();
  expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(0);
 });
+/** 서버의 완성본 보관을 흉내 낸다. 올라온 본문(설명 길이 4바이트 + 설명 + 파일)을 그대로 풀어 확인한다. */
+async function keeper(page:Page,rows:any[]=[]){
+ const calls={uploads:[] as {meta:any;file:Buffer}[],saved:[] as string[],removed:[] as string[]},expiresAt=new Date(Date.now()+7*86_400_000-60_000).toISOString();
+ await page.route('**/api/results',r=>{
+  if(r.request().method()==='GET')return r.fulfill({json:{results:rows,days:7}});
+  const b=r.request().postDataBuffer()!,n=b.readUInt32BE(0),meta=JSON.parse(b.subarray(4,4+n).toString());calls.uploads.push({meta,file:b.subarray(4+n)});
+  return r.fulfill({json:{state:'kept',result:{id:meta.id,kind:meta.kind,name:meta.name,bytes:b.length-4-n,saved:false,createdAt:new Date().toISOString(),expiresAt}}});
+ });
+ await page.route('**/api/results/*/file',r=>r.fulfill({contentType:'video/mp4',body:Buffer.from('\0\0\0\x18ftypisom')}));
+ await page.route('**/api/results/*/saved',r=>{calls.saved.push(r.request().url().split('/').at(-2)!);return r.fulfill({json:{}});});
+ await page.route('**/api/results/*/remove',r=>{calls.removed.push(r.request().url().split('/').at(-2)!);return r.fulfill({json:{}});});
+ return {calls,expiresAt};
+}
 test('motion ad: the published app 124 orders the film, then saves and shares it as MP4',async({page})=>{
  test.setTimeout(120_000);
- const calls=await setup(page,'motion-app-124');
+ const calls=await setup(page,'motion-app-124');const kept=(await keeper(page)).calls;
  await page.goto('/#feed-motion');await fill(page);
  await page.evaluate(()=>{const w=window as any;w.sent=[];Object.assign(w,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode:124,packageName:'com.selluplabs.aiadcast.next'},
   AiadcastNative:{postMessage(raw:string){const m=JSON.parse(raw);if(m.type!=='batch-export')return;w.sent.push({op:m.op,mode:m.mode,name:m.name});setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok:true}})),0);}}});});
@@ -355,7 +368,13 @@ test('motion ad: the published app 124 orders the film, then saves and shares it
  await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('dialog').getByRole('button',{name:'만들기'}).click();
  await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});expect(calls.videos).toHaveLength(1);
  const sent=()=>page.evaluate(()=>(window as any).sent as {op:string;mode?:string;name?:string}[]);
- await page.getByRole('button',{name:'영상 저장',exact:true}).click();await expect(page.getByText('영상 저장을 요청했어요.')).toBeVisible();
+ // 완성본은 서버에 한 번만 올라가고, 저장하기 전에는 며칠 남았는지 알려 준다.
+ const save=page.getByRole('button',{name:'휴대폰에 저장',exact:true}),notice=page.locator('.kept-notice');
+ await expect(notice).toHaveText('아직 휴대폰에 저장하지 않았어요. 서버에서는 7일 뒤에 지워져요.');
+ expect(kept.uploads).toHaveLength(1);expect(kept.uploads[0].meta).toMatchObject({kind:'motion',id:expect.stringMatching(/^[A-Za-z0-9-]{8,}$/)});expect(kept.uploads[0].file.subarray(4,8).toString()).toBe('ftyp');
+ expect((await save.boundingBox())!.width).toBeGreaterThan((await page.getByRole('button',{name:'공유',exact:true}).boundingBox())!.width*.95);await shot(page,'kept-notice');
+ await save.click();await expect(page.getByText('영상 저장을 요청했어요.')).toBeVisible();
+ await expect(notice).toHaveText('휴대폰에 저장했어요.');expect(kept.saved).toEqual([kept.uploads[0].meta.id]);
  await page.getByRole('button',{name:'공유',exact:true}).click();await expect(page.getByText('공유할 앱을 골라 주세요.')).toBeVisible();
  const all=await sent();expect(all.filter(m=>m.op==='begin').map(m=>m.mode)).toEqual(['save','share']);
  const files=all.filter(m=>m.op==='file');expect(files).toHaveLength(2);for(const f of files)expect(f.name).toMatch(/^aiadcast-[0-9a-f]{8}-[0-9]{2}\.mp4$/);
@@ -447,4 +466,12 @@ test('motion ad: the app saves the finished image under a name it accepts, and a
  await page.evaluate(()=>{(window as any).refuse=true;});
  await page.getByRole('button',{name:'이미지 저장 · 무료'}).click();
  await expect(page.getByRole('alert')).toContainText('기기에 저장하거나 공유하지 못했어요',{timeout:20_000});await expect(page.getByRole('alert')).not.toContainText('영상을 처리하지 못했어요');
+});
+test('motion ad: an ad left only on the server can be saved to a new phone or deleted',async({page})=>{
+ await setup(page,'motion-server-copy');const soon=new Date(Date.now()+2*86_400_000-60_000).toISOString();
+ const {calls:kept}=await keeper(page,[{id:'motion-left-1',kind:'motion',name:'소가죽 토트백',bytes:9000,saved:false,createdAt:new Date().toISOString(),expiresAt:soon},{id:'studio-left-1',kind:'detail',name:'텀블러',bytes:9000,saved:false,createdAt:new Date().toISOString(),expiresAt:soon}]);
+ await page.goto('/#feed-motion');await menu(page,'내 프로젝트').click();await page.getByRole('group',{name:'광고 종류'}).getByRole('button',{name:'영상',exact:true}).click();
+ const rows=page.getByRole('list',{name:'서버에 남은 완성본'}).getByRole('listitem');await expect(rows).toHaveCount(1);await expect(rows).toContainText('소가죽 토트백');await expect(rows).toContainText('2일 뒤에 지워져요');await shot(page,'server-results');
+ const down=page.waitForEvent('download');await rows.getByRole('button',{name:/저장$/}).click();expect((await down).suggestedFilename()).toMatch(/^aiadcast-[0-9a-f]{8}-01\.mp4$/);await expect(rows.getByRole('status')).toHaveText('저장을 요청했어요.');expect(kept.saved).toEqual(['motion-left-1']);
+ page.once('dialog',d=>void d.accept());await rows.getByRole('button',{name:'소가죽 토트백 서버에서 지우기'}).click();await expect(rows).toHaveCount(0);expect(kept.removed).toEqual(['motion-left-1']);
 });

@@ -10,6 +10,8 @@
 // atomic reservation once on a non-API error; prices and capture/refund unchanged. Updates generation-service and generation-base.
 // Owner-approved 2026-12-24 (CEO decision card, PR 305): sales readiness only — member limit setting, Kakao members counted
 // as customers and one-time sales backfill; dimension and precision code unchanged. Updates cloud/beta only.
+// Owner-approved 2026-12-25 (CEO decision card): one route that hands /api/results to the finished-ad keeper only;
+// dimension and precision code unchanged. Updates beta-server and its generated cloud variant http-base.
 // Owner-approved 2026-12-25 (CEO decision card, PR 317): text and vision model gpt-6.2-sol only — model name, prices, cost
 // holds, reasoning-token allowance, unsupported `n` removed, evenly spread outline points. Updates the six files listed in
 // docs/DIMENSION-PRECISION-PROTECTION.md after live edit, dimension and landmark runs.
@@ -22,10 +24,10 @@ export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
   "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
-  "server/beta-server.mjs": "0f2f71177882e9276913e207af0e373008117916",
+  "server/beta-server.mjs": "bd85f34c12445099d99daa4924af2a8391b8a4de",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
   "server/cloud/generation-base.mjs": "0be1374dded8300b6088f99a6ea29044d0253858",
-  "server/cloud/http-base.mjs": "2fc036a4351ceb19f5ee3fcbfb8c60c7d49ce71b",
+  "server/cloud/http-base.mjs": "1a8ccc6c5da046c75350e50c537817937cb498c5",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",

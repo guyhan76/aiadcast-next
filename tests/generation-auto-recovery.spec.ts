@@ -224,7 +224,7 @@ test('leaving during the readiness read cannot revive an older unrecorded reques
  const {jobId,...pending}=s.pending;
  await restoreOwnedWorkspace(page,s.p,s.owner,'studio',pending);
  await expect.poll(()=>s.state.lookupReads).toBe(1);
- await page.getByRole('button',{name:'입력 내용 수정',exact:true}).click();
+ await openDetails(page,'입력 내용 수정');
  const batch=await observeConfirmedBatch(page,s),readiness=await holdFirstReadiness(page);
  const form=page.locator('.consumer-create form');
  await form.getByRole('button',{name:'광고 생성',exact:true}).click();
@@ -244,6 +244,11 @@ test('leaving during the readiness read cannot revive an older unrecorded reques
  expect(batch.postCount()).toBe(0);expect(s.state.posted).toHaveLength(0);expect(s.state.writes).toBe(0);
 });
 
+/** 입력 화면은 열리자마자 잔액을 한 번 읽는다. 그 읽기가 끝난 뒤에 세기 시작해야 광고 생성이 읽은 횟수만 센다. */
+async function openDetails(page:Page,name:string){
+ const balance=page.waitForRequest('**/api/status');
+ await page.getByRole('button',{name,exact:true}).click();await (await (await balance).response())!.finished();
+}
 async function holdFirstReadiness(page:Page){
  let reads=0, release!:()=>void;
  const waiting=new Promise<void>(resolve=>{release=resolve;});
@@ -261,7 +266,7 @@ for(const language of ['ko','en'] as const)for(const [elapsed,previousRequest] o
  const {jobId,...pending}=s.pending;
  await restoreOwnedWorkspace(page,s.p,s.owner,'studio',previousRequest?pending:undefined);
  if(previousRequest)await expect.poll(()=>s.state.lookupReads).toBe(1);
- await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
+ await openDetails(page,language==='ko'?'입력 내용 수정':'Edit details');
  const form=page.locator('.consumer-create form');
  const submit=form.getByRole('button',{name:language==='ko'?'광고 생성':'Generate ad',exact:true});
  const batch=await observeConfirmedBatch(page,s);
@@ -318,7 +323,7 @@ for(const language of ['ko','en'] as const)for(const delay of [13600,14900])for(
  const {jobId,...previous}=s.pending;
  await restoreOwnedWorkspace(page,s.p,s.owner,'studio',unregistered?previous:undefined);
  if(unregistered)await expect.poll(()=>s.state.lookupReads).toBe(1);
- await page.getByRole('button',{name:language==='ko'?'입력 내용 수정':'Edit details',exact:true}).click();
+ await openDetails(page,language==='ko'?'입력 내용 수정':'Edit details');
  const form=page.locator('.consumer-create form');
  const batch=await observeConfirmedBatch(page,s);
  const status=await holdFirstReadiness(page);
