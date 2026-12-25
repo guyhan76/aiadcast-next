@@ -280,7 +280,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
         // 앱(사진첩) 저장은 이름이 aiadcast-<8자리>-<두 자리>.jpg 꼴인 사진·영상만 받는다. GIF는 저장하지 않고(영상이 대신 저장됨), 긴 이미지는 00번으로 저장한다.
         const nativeFiles = files.map(f => f.name.endsWith('-00-full.jpg') ? new File([f], f.name.replace('-00-full.jpg', '-00.jpg'), {type: f.type}) : f)
           // 영상(-NN-motion.mp4)은 저장 통로가 aiadcast-<8자리>-01.mp4로 이름을 바꿔 한 개씩 보낸다.
-          // 영상 저장을 못 하는 옛 앱(빌드 124 이하)에는 사진만 보낸다.
+          // 영상 저장을 못 하는 옛 앱(빌드 123 이하)에는 사진만 보낸다.
           .filter(f => f.type.startsWith('video/') ? videoOk : NATIVE_NAME.test(f.name));
         const still = nativeFiles.filter(f => !f.type.startsWith('video/')), videos = nativeFiles.filter(f => f.type.startsWith('video/'));
         const total = nativeFiles.length;

@@ -304,11 +304,26 @@ test('motion ad: one go needs credits for both before anything is ordered',async
 test('motion ad: an app that cannot export video says so and never takes a film order',async({page})=>{
  const calls=await setup(page,'motion-old-app');
  const app=(code:number)=>page.evaluate(versionCode=>{Object.assign(window,{AiadcastNative:{postMessage(){}},__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode,packageName:'com.selluplabs.aiadcast.next'}});},code);
- await page.goto('/#feed-motion');await fill(page);await app(124);
+ await page.goto('/#feed-motion');await fill(page);await app(123);
  await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
  const note=page.getByText('이 앱 버전에서는 영상을 저장하거나 공유할 수 없어요. 앱을 업데이트한 뒤 만들어 주세요.');
  await expect(note).toBeVisible();await expect(page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'})).toBeDisabled();
  await page.getByRole('button',{name:'이미지만 먼저 보기 · 5크레딧'}).click();
  await expect(page.getByRole('button',{name:'이대로 8초 영상 만들기 · 16크레딧'})).toBeDisabled();await expect(note).toBeVisible();
  expect(calls.stills).toHaveLength(1);expect(calls.videos).toHaveLength(0);
+});
+test('motion ad: the published app 124 orders the film, then saves and shares it as MP4',async({page})=>{
+ test.setTimeout(120_000);
+ const calls=await setup(page,'motion-app-124');
+ await page.goto('/#feed-motion');await fill(page);
+ await page.evaluate(()=>{const w=window as any;w.sent=[];Object.assign(w,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.122',versionCode:124,packageName:'com.selluplabs.aiadcast.next'},
+  AiadcastNative:{postMessage(raw:string){const m=JSON.parse(raw);if(m.type!=='batch-export')return;w.sent.push({op:m.op,mode:m.mode,name:m.name});setTimeout(()=>window.dispatchEvent(new CustomEvent('aiadcast-batch-export',{detail:{id:m.id,ok:true}})),0);}}});});
+ await page.getByRole('button',{name:'AI 제안 받기 · 무료'}).click();
+ await page.getByRole('button',{name:'영상까지 한 번에 만들기 · 21크레딧'}).click();await page.getByRole('button',{name:'21크레딧 사용하기'}).click();
+ await expect(page.locator('.fm-result video')).toBeVisible({timeout:90_000});expect(calls.videos).toHaveLength(1);
+ const sent=()=>page.evaluate(()=>(window as any).sent as {op:string;mode?:string;name?:string}[]);
+ await page.getByRole('button',{name:'저장',exact:true}).click();await expect(page.getByText('영상 저장을 요청했어요.')).toBeVisible();
+ await page.getByRole('button',{name:'공유',exact:true}).click();await expect(page.getByText('공유할 앱을 골라 주세요.')).toBeVisible();
+ const all=await sent();expect(all.filter(m=>m.op==='begin').map(m=>m.mode)).toEqual(['save','share']);
+ const files=all.filter(m=>m.op==='file');expect(files).toHaveLength(2);for(const f of files)expect(f.name).toMatch(/^aiadcast-[0-9a-f]{8}-[0-9]{2}\.mp4$/);
 });
