@@ -1,6 +1,6 @@
 import {offerNextScreen} from './next-screen';
 import {Children,Fragment,isValidElement,useEffect,useRef,useState,type ReactNode} from 'react';
-import {Clapperboard,Download,Image as ImageIcon,ImagePlus,Plus,Share2,Sparkles,Trash2,Type,Wand2} from 'lucide-react';
+import {Clapperboard,Download,Image as ImageIcon,ImagePlus,Plus,Share2,Sparkles,Trash2,Type} from 'lucide-react';
 import {storageNamespace} from './beta-session';
 import {useUiLanguage} from './ui-language';
 import {loadShortformDraft,saveShortformDraft} from './shortform-storage';
@@ -11,13 +11,14 @@ import {ApiRequestFailure} from './generation-client';
 import {motionVideoCredits} from './pricing';
 import {AiContentReport} from './AiContentReport';
 import {StudioError} from './detail-studio/client';
-import {directionAllowed,directionFits,motionDirection,motionDirections,motionLimits,type MotionDirectionId,type MotionPoint} from './motion-directions';
-import {drawFinishedPoster,posterFile,motionAccess,asStored,restoreMotion,freshMotion,motionIssue,proposeMotionAd,startCopy,startParts,chosenParts,usesParts,orderMotionStill,recoverMotionStill,newStillOrder,
+import {motionLimits,withFilmPlan,type MotionPoint} from './motion-directions';
+import {drawFinishedPoster,posterFile,motionAccess,asStored,restoreMotion,freshMotion,motionIssue,proposeMotionAd,planWish,startCopy,startParts,chosenParts,usesParts,orderMotionStill,recoverMotionStill,newStillOrder,
  splitAd,clipPlan,copyForFix,posterLayers,newMotionId,motionSteps,furthestStep,makeClip,composePoster,type MotionAccess,type MotionCopy,type MotionDraft,type MotionStep} from './motion-ad-create';
 import {adoptMotions,dropMotion,keepMotion,readMotion} from './motion-library';
 import {rememberScreen,screenMemory} from './screen-memory';
 import {videoCodec} from './motion-ad-encode';
 import {PosterEditor} from './PosterEditor';
+import {MotionPreview} from './MotionPreview';
 import {OwnClipField} from './OwnClip';
 import {blockTexts,type PosterEdits} from './poster-edits';
 import './feed-motion.css';
@@ -59,10 +60,9 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  const [draft,setDraft]=useState<MotionDraft>(),latest=useRef<MotionDraft|undefined>(undefined);
  const [access,setAccess]=useState<MotionAccess>(),[busy,setBusy]=useState(''),[progress,setProgress]=useState<number>(),[error,setError]=useState(''),[notice,setNotice]=useState(''),[short,setShort]=useState(false);
  const [keepError,setKeepError]=useState(false),keeping=useRef<Promise<void>>(Promise.resolve());
- const [answer,setAnswer]=useState(''),[choosing,setChoosing]=useState(false),[everything,setEverything]=useState(false),[confirm,setConfirm]=useState(false),[confirmAll,setConfirmAll]=useState(false),[retry,setRetry]=useState(0);
- const [picked,setPicked]=useState<MotionDirectionId>();
- const [editing,setEditing]=useState(false),[asking,setAsking]=useState(false),[fix,setFix]=useState('');
- const task=useRef<AbortController|null>(null),alive=useRef(true),kept=useRef<MotionDraft|undefined>(undefined),unkept=useRef(false),screen=useRef(''),queue=useRef<Promise<void>>(Promise.resolve()),dialog=useRef<HTMLDialogElement>(null),dialogAll=useRef<HTMLDialogElement>(null),logoInput=useRef<HTMLInputElement>(null),top=useRef<HTMLDivElement>(null),pick=useRef<HTMLElement>(null);
+ const [answer,setAnswer]=useState(''),[confirm,setConfirm]=useState(false),[confirmAll,setConfirmAll]=useState(false),[retry,setRetry]=useState(0);
+ const [editing,setEditing]=useState(false),[planning,setPlanning]=useState(false);
+ const task=useRef<AbortController|null>(null),alive=useRef(true),kept=useRef<MotionDraft|undefined>(undefined),unkept=useRef(false),screen=useRef(''),queue=useRef<Promise<void>>(Promise.resolve()),dialog=useRef<HTMLDialogElement>(null),dialogAll=useRef<HTMLDialogElement>(null),logoInput=useRef<HTMLInputElement>(null),top=useRef<HTMLDivElement>(null),plan=useRef<HTMLElement>(null);
  const current=(signal?:AbortSignal)=>{signal?.throwIfAborted();if(!alive.current||storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
 
  function message(cause:unknown){
@@ -74,13 +74,14 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
    DETAIL_PAGE_UNAVAILABLE:['지금은 이미지를 만들 수 없어요. 차감되지 않았어요.','Images cannot be created right now. You were not charged.'],
    MOTION_POSTER_FAILED:['글자 검사를 통과하지 못해 결과를 내보내지 않았어요. 차감되지 않았으니 다시 눌러 주세요. 문구를 조금 줄이면 더 잘 나와요.','The ad did not pass our copy check, so it was not delivered. You were not charged. Try again, or shorten the copy.'],
    TEXT_SPLIT_FAILED:['글자와 사진을 나누지 못했어요. 차감되지 않았으니 다시 눌러 주세요.','Could not separate the text from the photo. You were not charged. Try again.'],
+   MOTION_WISH_FAILED:['적은 내용을 장면으로 바꾸지 못했어요. 다시 눌러 주세요. 크레딧은 들지 않아요.','Could not turn your words into scenes. Try again. No credits used.'],
    MOTION_PROPOSAL_FAILED:['글자와 사진을 나누지 못했어요. 차감되지 않았으니 다시 눌러 주세요.','Could not separate the text from the photo. You were not charged. Try again.'],
    MOTION_PROPOSAL_LIMIT:['오늘 무료로 할 수 있는 횟수를 모두 썼어요. 내일 다시 눌러 주세요.','You used all free tries for today. Try again tomorrow.'],
    MOTION_ENCODER_UNAVAILABLE:['이 기기에서는 영상을 만들 수 없어요. 앱이나 크롬을 최신으로 바꾼 뒤 눌러 주세요. 차감되지 않았어요.','This device cannot create video. Update the app or Chrome. You were not charged.'],
    NO_TEST_CREDITS:['크레딧이 부족해요. 충전한 뒤 이어서 만들 수 있어요.','You need more credits to continue.'],INSUFFICIENT_CREDITS:['크레딧이 부족해요. 충전한 뒤 이어서 만들 수 있어요.','You need more credits to continue.'],
    STUDIO_TIMEOUT:['오래 걸리고 있어요. 다시 누르면 같은 주문의 결과를 이어서 확인해요.','This is taking a while. Tap again to check the same order.'],
    ORDER_NOT_RECEIVED:['주문이 서버에 닿지 않았어요. 인터넷을 확인하고 다시 눌러 주세요. 차감되지 않았어요.','The order did not reach the server. Check your connection. You were not charged.'],
-   PROVIDER_SAFETY_REJECTED:['AI가 이 장면을 그리지 않았어요. 문구를 바꾸거나 다른 연출을 골라 주세요.','AI declined this scene. Change the copy or choose another idea.'],
+   PROVIDER_SAFETY_REJECTED:['AI가 이 장면을 그리지 않았어요. 문구나 보여 줄 모습을 바꿔 주세요.','AI declined this scene. Change the copy or describe another scene.'],
    VIDEO_WAIT:['영상을 아직 만들고 있어요. 다시 누르면 같은 주문을 확인해요.','The clip is still being made. Tap again to check the same order.'],
    VIDEO_SUBMISSION_UNCERTAIN:['접수를 확인하지 못했어요. 다시 누르면 같은 주문만 확인해요.','Submission is unconfirmed. Tap again to check the same order.'],
    EXPORT_FAILED:['기기에 저장하거나 공유하지 못했어요. 만든 광고는 이 화면에 남아 있어요. 다시 눌러 주세요.','Could not save or share. Your ad is still here. Tap again.'],EXPORT_TIMEOUT:['기기가 응답하지 않았어요. 만든 광고는 이 화면에 남아 있어요. 다시 눌러 주세요.','The device did not respond. Your ad is still here. Tap again.'],
@@ -157,8 +158,6 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  // 앞 단계를 보고 있을 때 앞으로 가기를 누르면 이미 만든 화면으로 간다. 방문 기록이 없어도 된다.
  const made=draft&&!busy&&motionSteps.indexOf(draft.step)<motionSteps.indexOf(furthestStep(draft));
  useEffect(()=>{if(made)return offerNextScreen(()=>{if(latest.current)patch({step:furthestStep(latest.current)});});},[made]);
- const choice=useRef<MotionDirectionId|undefined>(undefined);
- useEffect(()=>{if(picked||choice.current)pick.current?.scrollIntoView({block:'start'});choice.current=picked;},[picked]);
  const shown=useRef<MotionStep|undefined>(undefined);
  useEffect(()=>{if(shown.current&&step&&shown.current!==step)top.current?.scrollIntoView({block:'start'});shown.current=step;},[step]);
 
@@ -178,25 +177,37 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  }
  resetRef.current=async()=>{if(task.current||!mayReplace())return false;try{await persist(freshMotion());setError('');setNotice('');return true;}catch{return false;}};
 
- function propose(options:{direction?:MotionDirectionId;extra?:string}={}){
+ function propose(options:{extra?:string}={}){
   const base=latest.current;if(!base||blocked)return;
-  // 연출만 바꿀 때는 지금 제안의 정보를 그대로 쓴다. 입력 칸은 비어 있거나 다른 상품일 수 있다.
-  const same=!!options.direction&&!!base.proposal;
-  const facts=same?base.facts:{name:input.name.trim().slice(0,motionLimits.name),points:[input.points.trim(),options.extra].filter(Boolean).join('\n').slice(0,motionLimits.points),offer:base.facts.offer.trim(),mood:input.mood.trim().slice(0,motionLimits.mood)};
-  const next:MotionDraft={...freshMotion(),facts,photos:same?base.photos:input.photos.slice(0,motionLimits.photos),logo:base.logo,attached:base.attached,own:base.attached};
+  const facts={name:input.name.trim().slice(0,motionLimits.name),points:[input.points.trim(),options.extra].filter(Boolean).join('\n').slice(0,motionLimits.points),offer:base.facts.offer.trim(),mood:input.mood.trim().slice(0,motionLimits.mood)};
+  const next:MotionDraft={...freshMotion(),facts,photos:input.photos.slice(0,motionLimits.photos),logo:base.logo,attached:base.attached,own:base.attached};
   const issue=motionIssue(next);if(issue){setError(message(Error(issue)));return;}
   if(!mayReplace())return;
-  // 목록 아래의 진행 표시는 화면 밖이라 눌린 줄 모른다. 고른 연출 카드에서 바로 보여 준다.
-  if(same){setPicked(options.direction);setChoosing(false);setEverything(false);}
   void run(t('AI가 문구를 쓰고 광고를 기획하고 있어요. 30초쯤 걸려요.','AI is writing and planning your ad. About 30 seconds.'),async signal=>{
    // 직접 찍은 영상에는 AI가 만드는 연출이 없어 글자에 맞는 기본 연출로 문구만 받는다.
-   const {proposal,limited}=await proposeMotionAd(next,language,signal,next.own?'living':options.direction);current(signal);
+   const {proposal,limited}=await proposeMotionAd(next,language,signal,next.own?'living':undefined);current(signal);
    await persist({...next,step:'proposal',proposal,parts:startParts(proposal),copy:startCopy(proposal,facts,language)});
-   setChoosing(false);setEverything(false);setAnswer('');
+   setAnswer('');
    if(limited)setNotice(t('오늘 AI 제안 횟수를 모두 써서, 적어 주신 내용으로 기본 제안을 만들었어요.','You used all AI proposals for today, so this one is built from your own words.'));
    else if(proposal.planned==='local')setNotice(t('AI 제안을 받지 못해 적어 주신 내용으로 기본 제안을 만들었어요. 그대로 쓰거나 다시 받을 수 있어요.','AI was unavailable, so this proposal is built from your own words.'));
-  }).finally(()=>{if(alive.current)setPicked(undefined);});
+  });
  }
+ /** 적은 말을 장면으로 푼다(무료). 만든 이미지로 할 수 없는 것이면 이미지부터 다시 만들지 먼저 묻는다. */
+ function applyWish(){
+  const d=latest.current;if(!d?.proposal||!d.wish?.trim())return;
+  const onImage=d.step!=='proposal'&&!!d.still;
+  if(!onImage&&d.still&&!mayReplace())return;
+  setPlanning(true);
+  void run(t('적은 내용을 장면으로 바꾸고 있어요. 5초쯤 걸려요.','Turning your words into scenes. About 5 seconds.'),async(signal,start)=>{
+   const made=await planWish(start,onImage,language,signal);current(signal);
+   if(onImage&&made.remake){await persist({...start,remake:made});return;}
+   const applied={remake:undefined,wish:start.wish,wished:start.wish!.trim(),proposal:withFilmPlan(start.proposal!,made)};
+   if(onImage)await persist({...start,...applied,still:{...start.still!,film:made.film}});
+   // 이미 만든 이미지가 있으면 새 작업으로 이어 간다. 앞에서 만든 것은 내 프로젝트에 남는다.
+   else await persist(start.still?{...freshMotion(),facts:start.facts,photos:start.photos,logo:start.logo,copy:start.copy,step:'proposal',...applied}:{...start,...applied});
+  }).finally(()=>{if(alive.current){setPlanning(false);setTimeout(()=>plan.current?.scrollIntoView({block:'nearest'}),0);}});
+ }
+ const setWish=(wish:string)=>patch({wish,remake:undefined});
  function reply(){
   const d=latest.current!,value=answer.trim();if(!value)return;
   if(d.proposal!.ask.kind==='price'){setAnswer('');patch({facts:{...d.facts,offer:value.slice(0,motionLimits.offer)},copy:{...d.copy!,price:value.slice(0,40)},proposal:{...d.proposal!,ask:{kind:'none',question:''}}});return;}
@@ -233,18 +244,17 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
       const status=await refresh(signal);if(!status.feedMotionVideo?.available)throw Error('MOTION_AD_UNAVAILABLE');
       if(!status.wallet?.unlimited&&status.wallet?.credits&&status.wallet.credits.available<stillCredits+videoCredits)throw Error('NO_TEST_CREDITS');
      }else enough(stillCredits);
-     next={...separate(next),stillOrder:newStillOrder(),pendingLogo:next.logo,fix:change||undefined,auto:auto||undefined};await persist(next);
+     next={...separate(next),stillOrder:newStillOrder(),pendingLogo:next.logo,fix:change||undefined,auto:auto||undefined,...(change&&next.remake?{proposal:withFilmPlan(next.proposal!,next.remake),proposalBefore:next.proposal}:{})};await persist(next);
      result=await orderMotionStill(next,stillCredits,signal);
     }
     current(signal);
     const copy=next.fix&&next.still?copyForFix(next):next.copy;
-    setAsking(false);setFix('');
-    await persist({...next,fromId:undefined,step:'still',still:result,copy,edits:undefined,fix:undefined,auto:next.auto&&!result.review||undefined,stillId:next.stillOrder,stillLogo:next.pendingLogo,stillOrder:undefined,video:undefined,clip:next.own?.clip,lastClip:undefined,clipPlan:undefined});
+    await persist({...next,...(next.fix?{wished:next.fix,remake:undefined}:{}),fromId:undefined,step:'still',still:result,copy,edits:undefined,fix:undefined,proposalBefore:undefined,auto:next.auto&&!result.review||undefined,stillId:next.stillOrder,stillLogo:next.pendingLogo,stillOrder:undefined,video:undefined,clip:next.own?.clip,lastClip:undefined,clipPlan:undefined});
     if(next.auto&&result.review)setNotice(t('이미지에 확인할 점이 있어 영상은 아직 만들지 않았어요. 이미지를 보고 괜찮으면 아래에서 영상을 만들어 주세요.','The image needs a look, so the video has not been started. If it looks right, create the video below.'));
     void refresh(signal).catch(()=>{});
    }catch(e){
     // 확실히 끝난 실패만 주문 번호를 지운다. 결과를 모르는 주문은 같은 번호로 다시 확인한다.
-    if(e instanceof StudioError&&e.final&&next.stillOrder&&!await giveBack(next).catch(()=>false))await persist({...next,stillOrder:undefined,fix:undefined,auto:undefined}).catch(()=>{});
+    if(e instanceof StudioError&&e.final&&next.stillOrder&&!await giveBack(next).catch(()=>false))await persist({...next,proposal:next.proposalBefore??next.proposal,proposalBefore:undefined,stillOrder:undefined,fix:undefined,auto:undefined}).catch(()=>{});
     throw e;
    }
   })?.then(()=>{
@@ -303,9 +313,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  const editPoint=(i:number,value:Partial<MotionPoint>)=>editCopy({points:latest.current!.copy!.points.map((p,j)=>j===i?{...p,...value}:p)});
 
  if(!draft)return <div className="feed-motion motion-ad"><p role={error?'alert':'status'}>{error||t('작업을 불러오는 중…','Loading…')}</p>{error&&<button type="button" onClick={()=>{setError('');setRetry(n=>n+1);}}>{t('다시 불러오기','Retry')}</button>}</div>;
- const p=draft.proposal,copy=draft.copy,direction=p&&motionDirection(p.direction)!,parts=!!p&&usesParts(p.direction),paid=!!draft.clip;
- const fits=(id:MotionDirectionId)=>id===p?.second||directionFits(id,draft.facts);
- const others=p?motionDirections.filter(m=>m.id!==p.direction&&directionAllowed(m.id,draft.facts)).sort((a,b)=>Number(b.id===p.second)-Number(a.id===p.second)||Number(fits(b.id))-Number(fits(a.id))):[];
+ const p=draft.proposal,copy=draft.copy,parts=!!p&&usesParts(p.direction),paid=!!draft.clip;
  const steps=[t('정보','Info'),t('AI 제안','Proposal'),t('이미지','Image'),t('영상','Video')],at={info:0,proposal:1,still:2,done:3}[draft.step];
 
  const titles=copy&&p?[p.title,...p.hooks].filter((h,i,all)=>all.findIndex(o=>o.join()===h.join())===i):[];
@@ -328,15 +336,21 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
  </div>;
 
  const waiting=!!draft.clipPlan&&!draft.clip;
- const wish=<label className="fm-label ma-wish"><span>{t('원하는 움직임','Motion you want')} <small>{t('(선택)','(optional)')}</small></span><textarea rows={2} maxLength={motionLimits.wish} value={draft.wish??''} placeholder={t('예: 머리카락이 바람에 세게 날리게','Example: Hair blowing strongly in the wind')} onChange={e=>patch({wish:e.target.value})}/></label>;
+ const typed=draft.wish?.trim()??'',unread=!!typed&&typed!==(draft.wished??'');
+ /** 칩에 보이는 짧은 말과 칸에 들어가는 문장. */
+ const ideas:[label:[string,string],text:[string,string]][]=p?.cta==='book'?[[['일하는 모습 가까이','Work up close'],['일하는 모습을 가까이 보여 주세요','Show the work up close']],[['끝난 모습 크게','Finished result'],['끝난 뒤 모습을 크게 보여 주세요','Show the finished result large']],[['사람은 빼기','No people'],['사람은 빼 주세요','No people']]]
+  :[[['상품만 크게','Product large'],['상품만 크게 보여 주세요','Show only the product, large']],[['좌우로 살짝 돌리기','Slight turn'],['좌우로 살짝 돌려 주세요','Turn it slightly left and right']],[['상품에 빛이 지나가게','Passing light'],['상품에 빛이 지나가게 해 주세요','Let light pass over the product']],[['손·사람은 빼기','No hands or people'],['손과 사람은 빼 주세요','No hands or people']]];
+ const addIdea=(value:string)=>{const now=latest.current?.wish?.trim()??'',next=now?now+(/[.!?]$/.test(now)?' ':'. ')+value:value;if(!now.includes(value)&&next.length<=motionLimits.wish)setWish(next);};
+ const wishBox=(title:string,button:string)=><section className="ma-wish-box"><label className="fm-label"><strong>{title}</strong><textarea rows={3} maxLength={motionLimits.wish} value={draft.wish??''} placeholder={t('예: 손은 빼고 신발만 크게, 살짝 돌려 보여 주세요','Example: No hands, just the shoe, large and slightly turning')} onChange={e=>setWish(e.target.value)}/></label>
+  <p className="fm-hint">{t('누르면 위 칸에 들어가요','Tap to add to the box')}</p><div className="ma-chips">{ideas.map(([label,text])=><button type="button" key={label[0]} onClick={()=>addIdea(t(...text))}>{t(...label)}</button>)}</div>
+  <button type="button" className="ma-apply" data-ready={unread||undefined} disabled={!unread||!!draft.remake} onClick={applyWish}>{button} · {t('무료','free')}</button></section>;
+ const unreadNote=unread&&!draft.remake&&<p className="ma-note" role="note">{t('적은 내용이 아직 반영되지 않았어요. 위의 무료 버튼을 먼저 눌러 주세요.','Your words are not applied yet. Tap the free button above first.')}</p>;
+ const planningNote=<div className="ma-pick" role="status"><p>{t('적은 내용을 장면으로 바꾸고 있어요. 5초쯤 걸려요.','Turning your words into scenes. About 5 seconds.')}</p><progress aria-label={t('장면 짜는 중','Planning scenes')}/></div>;
+ const sceneList=p&&<ol className="ma-scenes" aria-label={t('8초 동안 보여 줄 장면','What appears in 8 seconds')}>{p.scenes.map((s,i)=><li key={i}><b>{['0~3','3~6','6~8'][i]}{t('초','s')}</b>{s}</li>)}</ol>;
  const changes=draft.stillOrder?<button type="button" onClick={()=>void still(false)}>{t('고치던 이미지 확인하기','Check my image update')}</button>:<>
   <button type="button" onClick={()=>setEditing(true)}><Type size={18}/>{t('글자·버튼 고치기 · 무료','Edit text and buttons · free')}</button>
-  {!waiting&&!draft.source&&!draft.own&&<button type="button" aria-expanded={asking} onClick={()=>setAsking(v=>!v)}><Wand2 size={18}/>{t('배경·사진 바꾸기','Change the background or photo')} · {cost(stillCredits)}</button>}
-  {asking&&!waiting&&<div className="ma-fix"><label className="fm-label">{t('어떻게 바꿀까요?','What should change?')}<textarea maxLength={motionLimits.fix} value={fix} placeholder={t('예: 배경을 밝은 욕실로 바꿔 주세요','Example: Change the background to a bright bathroom')} onChange={e=>setFix(e.target.value)}/></label>
-   {paid&&<p className="fm-hint">{t(`지금 영상은 내 프로젝트에 남아요. 새 이미지로 영상을 만들면 ${videoCredits}크레딧이 따로 들어요.`,`This video stays in My projects. A video from the new image uses another ${videoCredits} credits.`)}</p>}
-   <button type="button" className="fm-primary" disabled={!fix.trim()} onClick={()=>void still(true,fix.trim())}>{t('이미지 고치기','Update the image')} · {cost(stillCredits)}</button></div>}
-  {paid&&!draft.own&&<button type="button" disabled={oldApp} onClick={()=>setConfirm(true)}><Clapperboard size={18}/>{t('움직임 바꾸기','Change the motion')} · {cost(videoCredits)}</button>}
-  {!waiting&&<button type="button" onClick={()=>patch({step:draft.source?'info':'proposal'})}>{draft.source?t('이미지부터 새로 만들기','Start over with a new image'):draft.own?t('문구와 디자인 새로 만들기','Start over with new copy'):t('다른 연출로 새로 만들기','Start over with another idea')}</button>}
+  {paid&&!draft.own&&<button type="button" disabled={oldApp||unread} onClick={()=>setConfirm(true)}><Clapperboard size={18}/>{t('영상만 다시 만들기','Make the video again')} · {cost(videoCredits)}</button>}
+  {!waiting&&<button type="button" onClick={()=>patch({step:draft.source?'info':'proposal'})}>{draft.source?t('이미지부터 새로 만들기','Start over with a new image'):draft.own?t('문구와 디자인 새로 만들기','Start over with new copy'):t('제안부터 다시 보기','Back to the proposal')}</button>}
  </>;
 
  // 영상 첨부 칸은 사진 첨부 바로 아래에 둔다. 받은 입력 칸 묶음의 첫 칸이 사진이다.
@@ -359,14 +373,12 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
 
   {draft.step!=='info'&&<div className="ma-given"><div>{draft.photos[0]&&<img src={draft.photos[0]} alt=""/>}<span><strong>{draft.facts.name}</strong><small>{draft.facts.points.replace(/\n+/g,' · ')}</small></span></div><button type="button" disabled={!!busy} onClick={()=>patch({step:'info'})}>{t('정보 고치기','Edit info')}</button></div>}
 
-  {draft.step==='proposal'&&p&&copy&&direction&&<fieldset disabled={!!busy} className="fm-fields">
-   {draft.own?<section className="ma-pick ma-with"><img src={draft.own.frame} alt=""/><div><h2>{t('내 영상에 광고 글자를 얹어요','Your copy over your own video')}</h2><p>{t('찍은 영상은 그대로 두고, 아래 문구를 디자인해 차례로 보여 줘요.','Your video stays as it is. The copy below is designed and appears in sequence.')}</p></div></section>
-   :<section className="ma-pick" ref={pick}>{picked?<><small>{t('고른 연출','Your choice')}</small><h2>{t(motionDirection(picked)!.ko,motionDirection(picked)!.en)}</h2><p role="status">{t('이 연출로 장면과 문구를 새로 짜고 있어요. 30초쯤 걸려요.','Planning new scenes and copy for this idea. About 30 seconds.')}</p><progress aria-label={t('연출 바꾸는 중','Changing the idea')}/></>:<><small>{p.planned==='ai'?t('AI 추천 연출','AI recommends'):t('추천 연출','Suggested idea')}</small><h2>{t(direction.ko,direction.en)}</h2><p>{p.reason}</p>
-    <ol className="ma-scenes" aria-label={t('8초 동안 보여 줄 장면','What appears in 8 seconds')}>{p.scenes.map((s,i)=><li key={i}><b>{['0~3','3~6','6~8'][i]}{t('초','s')}</b>{s}</li>)}</ol>
-    <button type="button" aria-expanded={choosing} onClick={()=>setChoosing(v=>!v)}>{t('다른 연출 보기','See other ideas')}</button>
-    {choosing&&<div className="ma-list">{others.filter(m=>everything||fits(m.id)).map(m=><button type="button" key={m.id} onClick={()=>propose({direction:m.id})}>{t(m.ko,m.en)}{m.id===p.second&&<em>{t('이것도 어울려요','Also a good fit')}</em>}</button>)}
-     {!everything&&others.some(m=>!fits(m.id))&&<button type="button" className="ma-more" onClick={()=>setEverything(true)}>{t(`나머지 ${others.filter(m=>!fits(m.id)).length}가지도 보기`,`Show ${others.filter(m=>!fits(m.id)).length} more`)}</button>}</div>}</>}
-   </section>}
+  {draft.step==='proposal'&&p&&copy&&<fieldset disabled={!!busy} className="fm-fields">
+   {draft.own&&<section className="ma-pick ma-with"><img src={draft.own.frame} alt=""/><div><h2>{t('내 영상에 광고 글자를 얹어요','Your copy over your own video')}</h2><p>{t('찍은 영상은 그대로 두고, 아래 문구를 디자인해 차례로 보여 줘요.','Your video stays as it is. The copy below is designed and appears in sequence.')}</p></div></section>}
+   {!draft.own&&!draft.stillOrder&&wishBox(t('상품을 어떻게 보여 줄까요?','How should we show it?'),t('쓴 내용으로 미리보기','Preview my idea'))}
+   {!draft.own&&(planning?planningNote:<section className="ma-pick" ref={plan}><h2>{t('8초 장면','8 seconds')}</h2>{!draft.wished&&<p>{p.reason}</p>}
+    {p.note&&<p className="ma-note" role="note"><b>{t('이렇게 바꿔서 보여 드려요.','We adjusted this.')}</b> {p.note}</p>}
+    <MotionPreview photo={draft.photos[0]} moves={p.moves??['whole','closer','whole']} scenes={p.scenes}/></section>)}
    <section className="fm-section"><h2>{t('광고 첫 문구','Opening line')}</h2><div className="ma-titles">{titles.map(h=><button type="button" key={h.join()} aria-pressed={h.join()===copy.title.join()} onClick={()=>editCopy({title:[...h]})}>{h[0]}<br/>{h[1]}</button>)}</div></section>
    {p.ask.kind!=='none'&&<section className="ma-ask"><label className="fm-label">{p.ask.question}<input value={answer} maxLength={120} placeholder={t('답하지 않아도 만들 수 있어요','Optional')} onChange={e=>setAnswer(e.target.value)}/></label><button type="button" disabled={!answer.trim()} onClick={reply}>{p.ask.kind==='price'?t('가격 넣기','Add the price'):t('반영해서 다시 제안 받기 · 무료','Update the proposal · free')}</button></section>}
    {parts&&<PartPicker draft={draft} onChange={parts=>patch({parts})}/>}
@@ -387,23 +399,31 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
 
   {draft.step!=='info'&&error&&<p className="fm-error" role="alert">{error}</p>}
   {short&&<a className="ma-charge" href="#credits">{t('크레딧 충전하기','Get credits')}</a>}
-  {busy&&!picked&&<div className="fm-progress ma-progress" role="status"><span>{busy}{progress!==undefined&&<b>{Math.round(progress*100)}%</b>}</span>{progress!==undefined&&<progress max={1} value={progress} aria-label={t('영상 제작 진행률','Video progress')}/>}</div>}
+  {busy&&!planning&&<div className="fm-progress ma-progress" role="status"><span>{busy}{progress!==undefined&&<b>{Math.round(progress*100)}%</b>}</span>{progress!==undefined&&<progress max={1} value={progress} aria-label={t('영상 제작 진행률','Video progress')}/>}</div>}
   {!busy&&draft.step==='proposal'&&p&&<div className="ma-actions">
+   {!draft.stillOrder&&unreadNote}
    {draft.still&&<button type="button" onClick={()=>patch({step:furthestStep(draft)})}>{draft.video?t('만든 영상으로 돌아가기','Back to my video'):t('만든 이미지로 돌아가기','Back to my image')}</button>}
    {oldAppNote}
    {draft.stillOrder?<button className="fm-primary" type="button" disabled={!access} onClick={()=>void still()}><Sparkles size={19}/>{t('만들던 이미지 확인하기','Check my image order')}</button>:draft.own?<button className="fm-primary" type="button" disabled={!access||oldApp} onClick={()=>void still(true,'',true)}><Sparkles size={19}/>{t('내 영상으로 광고 만들기','Create the ad from my video')+' · '+cost(stillCredits)}</button>:<>
-    <button className="fm-primary" type="button" disabled={!access||oldApp} onClick={()=>setConfirmAll(true)}><Sparkles size={19}/>{t('영상까지 한 번에 만들기','Create the finished video')+' · '+cost(stillCredits+videoCredits)}</button>
-    <button type="button" disabled={!access} onClick={()=>void still()}><ImageIcon size={18}/>{t('이미지만 먼저 보기','See the image first')+' · '+cost(stillCredits)}</button></>}
-   <p className="fm-cost">{draft.own?t('완성됐을 때만 차감돼요. 글자와 버튼은 만든 뒤에도 무료로 고칠 수 있어요.','You are charged only when it is finished. Text and buttons stay editable for free.'):t(`이미지만 먼저 보면, 마음에 들 때 영상(${videoCredits}크레딧)을 만들 수 있어요.`,`If you see the image first, you can add the video later (${videoCredits} credits).`)}</p></div>}
+    <button className="fm-primary" type="button" disabled={!access||oldApp||unread} onClick={()=>setConfirmAll(true)}><Sparkles size={19}/>{t('영상까지 한 번에 만들기','Create the finished video')+' · '+cost(stillCredits+videoCredits)}</button>
+    <button type="button" disabled={!access||unread} onClick={()=>void still()}><ImageIcon size={18}/>{t('이미지만 먼저 만들기','Make the image first')+' · '+cost(stillCredits)}</button></>}
+   <p className="fm-cost">{draft.own?t('완성됐을 때만 차감돼요. 글자와 버튼은 만든 뒤에도 무료로 고칠 수 있어요.','You are charged only when it is finished. Text and buttons stay editable for free.'):t(`이미지만 먼저 만들면, 마음에 들 때 영상(${videoCredits}크레딧)을 만들 수 있어요.`,`If you make the image first, you can add the video later (${videoCredits} credits).`)}</p></div>}
+  {(draft.step==='still'||draft.step==='done')&&p&&draft.still&&!draft.own&&!waiting&&!draft.stillOrder&&(planning?planningNote:!busy&&<>
+   {wishBox(t('바꾸고 싶은 점이 있으세요?','Anything to change?'),t('바꿀 수 있는지 보기','See if it can change'))}
+   {draft.remake?<section className="ma-pick" ref={plan}><p className="ma-note" role="note"><b>{t('이미지부터 다시 만들어야 해요.','The image has to be made again.')}</b> {draft.source?t('올리신 광고 그림은 여기서 바꿀 수 없어요. 사진으로 새 광고를 만들어 주세요.','This uploaded ad cannot be changed here. Start a new ad from photos.'):t('이 이미지가 영상의 첫 장면이라, 움직임만 바꾸면 지금 모습이 그대로 나와요. 지금 이미지는 내 프로젝트에 남아요.','The video starts from this image, so changing only the motion keeps what is in it. This image stays in My projects.')}</p>
+     {!draft.source&&<><button type="button" className="fm-primary" disabled={!access} onClick={()=>void still(true,typed)}>{t('이미지 다시 만들기','Make the image again')} · {cost(stillCredits)}</button><p className="fm-hint">{t(`지금은 이미지만 만들어요. 새 이미지를 확인한 뒤 영상(${videoCredits}크레딧)을 만들지 정해요.`,`Only the image is made now. Check it, then decide on the video (${videoCredits} credits).`)}</p></>}
+     <button type="button" className="ma-keep" onClick={()=>setWish('')}>{t('고치지 않고 이 이미지 쓰기','Keep this image as it is')}</button></section>
+    :!!typed&&!unread&&<section className="ma-pick" ref={plan}><h2>{t('이 장면으로 만들어요','Your 8 seconds')}</h2>{p.note&&<p className="ma-note" role="note">{p.note}</p>}{sceneList}{paid&&<p className="fm-hint">{t('바꾼 움직임은 영상을 다시 만들어야 보여요.','Make the video again to see the new motion.')}</p>}</section>}
+  </>)}
   {!busy&&draft.step==='still'&&p&&<div className="ma-actions">
+   {!waiting&&!draft.stillOrder&&unreadNote}
    {oldAppNote}
-   {!paid&&!draft.clipPlan&&wish}
-   <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||oldApp&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
+   <button className="fm-primary" type="button" disabled={!access||!!draft.stillOrder||(oldApp||unread)&&!paid&&!draft.clipPlan} onClick={()=>paid||draft.clipPlan?video():setConfirm(true)}><Sparkles size={19}/>{paid?t('영상 마무리하기 · 무료','Finish my video · free'):draft.clipPlan?t('만들던 영상 확인하기','Check my video order'):t('이대로 8초 영상 만들기','Create the 8s video')+' · '+cost(videoCredits)}</button>
    {changes}
    <button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button>
   </div>}
   {!busy&&draft.step==='done'&&draft.video&&<><div className="fm-output-actions"><button className="fm-primary" type="button" onClick={()=>deliver('save')}><Download size={19}/>{t('영상 저장','Save video')}</button><button type="button" onClick={()=>deliver('share')}><Share2 size={19}/>{t('공유','Share')}</button></div>
-   <div className="ma-actions">{changes}<button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button></div>
+   <div className="ma-actions">{!draft.stillOrder&&unreadNote}{changes}<button type="button" onClick={savePoster}><ImageIcon size={18}/>{t('이미지 저장 · 무료','Save image · free')}</button></div>
    {copy?.cta&&<p className="fm-hint">{t('영상 속 버튼은 그림이에요. 링크는 올리는 곳의 광고 버튼이나 프로필에 넣어 주세요.','The button in the video is artwork. Add the link where you publish.')}</p>}
    <AiContentReport area="원페이지 모션" reference={draft.stillId} count={1}/></>}
   {!busy&&draft.still&&(draft.step==='still'||draft.step==='done')&&(keepError?<p className="fm-error" role="alert">{t('저장 공간이 부족해 내 프로젝트에 보관하지 못했어요. 지금 저장 버튼으로 휴대폰에 저장해 주세요.','Not enough space to keep this in My projects. Save it to your device now.')}</p>:<p className="fm-hint">{t('내 프로젝트에 자동으로 보관했어요.','Kept in My projects automatically.')} <a href="#projects?media=video">{t('보기','View')}</a></p>)}
@@ -412,7 +432,7 @@ export function MotionAdFlow({input,blocked,form,onDetails,resetRef}:{input:Moti
   {editing&&draft.still&&copy&&<PosterEditor addable named={!!draft.source} still={draft.still} load={()=>posterLayers(draft)} texts={blockTexts(draft.still.blocks,copy)} edits={draft.edits} done={paid} onSave={saveEdits} onClose={()=>setEditing(false)}/>}
   {confirmAll&&p&&<dialog className="fm-confirm" ref={dialogAll} aria-label={t('한 번에 만들기 전 확인','Confirm image and video')} onClose={()=>setConfirmAll(false)}><h2>{admin?t('영상까지 한 번에 만들까요?','Create the finished video?'):t(`${stillCredits+videoCredits}크레딧으로 영상까지 만들까요?`,`Use ${stillCredits+videoCredits} credits for the finished video?`)}</h2><p>{t('완성됐을 때만 차감돼요.','You are charged only when it is finished.')}</p>
    <div className="fm-output-actions"><button type="button" onClick={()=>setConfirmAll(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={()=>void still(true,'',true)}>{admin?t('만들기','Create'):t(`${stillCredits+videoCredits}크레딧으로 만들기`,`Create · ${stillCredits+videoCredits} credits`)}</button></div></dialog>}
-  {confirm&&p&&<dialog className="fm-confirm" ref={dialog} aria-label={t('영상 만들기 전 확인','Confirm the video')} onClose={()=>setConfirm(false)}><h2>{admin?t('이대로 영상을 만들까요?','Create the video?'):t(`${videoCredits}크레딧으로 영상을 만들까요?`,`Use ${videoCredits} credits for the video?`)}</h2>{paid&&wish}<p>{t('완성됐을 때만 차감돼요.','You are charged only when it is finished.')}</p>
+  {confirm&&p&&<dialog className="fm-confirm" ref={dialog} aria-label={t('영상 만들기 전 확인','Confirm the video')} onClose={()=>setConfirm(false)}><h2>{admin?t('이대로 영상을 만들까요?','Create the video?'):t(`${videoCredits}크레딧으로 영상을 만들까요?`,`Use ${videoCredits} credits for the video?`)}</h2>{paid&&sceneList}<p>{t('완성됐을 때만 차감돼요.','You are charged only when it is finished.')}</p>
    <div className="fm-output-actions"><button type="button" onClick={()=>setConfirm(false)}>{t('취소','Cancel')}</button><button type="button" className="fm-primary" onClick={paid?newMotion:video}>{admin?t('만들기','Create'):t(`${videoCredits}크레딧으로 만들기`,`Create · ${videoCredits} credits`)}</button></div></dialog>}
  </div>;
 }
