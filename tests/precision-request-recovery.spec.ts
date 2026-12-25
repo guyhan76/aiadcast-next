@@ -161,3 +161,33 @@ test('a held mobile headline correction keeps the instruction and accepts a fres
  await expect.poll(()=>ids.length).toBe(2);
  expect(ids[0]).not.toBe(ids[1]);
 });
+
+test('a closed editor comes back with one arrow or one tap, without choosing the photo again',async({page})=>{
+ const s=await setup(page,'ready'),compare=s.dialog.getByLabel('원본과 수정본 비교'),nav=page.getByRole('navigation',{name:'화면 이동'});
+ const kept=page.getByRole('list',{name:'하던 정밀 편집'}),forward=nav.getByRole('button',{name:'앞으로',exact:true});
+ await expect(compare).toBeVisible();
+ // 휴대폰 뒤로 가기는 창만 닫고, 앞으로 가기가 결과를 다시 연다.
+ await page.evaluate(()=>window.dispatchEvent(new Event('aiadcast-native-back',{cancelable:true})));await expect(s.dialog).toHaveCount(0);
+ await expect(page).toHaveURL(/#projects$/);await expect(kept.getByRole('listitem')).toHaveCount(1);if(process.env.MOTION_SHOTS)await page.screenshot({path:process.env.MOTION_SHOTS+'/kept.png'});
+ await expect(forward).toBeEnabled();await forward.click();await expect(compare).toBeVisible();
+ await s.dialog.getByRole('button',{name:'닫기'}).click();
+ // 다른 화면에 갔다 와도, 앱을 다시 열어도 사진을 다시 고르지 않는다.
+ await page.locator('nav').getByRole('link',{name:'이용권 안내',exact:true}).last().click();await expect(kept).toHaveCount(0);
+ await nav.getByRole('button',{name:'뒤로',exact:true}).click();await kept.getByRole('button',{name:'결과 보기'}).click();await expect(compare).toBeVisible();
+ await page.reload();await kept.getByRole('button',{name:'결과 보기'}).click();await expect(compare).toBeVisible();
+ await expect(s.dialog.getByAltText('수정 결과',{exact:true})).toHaveAttribute('src',s.editedData);
+ expect(s.posts()).toBe(0);
+});
+
+test('a JPEG from the gallery is kept as the exact picture that was ordered',async({page})=>{
+ await setup(page,'fresh');const dialog=page.getByRole('dialog',{name:'정밀 편집'});await dialog.getByRole('button',{name:'닫기'}).click();
+ let sent='',requested='';
+ await page.route('**/api/selective-edits/upload',r=>{const b=r.request().postDataJSON();sent=b.sourceHash;requested=b.requestId;return r.fulfill({status:202,json:{job:{id:'jpeg-job',requestId:b.requestId,projectId:b.projectId,state:'running',artifact:null,artifactId:null,selectiveEdit:{sourceHash:b.sourceHash,sourceProjectId:b.sourceJobId,sourceJobId:b.sourceJobId}}}});});
+ const jpeg=await sharp({create:{width:120,height:150,channels:3,background:'#b0643c'}}).composite([{input:Buffer.from('<svg width="120" height="150"><circle cx="50" cy="60" r="33" fill="teal"/></svg>')}]).jpeg().toBuffer();
+ await page.getByLabel('편집할 사진 또는 백업 파일').setInputFiles({name:'phone.jpg',mimeType:'image/jpeg',buffer:jpeg});
+ await dialog.getByRole('textbox').fill('배경을 밝게 바꿔 주세요');page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:/^수정하기/}).click();
+ await expect(dialog.getByText('수정 시안 생성 중',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'닫기'}).click();
+ const row=page.getByRole('list',{name:'하던 정밀 편집'}).getByRole('listitem');await expect(row).toHaveCount(1);await expect(row).toContainText('phone');
+ await row.getByRole('button',{name:'결과 보기'}).click();await expect(dialog.getByAltText('원본 광고')).toBeVisible();
+ expect(requested).not.toBe('');expect(await page.evaluate(hash=>localStorage.getItem('precision-recovery-deadline:selective-edit:upload-'+hash),sent)).toContain(requested);
+});
