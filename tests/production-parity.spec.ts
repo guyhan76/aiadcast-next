@@ -860,9 +860,9 @@ test('published home and packaged Android show the same new one-page and carouse
       await expect(gallery).toHaveAccessibleName('원페이지 광고 예시');
       await gallery.locator('.campaign-slide').focus();
       await page.keyboard.press('End');
-      await expect(gallery.locator('.campaign-navigation > span')).toHaveText('30 / 30');
+      await expect(gallery.locator('.campaign-navigation > span')).toHaveText('18 / 18');
       const series=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
-      await expect(series.getByRole('button')).toHaveCount(10);
+      await expect(series.getByRole('button')).toHaveCount(3);
       const channels=page.locator('.home-series + .showcase-uses:last-child');
       await expect(channels).toHaveAccessibleName('다양한 매체에 활용하세요');
       await expect(channels.getByRole('listitem')).toHaveCount(6);

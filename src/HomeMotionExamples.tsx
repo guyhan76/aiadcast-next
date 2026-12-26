@@ -5,28 +5,16 @@ import {useUiLanguage} from './ui-language';
 import './home-carousel-examples.css';
 
 type Example = {key: string; label: [string, string]};
-// 홈페이지(selluplabs-homepage)의 모션 사례와 같은 영상, 같은 순서다. 한쪽을 바꾸면 다른 쪽도 함께 바꾼다(docs/motion-proposal-20261224.md).
+// 홈페이지(selluplabs-homepage)의 모션 사례 가운데 다른 회사 상표가 없는 것만, 같은 순서로 둔다(docs/motion-proposal-20261224.md).
 const onePage: Example[] = [
   {key: '01-galbitang', label: ['순살갈비탕', 'Boneless galbitang']},
   {key: '02-frying-pan', label: ['후라이팬', 'Frying pan']},
   {key: '03-car-wash', label: ['출장세차', 'Mobile car wash']},
-  {key: '04-bakery', label: ['베이커리', 'Bakery']},
   {key: '05-red-crab', label: ['박달홍게', 'Red snow crab']},
 ];
 const detailPage: Example[] = [
-  {key: '06-mijia-dryer', label: ['드라이어', 'Hair dryer']},
   {key: '07-corsa', label: ['러닝화', 'Running shoes']},
-  {key: '08-nesquik', label: ['코코아', 'Cocoa powder']},
   {key: '09-seolhyang', label: ['딸기', 'Strawberries']},
-  {key: '10-pineroam-tent', label: ['텐트', 'Tent']},
-  {key: '11-stuart', label: ['구두', 'Shoes']},
-  {key: '12-earphone', label: ['이어폰', 'Earphones']},
-  {key: '13-persil-baby', label: ['세제', 'Detergent']},
-  {key: '14-graybull-bedding', label: ['침구', 'Bedding']},
-  {key: '15-realtree-redoak', label: ['사료', 'Dog food']},
-  {key: '16-valdessi', label: ['가방', 'Bag']},
-  {key: '17-centrum', label: ['영양제', 'Multivitamin']},
-  {key: '18-melloway-stroller', label: ['유모차', 'Stroller']},
   {key: '19-monitor', label: ['모니터', 'Monitor']},
 ];
 const assets = import.meta.glob('./assets/home-motion/*.{webp,mp4}', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;

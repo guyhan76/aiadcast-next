@@ -13,7 +13,7 @@ async function chooseLanguage(page:Page,language:'ko'|'en'){
  await page.getByRole('button',{name:/^(메뉴 닫기|Close menu)$/}).click();
 }
 test('single-file preview embeds all approved home advertisements',async({page})=>{
- expect(campaigns).toHaveLength(30);
+ expect(campaigns).toHaveLength(18);
  expect(new Set(campaigns.map(campaign=>campaign.key)).size).toBe(campaigns.length);
  const html=await readFile('release/aiadcast-studio.html','utf8');
  await page.route('**/standalone.html',route=>route.fulfill({contentType:'text/html',body:html}));
@@ -130,10 +130,10 @@ test('all approved one-page gallery positions are reachable and manual navigatio
  await expect(gallery.locator('.campaign-navigation > span')).toContainText('1 / '+campaigns.length);
 });
 
-test('all ten home carousel examples open, keep their card order and return to the selected cover',async({page})=>{
+test('all home carousel examples open, keep their card order and return to the selected cover',async({page})=>{
  test.setTimeout(90000);
  const examples: {key:string;label:string[];cards:number}[]=carouselExamples;
- expect(examples).toHaveLength(10);
+ expect(examples).toHaveLength(3);
  await page.goto('/#home');
  const gallery=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
  const covers=gallery.getByRole('button');

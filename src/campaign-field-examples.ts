@@ -1,7 +1,7 @@
 export const campaignFieldExamples = {
   "ko": {
     "product": {
-      "name": "예: 나이키 보메로 18 GORE-TEX",
+      "name": "예: 방수 러닝화 남성용",
       "description": "예: 생활방수 러닝화, 부드러운 쿠셔닝\n154,000원 · 당일배송",
       "request": "예: 비가 갠 한강에서 달리는 모습을 보여주세요.",
       "carouselRequest": "예: 한강 러닝 장면을 넣고 마지막 장에 가격을 보여주세요.",
