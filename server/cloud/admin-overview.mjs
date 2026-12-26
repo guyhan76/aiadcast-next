@@ -6,14 +6,28 @@ import {IMAGE_MODEL} from '../openai-image-adapter.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 import {customerAccountSql,customerBalanceSql,readOperatingCosts} from './customer-image-costs.mjs';
 import {cloudSchema} from './postgres.mjs';
-import {MAXIMUM_MEMBER_LIMIT,memberGroups} from '../member-limit.mjs';
+import {MAXIMUM_MEMBER_LIMIT,databaseLimitFromEnv,memberGroups} from '../member-limit.mjs';
+// Every member has their own tables, and a connection remembers each table it has read. After reading
+// very many members the connection is closed instead of reused, so the database gets that memory back.
+export const heavyRead=members=>members>1000;
+/** How full the plan is. A failure here only hides the numbers; it never hides the rest of the screen. */
+async function readCapacity(client,store,members){
+ const view={members,memberLimit:store.memberLimit??null,databaseBytes:null,databaseLimitBytes:databaseLimitFromEnv(),storageBytes:null,storageLimitBytes:store.storage?.limitBytes??null};
+ await client.query('SAVEPOINT capacity');
+ try{
+  const row=(await client.query('SELECT pg_database_size(current_database()) AS database_bytes,(SELECT COALESCE(SUM(bytes),0) FROM aiadcast_accounts.storage_objects) AS storage_bytes')).rows[0];
+  if(row){view.databaseBytes=Number(row.database_bytes);view.storageBytes=Number(row.storage_bytes);}
+ }catch{/* Shown as unknown. */}
+ await client.query('ROLLBACK TO SAVEPOINT capacity');
+ return view;
+}
 const fail=code=>{throw new ApiFailure(code,503);};
 const localUser='aiadcast-next-local-developer';
 // One consistent read-only snapshot; no per-account service/migration/recovery,
 // advisory write lock, expiry, asset downloads, or provider calls.
 export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,providerConfigured,now=Date.now,maximumMembers=MAXIMUM_MEMBER_LIMIT,omitJobs=false}){
  if(actor?.role!=='admin')throw new ApiFailure('ADMIN_REQUIRED',403);
- guard();let client,timer,expired=false;
+ guard();let client,timer,expired=false,heavy=false;
  const connection=pool.connect().then(c=>{if(expired){c.release();throw Error('ADMIN_READ_TIMEOUT');}return c;});
  try{client=await Promise.race([connection,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(Error('ADMIN_READ_TIMEOUT'));},2000);})]);}
  catch{fail('ADMIN_OVERVIEW_UNAVAILABLE');}finally{clearTimeout(timer);}
@@ -29,6 +43,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    (SELECT COALESCE(json_agg(o),'[]') FROM (SELECT id,user_id,credits,amount,state,created FROM aiadcast_accounts.test_orders ORDER BY created DESC LIMIT 50) o) orders,
    (SELECT COALESCE(json_agg(a),'[]') FROM (SELECT id,actor_id,action,target_id,details,created FROM aiadcast_accounts.admin_audit ORDER BY created DESC,id DESC LIMIT 50) a) audit`,[maximumMembers+1,period]);
   const {members,approval,support,orders,audit}=rows[0];
+  heavy=heavyRead(members.length);
   if(members.length>maximumMembers)fail('ADMIN_OVERVIEW_MEMBER_LIMIT');
   const schemas=members.map(u=>cloudSchema(u.id));
   const catalog=await client.query('SELECT n.nspname, array_agg(c.relname) tables FROM pg_catalog.pg_namespace n LEFT JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid WHERE n.nspname=ANY($1::text[]) GROUP BY n.nspname',[schemas]);
@@ -69,6 +84,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    if(!inventory.rows[0]?.present)fail('ADMIN_OVERVIEW_INCOMPLETE');
    externalRows=(await client.query("SELECT id,actor_id,state,hold,actual FROM aiadcast_accounts.dimension_analysis_calls WHERE actor_id=ANY($1::text[]) OR actor_id IS NULL OR actor_id !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'",[members.filter(u=>summaries.get(u.id)?.supplier_policy).map(u=>u.id)])).rows;
   }
+  const capacity=await readCapacity(client,admin.store,members.length);
   const operatingCosts=admin.store.customerGeneration?await readOperatingCosts(client):null;
   guard();await client.query('COMMIT');
   // Match the existing monthly allocation view; never change stored policy.
@@ -99,7 +115,7 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
   });
   const allocated=users.reduce((n,u)=>n+u.budget.limitMicros,0),baselineCap=approval?.total_micros??admin.store.cap;
   const owner=members.find(u=>u.email===admin.ownerEmail);
-  return {mode:'invite-beta',operatingCosts,commercialReady:false,demoSupportAvailable:admin.ownerEmail==='selluplabs@gmail.com'&&period==='2026-10',readiness:{emailConfigured:Boolean(admin.accounts.sendMail),checkoutConfigured:admin.checkout.available(),imageProviderConfigured:providerConfigured,generationSwitch:enabled,verifiedLive:false},octoberApproval:{period:'2026-10',expiresAt:'2026-11-01T00:00:00.000Z',totalMicros:5000000,allocationMicros:5000000,eligible:owner?.id===actor.id&&period==='2026-10',active:approval?.user_id===actor.id,baselineTotalMicros:admin.store.cap},budget:{limitMicros:demo?Math.max(baselineCap,allocated):baselineCap,allocatedMicros:allocated,spentMicros:users.reduce((n,u)=>n+u.budget.spentMicros,0),heldMicros:users.reduce((n,u)=>n+u.budget.heldMicros,0),...(shared??{})},users,jobs:jobs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,60),orders:orders.map(o=>({id:o.id,userId:o.user_id,credits:o.credits,amount:o.amount,state:o.state,created:o.created,test:true})),audit:audit.map(a=>({id:a.id,actorId:a.actor_id,action:a.action,targetId:a.target_id,details:JSON.parse(a.details),created:a.created}))};
+  return {mode:'invite-beta',operatingCosts,capacity,commercialReady:false,demoSupportAvailable:admin.ownerEmail==='selluplabs@gmail.com'&&period==='2026-10',readiness:{emailConfigured:Boolean(admin.accounts.sendMail),checkoutConfigured:admin.checkout.available(),imageProviderConfigured:providerConfigured,generationSwitch:enabled,verifiedLive:false},octoberApproval:{period:'2026-10',expiresAt:'2026-11-01T00:00:00.000Z',totalMicros:5000000,allocationMicros:5000000,eligible:owner?.id===actor.id&&period==='2026-10',active:approval?.user_id===actor.id,baselineTotalMicros:admin.store.cap},budget:{limitMicros:demo?Math.max(baselineCap,allocated):baselineCap,allocatedMicros:allocated,spentMicros:users.reduce((n,u)=>n+u.budget.spentMicros,0),heldMicros:users.reduce((n,u)=>n+u.budget.heldMicros,0),...(shared??{})},users,jobs:jobs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,60),orders:orders.map(o=>({id:o.id,userId:o.user_id,credits:o.credits,amount:o.amount,state:o.state,created:o.created,test:true})),audit:audit.map(a=>({id:a.id,actorId:a.actor_id,action:a.action,targetId:a.target_id,details:JSON.parse(a.details),created:a.created}))};
  }catch(error){try{await client.query('ROLLBACK');}catch{/* Preserve the read failure. */}if(error instanceof ApiFailure)throw error;fail('ADMIN_OVERVIEW_UNAVAILABLE');}
- finally{client.release();}
+ finally{client.release(heavy);}
 }

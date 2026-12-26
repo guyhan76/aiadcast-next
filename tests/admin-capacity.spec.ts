@@ -1,0 +1,20 @@
+import {test,expect} from '@playwright/test';
+import {authenticatedSession,mockSession} from './helpers/authenticated-session';
+const member=(i:number)=>({id:'member-'+String(i).padStart(6,'0'),label:'회원 '+i,email:`m${i}@example.com`,role:'member',disabled:false,joinedAt:null,customerFunded:true,projects:0,wallet:{available:0,reserved:0,credits:{available:10,reserved:0}},budget:{limitMicros:0,spentMicros:0,heldMicros:0},generation:{enabled:true,reason:null}});
+test('the owner sees how full the plan is and can find one member among thousands',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));let database=120e6;
+ await page.route('**/api/**',route=>{const path=new URL(route.request().url()).pathname;
+  if(path==='/api/admin/overview')return route.fulfill({json:{capacity:{members:3000,memberLimit:5000,databaseBytes:database,databaseLimitBytes:500e6,storageBytes:9e6,storageLimitBytes:900e6},readiness:{},budget:{limitMicros:0,allocatedMicros:0,spentMicros:0,heldMicros:0},users:Array.from({length:3000},(_,i)=>member(i)),jobs:[],orders:[],audit:[]}});
+  if(path==='/api/admin/generations')return route.fulfill({json:{jobs:[],nextCursor:null}});
+  return route.fulfill({status:404,json:{error:{code:'MOCK'}}});});
+ await authenticatedSession(page,mockSession('capacity-admin','admin'));await page.goto('/#admin');
+ const card=page.locator('.admin-card',{has:page.getByRole('heading',{name:'남은 공간',exact:true})});
+ await expect(card).toContainText('데이터베이스 120MB / 500MB (24%)');await expect(card).toContainText('회원 3,000명 / 5,000명 (60%)');
+ await expect(card.getByRole('alert')).toContainText('회원 한도의 60%를 넘었습니다');await expect(card.getByRole('alert')).not.toContainText('데이터베이스');
+ await page.locator('summary',{hasText:'회원 목록'}).click();const table=page.locator('details',{has:page.locator('summary',{hasText:'회원 목록'})});
+ await expect(table.locator('tbody tr')).toHaveCount(100);await expect(table.getByRole('status')).toHaveText('3000명 중 100명 표시');
+ await table.getByLabel('회원 찾기 (이름 또는 이메일)').fill('M2999@');await expect(table.locator('tbody tr')).toHaveCount(1);await expect(table.locator('tbody')).toContainText('회원 2999');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ database=310e6;await page.getByRole('button',{name:'새로고침',exact:true}).click();await expect(card.getByRole('alert')).toContainText('회원, 데이터베이스 한도의 60%');
+ await card.screenshot({path:test.info().outputPath('capacity.png')});
+});

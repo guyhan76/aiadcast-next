@@ -62,11 +62,32 @@ test('the installed cleanup check is refreshed at startup, still finds due files
  await e.exec(`DELETE FROM "${s}".jobs;INSERT INTO "${s}".assistant_requests VALUES('a',${now-2*86400000},'{}')`);assert.equal(await due(),true);
  assert.match(readFileSync(new URL('../server/cloud/schedule-retention.sql',import.meta.url),'utf8'),/cleanup-due:end\nSELECT cron\.schedule/);
 });
-test('timed cleanup rounds skip members checked in the last ten minutes but never a withdrawal',async()=>{
- let leaving=false;const seen=[],db={prepare:sql=>({all:async()=>sql.includes('FROM users u')?[{id:id(1),leaving},{id:id(2),leaving:false}]:[],get:async()=>leaving?{receipt:'r'}:undefined,run:async()=>{}})};
+test('cleanup finds exactly the members with something expired, whichever kind it is',async t=>{
+ const {e}=await setup(t),sql=readFileSync(new URL('../server/cloud/membership.sql',import.meta.url),'utf8'),old=Date.now()-2*86400000,past=Date.now()-1000,later=Date.now()+86400000;
+ await e.exec(`CREATE TABLE aiadcast_accounts.projects(user_id text,expires_at timestamptz);CREATE TABLE aiadcast_accounts.storage_objects(user_id text,expires_at timestamptz);CREATE TABLE aiadcast_accounts.kept_results(user_id text,expires_at timestamptz);`);
+ await e.exec(sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION aiadcast_accounts.members_due_for_cleanup'),sql.indexOf('REVOKE ALL ON FUNCTION aiadcast_accounts.members_due_for_cleanup')));
+ const due=async()=>(await e.query('SELECT id FROM aiadcast_accounts.members_due_for_cleanup() AS id')).rows.map(r=>r.id),s=i=>cloudSchema(id(i));
+ assert.deepEqual(await due(),[]);
+ await e.exec(`INSERT INTO aiadcast_accounts.projects VALUES('${id(1)}',now()),('${id(2)}',now()+interval '1 day');INSERT INTO aiadcast_accounts.storage_objects VALUES('${id(3)}',now()),('${id(2)}',now()+interval '1 day');
+  INSERT INTO aiadcast_accounts.kept_results VALUES('${id(4)}',now()),('${id(2)}',now()+interval '1 day');
+  INSERT INTO "${s(5)}".generation_records VALUES('g',${old});INSERT INTO "${s(5)}".jobs VALUES('g',${past});
+  INSERT INTO "${s(6)}".generation_records VALUES('g',${old});INSERT INTO "${s(6)}".jobs VALUES('g',${later});
+  INSERT INTO "${s(7)}".assistant_requests VALUES('a',${old},'{}');INSERT INTO "${s(8)}".assistant_requests VALUES('a',${old},null),('b',${past},'{}');
+  CREATE TABLE "${s(9)}".higgsfield_video_jobs(id text,images_json text);INSERT INTO "${s(9)}".higgsfield_video_jobs VALUES('v','[]');INSERT INTO "${s(9)}".jobs VALUES('v',${past});
+  CREATE TABLE "${s(10)}".higgsfield_video_jobs(id text,images_json text);INSERT INTO "${s(10)}".higgsfield_video_jobs VALUES('v',null);INSERT INTO "${s(10)}".jobs VALUES('v',${past});`);
+ await e.exec('BEGIN');assert.deepEqual(await due(),[1,3,4,5,7,9].map(id));assert.deepEqual(await heldTables(e),[]);await e.exec('ROLLBACK');
+});
+test('cleanup rounds visit due members and withdrawals, retry the ones that were busy, and look at everyone once a day',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.UTC(2027,0,1)});const minutes=n=>t.mock.timers.tick(n*60_000);
+ let leaving=false,due=[id(2)];const seen=[],people=[1,2,3,4].map(id);
+ const db={prepare:sql=>({all:async()=>sql.includes('members_due_for_cleanup')?due.map(id=>({id})):sql.includes('FROM users u')?people.map(p=>({id:p,leaving:leaving&&p===id(1)})):[],get:async p=>leaving&&p===id(1)?{receipt:'r'}:undefined,run:async()=>{}})};
  const m=new Membership({db},{});m.subscriptions={reconcileDue:async()=>{},endDueMonths:async()=>{}};m.records={reconcileDue:async()=>{}};
- m.expire=async i=>{seen.push('expire '+i);};m.erase=async i=>{seen.push('erase '+i);};
- await m.run({timed:true});assert.equal(seen.length,2);await m.run({timed:true});assert.equal(seen.length,2);
- leaving=true;await m.run({timed:true});assert.deepEqual(seen.slice(2),['erase '+id(1)]);
- leaving=false;await m.run();assert.equal(seen.length,5);
+ let fail=true;m.expire=async i=>{seen.push(i);if(fail)throw Error('storage down');};m.erase=async i=>{seen.push('erase '+i);};
+ const round=async()=>{seen.length=0;await m.run({timed:true});return [...seen];};
+ assert.deepEqual(await round(),[id(2)]);fail=false;due=[];assert.deepEqual(await round(),[id(2)],'a failed cleanup is tried again on the next round');
+ assert.deepEqual(await round(),[]);due=[id(3)];assert.deepEqual(await round(),[],'the check itself runs every ten minutes');
+ minutes(10);assert.deepEqual(await round(),[id(3)]);due=[];
+ leaving=true;assert.deepEqual(await round(),['erase '+id(1)]);leaving=false;
+ const daily=[];for(let h=0;h<25;h++){minutes(60);daily.push(...await round());}
+ assert.deepEqual([...new Set(daily)].sort(),people);assert.ok(daily.length<=5);
 });
