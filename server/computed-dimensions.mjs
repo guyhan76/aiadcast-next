@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import {analyzeCoordinateResult,COORDINATE_ANALYSIS_HOLD_MICROS} from './coordinate-dimension-generation.mjs';
 import {PRICE_CHECK_HOLD_MICROS} from './ad-price-check.mjs';
 import {dimensionLabel,dimensionUnit} from '../src/dimension-units.ts';
-import {validLandmarks,landmarkCrop,projectedArrow,safeLandmarkPlan} from '../src/dimension-landmarks.mjs';
+import {pointInOutline,validLandmarks,landmarkCrop,projectedArrow,safeLandmarkPlan} from '../src/dimension-landmarks.mjs';
 
 // The image model paints the advertisement; it never draws measurement arrows.
 // Arrows are calculated here from located product edges, or replaced by plain
@@ -23,7 +23,7 @@ export function dimensionSpacePrompt(layout,format){
  const tall=['9:16','4:5','3:4','2:3'].includes(format);
  return layout==='inset'
   ? '\nRESERVED INSET SPACE: Leave one plain, uncluttered rectangle about 40% of the canvas width and 30% of its height in the lower right, clear of the product, all text, icons and footer. Continue the calm background through it; draw no frame, box, placeholder or caption there.'
-  : '\nRESERVED ARROW SPACE: The product spans at most 68% of the canvas width. Show it complete with every outer corner visible, including its lowest edges and ground contact. Keep plain background, without text or icons, at both sides (about 15% of the canvas width each) and directly under it. '+(tall?'Its lowest corner ends at or above 60% of the canvas height, and the next icon, text or price starts below 70%.':'Under it leave plain ground about 15% of the canvas height.')+' Dimension labels as large as a subheading will be added there.';
+  : '\nRESERVED ARROW SPACE: The product spans at most 68% of the canvas width. This limit overrides any request for a larger product. Show it complete with every outer corner visible, including its lowest edges and ground contact: no prop, food, leaf or hand may touch, overlap or hide its lower edges and corners. Keep plain background, without text or icons, at both sides (about 15% of the canvas width each) and directly under it. '+(tall?'Its lowest corner ends at or above 60% of the canvas height, and the next icon, text or price starts below 70%.':'Under it leave plain ground about 15% of the canvas height.')+' Small dimension labels will be added there.';
 }
 
 const names={ko:{width:'가로',depth:'세로',height:'높이',diameter:'지름'},en:{width:'Width',depth:'Depth',height:'Height',diameter:'Diameter'}};
@@ -49,7 +49,8 @@ export function parallelEdges(edge,outline,width,height){
  }
  return found.sort((a,b)=>a.fit-b.fit).slice(0,2).map(f=>f.edge);
 }
-const mainSizes={scales:[.05,.046,.042,.038,.035,.032,.029,.026],offsets:[.02,.026,.034,.045,.06]};
+// The product stays the subject: labels are small and crisp, never headline-sized.
+const mainSizes={scales:[.036,.034,.032,.03,.028,.026,.024],offsets:[.02,.026,.034,.045,.06]};
 const insetSizes={scales:[.084,.078,.072,.066,.06,.054],offsets:[.035,.045,.06]};
 const rectsMeet=(a,b)=>a[0]<b[0]+b[2]&&a[0]+a[2]>b[0]&&a[1]<b[1]+b[3]&&a[1]+a[3]>b[1];
 const side=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -65,14 +66,14 @@ const meets=(p,q)=>ambiguous(p,q)||ambiguous(q,p)||rectsMeet(p.label,q.label)||s
 
 // Drawn width of "가로 340 mm" in Noto Sans CJK Bold: the value is larger than the name and unit.
 const labelWidth=(text,font)=>text.split(' ').reduce((sum,part,i)=>{
- const value=/^[\d.]+$/.test(part),size=font*(value?1.06:.8);
+ const value=/^[\d.]+$/.test(part),size=font*(value?1.06:.88);
  return sum+(i?font*.21:0)+[...part].reduce((w,c)=>w+(c==='.'?.31:/[\d]/.test(c)?.59:/[^\x00-\x7f]/.test(c)?.94:c==='m'||c==='W'?.93:.62)*size,0);
 },0);
 
 // Every candidate runs parallel to its product edge, outside the product. The
 // label sits beside the arrow, or past one end when the page edge is too near.
-function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
- const margin=font*.35,gap=font*.22,found=[],spaced={...landmarks,protectedText:landmarks.protectedText.map(([x,y,w,h])=>[x-gap/width,y-gap/height,w+gap*2/width,h+gap*2/height])},centre=landmarks.outline.reduce((c,p)=>[c[0]+p[0]*width/landmarks.outline.length,c[1]+p[1]*height/landmarks.outline.length],[0,0]);
+function axisCandidates(landmarks,edge,measure,width,height,font,offsets,crowded=false){
+ const margin=font*.35,gap=font*.14,found=[],spaced={...landmarks,protectedText:landmarks.protectedText.map(([x,y,w,h])=>[x-gap/width,y-gap/height,w+gap*2/width,h+gap*2/height])},centre=landmarks.outline.reduce((c,p)=>[c[0]+p[0]*width/landmarks.outline.length,c[1]+p[1]*height/landmarks.outline.length],[0,0]);
  const {label,value,unit}=measure,layouts=[[label+' '+value+' '+unit],[label,value+' '+unit]];
  for(const offset of offsets){
   let g;try{g=projectedArrow(edge.start,edge.end,offset,width,height);}catch{return found;}
@@ -80,21 +81,36 @@ function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
   if((out[0]-base[0])*(base[0]-centre[0])+(out[1]-base[1])*(base[1]-centre[1])<0){g=projectedArrow(edge.start,edge.end,-offset,width,height);out=middle([g.a,g.b]);}
   if([g.a,g.b].some(p=>p[0]<margin||p[0]>width-margin||p[1]<margin||p[1]>height-margin))continue;
   const normal=[(out[0]-base[0])/g.gap,(out[1]-base[1])/g.gap],length=Math.hypot(g.b[0]-g.a[0],g.b[1]-g.a[1]),along=[(g.b[0]-g.a[0])/length,(g.b[1]-g.a[1])/length];
+  // The end bars drawn by arrowSvg: a label wider than its arrow must clear them too.
+  const bars=[g.a,g.b].map(p=>[-1,1].map(s=>[p[0]-along[1]*s*font*.38,p[1]+along[0]*s*font*.38]));
   layouts.forEach((texts,stack)=>{
-   const w=Math.max(...texts.map(t=>labelWidth(t,font)))+font*.24,h=font*(texts.length*1.12+.06);
-   const beside=t=>{const d=Math.abs(normal[0])*w/2+Math.abs(normal[1])*h/2+font*.38;return [g.a[0]+(g.b[0]-g.a[0])*t+normal[0]*d,g.a[1]+(g.b[1]-g.a[1])*t+normal[1]*d];};
+   const w=Math.max(...texts.map(t=>labelWidth(t,font)))+font*.24,h=font*(texts.length*1.12-.1);
+   const beside=t=>{const d=Math.abs(normal[0])*w/2+Math.abs(normal[1])*h/2+font*.28;return [g.a[0]+(g.b[0]-g.a[0])*t+normal[0]*d,g.a[1]+(g.b[1]-g.a[1])*t+normal[1]*d];};
    const past=(p,sign)=>{const d=Math.abs(along[0])*w/2+Math.abs(along[1])*h/2+font*.4;return [p[0]+along[0]*sign*d,p[1]+along[1]*sign*d];};
    // At a narrow page edge the height label interrupts its own arrow, as in the approved samples.
-   if(measure.axis==='height'&&stack===1)for(const small of [.034,.031,.028,.025,.023,.0215].map(v=>v*Math.min(width,height)).filter(v=>v<=font)){
+   const smaller=(crowded?[.036,.034,.032,.03,.028,.026,.024,.022]:[.036,.034,.032,.03]).map(v=>v*Math.min(width,height)).filter(v=>v<=font);
+   if(measure.axis==='height'&&stack===1)for(const small of smaller){
     const sw=Math.max(...texts.map(t=>labelWidth(t,small)))+small*.16,sh=small*2.3,cx=(g.a[0]+g.b[0])/2,cy=(g.a[1]+g.b[1])/2,x=Math.max(small*.2,Math.min(width-small*.2-sw,cx+Math.sign(normal[0])*sw*.3-sw/2));
     if(sh>length*.55||cx<x||cx>x+sw)continue;
     const item={...g,axis:measure.axis,texts,label:[x,cy-sh/2,sw,sh],font:small,split:true};
     if(!safeLandmarkPlan(spaced,{width,height,planned:[item]}))continue;
     found.push({item,past:false,cost:offset*8+1.2-small/Math.min(width,height)*10});break;
    }
+   // No room beside the edge at all: sit just above or below the arrow, still within the page.
+   if(measure.axis==='height'&&crowded)for(const small of smaller){
+    const sw=Math.max(...texts.map(t=>labelWidth(t,small)))+small*.24,sh=small*(texts.length*1.12-.1),up=g.a[1]<g.b[1]?g.a:g.b,down=up===g.a?g.b:g.a;let placed=false;
+    for(const [end,sign] of [[up,-1],[down,1]])for(let shift=.55;shift<=2.4&&!placed;shift+=.15){
+     const x=Math.max(margin,Math.min(width-margin-sw,end[0]-sw/2)),y=end[1]+sign*small*shift-(sign<0?sh:0),box=[x,y,sw,sh];
+     if(y<margin||y+sh>height-margin||bars.some(([p,q])=>lineMeetsRect(p,q,box)))continue;
+     const item={...g,axis:measure.axis,texts,label:box,font:small};
+     if(!safeLandmarkPlan(spaced,{width,height,planned:[item]}))continue;
+     found.push({item,past:false,cost:offset*8+1.4+shift*.3+stack*.1-small/Math.min(width,height)*20});placed=true;
+    }
+    if(placed)break;
+   }
    [beside(.5),beside(.38),beside(.62),beside(.26),beside(.74),past(g.b,1),past(g.a,-1)].forEach(([cx,cy],place)=>{
     const x=place<5?cx-w/2:Math.max(margin,Math.min(width-margin-w,cx-w/2)),box=[x,cy-h/2,w,h];
-    if(box[0]<margin||box[1]<margin||box[0]+w>width-margin||box[1]+h>height-margin||lineMeetsRect(g.a,g.b,box))return;
+    if(box[0]<margin||box[1]<margin||box[0]+w>width-margin||box[1]+h>height-margin||lineMeetsRect(g.a,g.b,box)||bars.some(([p,q])=>lineMeetsRect(p,q,box)))return;
     const item={...g,axis:measure.axis,texts,label:box};
     if(!safeLandmarkPlan(spaced,{width,height,planned:[item]}))return;
     found.push({item,past:place>4,cost:offset*8+[0,.2,.2,.45,.45,1.6,1.6][place]+(measure.axis==='height'?[.4,0]:[0,.05])[stack]});
@@ -103,15 +119,40 @@ function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
  }
  return found.sort((p,q)=>p.cost-q.cost);
 }
-export function placeArrows(landmarks,request,width,height,sizes=mainSizes){
+// Lettering printed on a slanted product face has an upright box that pokes out
+// past the silhouette and would block the empty ground beside it.
+function insideShare([x,y,w,h],outline){
+ let inside=0;for(let i=0;i<12;i++)for(let j=0;j<12;j++)if(pointInOutline([x+w*(i+.5)/12,y+h*(j+.5)/12],outline))inside++;
+ return inside/144;
+}
+export function placeArrows(landmarks,request,width,height,sizes=mainSizes,contrast=null){
+ const plan=arrange(landmarks,request,width,height,sizes,contrast);
+ if(plan||!contrast||!landmarks?.outline?.length)return plan;
+ const printed=landmarks.protectedText.filter(b=>insideShare(b,landmarks.outline)>=.7);if(!printed.length)return null;
+ const relaxed=arrange({...landmarks,protectedText:landmarks.protectedText.filter(b=>!printed.includes(b))},request,width,height,sizes,contrast);
+ // An advertising badge can also sit mostly on the product: only calm ground may be reused.
+ const clear=relaxed?.planned.every(({a,b,label:[x,y,w,h]})=>printed.every(box=>{
+  const arrow=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],cut=([l,t,r,d])=>[Math.max(l/width,box[0]),Math.max(t/height,box[1]),Math.min(r/width,box[0]+box[2]),Math.min(d/height,box[1]+box[3])];
+  const [l,t,r,d]=cut([x,y,x+w,y+h]);if(r>l&&d>t&&contrast([l,t,r-l,d-t])>CALM)return false;
+  if(!lineMeetsRect(a,b,[box[0]*width,box[1]*height,box[2]*width,box[3]*height]))return true;
+  // Sample small squares along the arrow itself, not its bounding box, which contains the product.
+  const [al,at,ar,ad]=cut(arrow);if(!(ar>=al&&ad>=at))return true;
+  let sum=0,n=0;const steps=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4);for(let i=0;i<=steps;i++){const px=(a[0]+(b[0]-a[0])*i/steps)/width,py=(a[1]+(b[1]-a[1])*i/steps)/height;if(px<al||px>ar||py<at||py>ad)continue;sum+=contrast([px-.008,py-.005,.016,.01]);n++;}
+  return !n||sum/n<=CALM*2;
+ }));
+ return clear?relaxed:null;
+}
+function arrange(landmarks,request,width,height,sizes,contrast){
+ // Between otherwise similar places, plain ground beats a prop such as fruit or leaves.
+ const busy=({label:[x,y,w,h]})=>contrast?Math.min(1.6,contrast([x/width,y/height,w/width,h/height])*.1):0;
  const {measurements}=contractFor(request),axisOf=a=>a==='diameter'?'width':a,axes=measurements.map(m=>axisOf(m.axis));
  if(!validLandmarks(landmarks,axes))return null;
  // A label beside its arrow reads best, so a slightly smaller one wins over a label past the arrow end.
- for(const pastEnds of [false,true])for(const scale of pastEnds?sizes.scales:sizes.scales.slice(0,-2)){
+ for(const [pastEnds,crowded] of [[false,false],[false,true],[true,true]])for(const scale of pastEnds?sizes.scales:sizes.scales.slice(0,-2)){
   const font=Math.max(13,Math.min(width,height)*scale);
   const lists=measurements.map(m=>{
    const edge=landmarks.edges.find(e=>e.axis===axisOf(m.axis)),others=request.productProfile?.specType==='rectangular'?parallelEdges(edge,landmarks.outline,width,height):[];
-   return [edge,...others].flatMap((e,i)=>axisCandidates(landmarks,e,m,width,height,font,sizes.offsets).map(c=>({...c,cost:c.cost+(i?2.5:0)}))).filter(c=>pastEnds||!c.past).sort((p,q)=>p.cost-q.cost).slice(0,60);
+   return [edge,...others].flatMap((e,i)=>axisCandidates(landmarks,e,m,width,height,font,sizes.offsets,crowded).map(c=>({...c,cost:c.cost+(i?2.5:0)+busy(c.item)}))).filter(c=>pastEnds||!c.past).sort((p,q)=>p.cost-q.cost).slice(0,60);
   });
   let best=null;
   const choose=(index,chosen,cost)=>{
@@ -149,18 +190,18 @@ async function contrastMap(bytes){
 // Matches the approved samples: solid double-headed arrows with end bars, and
 // a large value between a smaller axis name and unit.
 export function arrowSvg(plan,{ink='#fff',edge='#1a1a1a'}={}){
- const {width,height}=plan,font=plan.font,line=Math.max(2,font*.15,Math.min(width,height)*.0052),halo=Math.max(1.4,font*.06),back=[],front=[];
+ const {width,height}=plan,font=plan.font,line=Math.max(1.8,font*.085),halo=Math.max(1,font*.045),back=[],front=[];
  for(const {a,b,label:[x,y,w,h],texts,split,font:own=font} of plan.planned){
-  const length=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[0]-a[0])/length,(b[1]-a[1])/length],n=[-u[1],u[0]],head=Math.min(length*.3,font*.72),bar=font*.46;
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[0]-a[0])/length,(b[1]-a[1])/length],n=[-u[1],u[0]],head=Math.min(length*.3,font*.55),bar=font*.32;
   const at=(p,along,across)=>[p[0]+u[0]*along+n[0]*across,p[1]+u[1]*along+n[1]*across].map(v=>v.toFixed(2)).join(' ');
   const gap=split?h/2+line:0,lines='M'+at(a,head*.8,0)+'L'+(split?at(a,length/2-gap,0)+'M'+at(b,gap-length/2,0)+'L':'')+at(b,-head*.8,0)+'M'+at(a,0,-bar)+'L'+at(a,0,bar)+'M'+at(b,0,-bar)+'L'+at(b,0,bar);
-  const heads='M'+at(a,line*.4,0)+'L'+at(a,head,head*.42)+'L'+at(a,head,-head*.42)+'ZM'+at(b,-line*.4,0)+'L'+at(b,-head,head*.42)+'L'+at(b,-head,-head*.42)+'Z';
+  const heads='M'+at(a,line*.4,0)+'L'+at(a,head,head*.36)+'L'+at(a,head,-head*.36)+'ZM'+at(b,-line*.4,0)+'L'+at(b,-head,head*.36)+'L'+at(b,-head,-head*.36)+'Z';
   back.push('<path d="'+lines+'" fill="none" stroke="'+edge+'" stroke-width="'+(line+halo*2)+'"/><path d="'+heads+'" fill="'+edge+'" stroke="'+edge+'" stroke-width="'+halo*2+'" stroke-linejoin="round"/>');
   front.push('<path d="'+lines+'" fill="none" stroke="'+ink+'" stroke-width="'+line+'"/><path d="'+heads+'" fill="'+ink+'"/>');
   texts.forEach((text,i)=>{
-   const parts=text.split(' ').map(part=>'<tspan font-size="'+(/^[\d.]+$/.test(part)?own*1.06:own*.8)+'">'+esc(part)+'</tspan>').join(' ');
+   const parts=text.split(' ').map(part=>'<tspan font-size="'+(/^[\d.]+$/.test(part)?own*1.06:own*.88)+'">'+esc(part)+'</tspan>').join(' ');
    const open='<text x="'+(x+w/2)+'" y="'+(y+h*(i+.5)/texts.length+own*.36)+'" font-family="Noto Sans CJK KR, sans-serif" font-size="'+own*.9+'" font-weight="700" text-anchor="middle"';
-   back.push(open+' fill="'+edge+'" stroke="'+edge+'" stroke-width="'+own*.17+'" stroke-linejoin="round">'+parts+'</text>');front.push(open+' fill="'+ink+'">'+parts+'</text>');
+   back.push(open+' fill="'+edge+'" stroke="'+edge+'" stroke-width="'+own*.16+'" stroke-linejoin="round">'+parts+'</text>');front.push(open+' fill="'+ink+'">'+parts+'</text>');
   });
  }
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'">'+back.join('')+front.join('')+'</svg>';
@@ -219,6 +260,7 @@ async function insetCard(result,request,adLandmarks,photograph,landmarks){
  return null;
 }
 
+const LOOK_AGAIN=['DIMENSION_ANALYSIS_FAILED','DIMENSION_EVIDENCE_INVALID','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_AXIS_AUDIT_FAILED'];
 // The advertisement is already paid for. A failed or unmeasurable analysis must
 // not discard it, so its full reservation is recorded and numbers are shown.
 export async function drawMeasuredDimensions({request,result,source,references=[],attemptId,assist,Failure}){
@@ -227,8 +269,12 @@ export async function drawMeasuredDimensions({request,result,source,references=[
  let total=0;
  const analyze=async(picture,suffix)=>{
   try{
-   const r=await analyzeCoordinateResult({request:{...request,output:{...request.output,coordinateDimensionLayout:'main'}},result:picture,source,references,attemptId:attemptId+suffix,assist,Failure});
-   total+=r.cost.dimensionAnalysisMicros;return r.dimensionLandmarks;
+   const attempt=async tag=>{const r=await analyzeCoordinateResult({request:{...request,output:{...request.output,coordinateDimensionLayout:'main'}},result:picture,source,references,attemptId:attemptId+suffix+tag,assist,Failure});total+=r.cost.dimensionAnalysisMicros;return r;};
+   const first=await attempt('');
+   // One misread edge should not cost the customer the arrows. Look once more, at a
+   // settled cost low enough that both looks stay inside the single reservation.
+   if(!LOOK_AGAIN.includes(first.dimensionLandmarks.reason)||first.cost.dimensionAnalysisMicros>COORDINATE_ANALYSIS_HOLD_MICROS/3)return first.dimensionLandmarks;
+   return (await attempt('-again')).dimensionLandmarks;
   }catch{total+=COORDINATE_ANALYSIS_HOLD_MICROS;return {status:'review-required',reason:'DIMENSION_ANALYSIS_UNCERTAIN'};}
  };
  const useSource=layout==='inset'&&source?.bytes&&request.source?.purpose!=='style';
@@ -236,7 +282,7 @@ export async function drawMeasuredDimensions({request,result,source,references=[
  let overlay=null,mode='arrows',reason=null;
  try{
   if(layout==='main'){
-   const plan=ad.landmarks&&placeArrows(ad.landmarks,request,result.width,result.height);
+   const plan=ad.landmarks&&placeArrows(ad.landmarks,request,result.width,result.height,mainSizes,await contrastMap(result.bytes));
    if(plan)overlay={input:Buffer.from(arrowSvg(plan,await inkFor(result.bytes,plan))),left:0,top:0};
   }else if(photo?.landmarks)overlay=await insetCard(result,request,ad.landmarks,source,photo.landmarks);
  }catch{overlay=null;}

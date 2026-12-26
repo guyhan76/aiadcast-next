@@ -102,9 +102,9 @@ test('service releases the customer credit when an invented price is held back',
  await Promise.all([...service.tasks]);
  const done=service.job(job.id);assert.equal(done.state,'failed');assert.equal(done.errorCode,'AD_PRICE_NOT_SUPPLIED');assert.equal(service.wallet().available,before);assert.equal(service.wallet().reserved,0);
 });
-test('labels stay large, on one line with their unit, and next to their own arrow',()=>{
+test('labels stay readable without competing with the product, on one line with their unit, and next to their own arrow',()=>{
  const plan=placeArrows(normalizeLandmarkProposal(box,{specType:'rectangular'}),request(),W,H);
- assert.ok(plan.font>=W*.038);
+ assert.ok(plan.font>=W*.03&&plan.font<=W*.036);
  for(const p of plan.planned){assert.ok(p.texts.length<=2);assert.match(p.texts.at(-1),/\d mm$/);
   const [x,y,w,h]=p.label,c=[x+w/2,y+h/2],mid=q=>Math.hypot(c[0]-(q.a[0]+q.b[0])/2,c[1]-(q.a[1]+q.b[1])/2);
   for(const other of plan.planned)if(other!==p)assert.ok(mid(p)<mid(other));}
@@ -113,6 +113,57 @@ test('a product close to both page edges keeps its height label inside the page'
  const wide={...box,outline1000:[[90,400],[500,330],[905,400],[902,540],[500,620],[92,540]],edges1000:[{axis:'width',start:[92,540],end:[500,620]},{axis:'depth',start:[500,620],end:[902,540]},{axis:'height',start:[905,400],end:[902,540]}]};
  const plan=placeArrows(normalizeLandmarkProposal(wide,{specType:'rectangular'}),request(),W,H);assert.ok(plan);
  for(const {label:[x,y,w,h]} of plan.planned)assert.ok(x>=0&&y>=0&&x+w<=W&&y+h<=H);
+});
+test('a large product just above an icon row keeps every label readable',()=>{
+ // Citrus box advertisement: little room between the box and the icons, so the label size used to drop.
+ const citrus={...box,outline1000:[[184,427],[804,444],[804,620],[327,649],[184,596]],
+  edges1000:[{axis:'width',start:[327,649],end:[804,620]},{axis:'depth',start:[184,596],end:[327,649]},{axis:'height',start:[804,444],end:[804,620]}],
+  protected1000:[[219,290,790,312],[86,679,215,794],[309,679,429,794],[513,679,665,794],[736,679,947,794],[78,811,939,862]]};
+ const plan=placeArrows(normalizeLandmarkProposal(citrus,{specType:'rectangular'}),request(),W,H);assert.ok(plan);
+ for(const p of plan.planned)assert.ok((p.font??plan.font)>=W*.03,p.axis+' '+((p.font??plan.font)/W).toFixed(3));
+});
+test('a label wider than its arrow never touches the end bars',()=>{
+ let checked=0;
+ for(const s of [.3,.4,.5,.6,.8,1]){
+  const q=([x,y])=>[Math.round(500+(x-500)*s),Math.round(480+(y-480)*s)];
+  const small={...box,outline1000:box.outline1000.map(q),edges1000:box.edges1000.map(e=>({...e,start:q(e.start),end:q(e.end)}))};
+  const plan=placeArrows(normalizeLandmarkProposal(small,{specType:'rectangular'}),request(),W,H);if(!plan)continue;
+  for(const {a,b,label:[x,y,w,h],split} of plan.planned){if(split)continue;checked++;
+   const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=[-(b[1]-a[1])/l,(b[0]-a[0])/l];
+   for(const p of [a,b])for(let t=-.32;t<=.32;t+=.02){const c=[p[0]+n[0]*t*plan.font,p[1]+n[1]*t*plan.font];assert.ok(!(c[0]>x&&c[0]<x+w&&c[1]>y&&c[1]<y+h),'scale '+s);}
+  }
+ }
+ assert.ok(checked>6);
+});
+// Landmarks the vision model returned for a real parcel box advertisement on 2026-12-26.
+const parcel={located:true,clean:true,outline1000:[[63,427],[431,365],[932,424],[931,576],[566,697],[67,576]],
+ edges1000:[{axis:'width',start:[67,576],end:[566,697]},{axis:'depth',start:[566,697],end:[931,576]},{axis:'height',start:[932,424],end:[931,576]}],
+ protected1000:[[72,31,942,141],[87,149,954,358],[78,462,522,670],[602,467,921,641],[20,719,989,844],[150,833,845,910]],inset1000:null};
+test('lettering printed on a slanted face does not cost a wide box its arrows',()=>{
+ const landmarks=normalizeLandmarkProposal(parcel,{specType:'rectangular'}),plan=placeArrows(landmarks,request(),W,H,undefined,()=>1);assert.ok(plan);
+ assert.deepEqual(plan.planned.map(p=>p.axis).sort(),['depth','height','width']);
+ for(const p of plan.planned)assert.ok((p.font??plan.font)>=W*.03,p.axis);
+ // The same boxes over busy pixels may be an advertising badge, which is never covered.
+ assert.equal(placeArrows(landmarks,request(),W,H,undefined,()=>40),null);
+});
+test('a fold line reported for a hidden lower edge becomes that lower edge, and nothing else moves',()=>{
+ // Real tomato box advertisement on 2026-12-26: a tomato covered the lower right corner.
+ const tomato={located:true,clean:true,outline1000:[[148,377],[187,366],[369,352],[834,400],[830,614],[303,659],[148,574]],
+  edges1000:[{axis:'width',start:[303,429],end:[834,400]},{axis:'depth',start:[148,574],end:[303,659]},{axis:'height',start:[148,377],end:[148,574]}],
+  protected1000:[[186,42,824,131],[51,148,969,258],[55,758,947,838]],inset1000:null},spec={specType:'rectangular'};
+ const fixed=normalizeLandmarkProposal(tomato,spec);assert.ok(fixed);
+ assert.deepEqual(fixed.edges,[{axis:'width',start:[.303,.659],end:[.83,.614]},{axis:'depth',start:[.148,.574],end:[.303,.659]},{axis:'height',start:[.148,.377],end:[.148,.574]}]);
+ assert.ok(placeArrows(fixed,request(),W,H));
+ // A line across the middle of the face is not a fold line, so it is still refused.
+ assert.equal(normalizeLandmarkProposal({...tomato,edges1000:[{axis:'width',start:[303,560],end:[834,520]},...tomato.edges1000.slice(1)]},spec),null);
+ assert.deepEqual(normalizeLandmarkProposal(box,spec).edges[0],{axis:'width',start:[.252,.54],end:[.52,.62]});
+});
+test('one misread edge is looked at once more, inside the same reservation, without another image',async()=>{
+ const wrong={...box,edges1000:[{axis:'width',start:[400,450],end:[600,450]},...box.edges1000.slice(1)]},calls=[];let looks=0;
+ const adapter=adapterWith({calls}),fetchImpl=adapter.fetchImpl;
+ adapter.fetchImpl=async(url,options)=>{const response=await fetchImpl(url,options);
+  if(String(url).includes('/images/')||JSON.parse(options.body).response_format.json_schema.name!=='dimension_landmarks_v2'||looks++)return response;return reply(wrong);};
+ const r=await run(adapter,request());assert.equal(r.dimensionOverlay.mode,'arrows');assert.equal(calls.filter(c=>c==='image').length,1);assert.equal(looks,2);
 });
 test('numbers still reach a busy advertisement and the service reserves the worst supplier cost',async()=>{
  const noise=Buffer.alloc(W*H*3);for(let i=0;i<noise.length;i++)noise[i]=(i*7919)%251;
