@@ -10,6 +10,7 @@ import {ArrowLeft,Check,Mail} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
 import {videoCreationHash} from './release-channel';
 import {CreditOffers,CreditRates} from './CreditOffers';
+import {CreditPrices} from './CreditPrices';
 import {formatPrice,checkoutOffers,type PricingCurrency} from './pricing';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import {betaSession,setBetaSession,storageNamespace,accountNamespace,type BetaSession} from './beta-session';
@@ -194,12 +195,20 @@ function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'
  }catch(e){setMessage(e instanceof Error&&e.message==='SUBSCRIPTION_ALREADY_ACTIVE'?t('이용 중인 구독 또는 결제 대기 중인 구독이 있습니다. 크레딧은 별도로 추가할 수 있습니다.','An active or pending plan already exists. You can still buy top-up credits.'):accountError(e,ko));}finally{locked.current=false;setBusy(false);}}
  function clearOrder(){const requestKey=sessionStorage.getItem(orderKey+':request');if(requestKey)sessionStorage.removeItem(requestKey);sessionStorage.removeItem(orderKey+':request');if(order)sessionStorage.removeItem('aiadcast.checkout-request:'+session?.user.id+':'+order.pack);sessionStorage.removeItem(orderKey);setOrder(undefined);setAgreed(false);setMessage('');}
  if(order?.state==='paid')return <section className="account-page"><Check size={40}/><h1>{demo?t('체험 이용권이 추가되었습니다','Demo credits added'):t('이용권이 추가되었습니다','Credits added')}</h1><p>{order.credits}{order.unit==='credit-v2'?t('크레딧 충전',' credits added'):t('장 추가',' tickets added')}{balance!==null&&<> · {t('보유','Balance')} {balance}{order.unit==='credit-v2'?t('크레딧',' credits'):t('장',' tickets')}</>}</p><p className="account-help">{demo?t('시연용 · 실제 청구 없음','Demo · No real charge'):t('시연용 · 실제 청구 없음','Demo · No real charge')}</p><a className="primary-action" href={'#'+(['studio','editor','video'].includes(returnPage)?returnPage:'create')}>{t('광고 만들기','Create an ad')}</a><button className="guest-link" onClick={clearOrder}>{t('이용권 목록','Credit packs')}</button></section>;
- return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('요금제와 크레딧','Plans and credits')}</h1>
- <CreditRates/>
- {session&&<div className="checkout-creator-actions">
+ const creatorActions=session&&<div className="checkout-creator-actions">
   <a className="wallet-button wallet-primary" href="#create">{t('광고 이미지 만들기','Create an ad image')}</a>
   {videoCreationHash&&<a className="wallet-button wallet-primary" href={videoCreationHash}>{t('광고 영상 만들기','Create an ad video')}</a>}
- </div>}
+ </div>;
+ // 웹 결제가 꺼져 있으면(지금의 공개 서버) 앱과 같은 가격표와 사는 방법만 보여 준다. 진행 중인 시험 주문이나 전환 예약은 아래 화면에서 처리한다.
+ if(!demo&&!order&&!switchInfo?.pack&&!cap?.checkout.enabled&&!capability.failed)return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('크레딧 가격','Credit prices')}</h1>
+  {balance!==null&&<p className="credit-balance">{t('보유 크레딧','Your credits')} <strong>{balance}</strong></p>}
+  {creatorActions}
+  <CreditPrices/>
+  <RefundNotice compact/>
+ </section>;
+ return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('요금제와 크레딧','Plans and credits')}</h1>
+ <CreditRates/>
+ {creatorActions}
  <div className="connection-notice" id="checkout-availability" role="status">{!cap
   ? capability.failed ? t('결제 연결을 확인할 수 없습니다.','Could not check checkout availability.') : t('결제 연결 확인 중…','Checking checkout…')
   : demo||cap.checkout.enabled ? t('테스트 결제 · 실제 청구 없음','Test checkout · No real charge') : t('결제 준비 중','Checkout unavailable')}</div>

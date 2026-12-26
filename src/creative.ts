@@ -60,7 +60,9 @@ export function creativeCopy(p:Project):{title:string;description:string}{
  // cannot safely hold them and cutting one could change the advertised terms.
  if(p.storyCarousel&&description.length>400)return {title:name,description:''};
  const action=p.locale==='en'&&requested==='requested'?'Get in touch.':cta;
- const base=description||(p.locale==='en'?{brand:'A distinctive everyday presence.',offer:'Details that make the difference.',trust:'Thoughtfully prepared for your everyday.'}[settings.directionId]:direction.description);
+ // Without a customer description the line stays empty: purpose labels and stock
+ // slogans are not facts about this product.
+ const base=description;
  if(p.locale==='en')return {title:name||'Your brand, in focus',description:[base,action].filter(Boolean).join(' ')};
  // The initial title describes the offer; purpose labels never imply an unsolicited CTA.
  const packagingTrust=(industryGroupFor(p.productProfile.category).id==='packaging'||/박스/.test(name))&&/튼튼|내구성|든든/.test(description);
