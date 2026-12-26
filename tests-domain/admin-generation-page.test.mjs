@@ -32,3 +32,18 @@ test('invalid filters and malicious cursors reject before any DB call',async()=>
  for(const search of ['state=made-up','days=100000','cursor=bogus','cursor='+Buffer.from(JSON.stringify([1,'schema"attack','id'])).toString('base64url')])assert.throws(()=>generationPageQuery(search),e=>e.status===400);
  let connected=false;await assert.rejects(readAdminGenerationPage({pool:{connect(){connected=true;}},actor:{role:'admin'},search:'state=bad'}));assert.equal(connected,false);
 });
+
+test('history stays in order across groups of members and only the newest page is returned',async()=>{
+ const pool=await pgPool();try{
+ await pool.engine.exec('CREATE SCHEMA aiadcast_accounts;CREATE TABLE aiadcast_accounts.users(id text primary key,label text);CREATE TABLE aiadcast_accounts.deletion_requests(user_id text primary key);');
+ const people=Array.from({length:130},(_,i)=>`${i.toString(16).padStart(8,'0')}-1111-4111-8111-111111111111`),now=Date.UTC(2026,9,27);
+ for(const [i,id] of people.entries()){
+  const s=cloudSchema(id);await pool.engine.query('INSERT INTO aiadcast_accounts.users VALUES($1,$2)',[id,'m'+i]);
+  await pool.engine.exec(`CREATE SCHEMA "${s}";CREATE TABLE "${s}".generation_records(id text primary key,created_at bigint,error_code text,request_json text,metadata_json text);CREATE TABLE "${s}".jobs(id text primary key,status text,reason text);
+   INSERT INTO "${s}".jobs VALUES('job-0000','ready',null);INSERT INTO "${s}".generation_records VALUES('job-0000',${now-Math.floor(i/2)*1000},null,'{"output":{"format":"9:16"}}','{"model":"mock"}');`);
+ }
+ const seen=[];let cursor='';do{const page=await readAdminGenerationPage({pool,actor:{id:people[0],role:'admin'},now:()=>now,search:new URLSearchParams({cursor}).toString()});seen.push(...page.jobs.map(j=>Number(j.userLabel.slice(1))));cursor=page.nextCursor;}while(cursor);
+ // 같은 시각이면 회원 번호가 큰 쪽이 먼저다.
+ assert.deepEqual(seen,people.map((_,i)=>i%2?i-1:i+1));
+ }finally{await pool.end();}
+});
