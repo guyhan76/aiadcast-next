@@ -83,14 +83,15 @@ test('brand, offer and trust change the production purpose without inventing fac
 test('service-specific brief reaches the actual image adapter transport with no reference image and exactly one provider request',async()=>{
  // A generated solid-color fixture verifies transport and decoding, not AI visual quality.
  const bytes=await sharp({create:{width:864,height:1536,channels:4,background:'#e6edf5'}}).png().toBuffer();
- const calls=[];
+ const calls=[];let priceReads=0;
  const adapter=new OpenAIImageAdapter({apiKey:'fixture-only',fetchImpl:async(url,options)=>{
+  if(String(url).endsWith('/chat/completions')){priceReads++;return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"items":[]}'}}],usage:{prompt_tokens:10,completion_tokens:5}});}
   calls.push({url,body:JSON.parse(options.body)});
   return new Response(JSON.stringify({data:[{b64_json:bytes.toString('base64')}],usage:{input_tokens:10,input_tokens_details:{text_tokens:10,image_tokens:0},output_tokens:10}}),{status:200,headers:{'Content-Type':'application/json'}});
  }});
  const request=normalizeGenerationRequest(buildGenerationRequest(project('education')));
  const result=await adapter.generate({request,source:null,attemptId:'industry-transport-fixture'});
- assert.equal(calls.length,1);assert.match(calls[0].url,/\/images\/generations$/);
+ assert.equal(calls.length,1);assert.equal(priceReads,1);assert.match(calls[0].url,/\/images\/generations$/);
  assert.match(calls[0].body.prompt,/SERVICE REFERENCES:/);assert.match(calls[0].body.prompt,/learning activity/);
  assert.equal(calls[0].body.quality,'high');assert.equal(calls[0].body.n,1);
  assert.equal(result.composition,'complete-ad');assert.equal(result.sha256,hashBytes(bytes));

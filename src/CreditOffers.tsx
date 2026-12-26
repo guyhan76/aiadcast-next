@@ -17,10 +17,11 @@ type CreditOffersProps = {
  // Present only when this app version can sell Google Play monthly plans.
  playPlanPrice?: (credits:number)=>string|undefined;
  currentCredits?: number;
+ loading?: boolean;
  disabled?: boolean;
 };
 
-export function CreditOffers({value,change,playPrice,playPlanPrice,currentCredits,disabled}:CreditOffersProps){
+export function CreditOffers({value,change,playPrice,playPlanPrice,currentCredits,loading,disabled}:CreditOffersProps){
  const {t,language}=useUiLanguage();
  const groupName=useId();
  const selected=checkoutOffers.find(o=>o.id===value)??checkoutOffers[0];
@@ -42,7 +43,7 @@ export function CreditOffers({value,change,playPrice,playPlanPrice,currentCredit
      </span>
      <span><strong>{o.period==='topup'?t(o.credits+'크레딧',o.credits+' credits'):t(o.ko,o.en)}</strong>{o.period==='monthly'&&o.credits===currentCredits&&<em className="plan-current">{t('이용 중','Current')}</em>}
      {o.period!=='topup'&&<small>{t('매월 '+o.credits+'크레딧',o.credits+' credits each month')}<br/>{!feedMotionEnabled?t('이미지 '+o.credits/imageCredits+'장',o.credits/imageCredits+' images'):t('이미지 '+o.credits/imageCredits+'장 또는 영상 '+o.credits/videoCreditsPerSecond+'초',o.credits/imageCredits+' images or '+o.credits/videoCreditsPerSecond+' seconds of video')}</small>}</span>
-     <span className="offer-amount"><b>{price||t('준비 중','Unavailable')}{price&&o.period!=='topup'&&t(' / 월',' / mo')}</b></span>
+     <span className="offer-amount"><b>{price||(loading?<span className="offer-price-wait" role="img" aria-label={t('가격 불러오는 중','Loading price')}/>:t('준비 중','Unavailable'))}{price&&o.period!=='topup'&&t(' / 월',' / mo')}</b></span>
     </label>;
    })}
   </fieldset>

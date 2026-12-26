@@ -8,6 +8,8 @@ const fail=(code,status=503)=>{throw new ApiFailure(code,status);};
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const kinds={motion:'video/mp4',detail:'image/jpeg'};
 export const keptLimits={file:30_000_000,/** 회원 한 사람 */member:50_000_000,/** 보관함 전체. 나머지는 새 광고 제작에 남겨 둔다. */total:500_000_000,/** 저장 공간 전체에서 이만큼 차면 더 받지 않는다. */bucket:700_000_000};
+/** 설명(이름과 작은 표지)의 최대 크기. 무늬가 많은 광고의 표지는 12만 자까지 나온다. */
+const notes=300_000;
 const idPattern=/^[A-Za-z0-9_-]{8,80}$/,hashPattern=/^[a-f0-9]{64}$/;
 const view=r=>({id:r.id,kind:r.kind,name:r.name,thumb:r.thumb??undefined,bytes:r.bytes,sha256:r.sha256,saved:r.saved_at!==null,createdAt:new Date(r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString()});
 
@@ -21,7 +23,7 @@ async function receive(req,max){
 /** 본문: 설명 길이(4바이트) + 설명(JSON) + 파일. 광고 이름이 주소나 접속 기록에 남지 않게 본문에 담는다. */
 function unpack(body){
  const length=body.length>4?body.readUInt32BE(0):0;
- if(!length||length>100_000||body.length<=4+length)fail('INVALID_RESULT',400);
+ if(!length||length>notes||body.length<=4+length)fail('INVALID_RESULT',400);
  try{return {meta:JSON.parse(body.subarray(4,4+length).toString('utf8')),file:body.subarray(4+length)};}catch{fail('INVALID_RESULT',400);}
 }
 
@@ -65,7 +67,7 @@ export class KeptResults {
  }
  async put(user,meta,bytes){
   const {id,kind,name,thumb}=meta??{};
-  if(!idPattern.test(id??'')||!Object.hasOwn(kinds,kind)||typeof name!=='string'||name.length>80||thumb!==undefined&&(typeof thumb!=='string'||thumb.length>90_000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb)))fail('INVALID_RESULT',400);
+  if(!idPattern.test(id??'')||!Object.hasOwn(kinds,kind)||typeof name!=='string'||name.length>80||thumb!==undefined&&(typeof thumb!=='string'||thumb.length>250_000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb)))fail('INVALID_RESULT',400);
   const real=kind==='motion'?bytes.subarray(4,8).toString('latin1')==='ftyp':bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
   if(!real)fail('INVALID_RESULT',400);
   const hash=sha(bytes),old=await this.db.prepare('SELECT * FROM kept_results WHERE user_id=? AND id=? AND expires_at>now()').get(user,id);
@@ -101,7 +103,7 @@ export class KeptResults {
    if(this.uploads.has(user.id)||this.uploads.size>=2)fail('SERVER_BUSY',429);
    this.uploads.add(user.id);
    try{
-    const {meta,file}=unpack(await receive(req,keptLimits.file+100_000));
+    const {meta,file}=unpack(await receive(req,keptLimits.file+notes+4));
     return send(res,200,await this.put(user.id,meta,file),cors);
    }finally{this.uploads.delete(user.id);}
   }

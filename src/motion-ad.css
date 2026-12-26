@@ -110,6 +110,8 @@
 .motion-ad .ma-cta>div button{min-height:48px;padding:8px 4px;font-size:15px;font-weight:600;word-break:keep-all}
 .motion-ad .ma-cta>div button[aria-pressed=true]{background:#171717;color:#fff;border-color:#171717}
 @media(max-width:359px){.ma-cta>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ma-with{display:flex;gap:14px;align-items:center}
+.ma-with img{width:72px;aspect-ratio:9/16;object-fit:cover;border-radius:10px;flex:none}
 
 .ma-wish-box{display:grid;gap:10px;margin:0 0 18px}
 .ma-wish-box .fm-label strong{display:block;font-size:20px;line-height:1.35}

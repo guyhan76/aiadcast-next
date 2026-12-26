@@ -50,3 +50,4 @@
 .studio-shell .plan-terms{margin:0 0 14px;padding-left:18px;font-size:15px;line-height:1.7;word-break:keep-all}
 .studio-shell .plan-change{font-size:15px;line-height:1.7;word-break:keep-all}
 .plan-current{display:block;font-size:.8rem;font-style:normal;font-weight:600}
+.offer-price-wait { display: inline-block; width: 64px; height: 1em; border-radius: 6px; background: #e6e7ec; vertical-align: middle; }

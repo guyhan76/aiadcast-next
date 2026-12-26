@@ -9,7 +9,7 @@ import './server-results.css';
 export function KeptNotice({made}:{made:Finished}){
  const {t}=useUiLanguage(),{id,mark}=made;
  const raw=useSyncExternalStore(watchResults,()=>JSON.stringify(knownResult(id,mark)??null)),known=JSON.parse(raw) as ReturnType<typeof knownResult>|null;
- useEffect(()=>{const c=new AbortController();void keepOnServer(made,c.signal);return()=>c.abort();},[id,mark]);
+ useEffect(()=>{void keepOnServer(made);},[id,mark]);
  const left=known?.expiresAt?daysLeft(known.expiresAt):0,phone=onPhone(),page=made.kind==='detail';
  if(known?.saved)return <p className="kept-notice">{phone?t('휴대폰에 저장했어요.','Saved to your phone.'):t('저장했어요.','Saved.')}</p>;
  return <p className="kept-notice unsaved"><strong>{phone?t('아직 휴대폰에 저장하지 않았어요.','Not saved to your phone yet.'):t('아직 저장하지 않았어요.','Not saved yet.')}</strong>{' '}

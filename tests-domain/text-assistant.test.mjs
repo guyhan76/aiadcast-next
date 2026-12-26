@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {assistCopy,normalizeAssistantRequest,reviewNumericChanges,textUsageCost,TEXT_MODEL,TEXT_MAX_HOLD_MICROS} from '../server/text-assistant.mjs';
+import {assistCopy,normalizeAssistantRequest,reviewNumericChanges,textUsageCost,TEXT_MODEL,TEXT_MAX_HOLD_MICROS,assistantMaxHoldMicros} from '../server/text-assistant.mjs';
 import {newProject} from '../src/model.ts';
 import {applyCopyProposal,copySnapshot,copySnapshotCurrent,makeCopyRequest,parseCopyProposal} from '../src/ai-copy.ts';
 
@@ -95,4 +95,15 @@ test('mismatched response identifiers cannot be applied to another request',()=>
  const project=newProject(),data=makeCopyRequest(project,'translate','en');
  assert.throws(()=>parseCopyProposal({requestId:'wrong',kind:'translate',targetLocale:'en',proposal:{title:'x',description:'y'},review:{numericChanges:{added:[],omitted:[]}}},data),/INVALID_COPY_RESPONSE/);
 });
-
+test('the reserved cost covers every output token the largest basic requests may use',async()=>{
+ const photo='data:image/jpeg;base64,/9j/AAAA',limits=[];
+ const requests=[2,4,8,9,10].map(count=>({kind:'carousel-plan',requestId:'hold-legacy-'+count,targetLocale:'ko',count,brief:'카페 라떼',photo}));
+ for(const item of requests){
+  await assert.rejects(assistCopy({request:item,apiKey:'test',fetchImpl:async(_,init)=>{const p=JSON.parse(init.body);limits.push(p.max_completion_tokens);
+   // Reserve room for a long system prompt, the customer's text and one low-detail photo.
+   const worst=textUsageCost({input_tokens:Math.ceil(p.messages[0].content.length/2)+4000,output_tokens:p.max_completion_tokens}).microUsd;
+   assert.ok(assistantMaxHoldMicros(normalizeAssistantRequest(item))>=worst,`${item.count}: ${worst}`);
+   return new Response('{}',{status:400});}}));
+ }
+ assert.equal(limits.at(-1),8200);
+});

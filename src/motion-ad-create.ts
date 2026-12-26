@@ -21,6 +21,8 @@ export type MotionPartChoice={name:string;text:string;on:boolean};
 export type MotionCopy={eyebrow:string;title:[string,string];sub:string;points:MotionPoint[];price:string;badge:string;cta:string};
 /** 글자까지 디자인된 광고(poster)와 글자만 걷어 낸 같은 사진(plate). blocks 는 글자 덩어리의 자리다. */
 export type MotionStill={poster:string;plate:string;width:number;height:number;blocks:PosterBlock[];/** 실제로 그려진 사진을 보고 다시 쓴 움직임. */film?:string;review:boolean};
+/** 직접 찍은 영상에서 고른 8초와, 글자 디자인의 바탕이 되는 가운데 장면. */
+export type OwnClip={clip:File;frame:string;from:number};
 export type MotionDraft={
  /** 내 프로젝트에 남는 작업 번호. 새 결과를 주문하면 새 번호를 받아 앞의 결과를 지우지 않는다. */
  projectId?:string;/** 주문이 실패하면 돌아갈 앞 작업의 번호. */fromId?:string;
@@ -29,6 +31,7 @@ export type MotionDraft={
  /** 주문 번호는 보내기 전에 저장한다. 응답이 끊겨도 같은 번호로만 다시 확인한다. */
  stillOrder?:string;stillId?:string;still?:MotionStill;/** 고치는 주문이 실패하면 되돌릴 제안. */proposalBefore?:MotionProposal;/** 고객이 직접 고친 글자·버튼. */edits?:PosterEdits;/** 이미지가 나오면 이어서 영상까지 만들기로 한 주문. */auto?:true;/** 이미지를 말로 고쳐 달라고 한 내용. 주문이 끝나면 지운다. */fix?:string;/** '어떻게 보여 줄까요?'에 적은 말. */wish?:string;/** 그중 장면에 이미 반영한 말. wish 와 다르면 아직 반영 전이다. */wished?:string;/** 만든 이미지로는 할 수 없어 이미지부터 다시 만들어야 하는 장면. */remake?:FilmPlan;/** 이미지를 주문할 때의 로고. 그 뒤에 바꾼 로고는 새 이미지에만 들어간다. */stillLogo?:File;pendingLogo?:File;
  /** 이미 만든 광고 이미지를 그대로 움직일 때의 그 이미지. 새 이미지는 주문하지 않는다. */source?:string;
+ /** 입력 화면에서 붙인 직접 찍은 영상과, 지금 광고에 쓰인 영상. 고른 8초만 담는다. */attached?:OwnClip;own?:OwnClip;
  clipPlan?:FeedMotionPlan;clip?:File;/** 움직임을 바꾸는 동안 지키는 이전 영상. */lastClip?:File;video?:File;
 };
 export type MotionAccess={motionAd?:{available:boolean;stillCredits:number|null};feedMotionVideo?:{available:boolean;credits?:number};wallet?:{unlimited?:boolean;credits?:{available:number}}};
@@ -98,9 +101,11 @@ export async function orderMotionStill(d:MotionDraft,credits:number,signal:Abort
  // 고쳐 달라는 주문은 지금 화면에 보이는 광고를 함께 보낸다. 로고는 앱이 얹으므로 빼고 보낸다.
  let revise={};
  if(d.fix&&d.still){const c=document.createElement('canvas');await drawFinishedPoster(c,{...d,stillLogo:undefined});revise={fix:d.fix,base:await photoJpeg(c.toDataURL('image/jpeg',.95),2048,3_000_000)};signal.throwIfAborted();}
+ // 직접 찍은 영상은 그 장면을 그대로 두고 글자만 얹어 달라고 한다.
+ else if(d.own){revise={footage:true,base:await photoJpeg(d.own.frame,2048,3_000_000)};signal.throwIfAborted();}
  const {film,...art}=p.art;
  return order<MotionStill>({mode:'motion-still',requestId:d.stillOrder!,facts:d.facts,direction:p.direction,parts:usesParts(p.direction)?chosenParts(d).map(q=>q.name.trim()):[],
-  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,film,...(p.camera?{camera:p.camera}:{}),...(p.people?{people:p.people}:{}),...(d.wished||d.remake?{wished:true}:{}),logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
+  copy:{...copy,points:copy.points.filter(q=>q.label.trim())},art,film,...(!d.own&&p.camera?{camera:p.camera}:{}),...(!d.own&&p.people?{people:p.people}:{}),...(!d.own&&(d.wished||d.remake)?{wished:true}:{}),logo:!!d.logo,photos,...revise},credits,signal,8*60_000);
 }
 export const recoverMotionStill=(id:string,signal:AbortSignal)=>waitFor<MotionStill>(id,signal,8*60_000);
 export const newStillOrder=()=>'mst'+hex(16);
@@ -113,10 +118,10 @@ async function logoFor(d:MotionDraft):Promise<PosterLayer[]>{
 }
 /** 확인 화면과 이미지 저장에 쓰는 완성 광고. 로고는 앱이 원본 그대로 얹는다. */
 export async function drawFinishedPoster(canvas:HTMLCanvasElement,d:MotionDraft){
- const edited=hasEdits(d.edits)||!!d.source,poster=await load(edited?d.still!.plate:d.still!.poster),layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height,printed(d)):[])];
+ const edited=hasEdits(d.edits)||!!d.source||!!d.own,poster=await load(edited?d.still!.plate:d.still!.poster),scene=d.own?await load(d.own.frame):poster,layers=[...await logoFor(d),...(edited?await applyEdits(splitPoster(await load(d.still!.poster),poster,d.still!.blocks),d.edits,d.still!.width,d.still!.height,printed(d)):[])];
  canvas.width=d.still!.width;canvas.height=d.still!.height;
  const c=canvas.getContext('2d');if(!c)throw Error('SHORTFORM_CANVAS');
- drawPoster(c,poster,poster.naturalWidth,poster.naturalHeight,layers,feedMotionSeconds);
+ drawPoster(c,scene,scene.naturalWidth,scene.naturalHeight,layers,feedMotionSeconds);
 }
 /** 앱은 aiadcast-<16진수 8자리>-<두 자리> 이름의 파일만 사진첩에 넣는다. */
 export async function posterFile(d:MotionDraft){
@@ -130,7 +135,7 @@ const printed=(d:MotionDraft)=>d.copy?blockTexts(d.still!.blocks,d.copy):undefin
 /** 편집 화면이 쓰는 사진과 글자 층. */
 export async function posterLayers(d:MotionDraft){
  const [poster,plate]=await Promise.all([load(d.still!.poster),load(d.still!.plate)]);
- return {plate,logo:await logoFor(d),layers:splitPoster(poster,plate,d.still!.blocks)};
+ return {plate:d.own?await load(d.own.frame):plate,logo:await logoFor(d),layers:splitPoster(poster,plate,d.still!.blocks)};
 }
 /** 말로 고쳐 달라고 할 때 쓰는 문구. 화면에서 고친 글자를 이어받는다. */
 export const copyForFix=(d:MotionDraft)=>editedCopy(d.still!.blocks,d.copy!,d.edits);
@@ -179,7 +184,7 @@ export async function makeClip(d:MotionDraft,credits:number,recover:boolean,sign
 export async function composePoster(d:MotionDraft,signal:AbortSignal,progress:(n:number)=>void):Promise<File>{
  const owner=storageNamespace(),still=d.still!,same=()=>{signal.throwIfAborted();if(storageNamespace()!==owner)throw Error('SESSION_CHANGED');};
  const poster=await load(still.poster),plate=await load(still.plate),layers=[...await logoFor(d),...await applyEdits(splitPoster(poster,plate,still.blocks),d.edits,still.width,still.height,printed(d))];same();
- const file=await encodePoster(d.clip!,layers,plate,{settle:d.proposal!.direction!=='wipe',camera:!!d.proposal!.camera&&d.proposal!.camera!=='hold'},signal,progress);same();
+ const file=await encodePoster(d.clip!,layers,plate,{settle:!d.own&&d.proposal!.direction!=='wipe',camera:!!d.proposal!.camera&&d.proposal!.camera!=='hold'},signal,progress);same();
  if(file.type==='video/mp4')return file;
  // MP4를 만들지 못하는 브라우저: 서버가 형식만 바꾼다.
  const tall=still.height/still.width>1.5,source=await readShortformSource(file,signal),blank=()=>{const c=document.createElement('canvas');c.width=720;c.height=tall?1280:900;return c;};

@@ -314,8 +314,9 @@ async function planCheckout(page:Page, initial:PlanState|null, response:'purchas
     Object.assign(window,{playRequests:sent,__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.140',versionCode:140,packageName:'com.selluplabs.aiadcast.next'},
       AiadcastNative:{postMessage:(message:string)=>{
         const request=JSON.parse(message),emit=(detail:object)=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail}));
-        if(request.type==='play-catalog')emit({type:'catalog',products:[{id:'topup_50',price:'₩21,900'},{id:'topup_100',price:'₩41,900'},{id:'topup_250',price:'₩94,500'},{id:'topup_500',price:'₩169,000'}],
+        const sendCatalog=()=>emit({type:'catalog',products:[{id:'topup_50',price:'₩21,900'},{id:'topup_100',price:'₩41,900'},{id:'topup_250',price:'₩94,500'},{id:'topup_500',price:'₩169,000'}],
           plans:[{id:'plan_basic',price:'₩39,800'},{id:'plan_business',price:'₩89,500'},{id:'plan_ultra',price:'₩159,000'},{id:'unknown',price:'₩1'}]});
+        if(request.type==='play-catalog'){if((window as unknown as {holdCatalog?:boolean}).holdCatalog)Object.assign(window,{sendCatalog});else sendCatalog();}
         if(request.type==='play-subscribe'){sent.push(request);emit(response==='purchase'?{type:'purchase',kind:'subscription',account,token:'plan-token'}:{type:'plan-elsewhere'});}
       }}});
   },{account,response});
@@ -380,4 +381,62 @@ test('a plan restarted in the Play Store app is claimed quietly',async({page})=>
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail:{type:'purchase',kind:'subscription',account:'',token:'restarted-token'}})));
   await expect(page.locator('.plan-card')).toContainText('비즈니스 월 요금제');
   expect(f.server.verified).toEqual([{token:'restarted-token'}]);
+});
+
+test('prices are ready when checkout opens, and buying waits for the live catalog',async({page})=>{
+  await protectedScreen(page,mockSession('play-instant-member'));
+  const account='a'.repeat(64);
+  await page.route('**/api/checkout/play/account',route=>route.fulfill({json:{enabled:true,accountId:account,policyAccountId:account}}));
+  await page.addInitScript(()=>{
+    localStorage.setItem('aiadcast.ui-language','ko');
+    Object.assign(window,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.128',versionCode:130,packageName:'com.selluplabs.aiadcast.next'},
+      AiadcastNative:{postMessage:(message:string)=>{
+        if(JSON.parse(message).type==='play-catalog'){const ui=document.documentElement.dataset;ui.catalogs=String(Number(ui.catalogs||0)+1);}
+      }}});
+  });
+  const reply=(prices:string[])=>page.evaluate(prices=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail:{type:'catalog',
+    products:[50,100,250,500].map((credits,i)=>({id:'topup_'+credits,price:prices[i]}))}})),prices);
+  const packs=page.locator('.checkout-packs'),amounts=packs.locator('.offer-amount');
+  const consent=page.getByLabel('수량·금액·환불 조건 확인');
+
+  // First run, opened straight on checkout: a neutral placeholder, never "준비 중".
+  await page.goto('/#checkout');
+  await expect(packs.getByRole('img',{name:'가격 불러오는 중'})).toHaveCount(4);
+  await expect(page.getByText(/준비 중|결제 연결 확인 중/)).toHaveCount(0);
+  await expect(consent).toBeDisabled();
+
+  // Later run: the app asks for prices before checkout opens and shows the last known ones at once.
+  await reply(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await page.goto('/#credits');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-catalogs','1');
+  await page.evaluate(()=>{location.hash='checkout';});
+  await expect(page.locator('html')).toHaveAttribute('data-catalogs','2');
+  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(page.getByRole('button',{name:'₩33,900 · Google Play 결제'})).toBeDisabled();
+  await expect(consent).toBeDisabled();
+
+  // A changed price replaces the remembered one before the member can agree or pay.
+  await reply(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await expect(amounts).toHaveText(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await consent.check();
+  await expect(page.getByRole('button',{name:'₩41,900 · Google Play 결제'})).toBeEnabled();
+});
+
+test('remembered plan prices open the plans screen at once, and subscribing waits for the live price',async({page})=>{
+  await page.addInitScript(()=>{
+    const save=window.localStorage;
+    if(!save.getItem('aiadcast.play-catalog'))save.setItem('aiadcast.play-catalog',JSON.stringify([{id:'topup_100',price:'₩41,900'},{id:'plan_basic',price:'₩39,000'},{id:'plan_business',price:'₩89,000'},{id:'plan_ultra',price:'₩158,000'}]));
+    Object.assign(window,{holdCatalog:true});
+  });
+  const f=await planCheckout(page,null);
+  await expect(page.getByRole('heading',{name:'요금제와 크레딧'})).toBeVisible();
+  await expect(page.locator('.offer-amount')).toHaveText(['₩39,000 / 월','₩89,000 / 월','₩158,000 / 월']);
+  await businessPlan(page).check();
+  await expect(consentTo(page)).toBeDisabled();await expect(page.getByRole('button',{name:'월 ₩89,000 정기 결제'})).toBeDisabled();
+  await page.evaluate(()=>(window as unknown as {sendCatalog:()=>void}).sendCatalog());
+  await expect(page.locator('.offer-amount')).toHaveText(['₩39,800 / 월','₩89,500 / 월','₩159,000 / 월']);
+  await consentTo(page).check();await expect(page.getByRole('button',{name:'월 ₩89,500 정기 결제'})).toBeEnabled();
+  expect(await f.requests()).toEqual([]);
 });

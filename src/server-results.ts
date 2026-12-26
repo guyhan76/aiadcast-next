@@ -27,12 +27,14 @@ export const listServerResults=async(signal?:AbortSignal)=>(await apiRequest<{re
 
 let queue:Promise<unknown>=Promise.resolve();
 /** 완성본을 한 번만 올린다. 실패해도 화면은 그대로 두고, 이 화면을 다시 열 때 다시 시도한다. */
-export function keepOnServer(made:Finished,signal:AbortSignal):Promise<void>{
+export function keepOnServer(made:Finished):Promise<void>{
  const scope=storageNamespace(),token=betaSession()?.token;
- const known=knownResult(made.id,made.mark,scope);
- if(!token||offlineDemo()||known?.saved||known?.expiresAt)return Promise.resolve();
+ const done=()=>{const known=knownResult(made.id,made.mark,scope);return !!(known?.saved||known?.expiresAt);};
+ if(!token||offlineDemo()||done())return Promise.resolve();
+ // 완성 화면을 바로 떠나도 올리던 것은 마친다. 계정이 바뀌면 멈춘다.
+ const stop=new AbortController(),signal=stop.signal,changed=()=>stop.abort();window.addEventListener('aiadcast-session-change',changed);
  const work=queue.then(async()=>{
-  signal.throwIfAborted();if(token!==betaSession()?.token)return;
+  signal.throwIfAborted();if(token!==betaSession()?.token||done())return;
   const file=await made.file(),thumb=await made.thumb?.().catch(()=>undefined);
   const meta=new TextEncoder().encode(JSON.stringify({id:made.id,kind:made.kind,name:made.name.slice(0,80),thumb})),length=new DataView(new ArrayBuffer(4));length.setUint32(0,meta.length);
   signal.throwIfAborted();
@@ -42,7 +44,7 @@ export function keepOnServer(made:Finished,signal:AbortSignal):Promise<void>{
   // 올리는 사이 휴대폰에 저장했으면 그 표시를 지우지 않는다.
   if(state==='kept'&&result&&scope===storageNamespace()){const now=knownResult(made.id,made.mark,scope);remember(scope,made.id,{mark:made.mark,expiresAt:result.expiresAt,saved:now?.saved||result.saved});if(now?.saved&&!result.saved)void markOnServer(made.id);}
  });
- queue=work.catch(()=>{});return work.catch(()=>{});
+ queue=work.catch(()=>{}).finally(()=>window.removeEventListener('aiadcast-session-change',changed));return work.catch(()=>{});
 }
 const markOnServer=(id:string)=>apiRequest('/api/results/'+encodeURIComponent(id)+'/saved',{}).catch(()=>{});
 /** 휴대폰에 저장했다고 남긴다. 서버는 자리가 모자랄 때 저장한 것부터 비운다. */
