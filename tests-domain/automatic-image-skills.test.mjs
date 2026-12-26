@@ -53,7 +53,9 @@ test('image transport carries customer fields, original photo bytes and automati
   const service = project('education', '온라인 한국어 수업', '초급 회화 과정');
   const requests = [shoe, service].map(p => normalizeGenerationRequest(buildNewGenerationRequest(p)));
   const seen = [];
+  let priceReads = 0;
   const adapter = new OpenAIImageAdapter({apiKey:'fixture',fetchImpl:async (url, options) => {
+    if (String(url).endsWith('/chat/completions')) { priceReads++; return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"items":[]}'}}],usage:{prompt_tokens:10,completion_tokens:5}}); }
     const body = options.body;
     if (body instanceof FormData) {
       assert.deepEqual(Buffer.from(await body.get('image').arrayBuffer()), pixels);
@@ -63,6 +65,7 @@ test('image transport carries customer fields, original photo bytes and automati
   }});
   for (const request of requests) await adapter.generate({request,source:request.source ? {mime:'image/png',bytes:pixels} : null,attemptId:'test'});
   assert.equal(seen.length,2);
+  assert.equal(priceReads,2);
   assert.match(seen[0].url,/\/images\/edits$/); assert.match(seen[1].url,/\/images\/generations$/);
   assert.match(seen[0].prompt,/\[studio-product\]/); assert.match(seen[0].prompt,/\[minimal-white\]/);
   assert.match(seen[0].prompt,/검은 스우시는 외측에만 표시/);

@@ -60,6 +60,7 @@ async function run({product=true,first=body,second={product:item},brief='모델�
   }
   const q=JSON.parse(payload),name=q.response_format.json_schema.name,imgs=q.messages[1].content.slice(1);
   calls.push(name);
+  if(name==='printed_prices')return Response.json({usage:{prompt_tokens:100,completion_tokens:10},choices:[{finish_reason:'stop',message:{content:'{"items":[]}'}}]});
   const isPose=name==='review_generated_action';
   assert.equal(imgs.length,isPose?1:4);
   if(!isPose){
@@ -75,8 +76,8 @@ async function run({product=true,first=body,second={product:item},brief='모델�
 }
 test('production adapter accepts both confirmed shoe faces and bills both reviews',async()=>{
  const calls=[];const result=await run({calls});
- assert.deepEqual(calls,['image','review_generated_action','review_generated_action_product']);
- assert.equal(result.cost.microUsd,43+300*2);
+ assert.deepEqual(calls,['image','review_generated_action','review_generated_action_product','printed_prices']);
+ assert.equal(result.cost.microUsd,43+300*2+300);
 });
 test('the distant shoe alone can hold an image, without retrying the supplier',async()=>{
  const calls=[];const second={product:{...item,shoeFaces:[item.shoeFaces[0],{expected:'inner',observed:'outer'}]}};
@@ -95,8 +96,8 @@ test('broken pose stops before the detail review; failed inspection never passes
 test('a moving service gets only the pose review; static cosmetics keep their original path',async()=>{
  const calls=[];
  await run({calls,product:false,first:{...body,visibleWornShoes:0,products:[],wornFeet:[]}});
- assert.deepEqual(calls,['image','review_generated_action']);calls.length=0;
- await run({calls,product:false,brief:'서 있는 모델이 세럼을 소개한다.'});assert.deepEqual(calls,['image']);
+ assert.deepEqual(calls,['image','review_generated_action','printed_prices']);calls.length=0;
+ await run({calls,product:false,brief:'서 있는 모델이 세럼을 소개한다.'});assert.deepEqual(calls,['image','printed_prices']);
 });
 
 test('a real batch receipt releases only the failed action card and a retry cannot spend again',async t=>{
