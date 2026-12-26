@@ -1,7 +1,7 @@
 import {detailHistoryEnabled,detailHistoryHash,feedMotionEnabled} from './release-channel';
 import {DetailProjectHistory} from './DetailProjectHistory';
 import {adoptMotions,listMotions} from './motion-library';
-import {listProjects as listDetailPages} from './detail-studio/client';
+import {listSummaries as listDetailPages} from './detail-studio/client';
 import {storageNamespace} from './beta-session';
 import {VideoProjectHistory} from './VideoProjectHistory';
 import {projectVideoBrief} from './video-brief';
@@ -63,13 +63,13 @@ export function ProjectLibrary({items,error,onRemove,onNew,onOpen,onOpenServer,s
  // 고르지 않고 들어오면 가장 최근에 만든 종류를 먼저 보여 준다. 방금 만든 것이 비어 있는 다른 목록에 가려지지 않게 한다.
  const [recent,setRecent]=useState<{kind:'detail'|'video';at:string}>();
  useEffect(()=>{
-  let live=true;const scope=storageNamespace();
-  void Promise.all([video?adoptMotions(scope).catch(()=>{}).then(()=>listMotions(scope)).catch(()=>[]):[],detailHistoryEnabled?listDetailPages(scope).catch(()=>[]):[]]).then(([motions,pages])=>{
+  let live=true;const scope=storageNamespace(),reading=new AbortController();
+  void Promise.all([video?adoptMotions(scope).catch(()=>{}).then(()=>listMotions(scope)).catch(()=>[]):[],detailHistoryEnabled&&!tab?listDetailPages(scope,undefined,reading.signal).catch(()=>[]):[]]).then(([motions,pages])=>{
    const found=[...motions.slice(0,1).map(m=>({kind:'video' as const,at:m.updatedAt})),...pages.slice(0,1).map(p=>({kind:'detail' as const,at:p.updatedAt}))].sort((a,b)=>b.at.localeCompare(a.at))[0];
    if(live&&scope===storageNamespace())setRecent(found);
   });
-  return()=>{live=false;};
- },[video]);
+  return()=>{live=false;reading.abort();};
+ },[video,!tab]);
  const newest=recent&&!items.some(p=>p.updatedAt>recent.at)?recent.kind:'image';
  const chosen=tab??newest,media=detailHistoryEnabled&&chosen==='detail'?'detail':video&&chosen==='video'?'video':'image';
  const savedId=media==='detail'?params.get('open'):null;

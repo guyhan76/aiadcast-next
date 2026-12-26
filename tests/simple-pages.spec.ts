@@ -48,7 +48,7 @@ test('Google gate, existing-account recovery and order review never pretend to a
  await page.goto('/?lang=ko#account-recovery');await expect(page.getByRole('alert')).toContainText('로그인 방식을 확인하지 못했습니다');await expect(page.getByRole('textbox')).toHaveCount(0);ready=true;await page.getByRole('button',{name:'로그인 방식 다시 확인',exact:true}).click();await page.getByLabel('이메일',{exact:true}).fill('invalid');await page.getByRole('heading',{name:'로그인',exact:true}).click();expect(await page.getByLabel('이메일',{exact:true}).evaluate((e:HTMLInputElement)=>e.validity.typeMismatch)).toBe(true);
  await page.getByLabel('이메일',{exact:true}).fill('test@example.com');await expect(page.locator('.account-page').getByRole('alert')).toHaveCount(0);await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeEnabled();expect(writes).toEqual([]);
  await page.goto('/?lang=ko#login');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.getByRole('textbox')).toHaveCount(0);
- await protectedScreen(page,mockSession('simple-checkout-user'));await page.route('**/api/account/capabilities',r=>r.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}}));await page.goto('/?lang=ko&fixture=authenticated#checkout');
+ await protectedScreen(page,mockSession('simple-checkout-user'));let connected=true;await page.route('**/api/account/capabilities',r=>r.fulfill(connected?{json:{google:{enabled:false},email:{enabled:true},checkout:{enabled:true,test:true,currency:'KRW'}}}:{status:503,json:{error:{code:'UNAVAILABLE'}}}));await page.goto('/?lang=ko&fixture=authenticated#checkout');
  const checkout=page.locator('.checkout-page');
  const review=checkout.getByRole('region',{name:'결제 확인'});
  await checkout.getByRole('button',{name:'크레딧 추가',exact:true}).click();
@@ -63,10 +63,15 @@ test('Google gate, existing-account recovery and order review never pretend to a
  await expect(review.locator('.checkout-total strong')).toHaveText('₩94,500');
  await expect(review).toContainText('부가세 포함');
  await expect(review).not.toContainText('USD');
- await expect(checkout.locator('#checkout-availability')).toHaveText('결제 연결을 확인할 수 없습니다.');
+ await expect(checkout.getByRole('button',{name:'결제',exact:true})).toBeDisabled();
+ // Without a confirmed connection only the price list and a read-only retry remain.
+ connected=false;await page.reload();
+ const retry=checkout.getByRole('button',{name:'결제 연결 다시 확인',exact:true});
+ await retry.click();
+ await expect(retry).toBeVisible();
+ await expect(checkout.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(4);
+ await expect(checkout.getByRole('radio')).toHaveCount(0);
  await expect(checkout.getByRole('button',{name:'결제',exact:true})).toHaveCount(0);
- await checkout.getByRole('button',{name:'결제 연결 다시 확인',exact:true}).click();
- await expect(checkout.locator('#checkout-availability')).toHaveText('결제 연결을 확인할 수 없습니다.');
  expect(writes).toEqual([]);
  for(const route of ['checkout']){await page.goto('/?lang=ko#'+route);for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);}}
 });
