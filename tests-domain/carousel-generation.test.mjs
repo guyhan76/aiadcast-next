@@ -151,7 +151,7 @@ test('v3 planning reserves and releases its larger bounded allowance without cha
  await assert.rejects(service.assist({...request,requestId:'plan-fail-fixture'}),/PROVIDER_REJECTED/);
  assert.equal(service.ledger.budget(service.period()).held_micros,0);
  await service.assist({kind:'carousel-plan',requestId:'legacy-plan-fixture',targetLocale:'ko',brief:'Legacy',count:4,style:'story'});
- assert.deepEqual(holds,[180000,180000,80000]);
+ assert.deepEqual(holds,[180000,180000,120000]);
 });
 
 test('the initial product diagram receives the original printed pack after generation',async()=>{
