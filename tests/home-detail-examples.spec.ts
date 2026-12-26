@@ -60,6 +60,26 @@ test('모션을 더한 텐트·드라이어·네스퀵 사례는 해당 섹션 �
   }
 });
 
+test('두 묶음이 모두 짝수라 빈칸이 없고, 모션 사례의 영상이 모두 재생된다', async ({page}) => {
+  await page.goto('/#home');
+  const region = page.getByRole('region', {name: '상세페이지 예시', exact: true});
+  for (const [i, count] of [[0, 14], [1, 6]]) {
+    const cards = region.locator('ul').nth(i).getByRole('listitem');
+    await expect(cards).toHaveCount(count);
+    const [left, right] = await Promise.all([cards.nth(count - 2).boundingBox(), cards.nth(count - 1).boundingBox()]);
+    expect(right!.y).toBe(left!.y);
+  }
+  for (const example of examples.filter(e => 'clip' in e)) {
+    await region.getByRole('button', {name: new RegExp(example.label[0])}).click();
+    const dialog = page.getByRole('dialog', {name: example.label[0] + ' 상세페이지'}), video = dialog.locator('video');
+    await expect(video).toHaveCount(1);
+    await expect(dialog.locator('img:has(+ video)')).toHaveAttribute('alt', new RegExp(' ' + example.motion[0] + '번째 섹션'));
+    await expect.poll(() => video.evaluate(e => (e as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+    await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test('홈에서 모션 광고 예시를 열면 영상이 재생된다', async ({page}) => {
   const films: string[] = [];
   page.on('request', r => { if (/\.mp4/.test(r.url()) && !films.includes(r.url())) films.push(r.url()); });
