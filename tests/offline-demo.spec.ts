@@ -17,7 +17,7 @@ test('without a server: signup, failed/canceled/successful checkout, review, rej
  const calls:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))calls.push(r.url());});
  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
  await page.getByRole('radio',{name:/100크레딧/}).check();
- await expect(page.getByRole('region',{name:'결제 확인'})).toContainText('33,900');
+ await expect(page.getByRole('region',{name:'결제 확인'})).toContainText('41,900');
  await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();
  await page.getByRole('button',{name:'결제',exact:true}).click();
  await page.getByRole('button',{name:'결제 실패 시험',exact:true}).click();

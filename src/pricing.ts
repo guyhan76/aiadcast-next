@@ -7,19 +7,21 @@ export const videoCreditsPerSecond = 2;
 // 원페이지 모션 한 편(8초). 바탕 이미지는 imageCredits 를 따로 받는다(대표 결정 2026-12-24).
 export const motionVideoCredits = 8 * videoCreditsPerSecond;
 export const pricingCatalog = {
-  version: 'shared-beta-2026-11-23', status: 'beta', purchasesEnabled: false,
+  version: 'monthly-plans-2026-12-25', status: 'beta', purchasesEnabled: false,
   welcomeCredits: 0,
   standardCredits: imageCredits,
   packs: [
-    {id:'credits-v3-50', credits:50, creditsPerGeneration:imageCredits, prices:{KRW:18000, USD:null}},
-    {id:'credits-v3-100', credits:100, creditsPerGeneration:imageCredits, prices:{KRW:33900, USD:null}},
-    {id:'credits-v3-250', credits:250, creditsPerGeneration:imageCredits, prices:{KRW:79900, USD:null}},
-    {id:'credits-v3-500', credits:500, creditsPerGeneration:imageCredits, prices:{KRW:149900, USD:null}},
+    {id:'credits-v3-50', credits:50, creditsPerGeneration:imageCredits, prices:{KRW:21900, USD:null}},
+    {id:'credits-v3-100', credits:100, creditsPerGeneration:imageCredits, prices:{KRW:41900, USD:null}},
+    {id:'credits-v3-250', credits:250, creditsPerGeneration:imageCredits, prices:{KRW:94500, USD:null}},
+    {id:'credits-v3-500', credits:500, creditsPerGeneration:imageCredits, prices:{KRW:169000, USD:null}},
   ],
+  // Google Play bills playProduct every month (base plan 'monthly'). Annual billing is no longer
+  // offered; annualMonthly only settles earlier test orders.
   plans: [
-    {id:'plus', ko:'플러스', en:'Plus', credits:100, monthly:33900, annualMonthly:25900},
-    {id:'business', ko:'비즈니스', en:'Business', credits:250, monthly:79900, annualMonthly:61900},
-    {id:'ultra', ko:'울트라', en:'Ultra', credits:500, monthly:149900, annualMonthly:116900},
+    {id:'plus', playProduct:'plan_basic', ko:'베이직', en:'Basic', credits:100, monthly:39800, annualMonthly:25900},
+    {id:'business', playProduct:'plan_business', ko:'비즈니스', en:'Business', credits:250, monthly:89500, annualMonthly:61900},
+    {id:'ultra', playProduct:'plan_ultra', ko:'울트라', en:'Ultra', credits:500, monthly:159000, annualMonthly:116900},
   ],
 } as const;
 export type BillingPeriod='monthly'|'annual'|'topup';
