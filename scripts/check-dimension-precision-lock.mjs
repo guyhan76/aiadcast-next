@@ -20,6 +20,8 @@
 // did not supply held back. Updates the five files listed in docs/DIMENSION-PRECISION-PROTECTION.md after live ad runs.
 // Owner-approved 2026-12-26 (CEO decision card, PR 330): a box fold line reported for a hidden lower edge becomes that lower
 // edge. Updates dimension-landmark-assistant only.
+// Owner-approved 2026-12-26 (CEO decision card): orders past the two made at once wait in line (10 people, 3 minutes)
+// instead of failing. Updates beta-server and its generated http-base only.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -29,10 +31,10 @@ export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
   "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
-  "server/beta-server.mjs": "bd85f34c12445099d99daa4924af2a8391b8a4de",
+  "server/beta-server.mjs": "2e3e7a900dc95353a64db7b6ed1b3d00d0f522e3",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
   "server/cloud/generation-base.mjs": "ace34ebe37b8f12529c57967cc11af52ea7f1558",
-  "server/cloud/http-base.mjs": "1a8ccc6c5da046c75350e50c537817937cb498c5",
+  "server/cloud/http-base.mjs": "22da8c1e7c90c55dd33448f3c32ec09620cbd61b",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",
