@@ -57,3 +57,32 @@ BEGIN
  RETURN NEW;
 END $delivery$;
 REVOKE ALL ON FUNCTION set_delivery_deadline() FROM PUBLIC;
+-- Members with something to clean up now, found in one call. Mirrors Membership.expire().
+-- Each member's reads are undone at once so their table locks are not kept.
+CREATE OR REPLACE FUNCTION aiadcast_accounts.members_due_for_cleanup()
+RETURNS SETOF text LANGUAGE plpgsql SET search_path=pg_catalog,aiadcast_accounts AS $due$
+DECLARE member record; tenant text; due boolean; started timestamptz;
+BEGIN
+ SELECT started_at INTO started FROM retention_settings WHERE id=1;
+ FOR member IN SELECT u.id,(EXISTS(SELECT 1 FROM projects p WHERE p.user_id=u.id AND p.expires_at<=now())
+   OR EXISTS(SELECT 1 FROM storage_objects o WHERE o.user_id=u.id AND o.expires_at<=now())
+   OR EXISTS(SELECT 1 FROM kept_results k WHERE k.user_id=u.id AND k.expires_at<=now())) AS due
+  FROM users u ORDER BY u.id LOOP
+  due := member.due;
+  IF NOT due AND member.id ~ '^[a-f0-9-]{36}$' THEN
+   tenant := 'aiadcast_user_'||replace(member.id,'-','');
+   BEGIN
+    IF to_regclass(format('%I.generation_records',tenant)) IS NOT NULL THEN
+     EXECUTE format('SELECT EXISTS(SELECT 1 FROM %1$I.generation_records g JOIN %1$I.jobs j ON j.id=g.id WHERE CASE WHEN to_timestamp(g.created_at/1000.0)<$1 THEN $1+interval ''30 days'' ELSE to_timestamp(j.expires_at/1000.0) END<=now())
+      OR EXISTS(SELECT 1 FROM %1$I.assistant_requests WHERE response_json IS NOT NULL AND created_at<extract(epoch FROM now()-interval ''24 hours'')*1000 AND (created_at>=extract(epoch FROM $1)*1000 OR now()>=$1+interval ''30 days''))',tenant) INTO due USING started;
+     IF NOT due AND to_regclass(format('%I.higgsfield_video_jobs',tenant)) IS NOT NULL THEN
+      EXECUTE format('SELECT EXISTS(SELECT 1 FROM %1$I.higgsfield_video_jobs v JOIN %1$I.jobs j ON j.id=v.id WHERE v.images_json IS NOT NULL AND j.expires_at<=extract(epoch FROM now())*1000)',tenant) INTO due;
+     END IF;
+    END IF;
+    RAISE EXCEPTION USING ERRCODE='AIA01';
+   EXCEPTION WHEN SQLSTATE 'AIA01' THEN NULL; END;
+  END IF;
+  IF due THEN RETURN NEXT member.id; END IF;
+ END LOOP;
+END $due$;
+REVOKE ALL ON FUNCTION aiadcast_accounts.members_due_for_cleanup() FROM PUBLIC;

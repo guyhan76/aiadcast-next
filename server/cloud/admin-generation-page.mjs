@@ -1,16 +1,18 @@
 import {ApiFailure} from '../generation-service.mjs';
 import {cloudSchema} from './postgres.mjs';
+import {heavyRead} from './admin-overview.mjs';
 import {MAXIMUM_MEMBER_LIMIT,memberGroups} from '../member-limit.mjs';
 import {generationPageQuery,generationPage,generationStateSql} from '../admin-generation-page.mjs';
 // No generation service construction, expiry, wallet writes or provider access.
 export async function readAdminGenerationPage({pool,actor,search='',guard=()=>{},now=Date.now}){
  if(actor?.role!=='admin'||actor.disabled)throw new ApiFailure('ADMIN_REQUIRED',403);
- const filter=generationPageQuery(search,now());guard();let client,timer,expired=false;
+ const filter=generationPageQuery(search,now());guard();let client,timer,expired=false,heavy=false;
  try{
   client=await Promise.race([pool.connect().then(c=>{if(expired){c.release();throw Error('TIMEOUT');}return c;}),new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(Error('TIMEOUT'));},2000);})]);clearTimeout(timer);
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await client.query("SET LOCAL statement_timeout='2500ms'; SET LOCAL lock_timeout='750ms'; SET LOCAL idle_in_transaction_session_timeout='8000ms'");
   const members=(await client.query('SELECT id,label FROM aiadcast_accounts.users u WHERE NOT EXISTS(SELECT 1 FROM aiadcast_accounts.deletion_requests d WHERE d.user_id=u.id) ORDER BY id LIMIT $1',[MAXIMUM_MEMBER_LIMIT+1])).rows;
+  heavy=heavyRead(members.length);
   if(members.length>MAXIMUM_MEMBER_LIMIT)throw new ApiFailure('ADMIN_OVERVIEW_MEMBER_LIMIT',503);
   const catalog=await client.query("SELECT n.nspname,array_agg(c.relname::text) tables FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid WHERE n.nspname=ANY($1::text[]) AND c.relname IN ('generation_records','jobs') GROUP BY n.nspname",[members.map(u=>cloudSchema(u.id))]);
   const schemas=new Map(catalog.rows.map(r=>[r.nspname,r.tables]));
@@ -32,5 +34,5 @@ export async function readAdminGenerationPage({pool,actor,search='',guard=()=>{}
   const rows=found.sort((a,b)=>Number(b.created_at)-Number(a.created_at)||(a.user_id<b.user_id?1:a.user_id>b.user_id?-1:0)).slice(0,11);
   guard();await client.query('COMMIT');return generationPage(rows);
  }catch(error){if(client)try{await client.query('ROLLBACK');}catch{}if(error instanceof ApiFailure)throw error;throw new ApiFailure('ADMIN_HISTORY_UNAVAILABLE',503);}
- finally{clearTimeout(timer);client?.release();}
+ finally{clearTimeout(timer);client?.release(heavy);}
 }

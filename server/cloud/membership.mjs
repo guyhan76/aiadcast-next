@@ -11,7 +11,7 @@ import {ApiFailure} from '../generation-service.mjs';
 const fail=(code,status)=>{throw new ApiFailure(code,status);};
 const projectId = id=>typeof id==='string' && /^[A-Za-z0-9_-]{8,100}$/.test(id);
 export class Membership {
- constructor(store,storage){this.store=store;this.db=store.db;this.storage=storage;this.active=new Map();this.jobs=new Map();this.cleaning=new Set();/** 회원별로 마지막에 만료를 정리한 시각 */this.swept=new Map();}
+ constructor(store,storage){this.store=store;this.db=store.db;this.storage=storage;this.active=new Map();this.jobs=new Map();this.cleaning=new Set();/** 회원별로 마지막에 만료를 정리한 시각 */this.swept=new Map();/** 지금 정리할 것이 있는 회원 */this.due=new Set();this.dueChecked=0;}
  async initialize(){
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./membership.sql',import.meta.url),'utf8')));
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./commerce-records.sql',import.meta.url),'utf8')));
@@ -219,16 +219,22 @@ export class Membership {
  kick(){if(!this.stopped&&!this.kickTimer){this.kickTimer=setTimeout(()=>{this.kickTimer=null;void this.run();},100);this.kickTimer.unref();}}
  start(){this.timer=setInterval(()=>void this.run({timed:true}),30000);this.timer.unref();this.kick();}
  async stop(){this.stopped=true;clearTimeout(this.kickTimer);clearInterval(this.timer);await this.running;}
- /** On the timer, a member's expired files are looked for every ten minutes, not every 30 seconds:
-  * with many members a full round is long and holds the shared budget lock again and again.
-  * Withdrawals, refunds and subscriptions are still handled on every round. */
+ /** Going through every member takes minutes and holds the shared budget lock again and again.
+  * One call finds the members with something to clean up, every ten minutes on the timer; the rest get
+  * a full look once a day, spread over the day. Withdrawals, refunds and subscriptions run every round. */
  run({timed=false}={}){if(this.stopped||this.running)return this.running;
   this.running=this.sweep({timed}).catch(()=>{console.error('Membership cleanup will retry');}).finally(()=>{this.running=null;});return this.running;
  }
  async sweep({timed=false}={}){
   const rows=await this.db.prepare('SELECT u.id,EXISTS(SELECT 1 FROM deletion_requests d WHERE d.user_id=u.id) AS leaving FROM users u ORDER BY u.id').all();
-  for(const {id,leaving} of rows){
-   if(timed&&!leaving&&Date.now()-(this.swept.get(id)??0)<600_000)continue;
+  const now=Date.now(),day=86_400_000;
+  if(!timed||now-this.dueChecked>=600_000){
+   for(const {id} of await this.db.prepare('SELECT id FROM members_due_for_cleanup() AS id').all())this.due.add(id);
+   this.dueChecked=now;
+  }
+  for(const [i,{id,leaving}] of rows.entries()){
+   if(!this.swept.has(id))this.swept.set(id,now-Math.floor(day*i/rows.length));
+   if(!leaving&&!this.due.has(id)&&now-this.swept.get(id)<day)continue;
    const service=this.jobs.get(id);
    if(this.active.has(id)||service?.tasks?.size||this.cleaning.has(id))continue;
    this.cleaning.add(id);
@@ -236,6 +242,7 @@ export class Membership {
     const request=await this.db.prepare('SELECT receipt FROM deletion_requests WHERE user_id=?').get(id);
     if(request){try{await this.erase(id,request.receipt);}catch{await this.recordDeletionEvent(request.receipt,'retry');}}
     else{await this.expire(id);this.swept.set(id,Date.now());}
+    this.due.delete(id);
    }catch{console.error('Member cleanup deferred');}finally{this.cleaning.delete(id);}
   }
   await this.db.prepare('DELETE FROM commerce_orders WHERE erase_at<=now()').run();
