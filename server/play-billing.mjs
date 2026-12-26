@@ -45,10 +45,10 @@ export function googlePlayProvider(env, fetchImpl = fetch, now = Date.now) {
     })();
     try { return await refreshing; } finally { refreshing = undefined; }
   }
-  async function request(path, method) {
+  async function request(path, method, body) {
     try {
       const response = await fetchImpl(publisher+path,{method,redirect:'error',signal:AbortSignal.timeout(10000),
-        headers:{Authorization:'Bearer '+await authorize()}});
+        headers:{Authorization:'Bearer '+await authorize(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
       if (response.status === 401) expires = 0;
       if (method === 'GET' && response.status === 404) throw new ApiFailure('PLAY_PURCHASE_NOT_FOUND',404);
       if (!response.ok) throw unavailable();
@@ -58,13 +58,18 @@ export function googlePlayProvider(env, fetchImpl = fetch, now = Date.now) {
   return {
     order: id => request('orders/'+encodeURIComponent(id),'GET'),
     lookup: token => request('purchases/productsv2/tokens/'+encodeURIComponent(token),'GET'),
-    consume: (product,token) => request('purchases/products/'+encodeURIComponent(product)+'/tokens/'+encodeURIComponent(token)+':consume','POST')
+    consume: (product,token) => request('purchases/products/'+encodeURIComponent(product)+'/tokens/'+encodeURIComponent(token)+':consume','POST'),
+    subscription: token => request('purchases/subscriptionsv2/tokens/'+encodeURIComponent(token),'GET'),
+    acknowledgeSubscription: (product,token) => request('purchases/subscriptions/'+encodeURIComponent(product)+'/tokens/'+encodeURIComponent(token)+':acknowledge','POST'),
+    cancelSubscription: token => request('purchases/subscriptionsv2/tokens/'+encodeURIComponent(token)+':cancel','POST',
+      {cancellationContext:{cancellationType:'USER_REQUESTED_STOP_RENEWALS'}})
   };
 }
 
+export const validPlayToken = token => typeof token === 'string' && token.length > 0 && token.length <= 4096 && !/[\s\x00-\x1f]/.test(token);
 export async function verifyPlayPurchase(provider, userId, token, service) {
   if (!provider) throw new ApiFailure('PLAY_BILLING_UNAVAILABLE',503);
-  if (typeof token !== 'string' || !token.length || token.length > 4096 || /[\s\x00-\x1f]/.test(token))
+  if (!validPlayToken(token))
     throw new ApiFailure('INVALID_PURCHASE_TOKEN',400);
   const purchase = await provider.lookup(token);
   const acceptedPolicy=purchase?.obfuscatedExternalAccountId===playPolicyAccountId(userId);

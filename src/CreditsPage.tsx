@@ -1,6 +1,7 @@
 import {videoCreationHash} from './release-channel';
 import {KakaoButton} from './KakaoSignIn';
 import {CommerceRecords} from './CommerceRecords';
+import {MonthlyPlanCard,useMonthlyPlan} from './MonthlyPlan';
 import {useEffect,useRef,useState} from 'react';
 import {apiRequest,ApiRequestFailure,type ApiStatus} from './generation-client';
 import {betaSession,setBetaSession} from './beta-session';
@@ -14,6 +15,7 @@ type Credits={sales?:CustomerSale[];wallet:ApiStatus['wallet'];orders:TestOrder[
 function valid(value:Credits){return value&&Number.isSafeInteger(value.wallet?.available)&&value.wallet.available>=0&&Number.isSafeInteger(value.wallet?.reserved)&&value.wallet.reserved>=0&&(!value.wallet.credits||[value.wallet.credits.available,value.wallet.credits.reserved].every(n=>Number.isSafeInteger(n)&&n>=0))&&(value.wallet.kind!=='customer-ads'||(Array.isArray(value.sales)&&value.sales.every(s=>Number.isSafeInteger(s.ads)&&s.ads>0&&typeof s.id==='string'&&Number.isFinite(Date.parse(s.verified)))))&&Array.isArray(value.orders)&&Array.isArray(value.grants)&&value.orders.every(o=>typeof o.id==='string'&&Number.isSafeInteger(o.credits)&&o.credits>0&&Number.isFinite(o.created)&&Number.isSafeInteger(o.amount)&&o.amount>=0&&o.currency==='KRW'&&o.test===true&&['pending','verified','paid','canceled'].includes(o.state))&&value.grants.every(g=>typeof g.id==='string'&&Number.isSafeInteger(g.credits)&&g.credits>0&&Number.isFinite(g.created)&&['pending','completed'].includes(g.state));}
 export function CreditsPage({returnPage}:{returnPage:string}){
  const {t,language}=useUiLanguage(),session=betaSession(),[data,setData]=useState<Credits>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[checked,setChecked]=useState(''),[expired,setExpired]=useState(false);
+ const {plan}=useMonthlyPlan();
  const request=useRef<AbortController|null>(null);
  async function refresh(){if(!session||request.current)return;const controller=new AbortController();request.current=controller;setBusy(true);setError('');setExpired(false);setData(undefined);setChecked('');const timer=setTimeout(()=>controller.abort(),15000);
   try{const value=await apiRequest<Credits>('/api/account/credits',undefined,controller.signal);if(request.current!==controller)return;if(!valid(value))throw Error('INVALID_CREDITS');setData(value);setChecked(new Date().toISOString());}
@@ -62,6 +64,7 @@ export function CreditsPage({returnPage}:{returnPage:string}){
    </div>
   </div>
   {error&&<p role="alert">{error}</p>}
+  <MonthlyPlanCard plan={plan}/>
   {!session||expired?<a className="wallet-button wallet-primary" href="#login" onClick={()=>{if(expired)setBetaSession(null,'login');}}>{expired?t('같은 계정으로 로그인','Sign in with the same account'):t('로그인','Sign in')}</a>:null}
   <div className="wallet-actions"><a className="wallet-button wallet-primary" href="#checkout">{t('크레딧 충전','Top up credits')}</a>
    {session&&<a className="wallet-button wallet-secondary" href="#create"><ImagePlus size={20} aria-hidden="true"/>{t('광고 이미지 만들기','Create an ad image')}</a>}{session&&!expired&&videoCreationHash&&<a className="wallet-button wallet-secondary" href={videoCreationHash}>{t('광고 영상 만들기','Create an ad video')}</a>}</div>
