@@ -60,6 +60,7 @@ test('plans screen opens both ad creators and cancels only the scheduled switch'
  const writes=await setup(page);
  const cancellations:unknown[]=[];
  let selection:object|null={sourceId:'monthly-fixture',effectiveAt:Date.now()+86400000,due:false,pack:'plan-ultra-annual',amount:1402800};
+ await page.route('**/api/account/capabilities',r=>r.fulfill({json:{email:{enabled:false},checkout:{enabled:true,test:true,currency:'KRW'}}}));
  await page.route('**/api/checkout/annual-switch',route=>{
   if(route.request().method()==='POST'){
    cancellations.push(route.request().postDataJSON());

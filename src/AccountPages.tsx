@@ -199,12 +199,13 @@ function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'
   <a className="wallet-button wallet-primary" href="#create">{t('광고 이미지 만들기','Create an ad image')}</a>
   {videoCreationHash&&<a className="wallet-button wallet-primary" href={videoCreationHash}>{t('광고 영상 만들기','Create an ad video')}</a>}
  </div>;
- // 웹 결제가 꺼져 있으면(지금의 공개 서버) 앱과 같은 가격표와 사는 방법만 보여 준다. 진행 중인 시험 주문이나 전환 예약은 아래 화면에서 처리한다.
- if(!demo&&!order&&!switchInfo?.pack&&!cap?.checkout.enabled&&!capability.failed)return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('크레딧 가격','Credit prices')}</h1>
+ // 웹 결제가 꺼져 있거나 확인되지 않으면 앱과 같은 가격표와 사는 방법만 보여 준다. 예전 시험 결제의 연간 전환 예약은 서버도 처리하지 않으므로 보이지 않는다. 진행 중인 시험 주문만 아래 화면에서 처리한다.
+ if(!demo&&!order&&!cap?.checkout.enabled)return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('크레딧 가격','Credit prices')}</h1>
   {balance!==null&&<p className="credit-balance">{t('보유 크레딧','Your credits')} <strong>{balance}</strong></p>}
   {creatorActions}
   <CreditPrices/>
   <RefundNotice compact/>
+  {capability.failed&&<button type="button" className="guest-link" onClick={capability.retry}>{t('결제 연결 다시 확인','Retry checkout connection')}</button>}
  </section>;
  return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('요금제와 크레딧','Plans and credits')}</h1>
  <CreditRates/>
