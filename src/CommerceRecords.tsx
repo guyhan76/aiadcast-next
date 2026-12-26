@@ -2,6 +2,7 @@ import {PurchaseRefundReceipt} from './RefundNotice';
 import {useEffect,useRef,useState} from 'react';
 import {Check,Copy} from 'lucide-react';
 import {apiRequest,ApiRequestFailure} from './generation-client';
+import {planOf} from './MonthlyPlan';
 
 type Order={order_no:string;refund_policy?:string|null;refund_deadline?:string|null;product:string;ads:number;purchased_at:string;erase_at:string;currency:string|null;paid:string|null;refunded:string|null;estimated:string|null;delivered:number;returned:number;remaining:number|null;on_hold?:boolean;checked_at:string|null;refunds:{at:string;nanos:string}[]|null;refund_requests:string[];recorded_refunds?:{method:string;amount:number;at:string|null;recorded:string;reference:string}[]};
 type Balance={held?:boolean;reason?:'exception';expired?:{orderNo:string;deadline:string}[];paidOrders:number;krw:number|null;items:{orderNo:string;amountKrw:number|null}[]};
@@ -20,7 +21,7 @@ function money(nanos:string|null,currency:string|null){
 }
 function OrderDetail({o,admin}:{o:Order;admin:boolean}){
  const [opened,setOpened]=useState(false);
- return <article className="commerce-order"><h3>{admin?'주문 '+o.order_no:o.ads*10+'크레딧'}</h3>
+ return <article className="commerce-order"><h3>{admin?'주문 '+o.order_no:o.ads*10+'크레딧'}{planOf(o.product)&&' · '+planOf(o.product)!.ko+' 월 결제'}</h3>
  <p>{date(o.purchased_at)}{admin&&' · '+o.ads*10+'크레딧'}</p>
  <details open={admin||opened} onToggle={e=>{if(!admin&&e.target===e.currentTarget)setOpened(e.currentTarget.open);}}><summary>결제 상세 보기</summary>{!admin&&<p>셀업랩스 · Google Play<br/>주문번호 {o.order_no}</p>}
  <dl><dt>실결제액</dt><dd>{money(o.paid,o.currency)}</dd>
