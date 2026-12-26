@@ -8,12 +8,12 @@ test('a web without card checkout shows the app prices and how to buy, never pla
  await page.goto('/#checkout');
  const prices=page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem');
  const check=async()=>{
-  await expect(prices.locator('b')).toHaveText(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await expect(prices.locator('b')).toHaveText(['₩41,900']);
   await expect(page.locator('.checkout-page')).not.toContainText(/준비 중|확인 중|월간|연간|플러스/);
   await expect(page.locator('.checkout-page').getByRole('radio')).toHaveCount(0);
  };
  await check();const answered=page.waitForResponse('**/api/account/capabilities');release();await answered;await check();
- await expect(prices.nth(1)).toContainText('이미지 20장');
+ await expect(prices.first()).toContainText('이미지 20장');
  expect(posts).toBe(0);
 });
 for(const [device,userAgent,text,store] of [
@@ -39,7 +39,7 @@ test('an old scheduled annual switch never brings plans back while web checkout 
  await page.goto('/#plans');await answered;
  await expect(page.getByRole('heading',{name:'크레딧 가격',exact:true})).toBeVisible();
  await page.waitForTimeout(300);
- await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(4);
+ await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(1);
  await expect(page.locator('.checkout-page')).not.toContainText(/전환 예약|준비 중|월 결제|1,402,800|베이직|울트라/);
 });
 for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${failure} failure shows only the app prices and allows an explicit read-only retry`,async({page})=>{
@@ -55,7 +55,7 @@ for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${fa
  await page.goto('/#checkout');
  if(failure==='timeout'){await expect(page.getByRole('list',{name:'크레딧 가격'})).toBeVisible();await page.clock.fastForward(11000);}
  await expect(page.getByRole('button',{name:'결제 연결 다시 확인',exact:true})).toBeEnabled();
- await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(4);
+ await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(1);
  await expect(page.locator('.checkout-page')).not.toContainText(/준비 중|월 결제|연간|비즈니스/);
  recovered=true;release();await page.getByRole('button',{name:'결제 연결 다시 확인',exact:true}).click();
  await page.getByRole('radio',{name:/비즈니스/}).check();
