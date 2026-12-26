@@ -86,7 +86,7 @@ test('캡처 판별: 실제 사진(자갈길 포함)은 통과, 글자 광고 �
   };
   for (const f of ['../server/motion-photos/run.jpg', '../server/motion-photos/carry.jpg', '../tests/fixtures/detail-page/tumbler-front.png', '../src/assets/home-lipstick-palette.jpg', '../src/assets/showcase-insurance.webp', '../src/assets/showcase-hotel.webp']) assert.equal(await judge(f), false, f);
   // 제목 몇 줄만 있는 광고도 글자 있는 사진이다(자르면 글자가 잘린다).
-  for (const f of ['../src/assets/home-advert-red-crab.webp', '../src/assets/home-advert-boracay.webp', '../src/assets/home-advert-office-chair.webp', '../src/assets/home-advert-smart-tv.webp']) assert.equal(await judge(f), true, f);
+  for (const f of ['../src/assets/home-advert-red-crab.webp', '../src/assets/home-advert-boracay.webp', '../src/assets/home-advert-office-chair.webp', '../src/assets/home-advert-curved-monitor.webp']) assert.equal(await judge(f), true, f);
 });
 
 test('이전 갤러리의 표는 구매 화면과 사진 교체 목록에서도 빼고 입력 원본과 저장 버전은 보존',async()=>{
