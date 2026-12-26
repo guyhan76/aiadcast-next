@@ -24,6 +24,10 @@ export const pricingCatalog = {
     {id:'ultra', playProduct:'plan_ultra', ko:'울트라', en:'Ultra', credits:500, monthly:159000, annualMonthly:116900},
   ],
 } as const;
+// One-time credits are sold in one size (owner decision 2026-12-26). The other packs stay in the
+// catalog so earlier purchases, pending payments and refunds still resolve; add a size here to sell it again.
+const topupCreditsOnSale:readonly number[]=[100];
+export const packsOnSale=pricingCatalog.packs.filter(pack=>topupCreditsOnSale.includes(pack.credits));
 export type BillingPeriod='monthly'|'annual'|'topup';
 export const checkoutOffers=[
   ...pricingCatalog.plans.flatMap(plan=>(['monthly','annual'] as const).map(period=>({
@@ -33,6 +37,8 @@ export const checkoutOffers=[
   }))),
   ...pricingCatalog.packs.map(pack=>({...pack,period:'topup' as const,ko:'크레딧 추가',en:'Top-up',monthlyRate:0}))
 ];
+// What a customer can choose today. checkoutOffers also settles earlier orders.
+export const offersOnSale=checkoutOffers.filter(offer=>offer.period==='monthly'||packsOnSale.some(pack=>pack.id===offer.id));
 export function billingAnniversary(start:number,months:number){
   const offset=9*3600_000, local=new Date(start+offset);
   const last=new Date(Date.UTC(local.getUTCFullYear(),local.getUTCMonth()+months+1,0)).getUTCDate();

@@ -6,11 +6,12 @@ import {IMAGE_MODEL} from '../openai-image-adapter.mjs';
 import {ApiFailure} from '../generation-service.mjs';
 import {customerAccountSql,customerBalanceSql,readOperatingCosts} from './customer-image-costs.mjs';
 import {cloudSchema} from './postgres.mjs';
+import {MAXIMUM_MEMBER_LIMIT,memberGroups} from '../member-limit.mjs';
 const fail=code=>{throw new ApiFailure(code,503);};
 const localUser='aiadcast-next-local-developer';
 // One consistent read-only snapshot; no per-account service/migration/recovery,
 // advisory write lock, expiry, asset downloads, or provider calls.
-export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,providerConfigured,now=Date.now,maximumMembers=200,omitJobs=false}){
+export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,providerConfigured,now=Date.now,maximumMembers=MAXIMUM_MEMBER_LIMIT,omitJobs=false}){
  if(actor?.role!=='admin')throw new ApiFailure('ADMIN_REQUIRED',403);
  guard();let client,timer,expired=false;
  const connection=pool.connect().then(c=>{if(expired){c.release();throw Error('ADMIN_READ_TIMEOUT');}return c;});
@@ -37,9 +38,12 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    if(!['wallets','credit_wallets','budgets','generation_records','jobs'].every(t=>existing.get(schemas[i]).includes(t)))fail('ADMIN_OVERVIEW_INCOMPLETE');
    return true;
   });
-  const values=[period,localUser];
   const customer=u=>Boolean(admin.store.customerGeneration && u.role==='member' && u.customer_account);
-  const selects=initialized.map(u=>{const schema='"'+cloudSchema(u.id)+'"';values.push(u.id);return `SELECT $${values.length}::text id,
+  const summaries=new Map();
+  // Every group is read from the same snapshot, so the totals still agree.
+  for(const group of memberGroups(initialized)){
+  const values=[period,localUser];
+  const selects=group.map(u=>{const schema='"'+cloudSchema(u.id)+'"';values.push(u.id);return `SELECT $${values.length}::text id,
    (SELECT row_to_json(w) FROM ${schema}.wallets w WHERE user_id=$2) wallet,
    (SELECT row_to_json(w) FROM ${schema}.credit_wallets w WHERE user_id=$2) credits,
     ${customer(u)?`(SELECT row_to_json(balance) FROM (${customerBalanceSql(schema+'.','$'+values.length,existing.get(cloudSchema(u.id)).includes('customer_ad_jobs'))}) balance)`:'NULL::json'} AS customer_balance,
@@ -47,7 +51,12 @@ export async function readAdminOverview({pool,guard=()=>{},actor,admin,enabled,p
    ${existing.get(cloudSchema(u.id)).includes('supplier_budget_policy')?`(SELECT row_to_json(p) FROM ${schema}.supplier_budget_policy p WHERE id=1)`:'NULL::json'} supplier_policy,
    ${existing.get(cloudSchema(u.id)).includes('supplier_budget_policy')?`(SELECT json_build_object('spent',COALESCE(SUM(spent_micros),0),'held',COALESCE(SUM(held_micros),0)) FROM ${schema}.budgets)`:'NULL::json'} supplier_totals,
    ${omitJobs?"'[]'::json":`(SELECT COALESCE(json_agg(r),'[]') FROM (SELECT g.id,g.created_at,g.error_code,j.status,j.reason,g.request_json::json->>'mode' mode,g.request_json::json->'output'->>'format' format,g.metadata_json::json->>'model' model,g.metadata_json::json->'cost'->>'microUsd' cost FROM ${schema}.generation_records g JOIN ${schema}.jobs j ON j.id=g.id ORDER BY g.created_at DESC LIMIT 30) r)`} jobs`;});
-  const summaries=new Map(selects.length?(await client.query(selects.join(' UNION ALL '),values)).rows.map(r=>[r.id,r]):[]);
+  // Rolling back to the savepoint lets go of this group's table locks but keeps the
+  // snapshot; holding every member's tables at once can exhaust the lock table.
+  guard();await client.query('SAVEPOINT member_group');
+  for(const row of (await client.query(selects.join(' UNION ALL '),values)).rows)summaries.set(row.id,row);
+  await client.query('ROLLBACK TO SAVEPOINT member_group');
+  }
   let shared;
   if(admin.store.sharedGenerationBudget?.active){
    const r=(await client.query('SELECT * FROM aiadcast_accounts.shared_generation_budget_totals()')).rows[0];

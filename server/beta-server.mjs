@@ -26,7 +26,19 @@ import {accountConfiguration} from './account-providers.mjs';
 import {demoSupport} from './demo-support.mjs';
 import {AdminApi} from './admin-api.mjs';
 export const ANDROID_ORIGIN='https://appassets.androidplatform.net';
-export function providerGate(max=2){let active=0;return async task=>{if(active>=max)throw new ProviderFailure('PROVIDER_BUSY',{uncertain:false});active++;try{return await task();}finally{active--;}};}
+/** 동시에 max건까지 만들고, 그다음은 온 순서대로 기다린다. 줄이 waiting명을 넘거나 patience를 넘겨 기다리면 만들기 전에 끝내고 크레딧을 돌려준다. */
+export function providerGate(max=2,{waiting=10,patience=180_000}={}){
+ let active=0;const line=[],busy=()=>new ProviderFailure('PROVIDER_BUSY',{uncertain:false});
+ const turn=()=>new Promise((resolve,reject)=>{
+  const place={resolve,timer:setTimeout(()=>{line.splice(line.indexOf(place),1);reject(busy());},patience)};
+  place.timer.unref?.();line.push(place);
+ });
+ return async task=>{
+  if(active>=max){if(line.length>=waiting)throw busy();await turn();}else active++;
+  // A finished task hands its place straight to the next in line, so a newcomer cannot slip in between.
+  try{return await task();}finally{const next=line.shift();if(next){clearTimeout(next.timer);next.resolve();}else active--;}
+ };
+}
 export function publicOrigin(value){const u=new URL(value);if(u.protocol!=='https:'||!u.hostname||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw Error('HTTPS_ORIGIN_REQUIRED');return u.origin;}
 export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,generationHistoryReader,recommendations,now=()=>Date.now(),extraOrigins=[],staticDirectory,accounts={},dimensionAnalysis=dimensionAnalysisService(),singleBox=singleBoxService()}) {
  const activeProductImports=new Set();
@@ -255,7 +267,8 @@ export function betaConfig(env=process.env){
 }
 // Both HTTP entry points must run the final review against the composited image.
 export function guardedImageAdapter(adapter,guard,gate){
- const run=task=>{guard();return gate(task);};
+ // The server may have handed over while this request was waiting, so check again at its turn.
+ const run=task=>{guard();return gate(()=>{guard();return task();});};
  return {
   prepareSelectiveInput:input=>{guard();return adapter.prepareSelectiveInput?.(input);},
   validateSelectiveInput:input=>{guard();return adapter.validateSelectiveInput?.(input);},

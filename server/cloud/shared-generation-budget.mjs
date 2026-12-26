@@ -9,6 +9,13 @@ export class SharedGenerationBudget {
  constructor(db){this.db=db;}
  async exists(schema,table){return (await this.db.prepare('SELECT to_regclass(?) IS NOT NULL AS ok').get(schema+'.'+table)).ok;}
  async tenants(){return this.db.prepare("SELECT nspname AS schema FROM pg_namespace WHERE nspname ~ '^aiadcast_user_[a-f0-9]{32}$' ORDER BY nspname").all();}
+ /** Tenants whose budget guard is missing, disabled or different. Usually none. */
+ async unprotectedTenants(){
+  return this.db.prepare(`SELECT n.nspname AS schema FROM pg_namespace n JOIN pg_class c ON c.relnamespace=n.oid AND c.relname='budgets' AND c.relkind='r'
+   WHERE n.nspname ~ '^aiadcast_user_[a-f0-9]{32}$' AND NOT EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND t.tgname='shared_generation_reservation'
+    AND t.tgenabled='O' AND t.tgfoid='aiadcast_accounts.guard_shared_generation_reservation()'::regprocedure
+    AND pg_get_triggerdef(t.oid) LIKE '%BEFORE INSERT OR UPDATE OF held_micros ON %FOR EACH ROW EXECUTE FUNCTION%') ORDER BY n.nspname`).all();
+ }
  async protectTenant(schema){
   if(!schemaPattern.test(schema))throw Error('INVALID_CLOUD_USER');
   if(await this.exists(schema,'budgets'))await this.db.exec(`CREATE OR REPLACE TRIGGER shared_generation_reservation BEFORE INSERT OR UPDATE OF held_micros ON "${schema}".budgets FOR EACH ROW EXECUTE FUNCTION aiadcast_accounts.guard_shared_generation_reservation()`);
@@ -36,7 +43,7 @@ export class SharedGenerationBudget {
    active=Boolean(policy);
    if(active){
     await this.snapshot(); // Missing/invalid history fails closed, including on restart.
-    for(const tenant of await this.tenants())await this.protectTenant(tenant.schema);
+    for(const tenant of await this.unprotectedTenants())await this.protectTenant(tenant.schema);
     await this.db.exec('CREATE OR REPLACE TRIGGER shared_analysis_reservation BEFORE INSERT OR UPDATE OF hold,actor_id ON dimension_analysis_calls FOR EACH ROW EXECUTE FUNCTION aiadcast_accounts.guard_shared_analysis_reservation()');
    }
   });

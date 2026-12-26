@@ -1,6 +1,6 @@
 import type {Delivery,CloudProject} from './library-cards';
 import {useEffect,useState} from 'react';
-import {apiRequest} from './generation-client';
+import {apiRequest,ApiRequestFailure} from './generation-client';
 import {betaSession,setBetaSession,storageNamespace} from './beta-session';
 import {forgetLoginProvider} from './verified-login';
 import {importProject,type Project} from './model';
@@ -63,11 +63,12 @@ export function Withdrawal({onCancel}:{onCancel:()=>void}){
    const lines=[t('탈퇴 요청을 접수했습니다.','Account deletion requested.'),t('삭제 처리번호','Deletion receipt')+' '+r.receipt];
    if(r.cases?.length)lines.push(t('환불 접수번호','Refund receipt')+' '+r.cases.join(', '));
    window.alert(lines.join('\n'));
-  }catch{setError(t('접수 상태를 확인하지 못했습니다. 다시 로그인하거나 삭제 안내 페이지에서 문의해주세요.','Could not confirm the request. Sign in again or contact support on the deletion page.'));}
+  }catch(e){setError(e instanceof ApiRequestFailure&&e.code==='SUBSCRIPTION_CANCEL_FAILED'?t('월 자동 결제를 해지하지 못해 탈퇴를 멈췄습니다. 잠시 후 다시 시도하거나 Google Play에서 먼저 해지해 주세요.','Your account was not deleted because the monthly payment could not be stopped. Try again shortly or cancel it in Google Play first.'):t('접수 상태를 확인하지 못했습니다. 다시 로그인하거나 삭제 안내 페이지에서 문의해주세요.','Could not confirm the request. Sign in again or contact support on the deletion page.'));}
   finally{setBusy(false);}
  }
  return <section className="membership-withdraw" aria-labelledby="workspace-menu-title">
   <p className="withdrawal-warning">{t('aiadcast 서버의 프로젝트, 첨부 원본, 이미지·영상 작업 정보가 삭제됩니다.','Your projects, uploads and image and video job data will be deleted from aiadcast servers.')}</p>
+  <p>{t('월 요금제를 이용 중이면 자동 결제도 함께 해지됩니다.','If you have a monthly plan, its automatic payment is also canceled.')}</p>
   <p>{t('남은 이용권은 재가입해도 이전되지 않습니다.','Unused credits will not transfer if you sign up again.')}</p>
   <label className="withdrawal-refund"><input type="checkbox" disabled={busy} checked={requestRefund} onChange={e=>setRequestRefund(e.target.checked)}/>{t('미사용 유료 이용권 환불 검토 요청','Request a refund review for unused paid credits')}</label>
   <details><summary>{t('탈퇴 전 확인사항','Before you leave')}</summary>

@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import {randomUUID,createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {CommerceRecords} from './commerce-records.mjs';
+import {PlaySubscriptions} from './play-subscriptions.mjs';
 import {detailDrafts} from './detail-drafts.mjs';
 import {KeptResults} from './kept-results.mjs';
 import {cloudSchema} from './postgres.mjs';
@@ -10,14 +11,23 @@ import {ApiFailure} from '../generation-service.mjs';
 const fail=(code,status)=>{throw new ApiFailure(code,status);};
 const projectId = id=>typeof id==='string' && /^[A-Za-z0-9_-]{8,100}$/.test(id);
 export class Membership {
- constructor(store,storage){this.store=store;this.db=store.db;this.storage=storage;this.active=new Map();this.jobs=new Map();this.cleaning=new Set();}
+ constructor(store,storage){this.store=store;this.db=store.db;this.storage=storage;this.active=new Map();this.jobs=new Map();this.cleaning=new Set();/** 회원별로 마지막에 만료를 정리한 시각 */this.swept=new Map();}
  async initialize(){
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./membership.sql',import.meta.url),'utf8')));
   await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./commerce-records.sql',import.meta.url),'utf8')));
+  await this.db.transaction(()=>this.db.exec(readFileSync(new URL('./play-subscriptions.sql',import.meta.url),'utf8')));
   this.records=new CommerceRecords(this.db);
+  this.subscriptions=new PlaySubscriptions(this.store,this.records);
   this.results=await new KeptResults({db:this.db,storage:this.storage,transaction:fn=>this.store.transaction(fn)}).initialize();
+  await this.refreshCleanupDue();
   const {started_at}=await this.db.prepare('SELECT started_at FROM retention_settings WHERE id=1').get();
   this.cutover=new Date(started_at).getTime();
+ }
+ /** The database cleanup schedule is installed by hand once. Keep its installed check current; never install it here. */
+ async refreshCleanupDue(){
+  if(!(await this.db.prepare("SELECT to_regprocedure('aiadcast_accounts.delivery_cleanup_due()') IS NOT NULL AS ok").get()).ok)return;
+  const text=readFileSync(new URL('./schedule-retention.sql',import.meta.url),'utf8');
+  await this.db.transaction(()=>this.db.exec(text.slice(text.indexOf('-- cleanup-due:start'),text.indexOf('-- cleanup-due:end'))));
  }
  // Authentication and lease acquisition are separated by an await. Reject a lease
  // while cleanup holds the owner, and recheck access after taking it.
@@ -37,6 +47,7 @@ export class Membership {
  }
  async route(user,method,path,body,serviceFor){
   if(path.startsWith("/api/membership/records/"))return this.records.route(user,method,path,body);
+  if(path==='/api/membership/subscription'||path.startsWith('/api/membership/subscription/'))return this.subscriptions.route(user,method,path,body,serviceFor);
   if(method==='GET' && path==='/api/membership/detail-pages')return this.detailPages(user.id);
   const detail=/^\/api\/membership\/detail-pages\/(d[dp][0-9a-f]{32})$/.exec(path);
   if(method==='GET' && detail)return this.detailPages(user.id,detail[1]);
@@ -180,6 +191,7 @@ export class Membership {
  }
  async withdraw(user,requestRefund=false){
   const receipt=randomUUID(),cases=[];
+  await this.subscriptions.stopRenewals(user.id);
   const number=await this.store.transaction(async()=>{
    const old=await this.db.prepare('SELECT receipt FROM deletion_requests WHERE user_id=?').get(user.id);
    if(old)fail('DELETION_ALREADY_REQUESTED',409);
@@ -205,27 +217,33 @@ export class Membership {
   this.kick();return {receipt:number,state:'requested',cases};
  }
  kick(){if(!this.stopped&&!this.kickTimer){this.kickTimer=setTimeout(()=>{this.kickTimer=null;void this.run();},100);this.kickTimer.unref();}}
- start(){this.timer=setInterval(()=>void this.run(),30000);this.timer.unref();this.kick();}
+ start(){this.timer=setInterval(()=>void this.run({timed:true}),30000);this.timer.unref();this.kick();}
  async stop(){this.stopped=true;clearTimeout(this.kickTimer);clearInterval(this.timer);await this.running;}
- run(){if(this.stopped||this.running)return this.running;
-  this.running=this.sweep().catch(()=>{console.error('Membership cleanup will retry');}).finally(()=>{this.running=null;});return this.running;
+ /** On the timer, a member's expired files are looked for every ten minutes, not every 30 seconds:
+  * with many members a full round is long and holds the shared budget lock again and again.
+  * Withdrawals, refunds and subscriptions are still handled on every round. */
+ run({timed=false}={}){if(this.stopped||this.running)return this.running;
+  this.running=this.sweep({timed}).catch(()=>{console.error('Membership cleanup will retry');}).finally(()=>{this.running=null;});return this.running;
  }
- async sweep(){
-  const rows=await this.db.prepare('SELECT id FROM users ORDER BY id').all();
-  for(const {id} of rows){
+ async sweep({timed=false}={}){
+  const rows=await this.db.prepare('SELECT u.id,EXISTS(SELECT 1 FROM deletion_requests d WHERE d.user_id=u.id) AS leaving FROM users u ORDER BY u.id').all();
+  for(const {id,leaving} of rows){
+   if(timed&&!leaving&&Date.now()-(this.swept.get(id)??0)<600_000)continue;
    const service=this.jobs.get(id);
    if(this.active.has(id)||service?.tasks?.size||this.cleaning.has(id))continue;
    this.cleaning.add(id);
    try{
     const request=await this.db.prepare('SELECT receipt FROM deletion_requests WHERE user_id=?').get(id);
     if(request){try{await this.erase(id,request.receipt);}catch{await this.recordDeletionEvent(request.receipt,'retry');}}
-    else await this.expire(id);
+    else{await this.expire(id);this.swept.set(id,Date.now());}
    }catch{console.error('Member cleanup deferred');}finally{this.cleaning.delete(id);}
   }
   await this.db.prepare('DELETE FROM commerce_orders WHERE erase_at<=now()').run();
   await this.db.prepare('DELETE FROM retired_generation_keys WHERE expires_at<=now()').run();
   await this.db.prepare('DELETE FROM protected_complaints WHERE erase_at<=now()').run();
   await this.db.prepare("DELETE FROM member_events e WHERE happened_at < now()-interval '30 days' AND NOT EXISTS(SELECT 1 FROM deletion_requests r WHERE r.receipt=e.receipt)").run();
+  await this.subscriptions.reconcileDue();
+  await this.subscriptions.endDueMonths();
   await this.records.reconcileDue();
  }
  async expire(id){
@@ -291,6 +309,7 @@ export class Membership {
    await this.results?.erase(id);
    await this.db.prepare('DELETE FROM complaint_member_links WHERE account_id=?').run(id);
    await this.db.prepare('DELETE FROM commerce_order_links WHERE account_id=?').run(id);
+   await this.db.prepare('DELETE FROM play_subscriptions WHERE account_id=?').run(id);
    // Keep aggregate operating costs and verified sales after removing the account link.
    await this.store.sharedGenerationBudget?.archive(id,receipt);
    if(this.store.customerGeneration!==undefined){

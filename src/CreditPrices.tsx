@@ -1,6 +1,6 @@
 import {CreditRates} from './CreditOffers';
 import {feedMotionEnabled} from './release-channel';
-import {formatPrice,imageCredits,pricingCatalog,videoCreditsPerSecond} from './pricing';
+import {formatPrice,imageCredits,packsOnSale,videoCreditsPerSecond} from './pricing';
 import {useUiLanguage} from './ui-language';
 import './credit-offers.css';
 
@@ -10,7 +10,7 @@ const playStoreUrl='https://play.google.com/store/apps/details?id=com.selluplabs
 export function CreditPriceList(){
  const {t,language}=useUiLanguage();
  return <ul className="credit-prices" aria-label={t('크레딧 가격','Credit prices')}>
-  {pricingCatalog.packs.map(pack=>{
+  {packsOnSale.map(pack=>{
    const images=pack.credits/imageCredits,seconds=pack.credits/videoCreditsPerSecond;
    return <li key={pack.id}>
     <span><strong>{t(pack.credits+'크레딧',pack.credits+' credits')}</strong>

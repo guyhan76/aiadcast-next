@@ -13,4 +13,10 @@ public class PlayCreditBillingTest {
         assertTrue(PlayCreditCatalog.canRestore("credits_180"));
         assertFalse(PlayCreditCatalog.canRestore("unknown"));
     }
+    @Test public void monthlyPlansAreSeparateFromPacksAndOrderedByPrice() {
+        assertEquals(Arrays.asList("plan_basic", "plan_business", "plan_ultra"), PlayCreditCatalog.PLANS);
+        for (String plan : PlayCreditCatalog.PLANS) assertFalse(PlayCreditCatalog.canRestore(plan));
+        assertTrue(PlayCreditCatalog.isUpgrade("plan_basic", "plan_ultra"));
+        assertFalse(PlayCreditCatalog.isUpgrade("plan_ultra", "plan_business"));
+    }
 }

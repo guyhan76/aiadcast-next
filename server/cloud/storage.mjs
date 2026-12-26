@@ -3,7 +3,17 @@ import {ApiFailure} from '../generation-service.mjs';
 const fail=(code,status=503)=>{throw new ApiFailure(code,status);};
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const extensionOf=mime=>mime==='image/png'?'png':mime==='image/jpeg'?'jpeg':mime==='video/mp4'?'mp4':'webp';
+// 저장 공간 전체 한도. Supabase 요금제가 주는 공간보다 작게 두어야 한다.
+const DEFAULT_STORAGE_MB=900,MAXIMUM_STORAGE_MB=100_000;
+export function storageLimitFromEnv(env=process.env){
+ const raw=env.AIADCAST_STORAGE_LIMIT_MB;
+ if(raw===undefined||raw==='')return DEFAULT_STORAGE_MB*1_000_000;
+ const value=/^\d{1,6}$/.test(raw)?Number(raw):NaN;
+ if(!(value>=DEFAULT_STORAGE_MB&&value<=MAXIMUM_STORAGE_MB))throw Error('INVALID_BETA_CONFIG');
+ return value*1_000_000;
+}
 export class SupabaseStorage {
+ limitBytes=storageLimitFromEnv();
  constructor({url,secretKey,accountsDb,fetchImpl=fetch}){
   let u;try{u=new URL(url);}catch{throw Error('SUPABASE_URL_REQUIRED');}
   if(u.protocol!=='https:'||!/^([a-z0-9]{20})\.supabase\.co$/.test(u.hostname)||u.username||u.password||u.search||u.hash||u.pathname!=='/'||typeof secretKey!=='string'||!/^sb_secret_[A-Za-z0-9_-]+$/.test(secretKey))throw Error('SUPABASE_SECRET_CONFIGURATION_REQUIRED');
@@ -42,7 +52,7 @@ export class SupabaseStorage {
   }
   const total=await this.db.prepare('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects').get();
   const user=await this.db.prepare('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects WHERE user_id=?').get(userId);
-  if(total.n+needed>900000000||user.n+needed>await this.accountLimit(userId))fail('STORAGE_CAPACITY_UNAVAILABLE',413);
+  if(total.n+needed>this.limitBytes||user.n+needed>await this.accountLimit(userId))fail('STORAGE_CAPACITY_UNAVAILABLE',413);
  }
  async renewAsset(userId,hash){
   await this.db.prepare("UPDATE storage_objects SET expires_at=GREATEST(expires_at,now()+interval '24 hours') WHERE user_id=? AND split_part(split_part(path,'/',2),'.',1)=?").run(userId,hash);
@@ -73,7 +83,7 @@ export class SupabaseStorage {
    if(old){if(old.bytes!==bytes.length)fail('STORAGE_CONTENT_CONFLICT',409);return;}
    const total=await this.db.prepare('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects').get();
    const user=await this.db.prepare('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects WHERE user_id=?').get(userId);
-   if(total.n+bytes.length>900000000||user.n+bytes.length>await this.accountLimit(userId))fail('STORAGE_LIMIT',413);
+   if(total.n+bytes.length>this.limitBytes||user.n+bytes.length>await this.accountLimit(userId))fail('STORAGE_LIMIT',413);
    await this.db.prepare('INSERT INTO storage_objects(path,user_id,bytes) VALUES(?,?,?)').run(path,userId,bytes.length);
   });
   const res=await this.call('/storage/v1/object/'+this.bucket+'/'+path,{method:'POST',body:bytes,mime,raw:true,upsert:!immutable});

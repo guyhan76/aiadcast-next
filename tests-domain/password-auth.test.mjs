@@ -51,7 +51,7 @@ test('wrong password throttling persists and expiry, revocation, disabled mode a
  assert.throws(()=>auth.signIn({email:'member@example.com',password:memberPassword}),/AUTH_RATE_LIMIT/);
  advance(10*60_000+1);assert.equal(auth.signIn({email:'member@example.com',password:memberPassword}).user.id,s.user.id);
  store.revoke(s.user.id);assert.throws(()=>auth.signIn({email:'member@example.com',password:memberPassword}),/INVALID_CREDENTIALS/);
- advance(24*60*60_000+1);assert.throws(()=>store.authenticate('Bearer '+s.token),/AUTH_REQUIRED/);
+ advance(store.sessionDays*24*60*60_000+1);assert.throws(()=>store.authenticate('Bearer '+s.token),/AUTH_REQUIRED/);
  const disabled=new PasswordAuth(store);assert.throws(()=>disabled.signup({email:'next@example.com',password:memberPassword}),/UNAVAILABLE/);assert.throws(()=>disabled.signIn({email:owner,password:ownerPassword}),/UNAVAILABLE/);
 });
 test('owner setup refuses a different admin and does not expose a public first-owner claim',t=>{

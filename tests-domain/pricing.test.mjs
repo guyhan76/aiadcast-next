@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,billingAnniversary} from '../src/pricing.ts';
+import {pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,offersOnSale,packsOnSale,billingAnniversary} from '../src/pricing.ts';
 import {estimateUnitCost,estimatePackContribution,estimateMixedBreakEven} from '../server/pricing-economics.mjs';
 const assumptions=JSON.parse(readFileSync(new URL('../config/pricing-assumptions.json',import.meta.url),'utf8'));
 const legacyPacks=[{id:'trial',credits:3,prices:{KRW:6900,USD:499}},{id:'basic',credits:10,prices:{KRW:19900,USD:1499}},{id:'bundle',credits:30,prices:{KRW:49900,USD:3999}}];
@@ -12,7 +12,12 @@ test('every pack costs more per credit than the plan with the same credits',()=>
  }
  assert.deepEqual(pricingCatalog.plans.map(p=>[p.ko,p.playProduct,p.credits]),[['베이직','plan_basic',100],['비즈니스','plan_business',250],['울트라','plan_ultra',500]]);
 });
-test('Korean launch catalog has four shared top-ups and zero welcome credits',()=>{
+test('only the 100-credit pack is on sale while every earlier pack still settles',()=>{
+ assert.deepEqual(packsOnSale.map(p=>[p.credits,p.prices.KRW]),[[100,41900]]);
+ assert.deepEqual(offersOnSale.map(o=>o.id),['plan-plus-monthly','plan-business-monthly','plan-ultra-monthly','credits-v3-100']);
+ for(const credits of [50,100,250,500])assert.ok(checkoutOffers.some(o=>o.id==='credits-v3-'+credits));
+});
+test('Korean catalog keeps four shared top-ups and zero welcome credits',()=>{
  assert.deepEqual(pricingCatalog.packs.map(p=>[p.credits,p.prices.KRW,p.prices.USD]),[[50,21900,null],[100,41900,null],[250,94500,null],[500,169000,null]]);
  assert.equal(pricingCatalog.status,'beta');assert.equal(pricingCatalog.purchasesEnabled,false);
  assert.equal(pricingCatalog.welcomeCredits,0);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);

@@ -15,6 +15,11 @@ export async function initializeCustomerAccounting(db) {
    purchase_id TEXT PRIMARY KEY, account_id TEXT, restored BOOLEAN NOT NULL, credits BIGINT NOT NULL CHECK(credits>0),
    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now());
   ALTER TABLE customer_image_sales ADD COLUMN IF NOT EXISTS revoked_credits bigint NOT NULL DEFAULT 0;
+  -- Credits of a monthly plan end with the month they were paid for. expired_credits is
+  -- part of revoked_credits and is set once; credits returned later stay usable.
+  ALTER TABLE customer_image_sales ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+  ALTER TABLE customer_image_sales ADD COLUMN IF NOT EXISTS expired_credits bigint;
+  CREATE INDEX IF NOT EXISTS customer_sale_expiry ON customer_image_sales(expires_at) WHERE expires_at IS NOT NULL AND expired_credits IS NULL;
   CREATE INDEX IF NOT EXISTS customer_sale_account ON customer_image_sales(account_id,recorded_at);
   CREATE INDEX IF NOT EXISTS customer_sale_time ON customer_image_sales(recorded_at);
   CREATE TABLE IF NOT EXISTS customer_image_retries(
