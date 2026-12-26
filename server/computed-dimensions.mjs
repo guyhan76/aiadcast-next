@@ -72,7 +72,7 @@ const labelWidth=(text,font)=>text.split(' ').reduce((sum,part,i)=>{
 // Every candidate runs parallel to its product edge, outside the product. The
 // label sits beside the arrow, or past one end when the page edge is too near.
 function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
- const margin=font*.35,gap=font*.22,found=[],spaced={...landmarks,protectedText:landmarks.protectedText.map(([x,y,w,h])=>[x-gap/width,y-gap/height,w+gap*2/width,h+gap*2/height])},centre=landmarks.outline.reduce((c,p)=>[c[0]+p[0]*width/landmarks.outline.length,c[1]+p[1]*height/landmarks.outline.length],[0,0]);
+ const margin=font*.35,gap=font*.14,found=[],spaced={...landmarks,protectedText:landmarks.protectedText.map(([x,y,w,h])=>[x-gap/width,y-gap/height,w+gap*2/width,h+gap*2/height])},centre=landmarks.outline.reduce((c,p)=>[c[0]+p[0]*width/landmarks.outline.length,c[1]+p[1]*height/landmarks.outline.length],[0,0]);
  const {label,value,unit}=measure,layouts=[[label+' '+value+' '+unit],[label,value+' '+unit]];
  for(const offset of offsets){
   let g;try{g=projectedArrow(edge.start,edge.end,offset,width,height);}catch{return found;}
@@ -80,12 +80,14 @@ function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
   if((out[0]-base[0])*(base[0]-centre[0])+(out[1]-base[1])*(base[1]-centre[1])<0){g=projectedArrow(edge.start,edge.end,-offset,width,height);out=middle([g.a,g.b]);}
   if([g.a,g.b].some(p=>p[0]<margin||p[0]>width-margin||p[1]<margin||p[1]>height-margin))continue;
   const normal=[(out[0]-base[0])/g.gap,(out[1]-base[1])/g.gap],length=Math.hypot(g.b[0]-g.a[0],g.b[1]-g.a[1]),along=[(g.b[0]-g.a[0])/length,(g.b[1]-g.a[1])/length];
+  // The end bars drawn by arrowSvg: a label wider than its arrow must clear them too.
+  const bars=[g.a,g.b].map(p=>[-1,1].map(s=>[p[0]-along[1]*s*font*.52,p[1]+along[0]*s*font*.52]));
   layouts.forEach((texts,stack)=>{
-   const w=Math.max(...texts.map(t=>labelWidth(t,font)))+font*.24,h=font*(texts.length*1.12+.06);
-   const beside=t=>{const d=Math.abs(normal[0])*w/2+Math.abs(normal[1])*h/2+font*.38;return [g.a[0]+(g.b[0]-g.a[0])*t+normal[0]*d,g.a[1]+(g.b[1]-g.a[1])*t+normal[1]*d];};
+   const w=Math.max(...texts.map(t=>labelWidth(t,font)))+font*.24,h=font*(texts.length*1.12-.1);
+   const beside=t=>{const d=Math.abs(normal[0])*w/2+Math.abs(normal[1])*h/2+font*.28;return [g.a[0]+(g.b[0]-g.a[0])*t+normal[0]*d,g.a[1]+(g.b[1]-g.a[1])*t+normal[1]*d];};
    const past=(p,sign)=>{const d=Math.abs(along[0])*w/2+Math.abs(along[1])*h/2+font*.4;return [p[0]+along[0]*sign*d,p[1]+along[1]*sign*d];};
    // At a narrow page edge the height label interrupts its own arrow, as in the approved samples.
-   if(measure.axis==='height'&&stack===1)for(const small of [.034,.031,.028,.025,.023,.0215].map(v=>v*Math.min(width,height)).filter(v=>v<=font)){
+   if(measure.axis==='height'&&stack===1)for(const small of [.046,.042,.038,.034,.031,.028,.025,.023,.0215].map(v=>v*Math.min(width,height)).filter(v=>v<=font)){
     const sw=Math.max(...texts.map(t=>labelWidth(t,small)))+small*.16,sh=small*2.3,cx=(g.a[0]+g.b[0])/2,cy=(g.a[1]+g.b[1])/2,x=Math.max(small*.2,Math.min(width-small*.2-sw,cx+Math.sign(normal[0])*sw*.3-sw/2));
     if(sh>length*.55||cx<x||cx>x+sw)continue;
     const item={...g,axis:measure.axis,texts,label:[x,cy-sh/2,sw,sh],font:small,split:true};
@@ -94,7 +96,7 @@ function axisCandidates(landmarks,edge,measure,width,height,font,offsets){
    }
    [beside(.5),beside(.38),beside(.62),beside(.26),beside(.74),past(g.b,1),past(g.a,-1)].forEach(([cx,cy],place)=>{
     const x=place<5?cx-w/2:Math.max(margin,Math.min(width-margin-w,cx-w/2)),box=[x,cy-h/2,w,h];
-    if(box[0]<margin||box[1]<margin||box[0]+w>width-margin||box[1]+h>height-margin||lineMeetsRect(g.a,g.b,box))return;
+    if(box[0]<margin||box[1]<margin||box[0]+w>width-margin||box[1]+h>height-margin||lineMeetsRect(g.a,g.b,box)||bars.some(([p,q])=>lineMeetsRect(p,q,box)))return;
     const item={...g,axis:measure.axis,texts,label:box};
     if(!safeLandmarkPlan(spaced,{width,height,planned:[item]}))return;
     found.push({item,past:place>4,cost:offset*8+[0,.2,.2,.45,.45,1.6,1.6][place]+(measure.axis==='height'?[.4,0]:[0,.05])[stack]});
@@ -160,7 +162,7 @@ export function arrowSvg(plan,{ink='#fff',edge='#1a1a1a'}={}){
   texts.forEach((text,i)=>{
    const parts=text.split(' ').map(part=>'<tspan font-size="'+(/^[\d.]+$/.test(part)?own*1.06:own*.8)+'">'+esc(part)+'</tspan>').join(' ');
    const open='<text x="'+(x+w/2)+'" y="'+(y+h*(i+.5)/texts.length+own*.36)+'" font-family="Noto Sans CJK KR, sans-serif" font-size="'+own*.9+'" font-weight="700" text-anchor="middle"';
-   back.push(open+' fill="'+edge+'" stroke="'+edge+'" stroke-width="'+own*.17+'" stroke-linejoin="round">'+parts+'</text>');front.push(open+' fill="'+ink+'">'+parts+'</text>');
+   back.push(open+' fill="'+edge+'" stroke="'+edge+'" stroke-width="'+own*.24+'" stroke-linejoin="round">'+parts+'</text>');front.push(open+' fill="'+ink+'">'+parts+'</text>');
   });
  }
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'">'+back.join('')+front.join('')+'</svg>';

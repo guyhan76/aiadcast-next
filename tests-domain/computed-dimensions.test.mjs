@@ -114,6 +114,27 @@ test('a product close to both page edges keeps its height label inside the page'
  const plan=placeArrows(normalizeLandmarkProposal(wide,{specType:'rectangular'}),request(),W,H);assert.ok(plan);
  for(const {label:[x,y,w,h]} of plan.planned)assert.ok(x>=0&&y>=0&&x+w<=W&&y+h<=H);
 });
+test('a large product just above an icon row keeps labels near the size of the approved samples',()=>{
+ // Citrus box advertisement: little room between the box and the icons, so the label size used to drop.
+ const citrus={...box,outline1000:[[184,427],[804,444],[804,620],[327,649],[184,596]],
+  edges1000:[{axis:'width',start:[327,649],end:[804,620]},{axis:'depth',start:[184,596],end:[327,649]},{axis:'height',start:[804,444],end:[804,620]}],
+  protected1000:[[219,290,790,312],[86,679,215,794],[309,679,429,794],[513,679,665,794],[736,679,947,794],[78,811,939,862]]};
+ const plan=placeArrows(normalizeLandmarkProposal(citrus,{specType:'rectangular'}),request(),W,H);assert.ok(plan);
+ for(const p of plan.planned)assert.ok((p.font??plan.font)>=W*.037,p.axis+' '+((p.font??plan.font)/W).toFixed(3));
+});
+test('a label wider than its arrow never touches the end bars',()=>{
+ let checked=0;
+ for(const s of [.3,.4,.5,.6,.8,1]){
+  const q=([x,y])=>[Math.round(500+(x-500)*s),Math.round(480+(y-480)*s)];
+  const small={...box,outline1000:box.outline1000.map(q),edges1000:box.edges1000.map(e=>({...e,start:q(e.start),end:q(e.end)}))};
+  const plan=placeArrows(normalizeLandmarkProposal(small,{specType:'rectangular'}),request(),W,H);if(!plan)continue;
+  for(const {a,b,label:[x,y,w,h],split} of plan.planned){if(split)continue;checked++;
+   const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=[-(b[1]-a[1])/l,(b[0]-a[0])/l];
+   for(const p of [a,b])for(let t=-.46;t<=.46;t+=.02){const c=[p[0]+n[0]*t*plan.font,p[1]+n[1]*t*plan.font];assert.ok(!(c[0]>x&&c[0]<x+w&&c[1]>y&&c[1]<y+h),'scale '+s);}
+  }
+ }
+ assert.ok(checked>6);
+});
 test('numbers still reach a busy advertisement and the service reserves the worst supplier cost',async()=>{
  const noise=Buffer.alloc(W*H*3);for(let i=0;i<noise.length;i++)noise[i]=(i*7919)%251;
  const busy=await sharp(noise,{raw:{width:W,height:H,channels:3}}).png().toBuffer(),{drawMeasuredDimensions}=await import('../server/computed-dimensions.mjs');
