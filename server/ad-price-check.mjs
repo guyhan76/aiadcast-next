@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import {claimLockPrompt} from './ad-claim-lock.mjs';
 import {TEXT_ENDPOINT,TEXT_MODEL,textUsageCost} from './text-assistant.mjs';
 
 // Reads only the prices and discount rates printed as advertising text, then
@@ -32,11 +33,12 @@ export function suppliedPriceFacts(request){
  const text=customerStrings(request).join('\n');
  return {price:PRICE.test(text),amounts:amountsIn(withoutMeasures(text))};
 }
+// The claim lock travels with the price lock so both cover the same advertisements.
 export function priceLockPrompt(request){
  const {price}=suppliedPriceFacts(request);
- return price
+ return (price
   ? '\nPRICE LOCK: Print only prices, discount rates and sale quantities supplied above, with the same digits. Never add an original price, sample price, discount rate or price badge.'
-  : '\nPRICE LOCK — NO PRICE WAS SUPPLIED: This overrides every general instruction about prices or offers. Print no price, currency amount, won or KRW figure, discount rate, special-price badge, sale quantity, price placeholder or empty price panel anywhere. Use that space for the product and supplied benefits.';
+  : '\nPRICE LOCK — NO PRICE WAS SUPPLIED: This overrides every general instruction about prices or offers. Print no price, currency amount, won or KRW figure, discount rate, special-price badge, sale quantity, price placeholder or empty price panel anywhere. Use that space for the product and supplied benefits.')+claimLockPrompt(request);
 }
 export function inventedPrices(items,request){
  const {amounts}=suppliedPriceFacts(request),list=[...amounts];
