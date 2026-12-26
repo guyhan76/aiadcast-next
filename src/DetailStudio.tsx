@@ -8,7 +8,7 @@ import {forgetScreen,rememberScreen,screenMemory} from './screen-memory';
 import {storageNamespace} from './beta-session';
 import {ApiRequestFailure} from './generation-client';
 import {
-  dataUrlBlob, deleteProject, listProjects, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  dataUrlBlob, deleteProject, findUnfinished, readProject, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine, stitch,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
@@ -68,19 +68,23 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
 
   useEffect(() => {
     void studioAvailability().then(setQuote);
-    void listProjects(scope).then(list => {
+    const load = new AbortController();
+    void (async () => {
       if (openId) {
-        const found = list.find(p => p.id === openId);
+        const found = await readProject(scope, openId);
+        if (load.signal.aborted) return;
         if (found) open(found); else setError('이 상세페이지를 찾지 못했어요. 다른 기기나 브라우저에서 만든 것일 수 있어요.');
         return;
       }
       // 다른 화면에 갔다가 돌아오면 빈 입력 칸이 아니라 만들던(만든) 상세페이지를 다시 연다.
-      const before = screenMemory('detail-page'), left = before && list.find(p => p.id === before.id);
+      const before = screenMemory('detail-page'), left = before && await readProject(scope, before.id);
+      if (load.signal.aborted || live.current) return;
       if (left) { open(left); if (before.view === 'page' || before.view === 'edit') setView(before.view); return; }
-      const unfinished = list.find(p => p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
-      if (unfinished) void resume(unfinished);
-    }).catch(() => undefined);
-    return () => abort.current?.abort();
+      const unfinished = await findUnfinished(scope, load.signal);
+      // 목록을 읽는 사이 새로 만들기를 시작했으면 그 작업을 덮지 않는다.
+      if (unfinished && !load.signal.aborted && !live.current) void resume(unfinished);
+    })().catch(() => undefined);
+    return () => { load.abort(); abort.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 

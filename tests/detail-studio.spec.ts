@@ -431,3 +431,63 @@ test('누르는 즉시 버튼이 주문 중으로 바뀌고, 모든 섹션이 AI
   await expect(studio.getByRole('alert')).toHaveText(/AI 서비스 사용량이 다 차서.*PROVIDER_QUOTA_EXHAUSTED/);
   await expect(studio.getByText(/개 섹션을 만들지 못했어요/)).toHaveCount(0);
 });
+
+test('상세페이지 목록은 원본 사진을 한꺼번에 읽지 않고 요약으로 보여 주며, 원본은 열 때만 읽는다', async ({page}) => {
+  const image = 'data:image/png;base64,' + readFileSync(new URL('./fixtures/detail-page/tumbler-front.png', import.meta.url)).toString('base64');
+  await page.addInitScript(() => {
+    localStorage.setItem('aiadcast.ui-language', 'ko');
+    const w = window as unknown as {bulk: number; single: number}; w.bulk = 0; w.single = 0;
+    for (const target of [IDBObjectStore, IDBIndex]) {
+      const all = target.prototype.getAll;
+      target.prototype.getAll = function (this: IDBObjectStore, ...args: []) { const store = (this as unknown as IDBIndex).objectStore ?? this; if (store.transaction.db.name === 'aiadcast-detail-studio') w.bulk++; return all.apply(this, args); } as never;
+    }
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) { if (this.transaction.db.name === 'aiadcast-detail-studio') w.single++; return get.call(this, key); };
+  });
+  const session = mockSession('studio-list-user');
+  await protectedScreen(page, session);
+  await page.route('**/api/membership/detail-pages', r => r.fulfill({json: {pages: []}}));
+  await page.goto('/#home');
+  await page.evaluate(async ({plan, image, scope}) => {
+    const db = await new Promise<IDBDatabase>(ok => { const r = indexedDB.open('aiadcast-detail-studio', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('projects', {keyPath: ['scope', 'id']}).createIndex('scope', 'scope'); r.onsuccess = () => ok(r.result); });
+    const tx = db.transaction('projects', 'readwrite');
+    for (let n = 1; n <= 3; n++) tx.objectStore('projects').put({id: 'studio-' + String(n).repeat(16), scope, createdAt: '2026-12-17T00:00:00Z', updatedAt: `2026-12-17T00:0${n}:00Z`,
+      input: {productName: '', nameMode: 'ai', description: '', price: '', style: '', sections: 2}, photos: [{id: 'p1', src: image}],
+      plan: {...plan, productName: '텀블러 ' + n}, shots: [{state: 'done', image}, {state: n === 1 ? 'failed' : 'done', image}]});
+    await new Promise(ok => { tx.oncomplete = ok; }); db.close();
+  }, {plan, image, scope: session.user.id});
+  const reads = () => page.evaluate(() => { const w = window as unknown as {bulk: number; single: number}; return [w.bulk, w.single]; });
+  await page.goto('/#projects?media=detail');
+  const rows = page.locator('.detail-history-open');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator('strong')).toHaveText(['THERMA 텀블러 3', 'THERMA 텀블러 2', 'THERMA 텀블러 1']);
+  await expect(rows.last()).toContainText('1/2 섹션 · 이어서 만들기');
+  await expect(rows.locator('img')).toHaveCount(3);
+  // 표지는 작은 사진이다(원본 1장이 수백 KB).
+  expect(await rows.locator('img').first().evaluate(im => (im as HTMLImageElement).src.length)).toBeLessThan(30_000);
+  expect(await reads()).toEqual([0, 3]);
+  // 다시 열면 원본을 전혀 읽지 않는다.
+  await page.reload();
+  await expect(rows).toHaveCount(3);
+  expect(await reads()).toEqual([0, 0]);
+  await rows.first().click();
+  await expect(page.locator('.dst').getByLabel('완성된 상세페이지').locator('img')).toHaveCount(2);
+  expect(await reads()).toEqual([0, 1]);
+  await page.locator('.dst-back').click();
+  page.on('dialog', d => void d.accept());
+  await page.locator('.detail-history-delete').first().click();
+  await expect(rows).toHaveCount(2);
+  await page.reload();
+  await expect(rows).toHaveCount(2);
+  // 다른 탭에서 원본을 저장하면(표시가 바뀌면) 남아 있는 옛 요약을 쓰지 않는다.
+  await page.evaluate(async scope => {
+    const id = 'studio-' + '2'.repeat(16);
+    const db = await new Promise<IDBDatabase>(ok => { const r = indexedDB.open('aiadcast-detail-studio', 1); r.onsuccess = () => ok(r.result); });
+    const store = db.transaction('projects', 'readwrite').objectStore('projects');
+    await new Promise<void>(ok => { const r = store.get([scope, id]); r.onsuccess = () => { r.result.plan.productName = '고친 텀블러'; store.put(r.result).onsuccess = () => ok(); }; });
+    db.close(); localStorage.setItem('aiadcast.detail-studio-revision.' + id, 'other-tab');
+  }, session.user.id);
+  await page.reload();
+  await expect(rows.first().locator('strong')).toHaveText('THERMA 고친 텀블러');
+});
