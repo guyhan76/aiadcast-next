@@ -53,4 +53,4 @@
 .credit-guide { margin-top: 24px; }
 .credit-guide h2 { margin: 0 0 8px; font-size: 18px; }
 .credit-guide p { margin: 0 0 8px; font-size: 1rem; line-height: 1.6; word-break: keep-all; }
-.credit-guide .wallet-button { margin-top: 8px; }
+.credit-guide .wallet-button { width: 100%; box-sizing: border-box; margin-top: 8px; }
