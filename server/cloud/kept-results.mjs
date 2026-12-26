@@ -7,7 +7,7 @@ import {KEPT_RESULT_DAYS} from '../../src/kept-days.mjs';
 const fail=(code,status=503)=>{throw new ApiFailure(code,status);};
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const kinds={motion:'video/mp4',detail:'image/jpeg'};
-export const keptLimits={file:30_000_000,/** 회원 한 사람 */member:50_000_000,/** 보관함 전체. 나머지는 새 광고 제작에 남겨 둔다. */total:500_000_000,/** 저장 공간 전체에서 이만큼 차면 더 받지 않는다. */bucket:700_000_000};
+export const keptLimits={file:30_000_000,/** 회원 한 사람 */member:50_000_000,/** 보관함 전체. 나머지는 새 광고 제작에 남겨 둔다. */total:limit=>Math.floor(limit*5/9),/** 저장 공간 전체에서 이만큼 차면 더 받지 않는다. */bucket:limit=>limit-200_000_000};
 /** 설명(이름과 작은 표지)의 최대 크기. 무늬가 많은 광고의 표지는 12만 자까지 나온다. */
 const notes=300_000;
 const idPattern=/^[A-Za-z0-9_-]{8,80}$/,hashPattern=/^[a-f0-9]{64}$/;
@@ -59,7 +59,8 @@ export class KeptResults {
   let used=mine.reduce((n,r)=>n+r.bytes,0);
   for(const row of mine.filter(r=>r.saved_at!==null).reverse()){if(used+bytes<=keptLimits.member)break;await this.drop(user,row);used-=row.bytes;}
   if(used+bytes>keptLimits.member)return false;
-  return await sum('SELECT COALESCE(SUM(bytes),0) n FROM kept_results')+bytes<=keptLimits.total&&await sum('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects')+bytes<=keptLimits.bucket;
+  const limit=this.storage.limitBytes;
+  return await sum('SELECT COALESCE(SUM(bytes),0) n FROM kept_results')+bytes<=keptLimits.total(limit)&&await sum('SELECT COALESCE(SUM(bytes),0) n FROM storage_objects')+bytes<=keptLimits.bucket(limit);
  }
  async drop(user,row){
   await this.db.prepare('DELETE FROM kept_results WHERE user_id=? AND id=?').run(user,row.id);

@@ -30,9 +30,17 @@ BEGIN
  OR owner_policy.activated_at<=0 OR owner_policy.activated_at>p.activated_at
  THEN RAISE EXCEPTION 'SHARED_BUDGET_POLICY_INVALID'; END IF;
  -- Include every tenant ledger, even disabled accounts and schemas absent from users.
+ -- Each ledger is read in its own subtransaction that is always undone: plpgsql keeps the
+ -- sums, and the table locks are let go. Holding every member's locks until the end of the
+ -- transaction exhausts the server lock table once there are many hundreds of members.
  FOR tenant IN SELECT nspname FROM pg_namespace WHERE nspname ~ '^aiadcast_user_[a-f0-9]{32}$' LOOP
   IF to_regclass(format('%I.budgets',tenant.nspname)) IS NOT NULL THEN
-   EXECUTE format('SELECT COALESCE(SUM(spent_micros),0),COALESCE(SUM(held_micros),0) FROM %I.budgets',tenant.nspname) INTO s,h;
+   s:=NULL; h:=NULL;
+   BEGIN
+    EXECUTE format('SELECT COALESCE(SUM(spent_micros),0),COALESCE(SUM(held_micros),0) FROM %I.budgets',tenant.nspname) INTO s,h;
+    RAISE EXCEPTION USING ERRCODE='AIA01';
+   EXCEPTION WHEN SQLSTATE 'AIA01' THEN NULL; END;
+   IF s IS NULL OR h IS NULL THEN RAISE EXCEPTION 'SHARED_BUDGET_HISTORY_INVALID'; END IF;
    IF s<0 OR h<0 THEN RAISE EXCEPTION 'SHARED_BUDGET_HISTORY_INVALID'; END IF;
    used:=used+s; held:=held+h;
   END IF;

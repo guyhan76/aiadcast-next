@@ -29,7 +29,7 @@ export function accountError(error:unknown,ko:boolean){
  TEST_AUTH_UNAVAILABLE:['테스트 가입·로그인이 현재 비활성화되어 있습니다.','Test registration and sign-in are currently disabled.'],
   EMAIL_LINK_INVALID:['인증 링크가 만료되었습니다. 원래 화면에서 다시 요청해주세요.','This link expired. Request a new email on your original device.'],
   EMAIL_REQUEST_INVALID:['인증 시간이 지났습니다. 인증메일을 다시 받아주세요.','Verification expired. Request a new email.'],
-  BETA_ALLOCATION_EXCEEDED:['현재 테스트 참여 인원이 찼습니다.','The private test is currently full.'],
+  BETA_ALLOCATION_EXCEEDED:['지금은 새로 가입할 수 없습니다. 잠시 후 다시 시도하거나 고객센터로 문의해주세요.','New sign-ups are paused right now. Please try again later or contact support.'],
   AUTH_REQUIRED:['다시 로그인해주세요. 작성한 광고는 유지됩니다.','Please sign in again. Your ad is kept.'],
   ORDER_EXPIRED:['결제창이 만료되었습니다. 앱에서 이용권을 다시 선택해주세요.','Checkout expired. Select your credits again in the app.'],
   PAYMENT_UNCERTAIN:['결제 상태를 확인 중입니다. 다시 결제하지 말고 상태를 확인해주세요.','Payment status is uncertain. Check the status before paying again.'],
