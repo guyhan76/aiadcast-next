@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {ChevronRight, Cloud, FileImage, Search, Trash2} from 'lucide-react';
 import {DetailCardStudio} from './DetailCardStudio';
 import {DetailStudio} from './DetailStudio';
-import {deleteProject, listProjects, type StudioProject} from './detail-studio/client';
+import {deleteProject, listSummaries, type StudioSummary} from './detail-studio/client';
 import {storageNamespace} from './beta-session';
 import {offlineDemo} from './demo-mode';
 import {draftPattern} from './detail-page/interrupted-campaign';
@@ -16,19 +16,14 @@ import './detail-project-history.css';
 
 const batch = 10;
 type Row = Pick<DetailSummary, 'id'|'updatedAt'|'name'> & {expiresAt?: string; count?: number; requested?: number;
-  /** AI 완성형 상세페이지(이 기기 보관) */
-  studio?: {project: StudioProject; thumb?: string; done: number; total: number; motions: number}};
-
-const studioRow = (p: StudioProject): Row => ({id: p.id, updatedAt: p.updatedAt,
-  name: p.plan ? (p.plan.brand && !p.plan.productName.includes(p.plan.brand) ? p.plan.brand + ' ' : '') + p.plan.productName : p.input.productName || '새 상세페이지',
-  studio: {project: p, thumb: p.shots.find(s => s.image)?.image, done: p.shots.filter(s => s.state === 'done').length,
-    total: p.plan?.sections.length ?? p.input.sections, motions: p.shots.filter(s => s.motion).length}});
+  /** AI 완성형 상세페이지(이 기기 보관). 원본 사진은 문서를 열 때만 읽는다. */
+  studio?: StudioSummary};
 
 export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const {language, t} = useUiLanguage();
   const [scope] = useState(storageNamespace);
   const [pages, setPages] = useState<DetailSummary[]>();
-  const [studio, setStudio] = useState<StudioProject[]>([]);
+  const [studio, setStudio] = useState<StudioSummary[]>([]);
   const [remote, setRemote] = useState<AccountPage[]>();
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -61,7 +56,8 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
           setRemoteFailed(true);
         });
       }
-      void listProjects(scope).then(rows => { if (valid()) setStudio(rows); }).catch(() => undefined);
+      const show = (rows: StudioSummary[]) => { if (valid()) setStudio(rows); };
+      void listSummaries(scope, show, controller.signal).then(show).catch(() => undefined);
       void listPages(scope).then(rows => {
         if (!valid()) return;
         setPages(rows);
@@ -90,7 +86,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
     } catch { setDeleteFailed(true); }
   }
 
-  async function removeStudio(p: StudioProject) {
+  async function removeStudio(p: StudioSummary) {
     if (storageNamespace()!==scope || !confirm(t('이 상세페이지를 지울까요? 지우면 되돌릴 수 없어요.','Delete this detail page? This cannot be undone.'))) return;
     try { await deleteProject(p); void forgetServerResult(p.id); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
     catch { setDeleteFailed(true); }
@@ -114,7 +110,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const merged = new Map<string,Row>();
   for (const row of remote ?? []) merged.set(row.id, row);
   for (const row of pages ?? []) merged.set(row.id, row);
-  for (const p of studio) merged.set(p.id, studioRow(p));
+  for (const p of studio) merged.set(p.id, {id: p.id, updatedAt: p.updatedAt, name: p.name, studio: p});
   const words = search.toLocaleLowerCase().trim().split(/\s+/);
   const matches = [...merged.values()].filter(p => words.every(w => p.name.toLocaleLowerCase().includes(w)))
     .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -154,7 +150,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
                 {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}{t('까지','')}</small>}</span>
             <ChevronRight size={19} aria-hidden="true"/>
           </button>
-          {!row.expiresAt && <button type="button" className="detail-history-delete" aria-label={t(row.name+' 기기에서 지우기','Delete '+row.name+' from device')} onClick={()=>void (row.studio ? removeStudio(row.studio.project) : remove(row.id))}><Trash2 size={17} aria-hidden="true"/></button>}
+          {!row.expiresAt && <button type="button" className="detail-history-delete" aria-label={t(row.name+' 기기에서 지우기','Delete '+row.name+' from device')} onClick={()=>void (row.studio ? removeStudio(row.studio) : remove(row.id))}><Trash2 size={17} aria-hidden="true"/></button>}
         </li>)}</ul>
         {limit < matches.length && <button type="button" className="library-more" onClick={() => setLimit(n => n+batch)}>
           {t('상세페이지 더 보기','Show more detail pages')}
