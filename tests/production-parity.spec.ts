@@ -227,7 +227,7 @@ for (const service of [false,true]) {
         await selectType(!service);
         await chooseIndustry(!service);
         await selectType(service);
-        await expect(name).toHaveAttribute('placeholder',service?"예: 제주 바닷가 한옥 스테이":"예: 나이키 보메로 18 GORE-TEX");
+        await expect(name).toHaveAttribute('placeholder',service?"예: 제주 바닷가 한옥 스테이":"예: 방수 러닝화 남성용");
         await expect(description).toHaveAttribute('placeholder',service?"예: 두 사람을 위한 독채 숙소, 조식 포함\n1박 190,000원 · 홈페이지 예약":"예: 생활방수 러닝화, 부드러운 쿠셔닝\n154,000원 · 당일배송");
         await expect(request).toHaveAttribute('placeholder',service?"예: 마당에서 쉬는 모습을 보여주고 홈페이지 예약을 안내해주세요.":"예: 비가 갠 한강에서 달리는 모습을 보여주세요.");
         await expect(description).toHaveValue('');
@@ -860,17 +860,17 @@ test('published home and packaged Android show the same new one-page and carouse
       await expect(gallery).toHaveAccessibleName('원페이지 광고 예시');
       await gallery.locator('.campaign-slide').focus();
       await page.keyboard.press('End');
-      await expect(gallery.locator('.campaign-navigation > span')).toHaveText('30 / 30');
+      await expect(gallery.locator('.campaign-navigation > span')).toHaveText('18 / 18');
       const series=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
-      await expect(series.getByRole('button')).toHaveCount(10);
+      await expect(series.getByRole('button')).toHaveCount(2);
       const channels=page.locator('.home-series + .showcase-uses:last-child');
       await expect(channels).toHaveAccessibleName('다양한 매체에 활용하세요');
       await expect(channels.getByRole('listitem')).toHaveCount(6);
       await expect(page.getByText('이미지 비율',{exact:true})).toHaveCount(0);
-      await series.getByRole('button',{name:/성형외과 상담/}).click();
-      const dialog=page.getByRole('dialog',{name:'성형외과 상담',exact:true});
-      for(let i=1;i<8;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();
-      await expect(dialog.locator('[aria-live="polite"]')).toHaveText('8 / 8');
+      await series.getByRole('button',{name:/이사 상담/}).click();
+      const dialog=page.getByRole('dialog',{name:'이사 상담',exact:true});
+      for(let i=1;i<5;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();
+      await expect(dialog.locator('[aria-live="polite"]')).toHaveText('5 / 5');
       const hashes:string[]=[];
       for(const photo of [gallery.locator('figure img'),dialog.locator('.image-review-content > img')]){
         const digest=await photo.evaluate(async node=>{

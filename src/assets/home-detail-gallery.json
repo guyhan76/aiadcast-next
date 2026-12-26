@@ -1,22 +1,6 @@
 [
-  {"key": "lancome", "label": ["랑콤 레네르지 콜라겐 리프트 크림", "Lancôme Rénergie collagen lift cream"], "tag": ["뷰티", "Beauty"], "sections": 10, "count": 10, "motion": []},
   {"key": "veltaro", "label": ["VELTARO CORSA 01 러닝화", "VELTARO CORSA 01 running shoes"], "tag": ["스포츠", "Sports"], "sections": 8, "count": 8, "motion": [1], "clip": "07-corsa"},
-  {"key": "valdessi", "label": ["VALDESSI NODO 위빙백", "VALDESSI NODO woven bag"], "tag": ["패션", "Fashion"], "sections": 8, "count": 8, "motion": [3], "clip": "16-valdessi"},
-  {"key": "maxmara", "label": ["막스마라 더블 브레스티드 벨트 코트", "Max Mara belted wool coat"], "tag": ["패션", "Fashion"], "sections": 8, "count": 8, "motion": []},
-  {"key": "gucci", "label": ["구찌 라운드 프레임 선글라스", "Gucci round-frame sunglasses"], "tag": ["패션", "Fashion"], "sections": 6, "count": 6, "motion": []},
-  {"key": "patek", "label": ["파텍 필립 곤돌로 여성 시계", "Patek Philippe Gondolo ladies' watch"], "tag": ["시계·주얼리", "Watches & jewelry"], "sections": 10, "count": 10, "motion": []},
   {"key": "monitor", "label": ["49인치 퀀텀닷 커브드 모니터", "49-inch quantum-dot curved monitor"], "tag": ["디지털", "Electronics"], "sections": 10, "count": 10, "motion": [1], "clip": "19-monitor"},
-  {"key": "earphone", "label": ["아이리버 유선 C타입 이어폰", "iriver wired USB-C earphones"], "tag": ["디지털", "Electronics"], "sections": 8, "count": 8, "motion": [4, 5]},
-  {"key": "stuart", "label": ["스튜어트 와이츠먼 스타시 뮬", "Stuart Weitzman Stassi mule"], "tag": ["패션", "Fashion"], "sections": 6, "count": 6, "motion": [1, 5]},
   {"key": "strawberry", "label": ["설향 딸기 500g", "Seolhyang strawberries 500 g"], "tag": ["식품", "Food"], "sections": 6, "count": 6, "motion": [1], "clip": "09-seolhyang"},
-  {"key": "ariul", "label": ["아리얼 엑스퍼트 펩타이드 콜라겐 레티놀 겔 마스크팩", "Ariul Expert peptide collagen retinol gel mask"], "tag": ["뷰티", "Beauty"], "sections": 10, "count": 10, "motion": []},
-  {"key": "pineroam", "label": ["파인로엄 원터치 팝업 텐트", "PINEROAM one-touch pop-up tent"], "tag": ["아웃도어", "Outdoor"], "sections": 10, "count": 10, "motion": [5, 8]},
-  {"key": "melloway", "label": ["멜로웨이 휴대용 유모차 M2", "MELLOWAY M2 compact stroller"], "tag": ["유아동", "Baby & kids"], "sections": 10, "count": 10, "motion": [1], "clip": "18-melloway-stroller"},
-  {"key": "realtree", "label": ["리얼트리 레드오크 하이퍼포먼스 사료", "Realtree Red Oak high-performance dog food"], "tag": ["반려동물", "Pets"], "sections": 10, "count": 10, "motion": [6], "clip": "15-realtree-redoak"},
-  {"key": "graybull", "label": ["그레이불 오가닉 호텔 침구", "Graybull organic hotel bedding"], "tag": ["리빙", "Home & living"], "sections": 10, "count": 10, "motion": [8], "clip": "14-graybull-bedding"},
-  {"key": "centrum", "label": ["센트룸 남녀 종합영양제", "Centrum multivitamins for men & women"], "tag": ["건강식품", "Health supplements"], "sections": 10, "count": 10, "motion": [5], "clip": "17-centrum"},
-  {"key": "xiaomi", "label": ["샤오미 미지아 H501 드라이어", "Xiaomi Mijia H501 hair dryer"], "tag": ["가전", "Home appliances"], "sections": 10, "count": 10, "motion": [1, 3]},
-  {"key": "persil", "label": ["퍼실 딥클린 엑스퍼트 베이비젤", "Persil Deep Clean Expert baby gel"], "tag": ["생활용품", "Household"], "sections": 10, "count": 10, "motion": [5], "clip": "13-persil-baby"},
-  {"key": "ondam", "label": ["온담 맥반석 후라이팬 22cm", "Ondam stone-coated frying pan 22 cm"], "tag": ["주방", "Kitchen"], "sections": 10, "count": 10, "motion": []},
-  {"key": "nesquik", "label": ["네스퀵 초콜릿 파우더", "Nesquik chocolate powder"], "tag": ["식품", "Food"], "sections": 10, "count": 10, "motion": [5, 6]}
+  {"key": "ondam", "label": ["온담 맥반석 후라이팬 22cm", "Ondam stone-coated frying pan 22 cm"], "tag": ["주방", "Kitchen"], "sections": 10, "count": 10, "motion": []}
 ]

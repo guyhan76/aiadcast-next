@@ -1,33 +1,5 @@
 [
   {
-    "key": "smart-tv",
-    "kind": "product",
-    "label": [
-      "스마트 TV",
-      "Smart TV"
-    ],
-    "alt": [
-      "스마트 TV 광고 예시",
-      "Smart TV ad example"
-    ],
-    "width": 1008,
-    "height": 1792
-  },
-  {
-    "key": "workstation",
-    "kind": "product",
-    "label": [
-      "워크스테이션",
-      "Workstation"
-    ],
-    "alt": [
-      "워크스테이션 광고 예시",
-      "Workstation ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
     "key": "gift-bag",
     "kind": "product",
     "label": [
@@ -54,48 +26,6 @@
     ],
     "width": 1008,
     "height": 1792
-  },
-  {
-    "key": "air-purifier",
-    "kind": "product",
-    "label": [
-      "공기청정기",
-      "Air purifier"
-    ],
-    "alt": [
-      "공기청정기 광고 예시",
-      "Air purifier ad example"
-    ],
-    "width": 1008,
-    "height": 1792
-  },
-  {
-    "key": "vacuum",
-    "kind": "product",
-    "label": [
-      "무선 청소기",
-      "Cordless vacuum"
-    ],
-    "alt": [
-      "무선 청소기 광고 예시",
-      "Cordless vacuum ad example"
-    ],
-    "width": 1008,
-    "height": 1792
-  },
-  {
-    "key": "mini-pc",
-    "kind": "product",
-    "label": [
-      "미니 PC",
-      "Mini PC"
-    ],
-    "alt": [
-      "미니 PC 광고 예시",
-      "Mini PC ad example"
-    ],
-    "width": 1080,
-    "height": 1920
   },
   {
     "key": "office-chair",
@@ -154,20 +84,6 @@
     "height": 1920
   },
   {
-    "key": "bakery",
-    "kind": "product",
-    "label": [
-      "베이커리",
-      "Bakery"
-    ],
-    "alt": [
-      "베이커리 광고 예시",
-      "Bakery ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
     "key": "red-crab",
     "kind": "product",
     "label": [
@@ -177,62 +93,6 @@
     "alt": [
       "박달홍게 광고 예시",
       "Red snow crab ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
-    "key": "sundae-soup",
-    "kind": "product",
-    "label": [
-      "순대국밥",
-      "Sundae soup"
-    ],
-    "alt": [
-      "순대국밥 광고 예시",
-      "Sundae soup ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
-    "key": "down-coat",
-    "kind": "product",
-    "label": [
-      "다운 코트",
-      "Down coat"
-    ],
-    "alt": [
-      "다운 코트 광고 예시",
-      "Down coat ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
-    "key": "running-shoe",
-    "kind": "product",
-    "label": [
-      "러닝화",
-      "Running shoe"
-    ],
-    "alt": [
-      "러닝화 광고 예시",
-      "Running shoe ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
-    "key": "smart-glasses",
-    "kind": "product",
-    "label": [
-      "스마트 안경",
-      "Smart glasses"
-    ],
-    "alt": [
-      "스마트 안경 광고 예시",
-      "Smart glasses ad example"
     ],
     "width": 1080,
     "height": 1920
@@ -336,20 +196,6 @@
     "height": 1920
   },
   {
-    "key": "minisforum-ms-s1-max",
-    "kind": "product",
-    "label": [
-      "미니스포럼 MS-S1 MAX",
-      "MINISFORUM MS-S1 MAX"
-    ],
-    "alt": [
-      "미니스포럼 MS-S1 MAX 광고 예시",
-      "MINISFORUM MS-S1 MAX ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
     "key": "jeju-citrus-carton",
     "kind": "product",
     "label": [
@@ -373,20 +219,6 @@
     "alt": [
       "강원도 고랭지 절임배추 광고 예시",
       "Highland salted cabbage ad example"
-    ],
-    "width": 1080,
-    "height": 1920
-  },
-  {
-    "key": "retriever-food",
-    "kind": "product",
-    "label": [
-      "골든리트리버 사료",
-      "Golden retriever food"
-    ],
-    "alt": [
-      "골든리트리버 사료 광고 예시",
-      "Golden retriever food ad example"
     ],
     "width": 1080,
     "height": 1920
