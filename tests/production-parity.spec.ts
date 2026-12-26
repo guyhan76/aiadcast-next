@@ -862,15 +862,15 @@ test('published home and packaged Android show the same new one-page and carouse
       await page.keyboard.press('End');
       await expect(gallery.locator('.campaign-navigation > span')).toHaveText('18 / 18');
       const series=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
-      await expect(series.getByRole('button')).toHaveCount(3);
+      await expect(series.getByRole('button')).toHaveCount(2);
       const channels=page.locator('.home-series + .showcase-uses:last-child');
       await expect(channels).toHaveAccessibleName('다양한 매체에 활용하세요');
       await expect(channels.getByRole('listitem')).toHaveCount(6);
       await expect(page.getByText('이미지 비율',{exact:true})).toHaveCount(0);
-      await series.getByRole('button',{name:/성형외과 상담/}).click();
-      const dialog=page.getByRole('dialog',{name:'성형외과 상담',exact:true});
-      for(let i=1;i<8;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();
-      await expect(dialog.locator('[aria-live="polite"]')).toHaveText('8 / 8');
+      await series.getByRole('button',{name:/이사 상담/}).click();
+      const dialog=page.getByRole('dialog',{name:'이사 상담',exact:true});
+      for(let i=1;i<5;i++)await dialog.getByRole('button',{name:'다음 카드',exact:true}).click();
+      await expect(dialog.locator('[aria-live="polite"]')).toHaveText('5 / 5');
       const hashes:string[]=[];
       for(const photo of [gallery.locator('figure img'),dialog.locator('.image-review-content > img')]){
         const digest=await photo.evaluate(async node=>{

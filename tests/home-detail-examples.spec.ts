@@ -56,3 +56,10 @@ test('모션 광고 예시와 상세페이지 예시를 따로 모아 보여 준
   await expect(detail.getByRole('listitem')).toHaveCount(examples.length);
   await motion.scrollIntoViewIfNeeded(); await motion.screenshot({path: test.info().outputPath('motion.png')}); await detail.screenshot({path: test.info().outputPath('detail.png')});
 });
+
+test('두 칸씩 놓이는 예시 목록은 마지막 칸이 비지 않는다', async ({page}) => {
+  await page.goto('/#home');
+  const lists = page.locator('.home-series:not(.home-motion) .home-series-covers');
+  await expect(lists.first()).toBeVisible();
+  for (const list of await lists.all()) expect(await list.getByRole('listitem').count() % 2).toBe(0);
+});

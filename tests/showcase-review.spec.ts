@@ -133,7 +133,7 @@ test('all approved one-page gallery positions are reachable and manual navigatio
 test('all home carousel examples open, keep their card order and return to the selected cover',async({page})=>{
  test.setTimeout(90000);
  const examples: {key:string;label:string[];cards:number}[]=carouselExamples;
- expect(examples).toHaveLength(3);
+ expect(examples).toHaveLength(2);
  await page.goto('/#home');
  const gallery=page.getByRole('region',{name:'캐러셀 광고 예시',exact:true});
  const covers=gallery.getByRole('button');
