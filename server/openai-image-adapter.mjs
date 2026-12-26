@@ -3,6 +3,8 @@ import {composeDimensionLabels} from './dimension-label-repair.mjs';
 import {composeVectorRepair} from './dimension-vector-overlay.mjs';
 import {dimensionGeometryRule} from './dimension-geometry-guidance.mjs';
 import {analyzeCoordinateResult} from './coordinate-dimension-generation.mjs';
+import {computesDimensions,dimensionBaseRequest,dimensionSpacePrompt,drawMeasuredDimensions} from './computed-dimensions.mjs';
+import {checkPrintedPrices,priceLockPrompt} from './ad-price-check.mjs';
 import {withCarouselCopy} from './story-carousel.mjs';
 import {reviewPoseResult,editCorrectionPrompt} from './edit-vision.mjs';
 import {locateEditRegion,poseRequested} from './locate-edit-region.mjs';
@@ -31,6 +33,8 @@ export const GENERATION_SIZES = Object.freeze({
 export const hashBytes = bytes => createHash('sha256').update(bytes).digest('hex');
 // The snapshot also negotiates the new renderer. Older APKs must keep photograph-only results.
 export const completeAdRequest=request=>!request.proportionControl&&request.mode==='creative'&&request.creativeDirection?.visual?.id==='auto'&&typeof request.output?.compositionKey==='string'&&request.output.compositionKey.length>0;
+// Carousel cards have their own planned copy and may embed the customer's original price documents.
+const pricesChecked=request=>completeAdRequest(request)&&request.batchDirection?.role!=='story';
 // Finished campaigns use their native page ratio; the exported canvas is separate.
 export function photographSize(request){
  if(request.proportionControl)return '1024x1024';
@@ -297,12 +301,32 @@ export class OpenAIImageAdapter {
   async generate(options) {
     const started=Date.now(),diagnostic={timeoutMs:this.timeoutMs,endpoint:options.request.mode==='creative'&&options.source?'edits':'generations'};
     try { const result=await this.generateResponse({...options,diagnostic});
-      if(!options.request.output?.coordinateDimensionLayout)return result;
+      if(!options.request.output?.coordinateDimensionLayout)return await this.finishAdvertisement(options,result);
       const {assistCopy}=await import('./text-assistant.mjs');
       const placed=await analyzeCoordinateResult({...options,result,assist:request=>assistCopy({request,apiKey:this.apiKey,fetchImpl:this.fetchImpl,attemptId:request.requestId}),Failure:ProviderFailure});
       if(placed.dimensionLandmarks?.status==='review-required')console.info(JSON.stringify({event:'dimension_review_required',attemptId:options.attemptId,reason:placed.dimensionLandmarks.reason}));
       return placed; }
     catch(error) { if(error instanceof Error)error.transportDiagnostic={...diagnostic,elapsedMs:Date.now()-started};throw error; }
+  }
+  // Runs on the one paid image: hold back invented prices, then draw calculated
+  // dimension arrows. It never requests another image.
+  async finishAdvertisement({request,source,references=[],attemptId},result){
+    const imageCost=result.cost?.microUsd,measured=computesDimensions(request),priced=pricesChecked(request);
+    if(!Number.isSafeInteger(imageCost)||!measured&&!priced)return result;
+    const {assistCopy}=await import('./text-assistant.mjs');
+    const [prices,drawn]=await Promise.all([
+      priced?checkPrintedPrices({request,bytes:result.bytes,apiKey:this.apiKey,fetchImpl:this.fetchImpl,attemptId}):null,
+      measured?drawMeasuredDimensions({request,result,source,references,attemptId,assist:body=>assistCopy({request:body,apiKey:this.apiKey,fetchImpl:this.fetchImpl,attemptId:body.requestId}),Failure:ProviderFailure}).catch(error=>({error})):null,
+    ]);
+    const priceMicros=prices?.costMicros??0;
+    if(prices?.invented.length)throw new ProviderFailure('AD_PRICE_NOT_SUPPLIED',{uncertain:false,knownCostMicros:priceMicros+(drawn?.error?.knownCostMicros??imageCost+(drawn?.analysisMicros??0))});
+    if(drawn?.error){if(Number.isSafeInteger(drawn.error.knownCostMicros))drawn.error.knownCostMicros+=priceMicros;throw drawn.error;}
+    const total=imageCost+priceMicros+(drawn?.analysisMicros??0);
+    const cost={...result.cost,microUsd:total,usd:total/1e6,...(priced?{priceCheckMicros:priceMicros}:{}),...(drawn?{dimensionAnalysisMicros:drawn.analysisMicros}:{})};
+    if(!drawn)return {...result,cost};
+    let meta;try{meta=await validateImage(drawn.bytes,'image/png',{maximumPixels:8_294_400,maximumBytes:MAX_GENERATED_IMAGE_BYTES});}
+    catch{throw new ProviderFailure('PROVIDER_INVALID_IMAGE',{uncertain:false,knownCostMicros:total});}
+    return {...result,...meta,bytes:drawn.bytes,cost,dimensionOverlay:drawn.dimensionOverlay};
   }
   async generateResponse({ request, source, references = [], attemptId, diagnostic }) {
     if(request.inputMode==='text-example'&&(source||references.length||request.mode!=='creative'||request.subjectType!=='physical-product'||!completeAdRequest(request)))throw new ProviderFailure('INVALID_TEXT_EXAMPLE',{uncertain:false});
@@ -314,7 +338,10 @@ export class OpenAIImageAdapter {
     catch { throw new ProviderFailure('INVALID_CAROUSEL_EVIDENCE',{uncertain:false}); }
     const providerInputs=carouselProviderInputs(request,source,references);
     if(selection)providerInputs.request={...providerInputs.request,batchDirection:{...providerInputs.request.batchDirection,primary:selection.primary,accents:selection.accents}};
-    let prompt = promptFor(providerInputs.request)+carouselEvidencePrompt(request);
+    // The stored request keeps its display contract; only the prompt asks for a clean advertisement.
+    const measured=computesDimensions(request);
+    if(measured)providerInputs.request=dimensionBaseRequest(providerInputs.request);
+    let prompt = promptFor(providerInputs.request)+(measured?dimensionSpacePrompt(request.dimensionDisplay.layout,request.output.format):'')+(pricesChecked(request)?priceLockPrompt(request):'')+carouselEvidencePrompt(request);
     let reference = request.mode === 'creative' ? providerInputs.source : null;
     const providerReferences=[...providerInputs.references];
     if(reference){
@@ -430,7 +457,7 @@ export function promptFor(request){
 // Only fixed enums and bounded identifiers enter operational diagnostics. Never error messages/bodies.
 export function generationFailureDiagnostic({jobId,stage,error}) {
  const stages=['reserve','provider','edit-finalize','persist-image','persist-metadata','usage','settle','ready'];
- const codes=['PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','DIMENSION_LABEL_UNCLEAR','DIMENSION_LABEL_PLAN_INVALID','DIMENSION_LABEL_MASK_INVALID','DIMENSION_LABEL_COMPOSITION','DIMENSION_VECTOR_LANDMARKS','DIMENSION_VECTOR_AXIS_AUDIT','DIMENSION_VECTOR_PLACEMENT','DIMENSION_VECTOR_MASK','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID'];
+ const codes=['PROVIDER_TIMEOUT','PROVIDER_NETWORK','PROVIDER_BODY_TIMEOUT','PROVIDER_BODY_NETWORK','PROVIDER_HTTP','PROVIDER_INVALID_RESPONSE','PROVIDER_INVALID_IMAGE','PROVIDER_USAGE_UNCERTAIN','UNSUPPORTED_PROVIDER_MEDIA','STORAGE_LIMIT','SUPABASE_CONNECTION_FAILED','SUPABASE_UPLOAD_FAILED','STORAGE_CONTENT_CONFLICT','EDIT_TARGET_UNCLEAR','DIMENSION_LABEL_UNCLEAR','DIMENSION_LABEL_PLAN_INVALID','DIMENSION_LABEL_MASK_INVALID','DIMENSION_LABEL_COMPOSITION','DIMENSION_VECTOR_LANDMARKS','DIMENSION_VECTOR_AXIS_AUDIT','DIMENSION_VECTOR_PLACEMENT','DIMENSION_VECTOR_MASK','EDIT_POSE_QUALITY_FAILED','EDIT_PERSON_AREAS_UNRESOLVED','EDIT_SKY_AREAS_UNRESOLVED','EDIT_SCENE_UNBOUNDED','DIMENSION_PLACEMENT_FAILED','DIMENSION_ANALYSIS_FAILED','DIMENSION_AXIS_AUDIT_FAILED','DIMENSION_ANALYSIS_INPUT','DIMENSION_AXIS_AUDIT_INPUT','DIMENSION_AXIS_AUDIT_BUDGET','DIMENSION_NO_SAFE_SPACE','DIMENSION_LANDMARKS_UNCERTAIN','DIMENSION_EXISTING_MARKS','DIMENSION_EVIDENCE_INVALID','AD_PRICE_NOT_SUPPLIED'];
  const d=error?.transportDiagnostic??{},safeNumber=n=>Number.isSafeInteger(n)&&n>=0&&n<=3600000?n:null;
  const transport={elapsedMs:safeNumber(d.elapsedMs),timeoutMs:safeNumber(d.timeoutMs),endpoint:['edits','generations'].includes(d.endpoint)?d.endpoint:null,providerRequestId:typeof d.providerRequestId==='string'&&/^req_[A-Za-z0-9_-]{1,160}$/.test(d.providerRequestId)?d.providerRequestId:null};
  const proposed=error instanceof ProviderFailure?(error.diagnosticCode??error.code):error?.code;

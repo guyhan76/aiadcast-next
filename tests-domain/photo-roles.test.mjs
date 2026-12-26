@@ -61,7 +61,7 @@ test('style-first multipart upload reaches provider with matching numbered subje
  const p=prepareCampaign(withReferences(fixture(),[design,actual]));let sent;
  const output=await sharp({create:{width:864,height:1536,channels:4,background:'#fff'}}).png().toBuffer();
  const usage={input_tokens:3,input_tokens_details:{text_tokens:1,image_tokens:2},output_tokens:2};
- const adapter=new OpenAIImageAdapter({apiKey:'test-only',fetchImpl:async(url,options)=>{sent={url,body:options.body};return new Response(JSON.stringify({data:[{b64_json:output.toString('base64')}],usage}));}});
+ const adapter=new OpenAIImageAdapter({apiKey:'test-only',fetchImpl:async(url,options)=>{if(String(url).endsWith('/chat/completions'))return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'{"items":[]}'}}],usage:{prompt_tokens:10,completion_tokens:5}});sent={url,body:options.body};return new Response(JSON.stringify({data:[{b64_json:output.toString('base64')}],usage}));}});
  const service=new GenerationService({adapter,enabled:true,providerConfigured:true,budgetMicros:1_000_000});t.after(()=>service.close());
  assert.equal(service.status().generation.photoPurposes,true);
  const created=await service.create({requestId:crypto.randomUUID(),projectId:p.id,request:buildGenerationRequest(p),source:p.product,references:p.references});await service.waitForIdle();

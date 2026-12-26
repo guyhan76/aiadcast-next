@@ -16,6 +16,8 @@
 // holds, reasoning-token allowance, unsupported `n` removed, evenly spread outline points. Updates the six files listed in
 // docs/DIMENSION-PRECISION-PROTECTION.md after live edit, dimension and landmark runs.
 // Owner-approved 2026-12-26 (CEO decision card): basic text cost hold $0.08 -> $0.12 only. Updates text-assistant.
+// Owner-approved 2026-12-26 (CEO decision card): dimension arrows calculated in code on a clean ad, and prices the customer
+// did not supply held back. Updates the five files listed in docs/DIMENSION-PRECISION-PROTECTION.md after live ad runs.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -27,19 +29,19 @@ export const approvedFiles=Object.freeze({
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "bd85f34c12445099d99daa4924af2a8391b8a4de",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
-  "server/cloud/generation-base.mjs": "0be1374dded8300b6088f99a6ea29044d0253858",
+  "server/cloud/generation-base.mjs": "ace34ebe37b8f12529c57967cc11af52ea7f1558",
   "server/cloud/http-base.mjs": "1a8ccc6c5da046c75350e50c537817937cb498c5",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",
   "server/dimension-label-repair.mjs": "fe4b6c4228521cf4cb44ab5706fd525361c0f118",
-  "server/dimension-landmark-assistant.mjs": "b1e121ccc44a9df7c6bda1b392df96ac53bde5c7",
+  "server/dimension-landmark-assistant.mjs": "b96b42d9c24a500ace1f0a597b3cdb242b23dd35",
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "7e2c2d1065ab1bd9ce3b42ce598ed394d1da6bae",
-  "server/generation-service.mjs": "0ee0a2b3b0d584960c9dd0ba89121e7d1023d1d4",
+  "server/generation-service.mjs": "b398f99e54940467102aeadc4638f5359cc83154",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
-  "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
+  "server/openai-image-adapter.mjs": "ca6311d9c051c9bd02bbe0729108f28110edd3d2",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
   "server/text-assistant.mjs": "503861ca1b924a18e06877b03cc810ce5462a72c",
   "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
@@ -90,7 +92,7 @@ export const approvedFiles=Object.freeze({
   "src/selective-preservation.ts": "6d002a071521510857e6512ae855c8029ddff3d2",
   "src/storage.ts": "f2fc10c22e1048e34fc23e323083add416996a6d",
   "src/submit-ad-batch.ts": "5ba5a6b05324405628536d32cc8168ed7b9634c8",
-  "tests-domain/ai-dimension-display.test.mjs": "9fd14c5f5e3e9808079779f0d6f700a3c373caf8",
+  "tests-domain/ai-dimension-display.test.mjs": "ea519c3120c24a72d4e13f4c3d8070b263dc3da5",
   "tests-domain/coordinate-dimension-generation.test.mjs": "a5e7a7bcb2c35235896801c788852dd06ad38916",
   "tests-domain/dimension-axis-binding.test.mjs": "ddc21aaeee7e0665aeb3b28c3fcb76e60de05753",
   "tests-domain/dimension-landmarks.test.mjs": "901823f5994ae0fd33ccd1fc38ba8ac63e6f7c91",
