@@ -9,6 +9,8 @@ const fail = (c, s = 400) => { throw new ApiFailure(c, s); };
 export class BetaStore {
     // Total accounts, not a daily rate. Raised only through AIADCAST_MEMBER_LIMIT.
     memberLimit = 20;
+    // 한 번 로그인하면 이어지는 기간. 로그아웃하거나 회원 이용을 중지하면 바로 끝난다.
+    sessionDays = 30;
     async initialize(db, { monthlyBudgetMicros = 0, now = () => Date.now() } = {}) {
         if (!Number.isSafeInteger(monthlyBudgetMicros) || monthlyBudgetMicros < 0 || monthlyBudgetMicros > 100000000)
             throw Error('INVALID_BETA_BUDGET');
@@ -143,7 +145,7 @@ export class BetaStore {
         const count = (await this.db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id=?').get(row.id)).n;
         if (count >= 5)
             await this.db.prepare('DELETE FROM sessions WHERE hash IN(SELECT hash FROM sessions WHERE user_id=? ORDER BY expires LIMIT 1)').run(row.id);
-        const token = code(), expires = this.now() + 24 * 60 * 60 * 1000;
+        const token = code(), expires = this.now() + this.sessionDays * 24 * 60 * 60 * 1000;
         await this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), row.id, expires);
         return { token, expires, user: { id: row.id, label: row.label, role: row.role ?? 'member' } };
     }
