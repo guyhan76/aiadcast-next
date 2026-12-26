@@ -24,6 +24,8 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
   const [scope] = useState(storageNamespace);
   const [pages, setPages] = useState<DetailSummary[]>();
   const [studio, setStudio] = useState<StudioSummary[]>([]);
+  // 목록을 읽는 중에 지운 것이 다음 진행 결과로 되살아나지 않게 한다.
+  const removed = useRef(new Set<string>());
   const [remote, setRemote] = useState<AccountPage[]>();
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -56,7 +58,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
           setRemoteFailed(true);
         });
       }
-      const show = (rows: StudioSummary[]) => { if (valid()) setStudio(rows); };
+      const show = (rows: StudioSummary[]) => { if (valid()) setStudio(rows.filter(r => !removed.current.has(r.id))); };
       void listSummaries(scope, show, controller.signal).then(show).catch(() => undefined);
       void listPages(scope).then(rows => {
         if (!valid()) return;
@@ -88,7 +90,7 @@ export function DetailProjectHistory({savedId}: {savedId: string | null}) {
 
   async function removeStudio(p: StudioSummary) {
     if (storageNamespace()!==scope || !confirm(t('이 상세페이지를 지울까요? 지우면 되돌릴 수 없어요.','Delete this detail page? This cannot be undone.'))) return;
-    try { await deleteProject(p); void forgetServerResult(p.id); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
+    try { await deleteProject(p); removed.current.add(p.id); void forgetServerResult(p.id); setStudio(rows => rows.filter(r => r.id !== p.id)); setDeleteFailed(false); }
     catch { setDeleteFailed(true); }
   }
 

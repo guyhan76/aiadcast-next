@@ -480,4 +480,14 @@ test('상세페이지 목록은 원본 사진을 한꺼번에 읽지 않고 요�
   await expect(rows).toHaveCount(2);
   await page.reload();
   await expect(rows).toHaveCount(2);
+  // 다른 탭에서 원본을 저장하면(표시가 바뀌면) 남아 있는 옛 요약을 쓰지 않는다.
+  await page.evaluate(async scope => {
+    const id = 'studio-' + '2'.repeat(16);
+    const db = await new Promise<IDBDatabase>(ok => { const r = indexedDB.open('aiadcast-detail-studio', 1); r.onsuccess = () => ok(r.result); });
+    const store = db.transaction('projects', 'readwrite').objectStore('projects');
+    await new Promise<void>(ok => { const r = store.get([scope, id]); r.onsuccess = () => { r.result.plan.productName = '고친 텀블러'; store.put(r.result).onsuccess = () => ok(); }; });
+    db.close(); localStorage.setItem('aiadcast.detail-studio-revision.' + id, 'other-tab');
+  }, session.user.id);
+  await page.reload();
+  await expect(rows.first().locator('strong')).toHaveText('THERMA 고친 텀블러');
 });

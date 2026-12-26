@@ -8,7 +8,7 @@ import {forgetScreen,rememberScreen,screenMemory} from './screen-memory';
 import {storageNamespace} from './beta-session';
 import {ApiRequestFailure} from './generation-client';
 import {
-  dataUrlBlob, deleteProject, listSummaries, readProject, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
+  dataUrlBlob, deleteProject, findUnfinished, readProject, newProjectId, newRequestId, orderPlan, orderSection, preparePhoto,
   recoverPlan, recoverSection, saveProject, studioAvailability, StudioError, studioErrorLine, stitch,
   type StudioAvailability, type StudioCopy, type StudioProject, type StudioShot,
 } from './detail-studio/client';
@@ -80,8 +80,7 @@ export function DetailStudio({openId, onBack}: {openId?: string; onBack?: () => 
       const before = screenMemory('detail-page'), left = before && await readProject(scope, before.id);
       if (load.signal.aborted || live.current) return;
       if (left) { open(left); if (before.view === 'page' || before.view === 'edit') setView(before.view); return; }
-      const pending = (await listSummaries(scope, undefined, load.signal)).find(p => p.unfinished);
-      const unfinished = pending && await readProject(scope, pending.id);
+      const unfinished = await findUnfinished(scope, load.signal);
       // 목록을 읽는 사이 새로 만들기를 시작했으면 그 작업을 덮지 않는다.
       if (unfinished && !load.signal.aborted && !live.current) void resume(unfinished);
     })().catch(() => undefined);

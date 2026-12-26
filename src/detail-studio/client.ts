@@ -237,7 +237,9 @@ export async function deleteProject(p: {scope: string; id: string}) {
 export type StudioSummary = {scope: string; id: string; updatedAt: string; name: string; thumb?: string;
   done: number; total: number; motions: number;
   /** 결제한 주문의 결과를 아직 다 받지 못했다. */
-  unfinished: boolean};
+  unfinished: boolean;
+  /** 요약을 만들 때의 원본 표시. 지금 표시와 다르면 옛 요약이다. */
+  revision?: string};
 let summaries: Promise<IDBDatabase> | undefined;
 function summaryDatabase() {
   summaries ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -256,9 +258,16 @@ async function summaryStore<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore
   });
 }
 // 요약을 못 지워도 원본 저장·삭제는 실패로 만들지 않는다.
-const edits = new Map<string, number>();
+// 원본이 바뀔 때마다 표시를 새로 쓴다. 다른 탭에서 저장한 것도 바로 알 수 있게 localStorage에 둔다.
+const edits = new Map<string, string>();
+const revisionKey = (id: string) => 'aiadcast.detail-studio-revision.' + id;
+const revision = (id: string) => {
+  try { return (localStorage.getItem(revisionKey(id)) ?? '') + (edits.get(id) ?? ''); } catch { return edits.get(id) ?? ''; }
+};
+const isUnfinished = (p: StudioProject) => Boolean(p.planRequestId && (!p.plan || p.shots.some(s => s.state === 'running')));
 const forgetSummary = (p: {scope: string; id: string}) => {
-  edits.set(p.id, (edits.get(p.id) ?? 0) + 1);
+  const mark = crypto.randomUUID();
+  try { localStorage.setItem(revisionKey(p.id), mark); edits.delete(p.id); } catch { edits.set(p.id, mark); }
   return summaryStore('readwrite', s => s.delete([p.scope, p.id]))
     // 하나를 못 지웠으면 옛 요약이 남지 않게 요약 전체를 비운다. 원본에서 다시 만든다.
     .catch(() => { indexedDB.deleteDatabase('aiadcast-detail-studio-summaries'); });
@@ -276,7 +285,16 @@ async function summarize(p: StudioProject): Promise<StudioSummary> {
     name: plan ? (plan.brand && !plan.productName.includes(plan.brand) ? plan.brand + ' ' : '') + plan.productName : input.productName || '새 상세페이지',
     thumb: cover && await smallCover(cover), done: shots.filter(s => s.state === 'done').length,
     total: plan?.sections.length ?? input.sections, motions: shots.filter(s => s.motion).length,
-    unfinished: Boolean(p.planRequestId && (!plan || shots.some(s => s.state === 'running')))};
+    unfinished: isUnfinished(p)};
+}
+/** 결제한 주문의 결과를 아직 다 받지 못한 가장 최근 상세페이지. 요약은 후보만 고르고, 원본에서 다시 확인한다. */
+export async function findUnfinished(scope: string, signal?: AbortSignal): Promise<StudioProject | undefined> {
+  for (const row of await listSummaries(scope, undefined, signal)) {
+    if (!row.unfinished) continue;
+    const project = await readProject(scope, row.id);
+    signal?.throwIfAborted();
+    if (project && isUnfinished(project)) return project;
+  }
 }
 /** 목록 요약. 요약이 없는 것만 원본을 하나씩 읽어 만들고, 준비된 만큼 onProgress로 먼저 알려 준다. */
 export async function listSummaries(scope = storageNamespace(), onProgress?: (rows: StudioSummary[]) => void, signal?: AbortSignal): Promise<StudioSummary[]> {
@@ -287,19 +305,21 @@ export async function listSummaries(scope = storageNamespace(), onProgress?: (ro
     r.onerror = () => fail(r.error);
   });
   const known = new Map((await summaryStore('readonly', s => s.getAll()).catch(() => []) as StudioSummary[])
-    .filter(r => r.scope === scope).map(r => [r.id, r]));
+    .filter(r => r.scope === scope && r.revision === revision(r.id)).map(r => [r.id, r]));
   const rows = keys.flatMap(id => known.get(id) ?? []);
   const sorted = () => [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const missing = keys.filter(id => !known.has(id));
   if (missing.length && rows.length) onProgress?.(sorted());
   for (const id of missing) {
     signal?.throwIfAborted();
-    const version = edits.get(id), project = await readProject(scope, id);
+    const mark = revision(id), project = await readProject(scope, id);
+    signal?.throwIfAborted();
     if (!project) continue;
-    const row = await summarize(project);
+    const row = {...await summarize(project), revision: mark};
+    signal?.throwIfAborted();
     rows.push(row);
-    // 읽는 동안 새로 저장됐으면 옛 요약을 남기지 않는다(다음 목록에서 다시 만든다).
-    if (edits.get(id) === version) await summaryStore('readwrite', s => s.put(row)).catch(() => undefined);
+    // 읽는 동안 새로 저장됐으면 표시가 달라져 다음 목록에서 다시 만든다.
+    if (revision(id) === mark) await summaryStore('readwrite', s => s.put(row)).catch(() => undefined);
     onProgress?.(sorted());
     // 다음 원본을 읽기 전에 누르기·스크롤이 먼저 처리되게 한다.
     await new Promise(r => setTimeout(r, 0));
