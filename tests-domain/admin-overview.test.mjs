@@ -17,7 +17,7 @@ function fixture(count,{partial=false,failRead=false,missing=false}={}){
  return {args,statements,counts:()=>({connects,releases})};
 }
 test('200 members use one connection and two bounded groups of 100; no services or writes',async()=>{
- const f=fixture(200),r=await readAdminOverview(f.args);assert.equal(r.users.length,200);assert.equal(r.jobs.length,60);assert.equal(r.budget.spentMicros,2000);assert.equal(r.users[1].wallet.reserved,1);assert.equal(r.users[1].wallet.credits.available,20);assert.equal(f.statements.length,11);assert.match(f.statements[0],/REPEATABLE READ READ ONLY/);assert.match(f.statements[1],/statement_timeout='2500ms'/);assert.deepEqual(f.counts(),{connects:1,releases:1});
+ const f=fixture(200),r=await readAdminOverview(f.args);assert.equal(r.users.length,200);assert.equal(r.jobs.length,60);assert.equal(r.budget.spentMicros,2000);assert.equal(r.users[1].wallet.reserved,1);assert.equal(r.users[1].wallet.credits.available,20);assert.equal(f.statements.length,14);assert.match(f.statements[0],/REPEATABLE READ READ ONLY/);assert.match(f.statements[1],/statement_timeout='2500ms'/);assert.deepEqual(f.counts(),{connects:1,releases:1});
 });
 test('1000 members are all read in ten groups from one snapshot, letting go of each group before the next',async()=>{
  const f=fixture(1000),r=await readAdminOverview(f.args),reads=f.statements.filter(q=>q.includes('row_to_json(w)'));
@@ -25,10 +25,10 @@ test('1000 members are all read in ten groups from one snapshot, letting go of e
  assert.equal(f.statements.filter(q=>q.startsWith('BEGIN')).length,1);assert.equal(f.statements.filter(q=>q==='ROLLBACK TO SAVEPOINT member_group').length,10);assert.deepEqual(f.counts(),{connects:1,releases:1});
 });
 test('unauthorized read acquires no connection',async()=>{const f=fixture(2);await assert.rejects(readAdminOverview({...f.args,actor:{role:'member'}}),e=>e.status===403);assert.equal(f.counts().connects,0);});
-test('empty members return truthful empty snapshot without generation query',async()=>{const f=fixture(0),r=await readAdminOverview(f.args);assert.deepEqual(r.users,[]);assert.deepEqual(r.jobs,[]);assert.equal(r.budget.spentMicros,0);assert.equal(f.statements.length,5);});
+test('empty members return truthful empty snapshot without generation query',async()=>{const f=fixture(0),r=await readAdminOverview(f.args);assert.deepEqual(r.users,[]);assert.deepEqual(r.jobs,[]);assert.equal(r.budget.spentMicros,0);assert.equal(f.statements.length,8);});
 test('partial schema and query failures fail the whole snapshot instead of inventing balances',async()=>{for(const options of [{partial:true},{failRead:true}]){const f=fixture(2,options);await assert.rejects(readAdminOverview(f.args),e=>e.status===503);assert.equal(f.statements.at(-1),'ROLLBACK');assert.equal(f.counts().releases,1);}});
-test('uninitialized accounts use recorded initial grants without creating a ledger',async()=>{const f=fixture(2,{missing:true}),r=await readAdminOverview(f.args);assert.equal(r.users[1].wallet.available,3);assert.equal(r.users[1].ledgerInitialized,false);assert.equal(f.statements.length,5);});
-test('member cap rejects rather than returning incomplete totals',async()=>{const f=fixture(1001);await assert.rejects(readAdminOverview(f.args),e=>e.status===503&&e.code==='ADMIN_OVERVIEW_MEMBER_LIMIT');assert.equal(f.statements.length,4);});
+test('uninitialized accounts use recorded initial grants without creating a ledger',async()=>{const f=fixture(2,{missing:true}),r=await readAdminOverview(f.args);assert.equal(r.users[1].wallet.available,3);assert.equal(r.users[1].ledgerInitialized,false);assert.equal(f.statements.length,8);});
+test('member cap rejects rather than returning incomplete totals',async()=>{const f=fixture(5001);await assert.rejects(readAdminOverview(f.args),e=>e.status===503&&e.code==='ADMIN_OVERVIEW_MEMBER_LIMIT');assert.equal(f.statements.length,4);});
 
 test('October read-only overview matches owner approval plus unchanged member ten and November reset',async()=>{
  const owner=id(0),member='a3c39e4d-8621-4f0d-9021-2621a8cecdee';let now=Date.UTC(2026,9,31,23,59,59);
@@ -48,4 +48,12 @@ test('cumulative member readiness uses all months while global summary remains m
  f.args.pool.connect=async()=>{const client=await connect(),query=client.query.bind(client);client.query=async(sql,args)=>{if(sql.includes("to_regclass('aiadcast_accounts.dimension_analysis_calls')"))return {rows:[{present:true}]};const r=await query(sql,args);if(sql.includes('pg_catalog.pg_namespace'))for(const row of r.rows)row.tables.push('supplier_budget_policy');if(sql.includes('row_to_json(w)')){r.rows[0].supplier_policy={id:1,owner_id:wrongOwner?id(1):id(0),limit_micros:300000000,history_mode:'all-history',excluded_spent_micros:0,activated_at:1};r.rows[0].supplier_totals={spent:299500001,held:0};}return r;};return client;};
  const view=await readAdminOverview(f.args);assert.equal(view.users[0].generation.reason,'BUDGET_NOT_AVAILABLE');assert.equal(view.users[0].supplierBudget.availableMicros,499999);assert.equal(view.users[0].budget.spentMicros,10);assert.equal(view.users[1].supplierBudget,undefined);assert.equal(view.budget.spentMicros,20);
  wrongOwner=true;await assert.rejects(readAdminOverview(f.args),e=>e.code==='ADMIN_OVERVIEW_UNAVAILABLE');
+});
+test('capacity is shown with its limits, and a failed size check hides only the size',async()=>{
+ for(const broken of [false,true]){
+  const f=fixture(3),connect=f.args.pool.connect.bind(f.args.pool);f.args.admin.store.memberLimit=1000;f.args.admin.store.storage={limitBytes:900_000_000};
+  f.args.pool.connect=async()=>{const client=await connect(),query=client.query.bind(client);client.query=async(sql,args)=>{if(!sql.includes('pg_database_size'))return query(sql,args);if(broken)throw Error('no permission');return {rows:[{database_bytes:'310000000',storage_bytes:5}]};};return client;};
+  const view=await readAdminOverview(f.args);assert.equal(view.users.length,3);
+  assert.deepEqual(view.capacity,{members:3,memberLimit:1000,databaseBytes:broken?null:310000000,databaseLimitBytes:500_000_000,storageBytes:broken?null:5,storageLimitBytes:900_000_000});
+ }
 });

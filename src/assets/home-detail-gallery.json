@@ -1,6 +1,6 @@
 [
-  {"key": "veltaro", "label": ["VELTARO CORSA 01 러닝화", "VELTARO CORSA 01 running shoes"], "tag": ["스포츠", "Sports"], "sections": 8, "count": 8, "motion": []},
-  {"key": "monitor", "label": ["49인치 퀀텀닷 커브드 모니터", "49-inch quantum-dot curved monitor"], "tag": ["디지털", "Electronics"], "sections": 10, "count": 10, "motion": []},
-  {"key": "strawberry", "label": ["설향 딸기 500g", "Seolhyang strawberries 500 g"], "tag": ["식품", "Food"], "sections": 6, "count": 6, "motion": []},
+  {"key": "veltaro", "label": ["VELTARO CORSA 01 러닝화", "VELTARO CORSA 01 running shoes"], "tag": ["스포츠", "Sports"], "sections": 8, "count": 8, "motion": [1], "clip": "07-corsa"},
+  {"key": "monitor", "label": ["49인치 퀀텀닷 커브드 모니터", "49-inch quantum-dot curved monitor"], "tag": ["디지털", "Electronics"], "sections": 10, "count": 10, "motion": [1], "clip": "19-monitor"},
+  {"key": "strawberry", "label": ["설향 딸기 500g", "Seolhyang strawberries 500 g"], "tag": ["식품", "Food"], "sections": 6, "count": 6, "motion": [1], "clip": "09-seolhyang"},
   {"key": "ondam", "label": ["온담 맥반석 후라이팬 22cm", "Ondam stone-coated frying pan 22 cm"], "tag": ["주방", "Kitchen"], "sections": 10, "count": 10, "motion": []}
 ]

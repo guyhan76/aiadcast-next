@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
-import {memberLimitFromEnv} from '../server/member-limit.mjs';
+import {databaseLimitFromEnv,memberLimitFromEnv} from '../server/member-limit.mjs';
 import {storageLimitFromEnv} from '../server/cloud/storage.mjs';
 import {keptLimits} from '../server/cloud/kept-results.mjs';
 import {accountConfiguration} from '../server/account-providers.mjs';
@@ -14,10 +14,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 test('member limit stays at 20 until configured and never exceeds the administrator overview',()=>{
- assert.equal(memberLimitFromEnv({}),20);for(const n of [200,1000])assert.equal(memberLimitFromEnv({AIADCAST_MEMBER_LIMIT:String(n)}),n);
- for(const value of ['19','1001','0','-1','abc','1e2',' 50'])assert.throws(()=>memberLimitFromEnv({AIADCAST_MEMBER_LIMIT:value}),/INVALID_BETA_CONFIG/);
+ assert.equal(memberLimitFromEnv({}),20);for(const n of [200,1000,5000])assert.equal(memberLimitFromEnv({AIADCAST_MEMBER_LIMIT:String(n)}),n);
+ for(const value of ['19','5001','0','-1','abc','1e2',' 50'])assert.throws(()=>memberLimitFromEnv({AIADCAST_MEMBER_LIMIT:value}),/INVALID_BETA_CONFIG/);
 });
 
+test('database size is judged against the free plan until configured',()=>{
+ assert.equal(databaseLimitFromEnv({}),500_000_000);assert.equal(databaseLimitFromEnv({AIADCAST_DATABASE_LIMIT_MB:'8000'}),8_000_000_000);
+ for(const value of ['499','0','-1','abc','8e3'])assert.throws(()=>databaseLimitFromEnv({AIADCAST_DATABASE_LIMIT_MB:value}),/INVALID_BETA_CONFIG/);
+});
 test('storage stays at 900 MB until configured and kept results always leave room for new ads',()=>{
  assert.equal(storageLimitFromEnv({}),900_000_000);assert.equal(storageLimitFromEnv({AIADCAST_STORAGE_LIMIT_MB:'50000'}),50_000_000_000);
  for(const value of ['899','100001','-1','abc','1e4',' 2000'])assert.throws(()=>storageLimitFromEnv({AIADCAST_STORAGE_LIMIT_MB:value}),/INVALID_BETA_CONFIG/);

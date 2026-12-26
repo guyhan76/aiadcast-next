@@ -29,6 +29,24 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체가 순서대로 �
   await expect(dialog).toHaveCount(0);
 });
 
+test('한 목록으로 이어져 빈칸이 없고, 모션 사례의 영상이 모두 재생된다', async ({page}) => {
+  await page.goto('/#home');
+  const region = page.getByRole('region', {name: '상세페이지 예시', exact: true});
+  const cards = region.getByRole('listitem');
+  await expect(cards).toHaveCount(4);
+  const [left, right] = await Promise.all([cards.nth(2).boundingBox(), cards.nth(3).boundingBox()]);
+  expect(right!.y).toBe(left!.y);
+  for (const example of examples.filter(e => 'clip' in e)) {
+    await region.getByRole('button', {name: new RegExp(example.label[0])}).click();
+    const dialog = page.getByRole('dialog', {name: example.label[0] + ' 상세페이지'}), video = dialog.locator('video');
+    await expect(video).toHaveCount(1);
+    await expect(dialog.locator('img:has(+ video)')).toHaveAttribute('alt', new RegExp(' ' + example.motion[0] + '번째 섹션'));
+    await expect.poll(() => video.evaluate(e => (e as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+    await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test('홈에서 모션 광고 예시를 열면 영상이 재생된다', async ({page}) => {
   const films: string[] = [];
   page.on('request', r => { if (/\.mp4/.test(r.url()) && !films.includes(r.url())) films.push(r.url()); });
@@ -52,7 +70,8 @@ test('모션 광고 예시와 상세페이지 예시를 따로 모아 보여 준
   // 홈페이지 목록에서 다른 회사 상표가 없는 것만 같은 순서로 보여 준다.
   await expect(motion.locator('ul').nth(0).locator('span')).toHaveText(['순살갈비탕', '후라이팬', '출장세차', '박달홍게']);
   await expect(motion.locator('ul').nth(1).locator('span')).toHaveText(['러닝화', '딸기', '모니터']);
-  await expect(detail.getByRole('heading', {level: 3})).toHaveText(['이미지 상세페이지']);
+  // 모션 3개, 이미지 1개라 묶음을 나누지 않는다.
+  await expect(detail.getByRole('heading', {level: 3})).toHaveCount(0);
   await expect(detail.getByRole('listitem')).toHaveCount(examples.length);
   await motion.scrollIntoViewIfNeeded(); await motion.screenshot({path: test.info().outputPath('motion.png')}); await detail.screenshot({path: test.info().outputPath('detail.png')});
 });

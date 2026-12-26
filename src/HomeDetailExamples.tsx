@@ -6,10 +6,12 @@ import './home-carousel-examples.css';
 
 // 홈 화면의 상세페이지 예시: 앱에서 실제로 만든 AI 완성형 상세페이지(섹션 이미지 + 섹션 모션 영상).
 // sections: 이미지 파일 수, count: 실제 섹션 수(알 때만 표시), tag: 분야.
-type Example = {key: string; label: string[]; tag: string[]; sections: number; count?: number; motion: number[]};
+// clip: 모션 광고 예시와 같은 영상을 쓰는 사례의 파일 이름(home-motion). 없으면 home-detail 폴더의 섹션 영상을 쓴다.
+type Example = {key: string; label: string[]; tag: string[]; sections: number; count?: number; motion: number[]; clip?: string};
 const examples: Example[] = gallery;
 const assets = import.meta.glob('./assets/home-detail/*/*.{webp,mp4}', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;
 const file = (key: string, name: string) => assets['./assets/home-detail/' + key + '/' + name];
+const clips = import.meta.glob('./assets/home-motion/*.mp4', {eager: true, query: '?url', import: 'default'}) as Record<string, string>;
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export function HomeDetailExamples() {
@@ -36,7 +38,7 @@ export function HomeDetailExamples() {
       <div className="home-detail-page">
         {Array.from({length: selected.sections}, (_, i) => i + 1).flatMap(n => [
           <img key={'s' + n} src={file(selected.key, pad(n) + '.webp')} alt={t(label(selected) + ' 상세페이지 ' + n + '번째 섹션', label(selected) + ' detail page, section ' + n)}/>,
-          ...(selected.motion.includes(n) ? [<video key={'m' + n} src={file(selected.key, pad(n) + '-motion.mp4')} autoPlay muted loop playsInline
+          ...(selected.motion.includes(n) ? [<video key={'m' + n} src={selected.clip ? clips['./assets/home-motion/' + selected.clip + '.mp4'] : file(selected.key, pad(n) + '-motion.mp4')} autoPlay muted loop playsInline
             aria-label={t(n + '번째 섹션 모션', 'Section ' + n + ' motion')}/>] : []),
         ])}
       </div>
