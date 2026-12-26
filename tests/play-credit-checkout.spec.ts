@@ -295,3 +295,44 @@ test('build 124 sells only its catalog product credits_100 and buys it by that i
   await page.getByRole('button',{name:'₩29,000 · Google Play 결제'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-bought','credits_100|true');
 });
+
+test('prices are ready when checkout opens, and buying waits for the live catalog',async({page})=>{
+  await protectedScreen(page,mockSession('play-instant-member'));
+  const account='a'.repeat(64);
+  await page.route('**/api/checkout/play/account',route=>route.fulfill({json:{enabled:true,accountId:account,policyAccountId:account}}));
+  await page.addInitScript(()=>{
+    localStorage.setItem('aiadcast.ui-language','ko');
+    Object.assign(window,{__AIADCAST_NATIVE_VERSION__:{versionName:'0.2.128',versionCode:130,packageName:'com.selluplabs.aiadcast.next'},
+      AiadcastNative:{postMessage:(message:string)=>{
+        if(JSON.parse(message).type==='play-catalog'){const ui=document.documentElement.dataset;ui.catalogs=String(Number(ui.catalogs||0)+1);}
+      }}});
+  });
+  const reply=(prices:string[])=>page.evaluate(prices=>window.dispatchEvent(new CustomEvent('aiadcast-play',{detail:{type:'catalog',
+    products:[50,100,250,500].map((credits,i)=>({id:'topup_'+credits,price:prices[i]}))}})),prices);
+  const packs=page.locator('.checkout-packs'),amounts=packs.locator('.offer-amount');
+  const consent=page.getByLabel('수량·금액·환불 조건 확인');
+
+  // First run, opened straight on checkout: a neutral placeholder, never "준비 중".
+  await page.goto('/#checkout');
+  await expect(packs.getByRole('img',{name:'가격 불러오는 중'})).toHaveCount(4);
+  await expect(page.getByText(/준비 중|결제 연결 확인 중/)).toHaveCount(0);
+  await expect(consent).toBeDisabled();
+
+  // Later run: the app asks for prices before checkout opens and shows the last known ones at once.
+  await reply(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await page.goto('/#credits');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-catalogs','1');
+  await page.evaluate(()=>{location.hash='checkout';});
+  await expect(page.locator('html')).toHaveAttribute('data-catalogs','2');
+  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(page.getByRole('button',{name:'₩33,900 · Google Play 결제'})).toBeDisabled();
+  await expect(consent).toBeDisabled();
+
+  // A changed price replaces the remembered one before the member can agree or pay.
+  await reply(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await expect(amounts).toHaveText(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await consent.check();
+  await expect(page.getByRole('button',{name:'₩41,900 · Google Play 결제'})).toBeEnabled();
+});
