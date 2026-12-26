@@ -14,10 +14,11 @@ type CreditOffersProps = {
  value: string;
  change: (id:string)=>void;
  playPrice?: (credits:number)=>string|undefined;
+ loading?: boolean;
  disabled?: boolean;
 };
 
-export function CreditOffers({value,change,playPrice,disabled}:CreditOffersProps){
+export function CreditOffers({value,change,playPrice,loading,disabled}:CreditOffersProps){
  const {t,language}=useUiLanguage();
  const groupName=useId();
  const selected=checkoutOffers.find(o=>o.id===value)??checkoutOffers[0];
@@ -38,7 +39,7 @@ export function CreditOffers({value,change,playPrice,disabled}:CreditOffersProps
      </span>
      <span><strong>{o.period==='topup'?t(o.credits+'크레딧',o.credits+' credits'):t(o.ko,o.en)}</strong>
      {o.period!=='topup'&&<small>{t('매월 '+o.credits+'크레딧',o.credits+' credits each month')}</small>}</span>
-     <span className="offer-amount"><b>{price||t('준비 중','Unavailable')}{o.period!=='topup'&&t(' / 월',' / mo')}</b>
+     <span className="offer-amount"><b>{price||(loading?<span className="offer-price-wait" role="img" aria-label={t('가격 불러오는 중','Loading price')}/>:t('준비 중','Unavailable'))}{o.period!=='topup'&&t(' / 월',' / mo')}</b>
      {o.period==='annual'&&<small>{t('연 '+formatPrice(o.prices.KRW,'KRW',language)+' 결제',formatPrice(o.prices.KRW,'KRW',language)+' billed yearly')}</small>}</span>
     </label>;
    })}

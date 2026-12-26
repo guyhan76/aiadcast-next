@@ -25,6 +25,16 @@ function native(type:string, params:Record<string,string>={}) {
   bridge.postMessage(JSON.stringify({type,...params}));
   return true;
 }
+const CATALOG_KEY='aiadcast.play-catalog';
+const sellable=(products:Product[])=>products.filter(p=>p.id===LEGACY_PLAY_PRODUCT||pricingCatalog.packs.some(pack=>'topup_'+pack.credits===p.id));
+// 마지막으로 받은 Google Play 가격. 화면에 먼저 보여 주기만 하고, 결제는 새로 받은 가격으로만 연다.
+function rememberCatalog(products:Product[]){try{localStorage.setItem(CATALOG_KEY,JSON.stringify(sellable(products)));}catch{/* Storage is optional. */}}
+function rememberedCatalog():Product[]|undefined{
+  try{
+    const saved:unknown=JSON.parse(localStorage.getItem(CATALOG_KEY)??'null');
+    return Array.isArray(saved)?sellable(saved.filter((p):p is Product=>typeof p?.id==='string'&&typeof p.price==='string')):undefined;
+  }catch{return undefined;}
+}
 function notify(status:Status, balance?:number,policyReceipt?:PurchaseTerms) {
   window.dispatchEvent(new CustomEvent('aiadcast-play-status',{detail:{status,balance,policyReceipt}}));
 }
@@ -86,6 +96,7 @@ export function PlayPurchaseRecovery(){
     }
     function receive(event:Event){
       const detail=(event as CustomEvent<NativeEvent>).detail;
+      if(detail?.type==='catalog')rememberCatalog(detail.products);
       if(!detail||!account?.enabled||owner!==betaSession()?.token)return;
       const matches='account' in detail&&typeof detail.account==='string'&&[account.accountId,account.policyAccountId].includes(detail.account);
       if(!matches)return;
@@ -98,6 +109,8 @@ export function PlayPurchaseRecovery(){
     window.addEventListener('aiadcast-play-recover',recover);
     window.addEventListener('online',recover);
     document.addEventListener('visibilitychange',visible);
+    // 이용권 화면을 열기 전에 가격을 미리 받아 둔다.
+    native('play-catalog');
     void recover();
     return ()=>{active=false;window.removeEventListener('aiadcast-play',receive);window.removeEventListener('aiadcast-session-change',recover);window.removeEventListener('aiadcast-play-recover',recover);window.removeEventListener('online',recover);document.removeEventListener('visibilitychange',visible);};
   },[version?.packageName]);
@@ -113,9 +126,12 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   const [offer,setOffer]=useState<string>(defaultTopup.id);
   const topup=pricingCatalog.packs.find(p=>p.id===offer)??defaultTopup;
   // 앱 124(0.2.122)는 예전 상품(credits_100)만 판다. 앱이 알려 준 상품 목록으로 판단한다.
-  const playProduct=(credits:number)=>products?.find(p=>p.id==='topup_'+credits)??(credits===100?products?.find(p=>p.id===LEGACY_PLAY_PRODUCT):undefined);
-  const playPrice=(credits:number)=>playProduct(credits)?.price;
-  const price=playPrice(topup.credits);
+  const playProduct=(credits:number,from=products)=>from?.find(p=>p.id==='topup_'+credits)??(credits===100?from?.find(p=>p.id===LEGACY_PLAY_PRODUCT):undefined);
+  const price=playProduct(topup.credits)?.price;
+  const [remembered]=useState(rememberedCatalog),[waited,setWaited]=useState(false);
+  const billingOff=account?.enabled===false;
+  const playPrice=(credits:number)=>billingOff?undefined:playProduct(credits,products??remembered)?.price;
+  const shownPrice=playPrice(topup.credits);
   const [busy,setBusy]=useState(false),[status,setStatus]=useState<Status>(),[balance,setBalance]=useState<number>();
   useEffect(()=>{
     let active=true,awaiting=Boolean(requestId);
@@ -134,7 +150,7 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
       if(!current())return;
       const detail=(event as CustomEvent<NativeEvent>).detail;
       if(detail?.type==='restore-result'&&detail.requestId===requestId)finishCheck(detail.ok?'empty':'lookupFailed');
-      if(detail?.type==='catalog'){const available=detail.products.filter(p=>p.id===LEGACY_PLAY_PRODUCT||pricingCatalog.packs.some(pack=>'topup_'+pack.credits===p.id));setProducts(available);}
+      if(detail?.type==='catalog'){setProducts(sellable(detail.products));}
       if(!awaiting&&(detail?.type==='cancelled'||detail?.type==='error')){setBusy(false);setStatus(detail.type);}
     }
     function update(event:Event){
@@ -160,6 +176,12 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
     const product=playProduct(topup.credits);
     if(!product||!native('play-buy',{product:product.id,account:account.policyAccountId})){setStatus('error');setBusy(false);}
   }
+  const loading=Boolean(session)&&!products&&!billingOff&&!waited&&status!=='error'&&status!=='lookupFailed';
+  useEffect(()=>{
+    if(!loading)return;
+    const timer=window.setTimeout(()=>setWaited(true),15000);
+    return ()=>window.clearTimeout(timer);
+  },[loading]);
   const messages:Record<Status,string>={
     checking:t('Google Play 구매 내역을 확인하고 있습니다.','Checking your Google Play purchases.'),
     empty:t('새로 복원할 구매가 없습니다.','There are no new purchases to restore.'),
@@ -178,14 +200,13 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
     <button className="wallet-button wallet-secondary" onClick={()=>{setStatus(undefined);setPolicyReceipt(undefined);setAgreed(false);}}>{t('다른 이용권 구매','Make another purchase')}</button>
   </section>;
   return <section className="account-page checkout-page"><a className="page-back" href={'#'+returnPage}>{t('돌아가기','Back')}</a><h1>{t('크레딧 충전','Top up credits')}</h1>
-    {session&&<>{!account?.enabled && !status && <p>{account?t('Google Play 결제 준비 중입니다.','Google Play billing is not available yet.'):t('결제 연결 확인 중…','Checking billing…')}</p>}
-    </>}
-    <CreditOffers value={offer} playPrice={playPrice} disabled={busy} change={id=>{setOffer(id);setAgreed(false);}}/>
+    {session&&billingOff&&!status&&<p>{t('Google Play 결제 준비 중입니다.','Google Play billing is not available yet.')}</p>}
+    <CreditOffers value={offer} playPrice={playPrice} loading={loading} disabled={busy} change={id=>{setOffer(id);setAgreed(false);}}/>
 
     <RefundNotice compact/>
-    {session&&account?.enabled&&<label className="checkout-consent"><input type="checkbox" checked={agreed} disabled={busy||!price} onChange={e=>setAgreed(e.target.checked)}/>{t('수량·금액·환불 조건 확인','I confirm the quantity, price and refund terms.')}</label>}
-    {(!session||account?.enabled)&&<button className="primary-action" disabled={Boolean(session)&&(!price||!agreed||!account?.policyAccountId||busy||status==='retry')} onClick={()=>void buy()}>
-      {!session?t('로그인하고 계속','Sign in to continue'):price?price+' · '+t('Google Play 결제','Pay with Google Play'):t('Google Play 결제','Pay with Google Play')}</button>}
+    {session&&(account?.enabled||loading)&&<label className="checkout-consent"><input type="checkbox" checked={agreed} disabled={busy||!price||!account?.enabled} onChange={e=>setAgreed(e.target.checked)}/>{t('수량·금액·환불 조건 확인','I confirm the quantity, price and refund terms.')}</label>}
+    {(!session||account?.enabled||loading)&&<button className="primary-action" disabled={Boolean(session)&&(!price||!agreed||!account?.policyAccountId||busy||status==='retry')} onClick={()=>void buy()}>
+      {!session?t('로그인하고 계속','Sign in to continue'):shownPrice?shownPrice+' · '+t('Google Play 결제','Pay with Google Play'):t('Google Play 결제','Pay with Google Play')}</button>}
     {status&&<p role="status">{messages[status]} {status==='paid'&&balance!==undefined&&t('잔액 '+balance+' 크레딧','Balance: '+balance+' credits')}</p>}
     {(status==='empty'||status==='lookupFailed')&&<a className="guest-link" href="#credits">{t('내 이용권 보기','View my credits')}</a>}
     {session&&<button className="guest-link" disabled={busy} onClick={()=>setCheck({owner:session.token,id:crypto.randomUUID()})}>{t('구매 내역 다시 확인','Check purchases again')}</button>}
