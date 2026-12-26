@@ -15,6 +15,7 @@
 // Owner-approved 2026-12-25 (CEO decision card, PR 317): text and vision model gpt-6.2-sol only — model name, prices, cost
 // holds, reasoning-token allowance, unsupported `n` removed, evenly spread outline points. Updates the six files listed in
 // docs/DIMENSION-PRECISION-PROTECTION.md after live edit, dimension and landmark runs.
+// Owner-approved 2026-12-26 (CEO decision card): basic text cost hold $0.08 -> $0.12 only. Updates text-assistant.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -40,7 +41,7 @@ export const approvedFiles=Object.freeze({
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "102362449bb569f516e08d88beefd73a11c91e56",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",
-  "server/text-assistant.mjs": "264c16e77483a2461a5238f0a3c1c784be9eb558",
+  "server/text-assistant.mjs": "503861ca1b924a18e06877b03cc810ce5462a72c",
   "src/BatchResults.tsx": "b4351b8de656a6b399e4388714911bd2c4605156",
   "src/CreateCampaign.tsx": "9b183ad6497850530bb81fa2ad1cd1d95f45d1c5",
   "src/DimensionDisplayChoice.tsx": "bf401adb198dd590d79133111517ed0caf7e1b10",

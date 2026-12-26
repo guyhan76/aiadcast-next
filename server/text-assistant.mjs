@@ -11,7 +11,8 @@ import { ProviderFailure } from './openai-image-adapter.mjs';
 export const TEXT_MODEL = 'gpt-6.2-sol';
 export const TEXT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 export const TEXT_PRICE_VERSION = 'openai-gpt-6.2-sol-2026-12-25';
-export const TEXT_MAX_HOLD_MICROS = 80_000;
+// Covers the largest basic request: a ten-card legacy carousel may use 8,200 output tokens ($0.082) plus input.
+export const TEXT_MAX_HOLD_MICROS = 120_000;
 // Detailed review of all ten references and the richer plan have a larger bound.
 // Existing copy/video/legacy carousel requests keep their current reservation.
 export const assistantMaxHoldMicros=request=>(request?.kind==='carousel-plan'&&request.planVersion===3)||['dimension-landmarks','dimension-axis-audit'].includes(request?.kind)?180_000:TEXT_MAX_HOLD_MICROS;
