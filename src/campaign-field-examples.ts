@@ -21,7 +21,7 @@ export const campaignFieldExamples = {
   },
   "en": {
     "product": {
-      "name": "Example: Nike Vomero 18 GORE-TEX",
+      "name": "Example: Men's waterproof running shoes",
       "description": "Example: Water-resistant running shoes, soft cushioning\nKRW 154,000 · Same-day Rocket delivery",
       "request": "Example: Show a runner by the Han River after the rain.",
       "carouselRequest": "Example: Show a riverside run and put the price on the last card.",
