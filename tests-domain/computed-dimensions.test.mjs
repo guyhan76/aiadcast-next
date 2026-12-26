@@ -146,6 +146,18 @@ test('lettering printed on a slanted face does not cost a wide box its arrows',(
  // The same boxes over busy pixels may be an advertising badge, which is never covered.
  assert.equal(placeArrows(landmarks,request(),W,H,undefined,()=>40),null);
 });
+test('a fold line reported for a hidden lower edge becomes that lower edge, and nothing else moves',()=>{
+ // Real tomato box advertisement on 2026-12-26: a tomato covered the lower right corner.
+ const tomato={located:true,clean:true,outline1000:[[148,377],[187,366],[369,352],[834,400],[830,614],[303,659],[148,574]],
+  edges1000:[{axis:'width',start:[303,429],end:[834,400]},{axis:'depth',start:[148,574],end:[303,659]},{axis:'height',start:[148,377],end:[148,574]}],
+  protected1000:[[186,42,824,131],[51,148,969,258],[55,758,947,838]],inset1000:null},spec={specType:'rectangular'};
+ const fixed=normalizeLandmarkProposal(tomato,spec);assert.ok(fixed);
+ assert.deepEqual(fixed.edges,[{axis:'width',start:[.303,.659],end:[.83,.614]},{axis:'depth',start:[.148,.574],end:[.303,.659]},{axis:'height',start:[.148,.377],end:[.148,.574]}]);
+ assert.ok(placeArrows(fixed,request(),W,H));
+ // A line across the middle of the face is not a fold line, so it is still refused.
+ assert.equal(normalizeLandmarkProposal({...tomato,edges1000:[{axis:'width',start:[303,560],end:[834,520]},...tomato.edges1000.slice(1)]},spec),null);
+ assert.deepEqual(normalizeLandmarkProposal(box,spec).edges[0],{axis:'width',start:[.252,.54],end:[.52,.62]});
+});
 test('one misread edge is looked at once more, inside the same reservation, without another image',async()=>{
  const wrong={...box,edges1000:[{axis:'width',start:[400,450],end:[600,450]},...box.edges1000.slice(1)]},calls=[];let looks=0;
  const adapter=adapterWith({calls}),fetchImpl=adapter.fetchImpl;

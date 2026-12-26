@@ -27,19 +27,36 @@ function atLeastThin(b){
  const [l,r]=widen(b[0],b[2]),[t,d]=widen(b[1],b[3]);return [l,t,r,d];
 }
 // Convex hull protects the product silhouette even when a valid vision
-// outline has extra concave or unordered boundary points. No edge endpoints
-// are guessed, moved or silently swapped.
+// outline has extra concave or unordered boundary points. The hull itself moves
+// no edge endpoint.
 function convexHull(points){
  const sorted=[...new Map(points.map(p=>[p.join(','),p])).values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
  const half=ps=>{const o=[];for(const p of ps){while(o.length>1&&cross(o.at(-2),o.at(-1),p)<=0)o.pop();o.push(p);}return o;};
  return half(sorted).slice(0,-1).concat(half([...sorted].reverse()).slice(0,-1));
 }
+// When a prop hides a lower corner, the model may return the fold line of a box
+// instead of its lower edge. Both are the same physical span. Use the lower one
+// only where the model itself placed it on the silhouette, directly below by
+// about the reported height. The separate axis audit still has to agree.
+function lowerSilhouetteEdges(edges,outline,specType){
+ const height=edges.find(e=>e.axis==='height');if(specType!=='rectangular'||!height)return edges;
+ const tall=Math.abs(height.end[1]-height.start[1]);
+ const near=(p,[a,b])=>{const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);};
+ const sides=outline.map((p,i)=>[p,outline[(i+1)%outline.length]]),onOutline=p=>sides.some(side=>near(p,side)<=.025);
+ return edges.map(edge=>{
+  if(edge.axis==='height'||onOutline(edge.start)&&onOutline(edge.end))return edge;
+  const below=(p,q)=>Math.abs(q[0]-p[0])<=.03&&q[1]-p[1]>=tall*.7&&q[1]-p[1]<=tall*1.4;
+  const found=sides.flatMap(([a,b])=>[[a,b],[b,a]]).filter(([a,b])=>below(edge.start,a)&&below(edge.end,b));
+  return found.length===1?{...edge,start:found[0][0],end:found[0][1]}:edge;
+ });
+}
 export function normalizeLandmarkProposal(raw,request){
  if(validLandmarkProposal(raw,request))return raw; // Older recorded responses.
  try{
   if(!raw||typeof raw.located!=='boolean'||typeof raw.clean!=='boolean'||!Array.isArray(raw.outline1000)||raw.outline1000.length>12||!raw.outline1000.every(pixelPoint)||!Array.isArray(raw.edges1000)||raw.edges1000.length>3||!raw.edges1000.every(e=>e&&pixelPoint(e.start)&&pixelPoint(e.end))||!Array.isArray(raw.protected1000)||raw.protected1000.length>24)throw Error('INVALID_GEOMETRY');
   const candidate={located:raw.located,clean:raw.clean,outline:convexHull(raw.outline1000).map(normalizedPoint),edges:raw.edges1000.map(e=>({axis:e.axis,start:normalizedPoint(e.start),end:normalizedPoint(e.end)})),protectedText:raw.protected1000.map(b=>pixelBox(atLeastThin(b))),inset:raw.inset1000===null?null:pixelBox(raw.inset1000)};
+  candidate.edges=lowerSilhouetteEdges(candidate.edges,candidate.outline,request.specType);
   return validLandmarkProposal(candidate,request)?candidate:null;
  }catch{return null;}
 }
