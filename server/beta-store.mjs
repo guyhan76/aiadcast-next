@@ -11,6 +11,8 @@ const fail=(message,status=400)=>{throw new ApiFailure(message,status);};
 export class BetaStore {
  // Total accounts, not a daily rate. Raised only through AIADCAST_MEMBER_LIMIT.
  memberLimit=20;
+ // 한 번 로그인하면 이어지는 기간. 로그아웃하거나 회원 이용을 중지하면 바로 끝난다.
+ sessionDays=30;
  constructor(directory,{monthlyBudgetMicros=0,now=()=>Date.now()}={}) {
   if(!Number.isSafeInteger(monthlyBudgetMicros)||monthlyBudgetMicros<0||monthlyBudgetMicros>100_000_000)throw Error('INVALID_BETA_BUDGET');
   mkdirSync(directory,{recursive:true,mode:0o700});this.directory=directory;this.now=now;
@@ -105,7 +107,7 @@ export class BetaStore {
    this.db.prepare('DELETE FROM sessions WHERE expires<=?').run(this.now());
    const count=this.db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id=?').get(row.id).n;
    if(count>=5)this.db.prepare('DELETE FROM sessions WHERE hash IN(SELECT hash FROM sessions WHERE user_id=? ORDER BY expires LIMIT 1)').run(row.id);
-   const token=code(),expires=this.now()+24*60*60*1000;this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,expires);
+   const token=code(),expires=this.now()+this.sessionDays*24*60*60*1000;this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,expires);
    return {token,expires,user:{id:row.id,label:row.label,role:row.role??'member'}};
  }
  authenticate(header){if(typeof header!=='string'||!/^Bearer [A-Za-z0-9_-]{43}$/.test(header))fail('AUTH_REQUIRED',401);const u=this.db.prepare('SELECT u.* FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.hash=? AND s.expires>? AND u.disabled=0').get(digest(header.slice(7)),this.now());if(!u)fail('AUTH_REQUIRED',401);return u;}
