@@ -11,7 +11,7 @@ import {useUiLanguage} from './ui-language';
 import {videoCreationHash} from './release-channel';
 import {CreditOffers,CreditRates} from './CreditOffers';
 import {CreditPrices} from './CreditPrices';
-import {formatPrice,checkoutOffers,type PricingCurrency} from './pricing';
+import {formatPrice,checkoutOffers,offersOnSale,type PricingCurrency} from './pricing';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import {betaSession,setBetaSession,storageNamespace,accountNamespace,type BetaSession} from './beta-session';
 import {carryGuestWorkspace} from './workspace-draft';
@@ -127,13 +127,13 @@ type AnnualSwitch={sourceId:string;effectiveAt:number;due:boolean;pack:string|nu
 function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'>&{returnPage:Context['returnPage']|'video';preview:boolean}){
  const {language,t}=useUiLanguage(),ko=language==='ko',capability=useCapabilities(),cap=capability.value,session=betaSession();
  const preference=readSession<{selected:string;currency:PricingCurrency}>('aiadcast.checkout-choice');
- const [selected,setSelected]=useState(()=>checkoutOffers.some(p=>p.id===preference?.selected&&p.period!=='annual')?preference!.selected:'plan-plus-monthly'),[currency]=useState<PricingCurrency>('KRW');
+ const [selected,setSelected]=useState(()=>offersOnSale.some(p=>p.id===preference?.selected)?preference!.selected:'plan-plus-monthly'),[currency]=useState<PricingCurrency>('KRW');
  const orderKey='aiadcast.checkout-order:'+storageNamespace(),[order,setOrder]=useState<TestOrder|undefined>(()=>readSession(orderKey));
  const previousOrderOnCatalogEntry=useRef((location.hash==='#checkout?from=generation'||location.hash==='#plans')?order?.id:undefined);
  const [agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[balance,setBalance]=useState<number|null>(null),locked=useRef(false);
  const demo=offlineDemo(),refreshing=useRef(false),refreshAgain=useRef(false);const [checking,setChecking]=useState(false);
  async function simulate(action:'approve'|'decline'|'cancel'){if(!order||locked.current)return;locked.current=true;setBusy(true);try{const next=await apiRequest<TestOrder>(`/api/demo/checkout/orders/${order.id}/${action}`,{});keepOrder(next);const status=await apiRequest<{wallet:{available:number;credits?:{available:number}}}>('/api/status');setBalance(order?.unit==='legacy-ticket'||order&&!order.unit?status.wallet.available:status.wallet.credits?.available??0);setMessage(action==='cancel'?t('결제를 취소했습니다. 이용권은 추가되지 않았습니다.','Checkout canceled. No credits were added.'):'');}catch(e){setMessage(accountError(e,ko));}finally{locked.current=false;setBusy(false);}}
- const pack=checkoutOffers.find(p=>p.id===selected)??checkoutOffers[0];
+ const pack=offersOnSale.find(p=>p.id===selected)??offersOnSale[0];
  const [switchInfo,setSwitchInfo]=useState<AnnualSwitch|null>(null);
  const [switchReady,setSwitchReady]=useState(false),[switchRetry,setSwitchRetry]=useState(0);
  useEffect(()=>{

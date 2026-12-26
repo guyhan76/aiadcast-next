@@ -33,8 +33,9 @@ test('store build shows Play KRW prices, restores interrupted payments, and neve
   await page.goto('/#checkout');
   await expect(page.getByRole('button',{name:/^(월간|연간)$/})).toHaveCount(0);
   const packs=page.locator('.checkout-packs');
-  await expect(packs.getByRole('radio')).toHaveCount(4);
-  await expect(packs.locator('strong')).toHaveText(['50크레딧','100크레딧','250크레딧','500크레딧']);
+  // Google Play still returns the other packs; only the one on sale is offered.
+  await expect(packs.getByRole('radio')).toHaveCount(1);
+  await expect(packs.locator('strong')).toHaveText(['100크레딧']);
   const hundred=packs.locator('input[value="credits-v3-100"]');
   await expect(hundred).toBeChecked();
   const pay=page.getByRole('button',{name:'₩33,900 · Google Play 결제'});
@@ -42,14 +43,6 @@ test('store build shows Play KRW prices, restores interrupted payments, and neve
   await expect(pay).toBeDisabled();
   await consent.check();
   await expect(pay).toBeEnabled();
-  const larger=packs.locator('label').filter({hasText:'250크레딧'});
-  await expect(larger).toContainText('₩79,500');
-  await larger.getByRole('radio').check();
-  await expect(consent).not.toBeChecked();
-  await expect(page.getByRole('button',{name:'₩79,500 · Google Play 결제'})).toBeDisabled();
-  await hundred.check();
-  await expect(pay).toBeDisabled();
-  await consent.check();
   await pay.click();
   await expect(page.getByRole('status').filter({hasText:'결제 대기 중'})).toBeVisible();
   expect(verifications).toBe(0);
@@ -125,7 +118,7 @@ async function interruptedCheckout(page: Page) {
       AiadcastNative: {postMessage(message: string) {
         const request = JSON.parse(message);
         const emit = (detail: object) => window.dispatchEvent(new CustomEvent('aiadcast-play', {detail}));
-        if (request.type === 'play-catalog') emit({type: 'catalog', products: [{id: 'topup_50', price: '₩18,000'}]});
+        if (request.type === 'play-catalog') emit({type: 'catalog', products: [{id: 'topup_100', price: '₩41,900'}]});
         // The server consumed the purchase, so Play has nothing left to restore.
         if (request.type === 'play-restore') {
           const ui = document.documentElement.dataset;
@@ -143,14 +136,11 @@ async function interruptedCheckout(page: Page) {
   return member;
 }
 
-async function buySmallestPack(page: Page) {
+async function buyPack(page: Page) {
   await page.goto('/#checkout');
   await expect(page.locator('html')).toHaveAttribute('data-restores', /[1-9]/);
-  await expect(page.locator('input[value="credits-v3-100"]')).toBeDisabled();
-  await expect(page.getByLabel('수량·금액·환불 조건 확인')).toBeDisabled();
-  await page.locator('input[value="credits-v3-50"]').check();
   await page.getByLabel('수량·금액·환불 조건 확인').check();
-  await page.getByRole('button', {name: '₩18,000 · Google Play 결제'}).click();
+  await page.getByRole('button', {name: '₩41,900 · Google Play 결제'}).click();
 }
 
 test('retry confirms a consumed purchase after the verification response is lost', async ({page}) => {
@@ -162,7 +152,7 @@ test('retry confirms a consumed purchase after the verification response is lost
     if (++requests === 1) return route.abort('connectionreset');
     return route.fulfill({json: {state: 'paid', balance: 50, grantedCredits: 50}});
   });
-  await buySmallestPack(page);
+  await buyPack(page);
   await expect(page.getByRole('status').filter({hasText: '구매 확인이 지연'})).toBeVisible();
   await page.getByRole('button', {name: '구매 내역 다시 확인'}).click();
   await expect(page.getByRole('status').filter({hasText: '잔액 50 크레딧'})).toBeVisible();
@@ -184,7 +174,7 @@ test('another signed-in member never retries a previous member’s interrupted p
     owners.push(route.request().headers().authorization);
     return route.abort('connectionreset');
   });
-  await buySmallestPack(page);
+  await buyPack(page);
   await expect(page.getByRole('status').filter({hasText: '구매 확인이 지연'})).toBeVisible();
   const before = await page.locator('html').getAttribute('data-restores');
   await page.evaluate(session => {
@@ -202,7 +192,7 @@ test('a refused receipt is not replayed on reconnect', async ({page}) => {
     requests++;
     return route.fulfill({status: 409, json: {error: {code: 'PLAY_PURCHASE_NOT_ELIGIBLE'}}});
   });
-  await buySmallestPack(page);
+  await buyPack(page);
   await expect(page.getByRole('status').filter({hasText: '구매 계정과 주문 상태'})).toBeVisible();
   const before = await page.locator('html').getAttribute('data-restores');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -289,8 +279,7 @@ test('an app that lists only credits_100 sells it and buys it by that id',async(
   await page.goto('/#checkout');
   const packs=page.locator('.checkout-packs');
   await expect(packs.locator('label').filter({hasText:'100크레딧'})).toContainText('₩29,000');
-  await expect(packs.locator('label').filter({has:page.locator('input[value="credits-v3-50"]')})).toContainText('준비 중');
-  await expect(packs.locator('input[value="credits-v3-250"]')).toBeDisabled();
+  await expect(packs.getByRole('radio')).toHaveCount(1);
   await page.getByLabel('수량·금액·환불 조건 확인').check();
   await page.getByRole('button',{name:'₩29,000 · Google Play 결제'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-bought','credits_100|true');
@@ -345,7 +334,7 @@ test('a new member subscribes to a monthly plan after seeing price, renewal and 
   await expect(page.locator('.plan-card').getByRole('link')).toHaveAttribute('href','https://play.google.com/store/account/subscriptions?sku=plan_business&package=com.selluplabs.aiadcast.next');
   await expect(page.getByRole('button',{name:'이용 중인 요금제'})).toBeDisabled();
   await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
-  await expect(page.getByRole('button',{name:'₩94,500 · Google Play 결제'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'₩41,900 · Google Play 결제'})).toBeVisible();
   await expect(page.locator('.plan-terms')).toHaveCount(0);
 });
 
@@ -401,25 +390,25 @@ test('prices are ready when checkout opens, and buying waits for the live catalo
 
   // First run, opened straight on checkout: a neutral placeholder, never "준비 중".
   await page.goto('/#checkout');
-  await expect(packs.getByRole('img',{name:'가격 불러오는 중'})).toHaveCount(4);
+  await expect(packs.getByRole('img',{name:'가격 불러오는 중'})).toHaveCount(1);
   await expect(page.getByText(/준비 중|결제 연결 확인 중/)).toHaveCount(0);
   await expect(consent).toBeDisabled();
 
   // Later run: the app asks for prices before checkout opens and shows the last known ones at once.
   await reply(['₩18,000','₩33,900','₩79,500','₩149,900']);
-  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(amounts).toHaveText(['₩33,900']);
   await page.goto('/#credits');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-catalogs','1');
   await page.evaluate(()=>{location.hash='checkout';});
   await expect(page.locator('html')).toHaveAttribute('data-catalogs','2');
-  await expect(amounts).toHaveText(['₩18,000','₩33,900','₩79,500','₩149,900']);
+  await expect(amounts).toHaveText(['₩33,900']);
   await expect(page.getByRole('button',{name:'₩33,900 · Google Play 결제'})).toBeDisabled();
   await expect(consent).toBeDisabled();
 
   // A changed price replaces the remembered one before the member can agree or pay.
   await reply(['₩21,900','₩41,900','₩94,500','₩169,000']);
-  await expect(amounts).toHaveText(['₩21,900','₩41,900','₩94,500','₩169,000']);
+  await expect(amounts).toHaveText(['₩41,900']);
   await consent.check();
   await expect(page.getByRole('button',{name:'₩41,900 · Google Play 결제'})).toBeEnabled();
 });

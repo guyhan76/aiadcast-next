@@ -1,7 +1,7 @@
 import {feedMotionEnabled} from './release-channel';
 import {useId} from 'react';
 import {Check} from 'lucide-react';
-import {checkoutOffers,formatPrice,imageCredits,videoCreditsPerSecond,type BillingPeriod} from './pricing';
+import {offersOnSale,formatPrice,imageCredits,videoCreditsPerSecond,type BillingPeriod} from './pricing';
 import {useUiLanguage} from './ui-language';
 import './credit-offers.css';
 
@@ -24,17 +24,17 @@ type CreditOffersProps = {
 export function CreditOffers({value,change,playPrice,playPlanPrice,currentCredits,loading,disabled}:CreditOffersProps){
  const {t,language}=useUiLanguage();
  const groupName=useId();
- const selected=checkoutOffers.find(o=>o.id===value)??checkoutOffers[0];
+ const selected=offersOnSale.find(o=>o.id===value)??offersOnSale[0];
  const tabs=!playPrice||Boolean(playPlanPrice);
  const period=!tabs?'topup':selected.period==='annual'?'monthly':selected.period;
  const label=(period:BillingPeriod)=>period==='topup'?t('크레딧 추가','Top up'):t('월 결제','Monthly');
  return <div className="credit-offers">
   {tabs&&<div className="offer-tabs" role="group" aria-label={t('결제 방식','Billing period')}>
    {(['monthly','topup'] as const).map(period=><button key={period} type="button" aria-pressed={selected.period===period} disabled={disabled}
-    onClick={()=>{const rows=checkoutOffers.filter(o=>o.period===period);change((rows.find(o=>o.credits===selected.credits)??rows[0]).id);}}>{label(period)}</button>)}
+    onClick={()=>{const rows=offersOnSale.filter(o=>o.period===period);change((rows.find(o=>o.credits===selected.credits)??rows[0]).id);}}>{label(period)}</button>)}
   </div>}
   <fieldset className="offer-grid checkout-packs" disabled={disabled}><legend>{label(period)}</legend>
-   {checkoutOffers.filter(o=>o.period===period).map(o=>{
+   {offersOnSale.filter(o=>o.period===period).map(o=>{
     const price=playPrice?(o.period==='topup'?playPrice:playPlanPrice)?.(o.credits):formatPrice(o.monthlyRate||o.prices.KRW,'KRW',language);
     return <label key={o.id} className={o.id===value?'selected':''}>
      <span className="offer-choice">

@@ -6,13 +6,13 @@ import {betaSession} from './beta-session';
 import {rememberLoginDestination} from './login-navigation';
 import {useUiLanguage} from './ui-language';
 import {CreditOffers,CreditRates} from './CreditOffers';
-import {checkoutOffers,pricingCatalog} from './pricing';
+import {offersOnSale,packsOnSale,pricingCatalog} from './pricing';
 import {MonthlyPlanCard,planOf,useMonthlyPlan,usePlanDate} from './MonthlyPlan';
 
 export const playPackage = 'com.selluplabs.aiadcast.next';
 // 서버(play-billing.mjs)는 이 상품 영수증에 100크레딧을 지급한다.
 const LEGACY_PLAY_PRODUCT = 'credits_100';
-const defaultTopup = pricingCatalog.packs.find(pack=>pack.credits===100) ?? pricingCatalog.packs[0];
+const defaultTopup = packsOnSale[0];
 type Account = {enabled:boolean;accountId:string;policyAccountId?:string};
 type Product = {id:string;price:string};
 type Status = 'pending'|'paid'|'verifying'|'retry'|'cancelled'|'error'|'ineligible'|'checking'|'empty'|'lookupFailed'|'elsewhere';
@@ -27,7 +27,7 @@ function native(type:string, params:Record<string,string>={}) {
   return true;
 }
 const CATALOG_KEY='aiadcast.play-catalog';
-const sellable=(products:Product[])=>products.filter(p=>p.id===LEGACY_PLAY_PRODUCT||pricingCatalog.packs.some(pack=>'topup_'+pack.credits===p.id));
+const sellable=(products:Product[])=>products.filter(p=>p.id===LEGACY_PLAY_PRODUCT||packsOnSale.some(pack=>'topup_'+pack.credits===p.id));
 // 마지막으로 받은 Google Play 가격. 화면에 먼저 보여 주기만 하고, 결제는 새로 받은 가격으로만 연다.
 function rememberCatalog(products:Product[],plans:Product[]=[]){try{localStorage.setItem(CATALOG_KEY,JSON.stringify([...sellable(products),...plans.filter(p=>planOf(p.id))]));}catch{/* Storage is optional. */}}
 function rememberedCatalog():Product[]|undefined{
@@ -134,10 +134,10 @@ export function PlayCheckoutPage({preserve,returnPage}:{preserve:()=>Promise<voi
   // Older apps and a store without plans sell credit packs only.
   const shownPlans=billingOff?undefined:products?plans:remembered?.filter(p=>planOf(p.id));
   const offer=choice??(shownPlans?.length?'plan-plus-monthly':defaultTopup.id);
-  const topup=pricingCatalog.packs.find(p=>p.id===offer)??defaultTopup;
+  const topup=packsOnSale.find(p=>p.id===offer)??defaultTopup;
   // 앱 버전에 따라 topup_* 대신 예전 상품(credits_100)을 팔 수 있다. 앱이 알려 준 상품 목록으로 판단한다.
   const playProduct=(credits:number,from=products)=>from?.find(p=>p.id==='topup_'+credits)??(credits===100?from?.find(p=>p.id===LEGACY_PLAY_PRODUCT):undefined);
-  const monthly=shownPlans?.length?checkoutOffers.find(o=>o.id===offer&&o.period==='monthly'):undefined;
+  const monthly=shownPlans?.length?offersOnSale.find(o=>o.id===offer&&o.period==='monthly'):undefined;
   const planProduct=(credits:number,from=plans)=>from?.find(p=>p.id===pricingCatalog.plans.find(plan=>plan.credits===credits)?.playProduct);
   const planPrice=(credits:number)=>planProduct(credits,shownPlans)?.price;
   const currentPlan=planOf(current?.product);
