@@ -227,7 +227,7 @@ for (const service of [false,true]) {
         await selectType(!service);
         await chooseIndustry(!service);
         await selectType(service);
-        await expect(name).toHaveAttribute('placeholder',service?"예: 제주 바닷가 한옥 스테이":"예: 나이키 보메로 18 GORE-TEX");
+        await expect(name).toHaveAttribute('placeholder',service?"예: 제주 바닷가 한옥 스테이":"예: 방수 러닝화 남성용");
         await expect(description).toHaveAttribute('placeholder',service?"예: 두 사람을 위한 독채 숙소, 조식 포함\n1박 190,000원 · 홈페이지 예약":"예: 생활방수 러닝화, 부드러운 쿠셔닝\n154,000원 · 당일배송");
         await expect(request).toHaveAttribute('placeholder',service?"예: 마당에서 쉬는 모습을 보여주고 홈페이지 예약을 안내해주세요.":"예: 비가 갠 한강에서 달리는 모습을 보여주세요.");
         await expect(description).toHaveValue('');
