@@ -109,7 +109,7 @@ test('photo-aware prompt requests use the text assistant budget and retain only 
  const request={kind:'video-prompt',requestId:'product-prompt-1',targetLocale:'ko',brief:{
   kind:'product',style:'product',ratio:'9:16',seconds:10,field:'패션·잡화',industry:'의류',title:'하이브리드 롱코트',description:'눈 덮인 산을 배경으로 촬영',highlight:'',caption:'',contact:'',music:true,voice:false,musicStyle:'',voiceStyle:'',narration:''},references:[photo]};
  let calls=0;
- const service=new GenerationService({assistantEnabled:true,providerConfigured:true,budgetMicros:100000,assistantAdapter:args=>assistCopy({...args,apiKey:'fixture',fetchImpl:async(_url,options)=>{
+ const service=new GenerationService({assistantEnabled:true,providerConfigured:true,budgetMicros:150000,assistantAdapter:args=>assistCopy({...args,apiKey:'fixture',fetchImpl:async(_url,options)=>{
   calls++;const {messages,response_format}=JSON.parse(options.body);
   assert.equal(response_format.json_schema.name,'video_shot_directions');
   assert.equal(messages[1].content[1].image_url.url,photo);
@@ -159,7 +159,7 @@ test('a versioned plan returns editable audio with the three directions and char
  const request={kind:'video-prompt',planVersion:1,requestId:'full-video-plan-01',targetLocale:'ko',references:[],
    brief:{kind:'service',style:'presenter',ratio:'9:16',seconds:10,title:brief.title,description:brief.description,highlight:brief.emphasis,field:'',industry:'',caption:'',contact:'',music:true,voice:true,musicStyle:'',voiceStyle:'',narration:''}};
  let count=0;
- const service=new GenerationService({assistantEnabled:true,providerConfigured:true,budgetMicros:100000,assistantAdapter:args=>assistCopy({...args,apiKey:'fixture',fetchImpl:async(_url,opts)=>{
+ const service=new GenerationService({assistantEnabled:true,providerConfigured:true,budgetMicros:150000,assistantAdapter:args=>assistCopy({...args,apiKey:'fixture',fetchImpl:async(_url,opts)=>{
    count++;
    assert.equal(JSON.parse(opts.body).response_format.json_schema.name,'advertising_video_plan');
    return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({opening:'전경',detail:'가까이',closing:'정면',...audio})}}],usage:{prompt_tokens:300,completion_tokens:70}});
