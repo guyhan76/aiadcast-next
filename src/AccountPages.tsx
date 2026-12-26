@@ -10,6 +10,7 @@ import {ArrowLeft,Check,Mail} from 'lucide-react';
 import {useUiLanguage} from './ui-language';
 import {videoCreationHash} from './release-channel';
 import {CreditOffers,CreditRates} from './CreditOffers';
+import {CreditPrices} from './CreditPrices';
 import {formatPrice,checkoutOffers,type PricingCurrency} from './pricing';
 import {apiRequest,ApiRequestFailure} from './generation-client';
 import {betaSession,setBetaSession,storageNamespace,accountNamespace,type BetaSession} from './beta-session';
@@ -126,7 +127,7 @@ type AnnualSwitch={sourceId:string;effectiveAt:number;due:boolean;pack:string|nu
 function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'>&{returnPage:Context['returnPage']|'video';preview:boolean}){
  const {language,t}=useUiLanguage(),ko=language==='ko',capability=useCapabilities(),cap=capability.value,session=betaSession();
  const preference=readSession<{selected:string;currency:PricingCurrency}>('aiadcast.checkout-choice');
- const [selected,setSelected]=useState(()=>checkoutOffers.some(p=>p.id===preference?.selected)?preference!.selected:'plan-plus-monthly'),[currency]=useState<PricingCurrency>('KRW');
+ const [selected,setSelected]=useState(()=>checkoutOffers.some(p=>p.id===preference?.selected&&p.period!=='annual')?preference!.selected:'plan-plus-monthly'),[currency]=useState<PricingCurrency>('KRW');
  const orderKey='aiadcast.checkout-order:'+storageNamespace(),[order,setOrder]=useState<TestOrder|undefined>(()=>readSession(orderKey));
  const previousOrderOnCatalogEntry=useRef((location.hash==='#checkout?from=generation'||location.hash==='#plans')?order?.id:undefined);
  const [agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[balance,setBalance]=useState<number|null>(null),locked=useRef(false);
@@ -193,7 +194,13 @@ function WebCheckoutPage({preserve,returnPage,preview}:Omit<Context,'returnPage'
   const result=await apiRequest<TestOrder>('/api/checkout/orders',{pack:selected,requestId,agreed,switchSource});keepOrder(result);sessionStorage.setItem(orderKey+':request',key);rememberCheckout(result,returnPage);
  }catch(e){setMessage(e instanceof Error&&e.message==='SUBSCRIPTION_ALREADY_ACTIVE'?t('이용 중인 구독 또는 결제 대기 중인 구독이 있습니다. 크레딧은 별도로 추가할 수 있습니다.','An active or pending plan already exists. You can still buy top-up credits.'):accountError(e,ko));}finally{locked.current=false;setBusy(false);}}
  function clearOrder(){const requestKey=sessionStorage.getItem(orderKey+':request');if(requestKey)sessionStorage.removeItem(requestKey);sessionStorage.removeItem(orderKey+':request');if(order)sessionStorage.removeItem('aiadcast.checkout-request:'+session?.user.id+':'+order.pack);sessionStorage.removeItem(orderKey);setOrder(undefined);setAgreed(false);setMessage('');}
- if(order?.state==='paid')return <section className="account-page"><Check size={40}/><h1>{demo?t('체험 이용권이 추가되었습니다','Demo credits added'):t('이용권이 추가되었습니다','Credits added')}</h1><p>{order.credits}{order.unit==='credit-v2'?t('크레딧 충전',' credits added'):t('장 추가',' tickets added')}{balance!==null&&<> · {t('보유','Balance')} {balance}{order.unit==='credit-v2'?t('크레딧',' credits'):t('장',' tickets')}</>}</p><p className="account-help">{demo?t('시연용 · 실제 청구 없음','Demo · No real charge'):t('시연용 · 실제 청구 없음','Demo · No real charge')}</p><a className="primary-action" href={'#'+(['studio','editor','video'].includes(returnPage)?returnPage:'create')}>{t('광고 만들기','Create an ad')}</a>{order.pack.endsWith('-monthly')&&<button className="primary-action" onClick={()=>{setSelected(order.pack.replace(/-monthly$/,'-annual'));clearOrder();}}>{t('연간으로 전환','Switch to annual')}</button>}<button className="guest-link" onClick={clearOrder}>{t('이용권 목록','Credit packs')}</button></section>;
+ if(order?.state==='paid')return <section className="account-page"><Check size={40}/><h1>{demo?t('체험 이용권이 추가되었습니다','Demo credits added'):t('이용권이 추가되었습니다','Credits added')}</h1><p>{order.credits}{order.unit==='credit-v2'?t('크레딧 충전',' credits added'):t('장 추가',' tickets added')}{balance!==null&&<> · {t('보유','Balance')} {balance}{order.unit==='credit-v2'?t('크레딧',' credits'):t('장',' tickets')}</>}</p><p className="account-help">{demo?t('시연용 · 실제 청구 없음','Demo · No real charge'):t('시연용 · 실제 청구 없음','Demo · No real charge')}</p><a className="primary-action" href={'#'+(['studio','editor','video'].includes(returnPage)?returnPage:'create')}>{t('광고 만들기','Create an ad')}</a><button className="guest-link" onClick={clearOrder}>{t('이용권 목록','Credit packs')}</button></section>;
+ // 웹 결제가 꺼져 있으면(지금의 공개 서버) 앱과 같은 가격표와 사는 방법만 보여 준다.
+ if(!demo&&!order&&!cap?.checkout.enabled&&!capability.failed)return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('크레딧 가격','Credit prices')}</h1>
+  {balance!==null&&<p className="credit-balance">{t('보유 크레딧','Your credits')} <strong>{balance}</strong></p>}
+  <CreditPrices/>
+  <RefundNotice compact/>
+ </section>;
  return <section className="account-page checkout-page"><a href={'#'+returnPage} className="page-back"><ArrowLeft size={18}/>{t('돌아가기','Back')}</a><h1>{t('요금제와 크레딧','Plans and credits')}</h1>
  <CreditRates/>
  {session&&<div className="checkout-creator-actions">
