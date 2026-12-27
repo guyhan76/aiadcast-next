@@ -13,12 +13,12 @@ test('every pack costs more per credit than the plan with the same credits',()=>
  assert.deepEqual(pricingCatalog.plans.map(p=>[p.ko,p.playProduct,p.credits]),[['베이직','plan_basic',100],['비즈니스','plan_business',250],['울트라','plan_ultra',500]]);
 });
 test('only the 100-credit pack is on sale while every earlier pack still settles',()=>{
- assert.deepEqual(packsOnSale.map(p=>[p.credits,p.prices.KRW]),[[100,41900]]);
+ assert.deepEqual(packsOnSale.map(p=>[p.credits,p.prices.KRW]),[[100,44000]]);
  assert.deepEqual(offersOnSale.map(o=>o.id),['plan-plus-monthly','plan-business-monthly','plan-ultra-monthly','credits-v3-100']);
  for(const credits of [50,100,250,500])assert.ok(checkoutOffers.some(o=>o.id==='credits-v3-'+credits));
 });
 test('Korean catalog keeps four shared top-ups and zero welcome credits',()=>{
- assert.deepEqual(pricingCatalog.packs.map(p=>[p.credits,p.prices.KRW,p.prices.USD]),[[50,21900,null],[100,41900,null],[250,94500,null],[500,169000,null]]);
+ assert.deepEqual(pricingCatalog.packs.map(p=>[p.credits,p.prices.KRW,p.prices.USD]),[[50,21900,null],[100,44000,null],[250,94500,null],[500,169000,null]]);
  assert.equal(pricingCatalog.status,'beta');assert.equal(pricingCatalog.purchasesEnabled,false);
  assert.equal(pricingCatalog.welcomeCredits,0);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);
  assert.equal(pricingProposal,pricingCatalog);
@@ -62,7 +62,7 @@ test('cash break-even covers 22 million cash outflow including unsplit debt repa
  assert.throws(()=>estimateMixedBreakEven({...args,mix:{unknown:1}}),/Unknown/);
 });
 
-test('new packs count five credits per image without inventing a USD launch price',()=>{const p=pricingCatalog.packs[1];const value=estimatePackContribution({...base,pack:p});assert.equal(value.ads,20);assert.equal(value.variableCost,7000);assert.equal(value.price,41900);assert.equal(formatPrice(p.prices.USD,'USD','en'),'Not priced');assert.throws(()=>estimatePackContribution({...base,pack:p,currency:'USD'}),/Invalid price/);});
+test('new packs count five credits per image without inventing a USD launch price',()=>{const p=pricingCatalog.packs[1];const value=estimatePackContribution({...base,pack:p});assert.equal(value.ads,20);assert.equal(value.variableCost,7000);assert.equal(value.price,44000);assert.equal(formatPrice(p.prices.USD,'USD','en'),'Not priced');assert.throws(()=>estimatePackContribution({...base,pack:p,currency:'USD'}),/Invalid price/);});
 
 test('plan prices, settled annual totals and monthly allowances are independent of billing frequency',()=>{
  const annual=checkoutOffers.filter(o=>o.period==='annual');

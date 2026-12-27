@@ -6,7 +6,7 @@ import sharp from 'sharp';
 // These existing assertions exercise the explicitly selected Korean UI.
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));});
 const photo=await sharp({create:{width:200,height:300,channels:4,background:'#abcdef'}}).png().toBuffer();
-const topUp={id:'credits-v3-100',credits:100,amount:41900};
+const topUp={id:'credits-v3-100',credits:100,amount:44000};
 async function selectTopUp(page:Page){
  await page.getByRole('button',{name:'크레딧 추가',exact:true}).click();
  await page.locator('.checkout-packs').getByRole('radio',{name:/100크레딧/}).check();

@@ -12,7 +12,7 @@ export const pricingCatalog = {
   standardCredits: imageCredits,
   packs: [
     {id:'credits-v3-50', credits:50, creditsPerGeneration:imageCredits, prices:{KRW:21900, USD:null}},
-    {id:'credits-v3-100', credits:100, creditsPerGeneration:imageCredits, prices:{KRW:41900, USD:null}},
+    {id:'credits-v3-100', credits:100, creditsPerGeneration:imageCredits, prices:{KRW:44000, USD:null}},
     {id:'credits-v3-250', credits:250, creditsPerGeneration:imageCredits, prices:{KRW:94500, USD:null}},
     {id:'credits-v3-500', credits:500, creditsPerGeneration:imageCredits, prices:{KRW:169000, USD:null}},
   ],
