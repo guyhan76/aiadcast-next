@@ -1,17 +1,17 @@
 [
   {
-    "key": "north-face-coat",
+    "key": "norbaine",
     "label": [
-      "노스페이스 롱 다운 코트",
-      "The North Face long down coat"
+      "노르베인 롱 다운 코트",
+      "Norbaine long down coat"
     ],
     "cards": 4
   },
   {
-    "key": "nike-vomero",
+    "key": "veltaro",
     "label": [
-      "나이키 보메로 18 GORE-TEX",
-      "Nike Vomero 18 GORE-TEX"
+      "벨타로 레인런 18 GORE-TEX",
+      "Veltaro Rainrun 18 GORE-TEX"
     ],
     "cards": 5
   },
@@ -32,42 +32,42 @@
     "cards": 5
   },
   {
-    "key": "lg-uhd",
+    "key": "lumicain",
     "label": [
-      "LG 86인치 UHD TV",
-      "LG 86-inch UHD TV"
+      "루미케인 86인치 UHD TV",
+      "Lumicain 86-inch UHD TV"
     ],
     "cards": 4
   },
   {
-    "key": "orga-leaf",
+    "key": "dogvelo",
     "label": [
-      "오가앤리프 골든리트리버 사료",
-      "Orga & Leaf retriever food"
+      "도그벨로 골든리트리버 사료",
+      "Dogvelo retriever food"
     ],
     "cards": 4
   },
   {
-    "key": "daam",
+    "key": "dalmeomuntteul",
     "label": [
-      "서울 한옥호텔 DAAM",
-      "Seoul Hanok Hotel DAAM"
+      "한옥호텔 달머문뜰",
+      "Dalmeomuntteul Hanok Hotel"
     ],
     "cards": 4
   },
   {
-    "key": "versace-watch",
+    "key": "ordielle",
     "label": [
-      "베르사체 메두사 투톤 시계",
-      "Versace Medusa two-tone watch"
+      "오르디엘 투톤 시계",
+      "Ordielle two-tone watch"
     ],
     "cards": 4
   },
   {
-    "key": "chanel-no5",
+    "key": "celevanne",
     "label": [
-      "샤넬 N°5 오 드 빠르펭",
-      "Chanel N°5 Eau de Parfum"
+      "셀레반 오 드 퍼퓸",
+      "Celevanne Eau de Parfum"
     ],
     "cards": 4
   },
