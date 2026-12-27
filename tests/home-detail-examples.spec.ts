@@ -16,8 +16,8 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
   for (const e of examples) await expect(region.getByRole('button', {name: new RegExp(e.label[0])})).toContainText(e.tag[0] + ' · ' + e.count + '섹션');
   await expect(page.locator('.home-series[aria-label="캐러셀 광고 예시"] + .home-detail')).toHaveCount(1);
   const earphone = examples.find(e => e.key === 'earphone')!;
-  await region.getByRole('button', {name: /아이리버 유선 C타입 이어폰/}).click();
-  const dialog = page.getByRole('dialog', {name: '아이리버 유선 C타입 이어폰 상세페이지'});
+  await region.getByRole('button', {name: /소나르벨 유선 C타입 이어폰/}).click();
+  const dialog = page.getByRole('dialog', {name: '소나르벨 유선 C타입 이어폰 상세페이지'});
   await expect(dialog.locator('.home-detail-page img')).toHaveCount(earphone.sections);
   await expect(dialog.locator('.home-detail-page video')).toHaveCount(earphone.motion.length);
   // 모션은 해당 섹션 바로 아래에 들어간다.
@@ -28,19 +28,19 @@ test('홈에서 상세페이지 예시를 열면 섹션 전체와 모션 영상�
   await dialog.getByRole('button', {name: '확대 보기 닫기'}).click();
   await expect(dialog).toHaveCount(0);
   // 11~20번 사례는 글자가 선명하도록 860px 원본 폭으로 보여 준다.
-  await region.getByRole('button', {name: /네스퀵 초콜릿 파우더/}).click();
-  const nesquik = page.getByRole('dialog', {name: '네스퀵 초콜릿 파우더 상세페이지'});
-  await expect(nesquik.locator('.home-detail-page img')).toHaveCount(10);
-  for (const img of await nesquik.locator('.home-detail-page img').all()) {
+  await region.getByRole('button', {name: /코코핀치 초콜릿 파우더/}).click();
+  const cocopinch = page.getByRole('dialog', {name: '코코핀치 초콜릿 파우더 상세페이지'});
+  await expect(cocopinch.locator('.home-detail-page img')).toHaveCount(10);
+  for (const img of await cocopinch.locator('.home-detail-page img').all()) {
     await img.scrollIntoViewIfNeeded();
     await expect.poll(() => img.evaluate(e => (e as HTMLImageElement).naturalWidth)).toBe(860);
   }
 });
 
-test('모션을 더한 텐트·드라이어·네스퀵 사례는 해당 섹션 바로 아래에서 영상이 재생된다', async ({page}) => {
+test('모션을 더한 텐트·드라이어·코코아 사례는 해당 섹션 바로 아래에서 영상이 재생된다', async ({page}) => {
   await page.goto('/#home');
   const region = page.getByRole('region', {name: '상세페이지 예시', exact: true});
-  for (const [key, motion] of [['pineroam', [5, 8]], ['xiaomi', [1, 3]], ['nesquik', [5, 6]]] as const) {
+  for (const [key, motion] of [['pineroam', [5, 8]], ['aeoven', [1, 3]], ['cocopinch', [5, 6]]] as const) {
     const example = examples.find(e => e.key === key)!;
     expect(example.motion).toEqual(motion);
     const card = region.getByRole('button', {name: new RegExp(example.label[0])});
