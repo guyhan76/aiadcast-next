@@ -8,7 +8,7 @@ test('a web without card checkout shows the app prices and how to buy, never pla
  await page.goto('/#checkout');
  const prices=page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem');
  const check=async()=>{
-  await expect(prices.locator('b')).toHaveText(['₩41,900']);
+  await expect(prices.locator('b')).toHaveText(['₩44,000']);
   await expect(page.locator('.checkout-page')).not.toContainText(/준비 중|확인 중|월간|연간|플러스/);
   await expect(page.locator('.checkout-page').getByRole('radio')).toHaveCount(0);
  };

@@ -6,7 +6,7 @@ test('the pricing menu lists the one credit pack on sale and leads to the buying
  await page.goto('/#home');await openWorkspaceMenu(page);
  await page.getByRole('button',{name:'이용 요금',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'이용 요금'});
- await expect(dialog.locator('.credit-prices b')).toHaveText(['₩41,900']);
+ await expect(dialog.locator('.credit-prices b')).toHaveText(['₩44,000']);
  await expect(dialog.getByRole('radio')).toHaveCount(0);
  await dialog.getByRole('link',{name:'크레딧 사는 방법'}).click();
  await expect(page).toHaveURL(/#checkout$/);
@@ -21,6 +21,6 @@ test('mobile plans tab shows the same prices as the app',async({page})=>{
  const plans=nav.getByRole('link',{name:'이용권 안내'});
  await plans.click();
  await expect(plans).toHaveAttribute('aria-current','page');
- await expect(page.locator('.checkout-page .credit-prices b')).toHaveText(['₩41,900']);
+ await expect(page.locator('.checkout-page .credit-prices b')).toHaveText(['₩44,000']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
