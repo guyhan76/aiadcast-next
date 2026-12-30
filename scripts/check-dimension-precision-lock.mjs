@@ -22,6 +22,8 @@
 // edge. Updates dimension-landmark-assistant only.
 // Owner-approved 2026-12-26 (CEO decision card): orders past the two made at once wait in line (10 people, 3 minutes)
 // instead of failing. Updates beta-server and its generated http-base only.
+// Owner-approved 2026-12-30 (CEO decision card): one-time 5-credit sign-up gift for new verified members only; dimension and
+// precision code unchanged. Updates cloud/beta only.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -32,7 +34,7 @@ export const approvedFiles=Object.freeze({
   "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "2e3e7a900dc95353a64db7b6ed1b3d00d0f522e3",
-  "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
+  "server/cloud/beta.mjs": "4039c69663b551c7f966d440e5341f6880fa060a",
   "server/cloud/generation-base.mjs": "ace34ebe37b8f12529c57967cc11af52ea7f1558",
   "server/cloud/http-base.mjs": "22da8c1e7c90c55dd33448f3c32ec09620cbd61b",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",

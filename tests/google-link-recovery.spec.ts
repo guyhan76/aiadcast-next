@@ -29,7 +29,7 @@ async function setup(page:Page,{native=false,cold=false,checkout=false,expired=f
   if(p==='/api/projects')return r.fulfill({json:{projects:[]}});
   return r.fulfill({json:{generation:{enabled:false},wallet:{available:17,reserved:0},budget:{limitMicros:0}}});
  });
- await page.goto(native||cold?'/':'/?google=1&state='+state+'&code=mock');
+ await page.goto(cold?'/':native?'/#login':'/?google=1&state='+state+'&code=mock');
  if(native&&!cold)await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
  return m;
 }
@@ -50,7 +50,7 @@ test('logout boundary during pending ownership exchange cannot install a late se
  const m=await setup(page);await page.getByRole('button',{name:'Verify account and connect Google'}).click();let release!:()=>void;m.hold=new Promise(r=>release=r);await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect.poll(()=>m.completes).toBeGreaterThan(0);await page.evaluate(()=>window.dispatchEvent(new CustomEvent('aiadcast-session-change',{detail:{returnPage:'login'}})));m.approved=true;release();await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.beta-session'))).toBeNull();
 });
 test('expired local recovery offers fresh Google sign-in without sending mail',async({page})=>{
- const m=await setup(page,{cold:true,expired:true});await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();expect(m.requests).toBe(0);expect(m.completes).toBe(0);
+ const m=await setup(page,{cold:true,expired:true});await page.getByRole('link',{name:'Sign in',exact:true}).click();await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();expect(m.requests).toBe(0);expect(m.completes).toBe(0);
 });
 
 for(const native of [false,true])test(`${native?'native':'web'} lost Google completion response recovers device-bound intent without re-exchange`,async({page})=>{

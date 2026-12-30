@@ -17,6 +17,7 @@ import {createCloudBackend} from '../server/cloud/beta.mjs';
 import {OpenAIImageAdapter,ProviderFailure,IMAGE_MODEL,IMAGE_REVISION,hashBytes,imageUsageCost} from '../server/openai-image-adapter.mjs';
 import {playAccountId,playPolicyAccountId} from '../server/play-billing.mjs';
 import {betaStartupCode} from '../server/beta-server.mjs';
+import {BillingLedger} from '../server/cloud/billing-base.mjs';
 const origin='https://beta.example.com',ref='sxpzbfapbizlmsuqlrfu';
 const env={SUPABASE_URL:`https://${ref}.supabase.co`,SUPABASE_SECRET_KEY:'sb_secret_test_fixture'};
 const config={publicUrl:origin,monthlyBudgetMicros:1_000_000,enabled:true,assistantEnabled:false};
@@ -142,12 +143,14 @@ async function fixtureCredits(s,token,credits,{commercial=false}={}){
  else await service.recordTestPurchase(purchase);
  return (await s.call('/api/status',{token})).data.wallet.credits.available;
 }
-async function emailCustomer(s,mails,email){
+// Paid-credit tests use a member from before the sign-up gift, so balances show purchases only.
+async function emailCustomer(s,mails,email,{gift=false}={}){
  const auth=await s.call('/api/auth/email/request',{body:{email}});
  assert.equal(auth.status,200);
  const token=new URL(mails.at(-1).url).hash.match(/token=([^&]+)/)?.[1];assert.ok(token);
  assert.equal((await s.call('/api/auth/email/verify',{body:{token}})).status,200);
  const signed=await s.call('/api/auth/email/exchange',{body:auth.data});assert.equal(signed.status,200);
+ if(!gift)await s.app.store.db.prepare('INSERT INTO welcome_credit_grants(user_id,credits) VALUES(?,0) ON CONFLICT DO NOTHING').run(signed.data.session.user.id);
  return signed.data.session;
 }
 test('a member can restore a Play test purchase, save one original and reopen it with five ads left', async t => {
@@ -448,14 +451,14 @@ test('shared member withdrawal deletes signup eligibility while retaining cumula
  await s.restart();assert.equal((await s.app.store.sharedGenerationBudget.snapshot()).spentMicros,before.spentMicros);
 });
 
-test('new signup has no welcome grant across concurrent reads and cloud restart; explicit funding is charged once',async t=>{
+test('password signup is test traffic with no welcome grant across concurrent reads and cloud restart; explicit funding is charged once',async t=>{
  const s=await setup(t,{accounts:{password:{enabled:true}}});
  const signup=await s.call('/api/auth/test/signup',{body:{email:'welcome-cloud@example.com',password:'Fixture-member-1234',credits:999}});
  assert.equal(signup.status,200,JSON.stringify(signup.data));
  const {token,user}=signup.data;
  for(const result of await Promise.all(Array.from({length:3},()=>s.call('/api/status',{token})))){
   assert.equal(result.status,200,JSON.stringify(result.data));
-  assert.deepEqual(result.data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
+  assert.deepEqual(result.data.wallet.credits,{available:0,reserved:0});
  }
  await s.app.store.setAllocation(user.id,500000);
  const unfunded=(await s.call('/api/status',{token})).data;
@@ -1525,11 +1528,11 @@ function playSubscriptions(){
    cancelSubscription:async token=>{if(play.fail.cancel)throw Error('offline');cancelled.push(token);const p=purchases.get(token);p.subscriptionState='SUBSCRIPTION_STATE_CANCELED';p.lineItems[0].autoRenewingPlan.autoRenewEnabled=false;}}};
  return play;
 }
-async function subscriptionFixture(t){
+async function subscriptionFixture(t,options){
  const mails=[],play=playSubscriptions();
  const s=await setup(t,{accounts:{sendMail:async m=>mails.push(m),play:play.provider}});
  await activateMemberFunding(s,true);
- const customer=await emailCustomer(s,mails,'subscriber@example.com'),token=customer.token,id=customer.user.id,db=s.app.store.db;
+ const customer=await emailCustomer(s,mails,'subscriber@example.com',options),token=customer.token,id=customer.user.id,db=s.app.store.db;
  const verify=(purchase,actor=token)=>s.call('/api/membership/subscription/verify',{token:actor,body:{token:purchase}});
  const balance=async()=>(await s.call('/api/status',{token})).data.wallet.credits.available;
  const due=async()=>{await db.prepare("UPDATE play_subscriptions SET next_check_at=now()-interval '1 minute' WHERE next_check_at IS NOT NULL").run();await s.app.store.membership.subscriptions.reconcileDue();};
@@ -1631,4 +1634,75 @@ test('failed acknowledgement is retried without crediting twice, and leaving sto
  play.fail.cancel=true;assert.equal((await leave()).data.error.code,'SUBSCRIPTION_CANCEL_FAILED');assert.equal(await f.balance(),100);
  play.fail.cancel=false;assert.equal((await leave()).status,200);assert.deepEqual(play.cancelled,['sub']);
  await f.s.app.store.membership.run();assert.equal((await f.db.prepare('SELECT count(*) AS n FROM play_subscriptions').get()).n,0);
+});
+
+const mailAccounts=mails=>({sendMail:async mail=>mails.push(mail)});
+test('a new verified member gets one free image once, across concurrent reads and a restart',async t=>{
+ const mails=[],s=await setup(t,{accounts:mailAccounts(mails)});await activateMemberFunding(s,true);
+ const {token,user}=await emailCustomer(s,mails,'newcomer@example.com',{gift:true});
+ const read=()=>s.call('/api/status',{token});
+ for(const r of await Promise.all(Array.from({length:4},read)))assert.deepEqual(r.data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
+ await s.restart(true);
+ assert.deepEqual((await read()).data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
+ const service=s.app.store.membership.jobs.get(user.id);
+ assert.deepEqual(await service.db.prepare("SELECT credits FROM credit_events WHERE kind='welcome'").all(),[{credits:pricingCatalog.welcomeCredits}]);
+ const made=await finishGeneration(s,token);assert.equal(made.data.job.state,'ready');
+ assert.deepEqual((await read()).data.wallet.credits,{available:0,reserved:0});
+ await s.restart(true);
+ const spent=(await read()).data;
+ assert.deepEqual(spent.wallet.credits,{available:0,reserved:0});
+ // A new request: repeating the same one only reopens the delivered image.
+ const another=generation();another.request.productName='Another product';
+ const blocked=await s.call('/api/generations',{token,body:{...another,creditQuote:spent.generation.creditQuote}});
+ assert.equal(blocked.data.error.code,'NO_TEST_CREDITS');assert.equal(s.calls(),1);
+ // The gift is separate from credits that are paid for.
+ assert.equal(await fixtureCredits(s,token,10,{commercial:true}),10);
+});
+test('members from before the gift, invitations and administrators receive nothing',async t=>{
+ const mails=[],s=await setup(t,{accounts:mailAccounts(mails)});const owner=await activateMemberFunding(s,true);
+ const early=await emailCustomer(s,mails,'early@example.com'),db=s.app.store.db;
+ // Recreate the moment of the first deployment: the member exists, the gift does not.
+ await db.exec("DROP TABLE welcome_credit_grants");await db.prepare("DELETE FROM settings WHERE key='welcome_credits_started'").run();
+ await s.restart(true);
+ assert.deepEqual((await s.call('/api/status',{token:early.token})).data.wallet.credits,{available:0,reserved:0});
+ const late=await emailCustomer(s,mails,'late@example.com',{gift:true});
+ assert.equal((await s.call('/api/status',{token:late.token})).data.wallet.credits.available,pricingCatalog.welcomeCredits);
+ const invited=await s.member('Invited tester');
+ assert.equal((await s.call('/api/status',{token:invited.token})).data.wallet.credits.available,0);
+ const rows=await s.app.store.db.prepare('SELECT user_id,credits FROM welcome_credit_grants ORDER BY credits').all();
+ assert.deepEqual(rows.map(r=>[r.user_id,Number(r.credits)]).sort(),[[owner,0],[early.user.id,0],[late.user.id,pricingCatalog.welcomeCredits]].sort());
+});
+test('a failed wallet write leaves no gift decision behind, and withdrawal removes the record',async t=>{
+ const mails=[],s=await setup(t,{accounts:mailAccounts(mails)});await activateMemberFunding(s,true);
+ const {token,user}=await emailCustomer(s,mails,'retry@example.com',{gift:true}),decided=()=>s.app.store.db.prepare('SELECT credits FROM welcome_credit_grants WHERE user_id=?').get(user.id);
+ const original=BillingLedger.prototype.event;BillingLedger.prototype.event=async function(...a){if(a[3]==='welcome')throw Error('fixture outage');return original.apply(this,a);};
+ try{assert.notEqual((await s.call('/api/status',{token})).status,200);}finally{BillingLedger.prototype.event=original;}
+ assert.equal(await decided(),undefined);
+ assert.deepEqual((await s.call('/api/status',{token})).data.wallet.credits,{available:pricingCatalog.welcomeCredits,reserved:0});
+ assert.equal(Number((await decided()).credits),pricingCatalog.welcomeCredits);
+ assert.equal((await s.call('/api/membership/withdraw',{token,body:{confirm:'delete-my-account'}})).status,200);
+ await s.app.store.membership.run();assert.equal(await decided(),undefined);
+});
+test('the gift is spent before purchased credits, so a refund still covers the whole purchase',async t=>{
+ const mails=[],s=await setup(t,{accounts:mailAccounts(mails)});await activateMemberFunding(s,true);
+ const {token,user}=await emailCustomer(s,mails,'gift-and-pack@example.com',{gift:true});
+ const balance=async()=>(await s.call('/api/status',{token})).data.wallet.credits.available;
+ assert.equal(await balance(),5);assert.equal(await fixtureCredits(s,token,30,{commercial:true}),35);
+ const {db,membership:{records}}=s.app.store,at=new Date().toISOString();
+ const {order_no}=await db.prepare('SELECT order_no FROM commerce_order_links WHERE account_id=?').get(user.id);
+ await records.saveEvidence(order_no,{currency:'KRW',paid:String(9900e9),refunds:[],purchasedAt:at,lastEvent:at,fullyRefunded:false});
+ const refund=async()=>(await s.call('/api/membership/records/mine',{token})).data.refundBalance.krw;
+ assert.equal((await finishGeneration(s,token)).data.job.state,'ready');
+ assert.equal(await balance(),30);assert.equal(await refund(),9900);
+ const second=generation();second.request.productName='Another product';
+ assert.equal((await finishGeneration(s,token,second)).data.job.state,'ready');
+ assert.equal(await balance(),25);assert.equal(await refund(),8250);
+});
+test('the gift outlives a monthly plan, whose credits are spent first',async t=>{
+ const f=await subscriptionFixture(t,{gift:true}),{play,db}=f;assert.equal(await f.balance(),5);
+ play.start('sub','plan_basic',f.id);assert.equal((await f.verify('sub')).data.balance,105);
+ assert.equal((await finishGeneration(f.s,f.token)).data.job.state,'ready');
+ assert.equal(await f.balance(),100);assert.equal((await f.plan()).credits,95);
+ play.fail.lookup=true;await db.prepare("UPDATE customer_image_sales SET expires_at=now()-interval '20 minutes' WHERE expires_at IS NOT NULL").run();
+ await f.s.app.store.membership.subscriptions.endDueMonths();assert.equal(await f.balance(),5);
 });

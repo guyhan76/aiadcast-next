@@ -1,0 +1,77 @@
+.guest-home {
+  min-height: 100dvh;
+  background: var(--brand-white, #fff);
+  color: var(--brand-black, #202124);
+  font-family: 'Noto Sans KR Variable', system-ui, sans-serif;
+  line-height: 1.6;
+}
+.guest-home-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 20px 12px;
+}
+.guest-home-header .brand-lockup { font-size: 24px; }
+.guest-home-header a,
+.guest-home-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-size: 14px;
+}
+.guest-home-intro { padding: 16px 20px 0; }
+.guest-home-intro h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.5rem, 7cqi, 1.875rem);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -.035em;
+  word-break: keep-all;
+}
+.guest-home-intro p {
+  margin: 0;
+  color: #545454;
+  font-size: 15px;
+  word-break: keep-all;
+}
+.app-page.guest-home-examples { padding: 20px 20px 0; }
+.guest-home-examples > .home-showcase { margin-top: 0; }
+.guest-home-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 24px 20px;
+}
+.guest-home-action {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e6e6e6;
+  background: #fff;
+  text-align: center;
+}
+.guest-home-start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  border-radius: 12px;
+  background: #202124;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.guest-home a:focus-visible {
+  outline: 3px solid #202124;
+  outline-offset: 3px;
+}
+.first-ad-offer {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}

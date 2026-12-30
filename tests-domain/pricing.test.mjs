@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,offersOnSale,packsOnSale,billingAnniversary} from '../src/pricing.ts';
+import {imageCredits,pricingCurrency,formatPrice,pricingCatalog,pricingProposal,checkoutOffers,offersOnSale,packsOnSale,billingAnniversary} from '../src/pricing.ts';
 import {estimateUnitCost,estimatePackContribution,estimateMixedBreakEven} from '../server/pricing-economics.mjs';
 const assumptions=JSON.parse(readFileSync(new URL('../config/pricing-assumptions.json',import.meta.url),'utf8'));
 const legacyPacks=[{id:'trial',credits:3,prices:{KRW:6900,USD:499}},{id:'basic',credits:10,prices:{KRW:19900,USD:1499}},{id:'bundle',credits:30,prices:{KRW:49900,USD:3999}}];
@@ -17,10 +17,10 @@ test('only the 100-credit pack is on sale while every earlier pack still settles
  assert.deepEqual(offersOnSale.map(o=>o.id),['plan-plus-monthly','plan-business-monthly','plan-ultra-monthly','credits-v3-100']);
  for(const credits of [50,100,250,500])assert.ok(checkoutOffers.some(o=>o.id==='credits-v3-'+credits));
 });
-test('Korean catalog keeps four shared top-ups and zero welcome credits',()=>{
+test('Korean catalog keeps four shared top-ups and one free image of welcome credits',()=>{
  assert.deepEqual(pricingCatalog.packs.map(p=>[p.credits,p.prices.KRW,p.prices.USD]),[[50,21900,null],[100,44000,null],[250,94500,null],[500,169000,null]]);
  assert.equal(pricingCatalog.status,'beta');assert.equal(pricingCatalog.purchasesEnabled,false);
- assert.equal(pricingCatalog.welcomeCredits,0);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);
+ assert.equal(pricingCatalog.welcomeCredits,5);assert.equal(pricingCatalog.welcomeCredits,imageCredits);assert.equal(pricingCatalog.standardCredits,5);assert.equal('premiumCredits' in pricingCatalog,false);
  assert.equal(pricingProposal,pricingCatalog);
  assert.equal(formatPrice(6900,'KRW','ko'),'₩6,900');assert.equal(formatPrice(499,'USD','en'),'$4.99');
  assert.throws(()=>formatPrice(-1,'USD','en'),/Invalid/);

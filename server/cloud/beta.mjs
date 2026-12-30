@@ -2,6 +2,7 @@ import {createDetailPagePlanner} from '../detail-page-planner.mjs';
 import {CustomerImageCosts, customerAccountSql, backfillCustomerSales, customerBalanceSql, initializeCustomerAccounting} from './customer-image-costs.mjs';
 import {memberLimitFromEnv} from '../member-limit.mjs';
 import {Membership} from './membership.mjs';
+import {grantWelcomeCredits,initializeWelcomeCredits} from './welcome-credits.mjs';
 import {SharedGenerationBudget} from './shared-generation-budget.mjs';
 import {readExternalSupplierBudget} from '../external-supplier-budget.mjs';
 import {readGenerationHistory} from './generation-history.mjs';
@@ -73,6 +74,13 @@ export class CloudGenerationService extends GenerationService {
   const info=await this.job(id,{includeArtifact:false});
   if(info.state==='expired')fail('PROJECT_EXPIRED',410);
   return super.defectEvidence(id);
+ }
+ // The shared-wallet cutover empties a new tenant's wallet, so the gift must follow it.
+ async applySubscriptionCredits(){
+  await super.applySubscriptionCredits();
+  if(!this.customerImagesEnabled || this.adminTestUnlimited || this.welcomeSettled)return;
+  await grantWelcomeCredits({accountsDb:this.membership.db,ledger:this.ledger,accountId:this.cloudUser});
+  this.welcomeSettled=true;
  }
  async wallet(){
   const wallet=await super.wallet();
@@ -164,6 +172,7 @@ export async function createCloudBackend(config,env=process.env,{pool:injectedPo
   store.sharedGenerationBudget=sharedBudget;
   store.customerGeneration=await accountsDb.transaction(async()=>{
    await initializeCustomerAccounting(accountsDb);
+   await initializeWelcomeCredits(accountsDb);
    if(env.AIADCAST_CUSTOMER_GENERATION_ENABLED==='true'){
     if(!sharedBudget.active)throw Error('TEST_BUDGET_POLICY_REQUIRED');
     await accountsDb.exec('INSERT INTO customer_generation_policy VALUES(1) ON CONFLICT DO NOTHING');

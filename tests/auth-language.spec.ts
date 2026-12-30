@@ -4,7 +4,7 @@ test.beforeEach(async({page})=>{
  await page.context().route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1')return r.abort();if(!u.pathname.startsWith('/api/'))return r.continue();if(u.pathname==='/api/account/capabilities')return r.fulfill({json:{google:{enabled:true},email:{enabled:true},password:{enabled:true,test:true,adminReady:true,adminEmail:'owner@example.com'},checkout:{enabled:false,test:true,currency:'KRW'}}});return r.fulfill({status:400,json:{error:{code:'EMAIL_TOKEN_INVALID'}}});});
 });
 test('fresh Korean device starts in Korean; explicit English and Korean choices persist',async({page},info)=>{
- await page.goto('/');await expect(page.locator('html')).toHaveAttribute('lang','ko');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeEnabled();await page.screenshot({path:info.outputPath('korean-login.png')});
+ await page.goto('/#login');await expect(page.locator('html')).toHaveAttribute('lang','ko');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeEnabled();await page.screenshot({path:info.outputPath('korean-login.png')});
  expect(await page.evaluate(()=>localStorage.getItem('aiadcast.ui-language'))).toBeNull();
  await page.getByRole('combobox',{name:'앱 언어',exact:true}).selectOption('en');await page.reload();await expect(page.locator('html')).toHaveAttribute('lang','en');await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeEnabled();
  await page.getByRole('combobox',{name:'App language',exact:true}).selectOption('ko');await page.reload();await expect(page.locator('html')).toHaveAttribute('lang','ko');
