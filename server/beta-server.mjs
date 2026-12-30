@@ -1,6 +1,7 @@
 import {recommendationPolicyFromEnv} from './recommendations/policy-config.mjs';
 import {observeSubmission,submissionStage,submissionError} from './submission-observation.mjs';
 import {observeReadiness,readinessMeasure} from './readiness-observation.mjs';
+import {requestLimit} from './request-limit.mjs';
 import {readProductImport} from './product-import.mjs';
 import {ShortformFailure,shortformCapability,sendShortformRender} from './shortform-render.mjs';
 import {serverBuild} from './build-info.mjs';
@@ -45,9 +46,9 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
  const assets=new Map();
  if(staticDirectory){const scan=(folder,prefix='')=>{for(const item of readdirSync(folder,{withFileTypes:true})){const name=prefix+item.name;if(item.isDirectory())scan(join(folder,item.name),name+'/');else assets.set('/'+name,readFileSync(join(folder,item.name)));}};scan(staticDirectory);}
  const origin=publicOrigin(publicUrl),allowed=new Set([origin,ANDROID_ORIGIN,...extraOrigins.map(publicOrigin)]),services=new Map();
- // Bounded in-memory limiter: all traffic shares a global ceiling, including behind a proxy.
- let windowStart=now(),requests=0,logins=0,bodies=0;
- const limit=isLogin=>{if(now()-windowStart>=60_000){windowStart=now();requests=0;logins=0;}if(++requests>600||(isLogin&&++logins>20))throw new ApiFailure('RATE_LIMITED',429);};
+ // Bounded in-memory limiter: each visitor has a limit, and all traffic shares a global ceiling.
+ let bodies=0;const withinLimit=requestLimit({now});
+ const limit=(req,isLogin)=>{if(!withinLimit(req,isLogin))throw new ApiFailure('RATE_LIMITED',429);};
  const service=user=>{if(!services.has(user.id))services.set(user.id,serviceFactory(user));const instance=services.get(user.id);instance.adminTestUnlimited=user.role==='admin';instance.initializeSharedWallet();instance.applySubscriptionCredits();return instance;};
  const email=new EmailAuth(store,{sendMail:accounts.sendMail,publicOrigin:origin,now});
  const kakao=new KakaoAuth(store,{provider:accounts.kakao,now});
@@ -83,7 +84,7 @@ export function createBetaServer({store,publicUrl,serviceFactory,overviewReader,
    }
    if(req.method==='GET'&&url.pathname==='/api/auth/kakao/app-return'){sendKakaoRestart(res);return;}
    if(req.method==='GET'&&!url.pathname.startsWith('/api/')){const path=['/','/exact-text-trial'].includes(url.pathname)?'/index.html':url.pathname;const bytes=assets.get(path);if(!bytes)throw new ApiFailure('NOT_FOUND',404);const ext=path.split('.').pop();res.writeHead(200,{'Content-Type':({html:'text/html; charset=utf-8',json:'application/json',js:'text/javascript',css:'text/css',woff2:'font/woff2',png:'image/png',webp:'image/webp',svg:'image/svg+xml'})[ext]??'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':path.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self' https://js.tosspayments.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' data: blob: https://*.tosspayments.com; frame-src https://*.tosspayments.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer'});res.end(bytes);return;}
-   limit(['/api/auth/kakao/start','/api/auth/kakao/finish','/api/auth/google/start','/api/auth/google/finish','/api/auth/google/native-callback','/api/auth/google/link/request','/api/auth/login','/api/auth/test/signup','/api/auth/test/login','/api/auth/email/request','/api/auth/email/verify','/api/checkout/confirm','/api/checkout/launch'].includes(url.pathname));
+   limit(req,['/api/auth/kakao/start','/api/auth/kakao/finish','/api/auth/google/start','/api/auth/google/finish','/api/auth/google/native-callback','/api/auth/google/link/request','/api/auth/login','/api/auth/test/signup','/api/auth/test/login','/api/auth/email/request','/api/auth/email/verify','/api/checkout/confirm','/api/checkout/launch'].includes(url.pathname));
    if(req.headers.origin&&!cors)throw new ApiFailure('ORIGIN_NOT_ALLOWED',403);
    if(req.method==='OPTIONS'){if(!cors)throw new ApiFailure('ORIGIN_NOT_ALLOWED',403);res.writeHead(204,{'Access-Control-Allow-Origin':cors,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Aiadcast-Client','Vary':'Origin'});res.end();return;}
    if(req.method==='GET'&&url.pathname==='/api/version'){send(res,200,serverBuild,cors);return;}
