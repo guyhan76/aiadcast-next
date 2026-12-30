@@ -1,8 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {protectedScreen,mockSession} from './helpers/authenticated-session';
 test.beforeEach(async({page})=>{await page.addInitScript(()=>localStorage.setItem('aiadcast.ui-language','ko'));await protectedScreen(page,mockSession('checkout-capability-user'));});
+const monthlyPrices=['₩39,800 / 월','₩89,500 / 월','₩159,000 / 월'];
 const capabilities=(enabled:boolean)=>({email:{enabled:false},checkout:{enabled,test:true,currency:'KRW'}});
-test('a web without card checkout shows the app prices and how to buy, never plans or a dead pay button',async({page})=>{
+test('a web without card checkout shows the app prices and how to buy, never a plan choice or a dead pay button',async({page})=>{
  let release!:()=>void;const gate=new Promise<void>(r=>release=r);let posts=0;
  await page.route('**/api/**',async route=>{if(new URL(route.request().url()).pathname==='/api/auth/session')return route.fallback();if(route.request().method()==='POST')posts++;if(new URL(route.request().url()).pathname==='/api/account/capabilities'){await gate;return route.fulfill({json:capabilities(false)});}return route.fulfill({json:{}});});
  await page.goto('/#checkout');
@@ -32,7 +33,7 @@ for(const [device,userAgent,text,store] of [
   else await expect(link).toHaveCount(0);
  }finally{await context.close();}
 });
-test('an old scheduled annual switch never brings plans back while web checkout is closed',async({page})=>{
+test('an old scheduled annual switch never brings annual plans or a plan choice back while web checkout is closed',async({page})=>{
  await page.route('**/api/account/capabilities',r=>r.fulfill({json:capabilities(false)}));
  await page.route('**/api/checkout/annual-switch',r=>r.fulfill({json:{selection:{sourceId:'old-test-order',effectiveAt:Date.now()-86400000,due:true,pack:'plan-ultra-annual',amount:1402800}}}));
  const answered=page.waitForResponse('**/api/checkout/annual-switch');
@@ -40,7 +41,9 @@ test('an old scheduled annual switch never brings plans back while web checkout 
  await expect(page.getByRole('heading',{name:'크레딧 가격',exact:true})).toBeVisible();
  await page.waitForTimeout(300);
  await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(1);
- await expect(page.locator('.checkout-page')).not.toContainText(/전환 예약|준비 중|월 결제|1,402,800|베이직|울트라/);
+ await expect(page.getByRole('list',{name:'월 요금제 가격'}).locator('b')).toHaveText(monthlyPrices);
+ await expect(page.locator('.checkout-page').getByRole('radio')).toHaveCount(0);
+ await expect(page.locator('.checkout-page')).not.toContainText(/전환 예약|준비 중|월 결제|1,402,800|연간/);
 });
 for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${failure} failure shows only the app prices and allows an explicit read-only retry`,async({page})=>{
  let recovered=false,posts=0;let release!:()=>void;const gate=new Promise<void>(r=>release=r);
@@ -56,7 +59,9 @@ for(const failure of ['http','malformed','timeout'] as const)test(`checkout ${fa
  if(failure==='timeout'){await expect(page.getByRole('list',{name:'크레딧 가격'})).toBeVisible();await page.clock.fastForward(11000);}
  await expect(page.getByRole('button',{name:'결제 연결 다시 확인',exact:true})).toBeEnabled();
  await expect(page.getByRole('list',{name:'크레딧 가격'}).getByRole('listitem')).toHaveCount(1);
- await expect(page.locator('.checkout-page')).not.toContainText(/준비 중|월 결제|연간|비즈니스/);
+ await expect(page.getByRole('list',{name:'월 요금제 가격'}).locator('b')).toHaveText(monthlyPrices);
+ await expect(page.locator('.checkout-page').getByRole('radio')).toHaveCount(0);
+ await expect(page.locator('.checkout-page')).not.toContainText(/준비 중|월 결제|연간/);
  recovered=true;release();await page.getByRole('button',{name:'결제 연결 다시 확인',exact:true}).click();
  await page.getByRole('radio',{name:/비즈니스/}).check();
  await expect(page.getByRole('button',{name:'결제',exact:true})).toBeDisabled();await page.getByRole('checkbox',{name:'수량·금액·환불 조건 확인',exact:true}).check();await expect(page.getByRole('button',{name:'결제',exact:true})).toBeEnabled();await expect(page.locator('#checkout-availability')).toContainText('테스트 결제 · 실제 청구 없음');
