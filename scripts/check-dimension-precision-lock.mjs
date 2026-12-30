@@ -22,6 +22,8 @@
 // edge. Updates dimension-landmark-assistant only.
 // Owner-approved 2026-12-26 (CEO decision card): orders past the two made at once wait in line (10 people, 3 minutes)
 // instead of failing. Updates beta-server and its generated http-base only.
+// Owner-approved 2026-12-31 (CEO decision card, PR 342): request and login limits counted per visitor under a shared
+// ceiling. Updates beta-server, its generated http-base and one import path in build-cloud-variants only.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -29,12 +31,12 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "14f569a5bdb3e23e2af618e33a7b3b0c7fc6f026",
+  "scripts/build-cloud-variants.mjs": "2fdd77758aeb34257e3b4a8754234cdc3127eb3f",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
-  "server/beta-server.mjs": "2e3e7a900dc95353a64db7b6ed1b3d00d0f522e3",
+  "server/beta-server.mjs": "e68b21ed6a6c60795cd79f401d220c2b8b1b4a77",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
   "server/cloud/generation-base.mjs": "ace34ebe37b8f12529c57967cc11af52ea7f1558",
-  "server/cloud/http-base.mjs": "22da8c1e7c90c55dd33448f3c32ec09620cbd61b",
+  "server/cloud/http-base.mjs": "94fb20213d6089de66699053c36961b8498be544",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
   "server/dimension-geometry-guidance.mjs": "eb8e77b0b08c82ce041345ff6b5c36a89acf4df2",
