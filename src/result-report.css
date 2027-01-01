@@ -1,0 +1,6 @@
+.result-report{margin-top:8px;font-size:.875rem}
+.result-report summary{cursor:pointer;color:inherit;opacity:.75}
+.result-report fieldset{display:grid;gap:6px;border:0;padding:0;margin:8px 0}
+.result-report fieldset label{display:flex;gap:6px;align-items:flex-start}
+.result-report textarea{display:block;width:100%;min-height:64px;box-sizing:border-box;margin-top:4px}
+.result-report button{margin-top:8px}
