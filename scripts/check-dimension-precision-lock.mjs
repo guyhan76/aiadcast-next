@@ -24,6 +24,8 @@
 // instead of failing. Updates beta-server and its generated http-base only.
 // Owner-approved 2026-12-31 (CEO decision card, PR 342): request and login limits counted per visitor under a shared
 // ceiling. Updates beta-server, its generated http-base and one import path in build-cloud-variants only.
+// Owner-approved 2027-01-01 (CEO decision card, PR 343): credits of a lost, closed-app or restart-interrupted video or plan
+// come back promptly. Updates generation-service, its generated generation-base and two method names in build-cloud-variants only.
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative,isAbsolute} from 'node:path';
@@ -31,11 +33,11 @@ import {fileURLToPath} from 'node:url';
 
 export const approvedCommit='0cf429ad00c97d7c0234934273ab0e048cc9f0ed';
 export const approvedFiles=Object.freeze({
-  "scripts/build-cloud-variants.mjs": "2fdd77758aeb34257e3b4a8754234cdc3127eb3f",
+  "scripts/build-cloud-variants.mjs": "9072e1ca6e43af0e5348073c2b74b9e3803adf5a",
   "server/automatic-image-skills.mjs": "2bd75a296a43c5f0735188ed84a9d352ae541b00",
   "server/beta-server.mjs": "e68b21ed6a6c60795cd79f401d220c2b8b1b4a77",
   "server/cloud/beta.mjs": "9d347edf1b0103297c99acd7d84c5c464c1290a1",
-  "server/cloud/generation-base.mjs": "ace34ebe37b8f12529c57967cc11af52ea7f1558",
+  "server/cloud/generation-base.mjs": "e223bf9f72b2f1fa52524cfd391f8fb977fd350c",
   "server/cloud/http-base.mjs": "94fb20213d6089de66699053c36961b8498be544",
   "server/coordinate-dimension-generation.mjs": "07188c03878957bfa5a74ce1fa6e00104b616909",
   "server/dimension-axis-audit.mjs": "dfd12367d99d92c919d9ff48e4ab538a40626ba4",
@@ -45,7 +47,7 @@ export const approvedFiles=Object.freeze({
   "server/dimension-reference-guide.mjs": "8d5aab7767db6917c1ce2752a850c1ca225a2bc4",
   "server/dimension-vector-overlay.mjs": "24a6d6bba3c06a261d16c060e75455907a4e8dbc",
   "server/edit-vision.mjs": "7e2c2d1065ab1bd9ce3b42ce598ed394d1da6bae",
-  "server/generation-service.mjs": "b398f99e54940467102aeadc4638f5359cc83154",
+  "server/generation-service.mjs": "35fb160ee58711d3a2d5518b8e3e92892a988d3b",
   "server/locate-edit-region.mjs": "bf6c7cd9a81f5b3a32b3013c2a56cc90f95dba25",
   "server/openai-image-adapter.mjs": "ca6311d9c051c9bd02bbe0729108f28110edd3d2",
   "server/selective-image-edit.mjs": "dd16d9cd892e3862cda10ed3f0d0b753ffa9dde1",

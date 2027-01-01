@@ -225,7 +225,14 @@ export class Membership {
  run({timed=false}={}){if(this.stopped||this.running)return this.running;
   this.running=this.sweep({timed}).catch(()=>{console.error('Membership cleanup will retry');}).finally(()=>{this.running=null;});return this.running;
  }
+ // Runs beside the sweep: a provider answer can take a minute and must not hold up the rest.
+ settleVideos(){
+  this.videoWork??=(async()=>{for(const service of [...this.jobs.values()])if(service.openVideos?.size&&!this.stopped)await service.settleOpenVideos();})()
+   .catch(()=>{console.error('Video settlement deferred');}).finally(()=>{this.videoWork=null;});
+  return this.videoWork;
+ }
  async sweep({timed=false}={}){
+  void this.settleVideos();
   const rows=await this.db.prepare('SELECT u.id,EXISTS(SELECT 1 FROM deletion_requests d WHERE d.user_id=u.id) AS leaving FROM users u ORDER BY u.id').all();
   const now=Date.now(),day=86_400_000;
   if(!timed||now-this.dueChecked>=600_000){
