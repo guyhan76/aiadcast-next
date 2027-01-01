@@ -8,7 +8,7 @@ export const videoCreditsPerSecond = 2;
 export const motionVideoCredits = 8 * videoCreditsPerSecond;
 export const pricingCatalog = {
   version: 'monthly-plans-2026-12-25', status: 'beta', purchasesEnabled: false,
-  welcomeCredits: 0,
+  welcomeCredits: 5,
   standardCredits: imageCredits,
   packs: [
     {id:'credits-v3-50', credits:50, creditsPerGeneration:imageCredits, prices:{KRW:21900, USD:null}},

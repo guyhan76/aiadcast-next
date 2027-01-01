@@ -19,11 +19,11 @@ async function setup(page:Page,{signed=false,enabled=true}={}){
  });return {starts:()=>starts,finishes:()=>finishes};
 }
 test('guest launch and deep links expose only sign-in and the public privacy policy; private recovery stays accessible',async({page},info)=>{
- await setup(page,{enabled:false});await page.goto('/#create');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.locator('.create-page')).toHaveCount(0);await expect(page.getByRole('textbox')).toHaveCount(0);await expect(page.getByRole('link')).toHaveCount(1);await expect(page.getByRole('link',{name:'개인정보처리방침',exact:true})).toHaveAttribute('href','https://www.selluplabs.com/privacy/');
+ await setup(page,{enabled:false});await page.goto('/#create');await expect(page.getByRole('heading',{name:'aiadcast',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.locator('.create-page')).toHaveCount(0);await expect(page.getByRole('textbox')).toHaveCount(0);await expect(page.getByRole('link')).toHaveCount(2);await expect(page.getByRole('link',{name:'광고 예시 보기',exact:true})).toHaveAttribute('href','#examples');await expect(page.getByRole('link',{name:'개인정보처리방침',exact:true})).toHaveAttribute('href','https://www.selluplabs.com/privacy/');
  await page.screenshot({path:info.outputPath('google-login-unconfigured.png')});await page.goto('/#account-recovery');await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeVisible();await page.getByRole('button',{name:'기존 비밀번호로 로그인'}).click();await expect(page.getByRole('button',{name:'관리자 로그인'})).toBeVisible();
 });
 test('Google button coalesces clicks, retains browser-bound proof and asks Google for account selection',async({page},info)=>{
- const state=await setup(page);await page.goto('/');const button=page.getByRole('button',{name:'Google로 계속하기',exact:true});await expect(button).toBeEnabled();await page.screenshot({path:info.outputPath('google-login-ready.png')});
+ const state=await setup(page);await page.goto('/#login');const button=page.getByRole('button',{name:'Google로 계속하기',exact:true});await expect(button).toBeEnabled();await page.screenshot({path:info.outputPath('google-login-ready.png')});
  await page.route('https://accounts.google.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>Mock Google account chooser</h1>'}));await button.evaluate((b:HTMLButtonElement)=>{b.click();b.click();});await expect(page).toHaveURL(/accounts.google.com.*select_account/);expect(state.starts()).toBe(1);
 });
 async function seedCallback(page:Page,state='s'.repeat(43)){
@@ -92,7 +92,7 @@ test('email collision offers explicit ownership recovery without issuing a sessi
  await setup(page);await seedCallback(page);await page.route('**/api/auth/google/finish',r=>r.fulfill({status:409,json:{error:{code:'GOOGLE_ACCOUNT_LINK_REQUIRED'}}}));await page.goto('/?google=1&state='+ 's'.repeat(43)+'&code=mock');await expect(page.getByRole('link',{name:'기존 계정 확인'})).toBeVisible();expect(await page.evaluate(()=>sessionStorage.getItem('aiadcast.beta-session'))).toBeNull();await page.getByRole('link',{name:'기존 계정 확인'}).click();await expect(page.getByRole('button',{name:'인증메일 받기'})).toBeVisible();
 });
 test('native shell does not attempt an unsupported embedded Google OAuth flow',async({page})=>{
- const state=await setup(page);await page.addInitScript(()=>(window as any).AiadcastNative={postMessage(){}});await page.goto('/');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.getByRole('status')).toContainText('이 앱의 Google 로그인 연결');expect(state.starts()).toBe(0);
+ const state=await setup(page);await page.addInitScript(()=>(window as any).AiadcastNative={postMessage(){}});await page.goto('/#login');await expect(page.getByRole('button',{name:'Google로 계속하기',exact:true})).toBeDisabled();await expect(page.getByRole('status')).toContainText('이 앱의 Google 로그인 연결');expect(state.starts()).toBe(0);
 });
 test('logout/session boundary during a pending Google exchange cannot install its late session',async({page})=>{
  await setup(page);await seedCallback(page);let release!:()=>void,started=false;const gate=new Promise<void>(r=>release=r);await page.route('**/api/auth/google/finish',async r=>{started=true;await gate;await r.fulfill({json:account});});

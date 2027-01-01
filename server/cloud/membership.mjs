@@ -338,7 +338,7 @@ export class Membership {
     await this.db.prepare('DELETE FROM test_auth_attempts WHERE email_hash=?').run(createHash('sha256').update(identity.email).digest('hex'));
    }
    await this.db.prepare('DELETE FROM google_requests WHERE state_hash IN (SELECT state_hash FROM google_link_requests WHERE user_id=?) OR state_hash IN (SELECT state_hash FROM google_native_requests WHERE claims IS NOT NULL AND (claims::json->>\'email\'=? OR claims::json->>\'subject\' IN (SELECT subject FROM google_identities WHERE user_id=?)))').run(id,identity?.email??'',id);
-   for(const name of ['projects','google_link_requests','email_identities','google_identities','test_passwords','test_orders','invites','sessions','welcome_ad_eligibility'])await this.db.prepare('DELETE FROM '+name+' WHERE user_id=?').run(id);
+   for(const name of ['projects','google_link_requests','email_identities','google_identities','test_passwords','test_orders','invites','sessions','welcome_ad_eligibility','welcome_credit_grants'])await this.db.prepare('DELETE FROM '+name+' WHERE user_id=?').run(id);
    await this.db.prepare('DELETE FROM admin_grants WHERE user_id=? OR actor_id=?').run(id,id);
    await this.db.prepare('DELETE FROM admin_audit WHERE target_id=? OR actor_id=?').run(id,id);
    await this.db.prepare('DELETE FROM monthly_demo_support WHERE owner_id=? OR user_id=? OR period IN (SELECT period FROM monthly_budget_approvals WHERE user_id=?)').run(id,id,id);
