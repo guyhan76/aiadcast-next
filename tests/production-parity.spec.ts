@@ -128,7 +128,7 @@ for (const native of [false,true]) test('buy missing generation credits and retu
   expect((await buy.boundingBox())!.y).toBe((await confirm.boundingBox())!.y);
   await buy.click();
   await expect(page.getByRole('heading',{name:'크레딧 가격'})).toBeVisible();
-  await expect(page.locator('.checkout-page .credit-prices')).toBeVisible();
+  for(const name of ['월 요금제 가격','크레딧 가격'])await expect(page.locator('.checkout-page').getByRole('list',{name,exact:true})).toBeVisible();
   await expect(dialog).toHaveCount(0);
   balance=20;
   await page.getByRole('link',{name:'돌아가기',exact:true}).click();
