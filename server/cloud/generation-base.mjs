@@ -96,6 +96,18 @@ export class GenerationService {
             await this.ledger.release(job.id, LOCAL_USER, 'system_error');
             await this.db.prepare("UPDATE generation_records SET error_code='RESTART_INTERRUPTED' WHERE id=?").run(job.id);
         }
+        // 상세페이지 기획도 이 서버 안에서만 진행된다. 재시작으로 끊긴 기획은 이어지지 않으므로 만료를 기다리지 않고 돌려준다.
+        const plans = await this.db.prepare("SELECT d.id FROM detail_page_plans d JOIN jobs j ON j.id=d.id JOIN job_policies p ON p.job_id=j.id WHERE p.captured=0 AND j.status IN ('reserved','running','uncertain')").all();
+        for (const plan of plans)
+            await this.ledger.transaction(async () => {
+                await this.ledger.markAttemptUncertain(plan.id + '-a');
+                await this.ledger.release(plan.id, LOCAL_USER, 'system_error');
+                await this.db.prepare("UPDATE detail_page_plans SET state='failed',error_code='DETAIL_PAGE_PLAN_FAILED',result_json=NULL WHERE id=?").run(plan.id);
+            });
+        // Videos whose outcome is not known yet. The server finishes these even if the member never comes back to ask.
+        for (const row of await this.db.prepare("SELECT v.id FROM higgsfield_video_jobs v JOIN jobs j ON j.id=v.id WHERE v.provider_id IS NULL AND j.status IN ('reserved','running','uncertain')").all())
+            await this.releaseLostVideo(row.id, true);
+        this.openVideos = new Set((await this.db.prepare("SELECT v.id FROM higgsfield_video_jobs v JOIN jobs j ON j.id=v.id WHERE j.status IN ('reserved','running','uncertain')").all()).map(row => row.id));
         await this.ledger.expire();
         ;
         return this;
@@ -310,6 +322,7 @@ export class GenerationService {
                     .run(id, fingerprint, randomUUID(), JSON.stringify(images), quote);
                 return await this.db.prepare('SELECT * FROM higgsfield_video_jobs WHERE id=?').get(id);
             });
+            this.openVideos.add(id);
         }
         // A previously admitted job must replay its exact original provider input.
         if (saved.fingerprint !== fingerprint && originalPlan !== plan) {
@@ -350,12 +363,62 @@ export class GenerationService {
                 await this.ledger.markAttemptUncertain(id);
                 await this.db.prepare('UPDATE higgsfield_video_jobs SET lease_until=0 WHERE id=? AND provider_id IS NULL').run(id);
             });
+            if (await this.releaseLostVideo(id))
+                return { id };
             fail('VIDEO_SUBMISSION_UNCERTAIN', 503);
         }
         await this.db.prepare('UPDATE higgsfield_video_jobs SET provider_id=?,images_json=NULL WHERE id=?').run(providerId, id);
         return { id };
     }
+    // A provider that accepts one submission only is never asked again. Without its answer there is no
+    // number to fetch the video by, so it can never be delivered: return the credits now instead of a day
+    // later. Our own cost stays held, because the provider may still have made and charged the video.
+    // stopped: the server that took the order is gone, so nothing can still be on its way.
+    async releaseLostVideo(id, stopped = false) {
+        return await this.ledger.transaction(async () => {
+            const row = await this.db.prepare('SELECT * FROM higgsfield_video_jobs WHERE id=?').get(id), job = await this.ledger.job(id);
+            if (row.provider_id || !['reserved', 'running', 'uncertain'].includes(job.status))
+                return false;
+            // A known lost answer clears the lease. Otherwise leave two minutes for a request, or the
+            // saving of its answer, that is still on its way.
+            const unsent = row.submissions < 1, lost = !unsent && row.lease_until === 0;
+            if (!stopped && !lost && Math.max(row.lease_until + 60000, job.expires_at - 86400000 + 120000) > this.now())
+                return false;
+            const name = job.model_revision.split('/')[0];
+            if (!(name === 'veo' || name === 'gemini'))
+                return false;
+            if (unsent)
+                await this.ledger.settleAttempt(id, 0, 'failed');
+            else
+                await this.ledger.markAttemptUncertain(id);
+            await this.ledger.release(id, LOCAL_USER, 'system_error');
+            await this.db.prepare('UPDATE higgsfield_video_jobs SET images_json=NULL WHERE id=?').run(id);
+            return true;
+        });
+    }
+    // Called by the server's own timer. A member who closed the app gets failed credits back without asking.
+    async settleOpenVideos() {
+        for (const id of [...this.openVideos]) {
+            try {
+                const job = await this.ledger.job(id);
+                // The member's own screen checks a fresh order every few seconds.
+                if (job.expires_at - 86400000 + 180000 > this.now())
+                    continue;
+                if (job.expires_at <= this.now())
+                    await this.ledger.expire();
+                else if (['reserved', 'running', 'uncertain'].includes(job.status)) {
+                    const result = await this.videoResult(id);
+                    if (!['ready', 'failed'].includes(result.state))
+                        continue;
+                }
+                this.openVideos.delete(id);
+            }
+            catch { /* Provider or network trouble: try again on a later round. */ }
+        }
+    }
     async quotedVideoResult(row, download) {
+        if (!row.provider_id && await this.releaseLostVideo(row.id))
+            return { state: 'failed' };
         const job = await this.ledger.job(row.id);
         if (job.expires_at <= this.now())
             fail('VIDEO_EXPIRED', 410);
